@@ -66,11 +66,12 @@ fn empty_message(language: &str, zh: &'static str, en: &'static str) -> Html {
 
 fn render_activity(digest: &ParentDigest, language: &str) -> Html {
     html! {<section class="parent-record-card parent-activity-card" aria-labelledby="parent-activity-title">
-        <div class="parent-section-label"><span>{icon("book")}</span><h3 id="parent-activity-title">{if language == "en" { "Recent activity" } else { "最近活动" }}</h3></div>
+        <div class="parent-section-label"><span>{icon("book")}</span><h3 id="parent-activity-title">{if language == "en" { "A recent companion moment" } else { "最近陪伴片段" }}</h3></div>
         {if digest.activity_title.is_empty() {
             empty_message(language, "暂时没有可展示的活动。", "No activity is available to show yet.")
         } else {html!{<>
             <h4>{&digest.activity_title}</h4>
+            {digest.recent_child_words.first().map(|word| html!{<blockquote class="parent-highlight-quote"><small>{if language == "en" { "In your child's own words" } else { "孩子最近说" }}</small><p>{word}</p></blockquote>})}
             <span class={classes!("parent-activity-state", digest.activity_finished.then_some("finished"))}>
                 {if digest.activity_finished {if language == "en" { "Finished" } else { "已结束" }} else {if language == "en" { "In progress" } else { "进行中" }}}
             </span>
@@ -91,11 +92,12 @@ fn render_growth_clues(digest: &ParentDigest, language: &str) -> Html {
 }
 
 fn render_child_words(digest: &ParentDigest, language: &str) -> Html {
+    if digest.recent_child_words.len() <= 1 {
+        return Html::default();
+    }
     html! {<section class="parent-record-card parent-words-card" aria-labelledby="parent-words-title">
-        <div class="parent-section-label"><span>{icon("chat")}</span><h3 id="parent-words-title">{if language == "en" { "In your child's own words" } else { "孩子最近说" }}</h3><small>{if language == "en" { "Recorded words only" } else { "仅展示记录中的原话" }}</small></div>
-        {if digest.recent_child_words.is_empty() {
-            empty_message(language, "暂时没有可展示的孩子原话。", "No recorded words from your child are available yet.")
-        } else {html!{<ul class="parent-child-words">{for digest.recent_child_words.iter().map(|word| html!{<li><span aria-hidden="true">{"“"}</span><p>{word}</p></li>})}</ul>}}}
+        <div class="parent-section-label"><span>{icon("chat")}</span><h3 id="parent-words-title">{if language == "en" { "More from your child" } else { "更多孩子原话" }}</h3><small>{if language == "en" { "Recorded words only" } else { "仅展示记录中的原话" }}</small></div>
+        <ul class="parent-child-words">{for digest.recent_child_words.iter().skip(1).take(2).map(|word| html!{<li><span aria-hidden="true">{"“"}</span><p>{word}</p></li>})}</ul>
     </section>}
 }
 
