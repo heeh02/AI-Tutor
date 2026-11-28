@@ -794,7 +794,15 @@ class AiTutorRobot extends HTMLElement {
       this._bodyMotion.rotation.z = THREE.MathUtils.lerp(this._bodyMotion.rotation.z, bodyLean, jointEase * 0.8);
       this._bodyMotion.rotation.x = THREE.MathUtils.lerp(this._bodyMotion.rotation.x,
         (listening ? 0.024 : 0) + (active && speaking ? Math.sin(elapsed * 2.1) * 0.004 : 0), jointEase * 0.8);
+      const weightShift = (thinking ? -0.006 : listening ? 0.004 : 0)
+        + (active && speaking ? Math.sin(elapsed * 1.8) * 0.002 : 0)
+        - wave * 0.012;
+      const bodyYaw = (thinking ? 0.022 : listening ? -0.012 : 0)
+        + (active && this._mood === 'idle' ? Math.sin(elapsed * 0.7) * 0.004 : 0)
+        - wave * 0.028;
+      this._bodyMotion.position.x = THREE.MathUtils.lerp(this._bodyMotion.position.x, weightShift, jointEase);
       this._bodyMotion.position.y = breath;
+      this._bodyMotion.rotation.y = THREE.MathUtils.lerp(this._bodyMotion.rotation.y, bodyYaw, jointEase);
     }
     if (this._expressionPivot) {
       const idleTilt = active && this._mood === 'idle' ? Math.sin(elapsed * 0.62) * 0.005 : 0;

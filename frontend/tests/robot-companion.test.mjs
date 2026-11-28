@@ -323,6 +323,8 @@ test('shoulder, elbow, wrist and finger motion stays separate from hardware head
   assert.ok(robot._arms[1].rotation.z > 0.3);
   assert.ok(robot._elbows[1].rotation.z < -0.2);
   assert.ok(Math.abs(robot._wrists[1].rotation.z) > 0.01);
+  assert.ok(robot._bodyMotion.position.x < 0);
+  assert.ok(robot._bodyMotion.rotation.y < 0);
   assert.deepEqual(angles(robot), before);
   robot.setAttribute('mood', 'listening');
   robot._animateDetails(1.1);
@@ -336,6 +338,11 @@ test('shoulder, elbow, wrist and finger motion stays separate from hardware head
   media.dispatchEvent(new Event('change'));
   assert.equal(robot._arms[1].rotation.z, 0.11);
   assert.equal(robot._wrists[1].rotation.z, 0);
+  const staticX = robot._bodyMotion.position.x;
+  const staticYaw = robot._bodyMotion.rotation.y;
+  robot._animateDetails(2.4);
+  assert.equal(robot._bodyMotion.position.x, staticX);
+  assert.equal(robot._bodyMotion.rotation.y, staticYaw);
   assert.deepEqual(angles(robot), before);
 });
 
