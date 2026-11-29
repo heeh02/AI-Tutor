@@ -270,14 +270,20 @@ impl Request {
         }
         let frames = plan["keyframes"].as_array().ok_or("unsupported_plan")?;
         let duration = counter(&plan["duration_ms"]).ok_or("unsupported_plan")?;
+        let min_duration = match self.binding.profile {
+            Profile::Wave => 1200,
+            Profile::UpperBody => 100,
+        };
+        if !(min_duration..=10_000).contains(&duration) {
+            return Err("unsupported_plan");
+        }
         if self.action.is_null() {
             if self.binding.profile != Profile::UpperBody
-                || !(100..=10_000).contains(&duration)
                 || check_arm_keyframes(frames, duration).is_none()
             {
                 return Err("unsupported_plan");
             }
-        } else if !(1200..=10_000).contains(&duration) || !frames.is_empty() {
+        } else if !frames.is_empty() {
             return Err("unsupported_plan");
         }
         if !grant["deadline_ms"].as_f64().is_some_and(|deadline| {
@@ -925,6 +931,49 @@ mod tests {
         let wave = fixture()["authorization"]["plan"].clone();
         let (mut gate, grant) = capture_plan(live, None, &wave);
         assert!(gate.authorize(&grant, live, 1.0).is_ok());
+    }
+
+    #[test]
+    fn named_duration_limits_follow_the_captured_rig() {
+        let upper = upper_fixture();
+        let live = &upper["binding"];
+        let proposal: Value = serde_json::from_str(include_str!(
+            "../../../frontend/tests/fixtures/b-c1-proposal-upper-v2.json"
+        ))
+        .unwrap();
+        let accepts = |rig: &Value, plan: &Value| {
+            let (mut gate, grant) = capture_plan(rig, Some(&plan["action"]), plan);
+            gate.authorize(&grant, rig, 1.0).is_ok()
+        };
+        for original in proposal["named_plans"].as_array().unwrap() {
+            assert!(accepts(live, original));
+            for (duration, valid) in [
+                (99, false),
+                (100, true),
+                (1199, true),
+                (10_000, true),
+                (10_001, false),
+            ] {
+                let mut plan = original.clone();
+                plan["duration_ms"] = json!(duration);
+                assert_eq!(
+                    accepts(live, &plan),
+                    valid,
+                    "{} at {duration}",
+                    plan["action"]
+                );
+            }
+        }
+        let wave = fixture();
+        let mut plan = wave["authorization"]["plan"].clone();
+        for (duration, valid) in [(100, false), (1199, false), (1200, true), (10_000, true)] {
+            plan["duration_ms"] = json!(duration);
+            assert_eq!(
+                accepts(&wave["binding"], &plan),
+                valid,
+                "default wave at {duration}"
+            );
+        }
     }
 
     #[test]

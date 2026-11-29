@@ -1,11 +1,12 @@
 # B local upper-body port, revision 2
 
 Status: **B-local proposal, not a PM-frozen C1 wire contract**. Base is
-`300de384424175f809d2a4b5b2679971e5176342`; wave checkpoint is local commit
-`d36f6d6`. This proposal extends the already implemented local port before its
-implementation. A's `companion_motion_c1_v1` proposal at
-`458de24ef80494b41717ad8c2271cdd25e3948c5` remains wave-only. An adapter must never
-register these extra abilities under `wave_stay_v1` or silently widen that lease.
+`300de384424175f809d2a4b5b2679971e5176342`; published wave checkpoint is
+`bc343748de86e41becfa47016722aed14bd2ac80`. This proposal preceded the local
+extension. Its C1 v2 mapping now follows A source
+`84c9fda406b7208a9508b681d28cd316fd022c7d` and the separately committed
+`B_C1_V2_POSE_GUARD.md`. C1 v1 remains wave-only; these extra abilities never
+register under `wave_stay_v1` or silently widen that lease.
 
 ## Explicit capability profile
 
@@ -26,7 +27,10 @@ identity/mount/epoch checks are required for every extended action.
 
 The plan shape remains exactly `protocol_version`, `plan_id`, `duration_ms`,
 `action`, `root_motion`, `keyframes`. Revision 2 accepts `rest`, `wave`, `nod`,
-`listen`, `think` with empty keyframes and a duration of 1,200–10,000 ms. All plans
+`listen`, `think` with empty keyframes and a duration of 100–10,000 ms, aligned
+with A's explicit v2 extension. The default wave profile remains 1,200–10,000 ms
+locally and exactly 1,200 ms through C1 v1. Rig entry/exit speed checks can reject
+an unreachable short named action; a valid duration is not a reachability promise. All plans
 use `root_motion:{"kind":"stay"}` (an explicit null target is also accepted).
 Root translation and yaw are held at the actual initial pose.
 
@@ -95,6 +99,7 @@ B1 owns the pure validator/controller and their dedicated tests. B2 owns the new
 upper-body rig plus the existing robot/roaming component and node tests. B3 owns
 the two Yew component/bridge files. Parent B owns the async coordinator, fixtures,
 proposal/adapter and concentrated acceptance scripts/docs. Only parent B performs
-Git mutations. A/PM own any C1 capability/authorization extension; D owns actual
-Home/Voice entry points; F owns static packaging. No production route is invented
-while those fields and the PM freeze are absent.
+Git mutations. A owns C1 production semantics; PM freezes and integrates that
+contract. D owns actual Home/Voice entry points; F owns static packaging. The
+proposal-compatible adapter is implemented without inventing or auto-enabling
+production routes while PM's freeze and product wiring remain absent.

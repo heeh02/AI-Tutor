@@ -122,7 +122,8 @@ export function validateMotionPlan(plan, requestId, rigVersion) {
     if (caps !== UPPER_BODY) return null;
     keyframes = normalizeFrames(plan.keyframes, plan.duration_ms, caps.keyframe_axes);
     if (!keyframes) return null;
-  } else if (!caps.named_actions.includes(plan.action) || plan.duration_ms < 1200 || plan.keyframes.length) {
+  } else if (!caps.named_actions.includes(plan.action) || (caps === WAVE && plan.duration_ms < 1200)
+      || plan.keyframes.length) {
     return null;
   }
   return Object.freeze({

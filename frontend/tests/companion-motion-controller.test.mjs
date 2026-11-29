@@ -41,6 +41,17 @@ function upperGrant(plan, fields = {}) {
     execution_id: 'execution-' + plan.plan_id, request_id: plan.plan_id, ...fields };
 }
 
+test('guarded start failures retain their actual cancellation reason before a started receipt', () => {
+  for (const reason of ['pose_start_expired', 'pose_guard_invalidated']) {
+    const { controller, receipts } = harness();
+    assert.ok(controller.admit(grant(reason)).ok);
+    assert.ok(controller.advance(t0 + 10));
+    assert.ok(controller.cancel(reason));
+    assert.equal(controller.presented(t0 + 10), false);
+    assert.deepEqual(receipts.map(r => [r.status, r.reason, r.elapsed_ms]), [['interrupted', reason, 0]]);
+  }
+});
+
 test('normalizes the Rust five-part identity and projects immutable bindings from envelopes', () => {
   const identity = { ...fixture.binding.identity, namespace: 'real', learner_epoch: 0, generation: 0,
     learner_id: '🐟'.repeat(32) };

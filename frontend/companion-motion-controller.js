@@ -19,6 +19,7 @@ const LOCAL_REASONS = new Set([
   'reduced_motion', 'character_changed', 'context_lost', 'unmounted', 'renderer_error', 'rig_unavailable', 'frame_gap',
   'cancelled', 'disposed', 'identity_changed', 'binding_changed', 'planning_timeout', 'transport_error',
   'invalid_candidate', 'invalid_authorization', 'renderer_rejected', 'profile',
+  'pose_start_expired', 'pose_guard_invalidated',
 ]);
 const encoder = new TextEncoder();
 

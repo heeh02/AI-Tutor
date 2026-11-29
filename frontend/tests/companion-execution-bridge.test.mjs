@@ -166,6 +166,49 @@ test('definitively inadmissible old receipts remain unconfirmed and cannot block
   s.bridge.dispose();
 });
 
+test('Core rejecting a first-frame pose stops only the still-owned live execution', async () => {
+  for (const reason of ['motion_start_pose_epoch', 'motion_start_pose_stale',
+    'motion_execution_revoked', 'motion_execution_expired']) {
+    const s = setup({ receipt: async receipt => receipt.status === 'started'
+      ? { ...receipt, accepted: false, unconfirmable: true, reason }
+      : { ...receipt, accepted: true } });
+    await s.bridge.requestWave();
+    s.advance(20, true);
+    await drain();
+    await s.bridge.flushReceipts();
+    assert.equal(s.robot.controller.snapshot().active, null);
+    assert.equal(s.bridge.snapshot().binding, null);
+    assert.deepEqual(s.robot.receipts.map(receipt => receipt.status), ['started', 'interrupted']);
+    assert.equal(s.robot.receipts.at(-1).reason, 'pose_guard_invalidated');
+    assert.equal(s.events.some(event => event.kind === 'receipt_delivery'
+      && event.receipt_seq === 1 && event.status === 'acknowledged'), false);
+    assert.equal(s.events.some(event => event.kind === 'receipt_delivery'
+      && event.receipt_seq === 1 && event.status === 'unconfirmed' && event.reason === reason), true);
+    s.bridge.dispose();
+  }
+});
+
+test('a delayed first-frame pose rejection cannot cancel a newer bound action', async () => {
+  const first = deferred();
+  const s = setup({ receipt: async receipt => receipt.request_id === 'request-1' && receipt.status === 'started'
+    ? first.promise : { ...receipt, accepted: true } });
+  await s.bridge.requestWave();
+  s.advance(20, true);
+  await drain();
+  const old = s.calls.receipt[0];
+  s.robot.cancelMotion('hidden');
+  assert.equal(s.bridge.bind({ ...IDENTITY, generation: IDENTITY.generation + 1 }).ok, true);
+  assert.equal((await s.bridge.requestWave()).status, 'accepted');
+  const current = s.robot.getMotionBinding();
+  first.resolve({ ...old, accepted: false, unconfirmable: true, reason: 'motion_start_pose_stale' });
+  await drain();
+  await s.bridge.flushReceipts();
+  assert.deepEqual(s.robot.getMotionBinding(), current);
+  assert.equal(s.robot.controller.snapshot().active.request_id, 'request-2');
+  assert.equal(s.robot.receipts.filter(receipt => receipt.reason === 'pose_guard_invalidated').length, 0);
+  s.bridge.dispose();
+});
+
 class RendererPort extends EventTarget {
   constructor(clock, profile = 'xiaoyu_wave_v1') {
     super();

@@ -66,7 +66,7 @@ if (!gate && options.suite !== 'browser') {
 
 const node = process.execPath;
 const commands = [];
-for (const name of ['companion-motion-plan', 'companion-motion-controller', 'robot-companion', 'companion-execution-bridge', 'companion-c1-transport']) {
+for (const name of ['companion-motion-plan', 'companion-motion-controller', 'companion-pose-guard', 'robot-companion', 'companion-execution-bridge', 'companion-c1-transport', 'companion-c1-v2-transport']) {
   commands.push({ id: name, kind: 'node_test', command: [node, '--test', '--test-reporter=tap', 'frontend/tests/' + name + '.test.mjs'] });
 }
 commands.push({ id: 'tutor-ui-native', kind: 'cargo_test', command: [cargo, 'test', '--locked', '--offline', '-p', 'tutor-ui', '--target-dir', targetDir] },

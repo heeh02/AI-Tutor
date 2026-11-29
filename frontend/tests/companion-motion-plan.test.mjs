@@ -74,13 +74,24 @@ test('rejects unknown plan structure, navigation and ambiguous named/keyframe fo
     { ...plain, action: 'toString' }, { ...plain, root_motion: { kind: 'walk_to' } },
     { ...plain, root_motion: { kind: 'stay', target: [0, 0] } }, { ...plain, root_motion: { kind: 'stay', target: undefined } },
     { ...plain, action: null }, { ...plain, keyframes: [frame(0, { elbow_left: { bend: 0 } })] },
-    { ...plain, duration_ms: 1199 }, { ...plain, duration_ms: 10001 },
+    { ...plain, duration_ms: 99 }, { ...plain, duration_ms: 10001 },
     { ...plain, keyframes: Object.assign([], { other: 1 }) }, { ...plain, keyframes: null },
   ]) assert.equal(validate(plan), null);
   const omitted = { ...plain };
   delete omitted.action;
   assert.equal(validate(omitted), null);
   assert.ok(validate({ ...plain, duration_ms: 10000 }));
+});
+
+test('only the extended profile accepts named actions from 100 through 1199 ms', () => {
+  for (const action of motionCapabilities(XIAOYU_UPPER_BODY_V2).named_actions) {
+    for (const duration_ms of [99, 100, 1199, 1200, 10000, 10001]) {
+      const plan = { ...wave.authorization.plan, action, duration_ms };
+      assert.equal(Boolean(validate(plan)), duration_ms >= 100 && duration_ms <= 10000);
+      assert.equal(Boolean(validate(plan, XIAOYU_WAVE_V1)),
+        action === 'wave' && duration_ms >= 1200 && duration_ms <= 10000);
+    }
+  }
 });
 
 test('enforces one side, exact virtual axis names and finite closed angle ranges', () => {

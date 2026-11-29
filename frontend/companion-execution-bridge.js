@@ -20,7 +20,10 @@ const SAFE_REASONS = new Set([
   'transport_error', 'invalid_candidate', 'invalid_authorization', 'renderer_rejected',
   'voice', 'hidden', 'offscreen', 'reduced_motion', 'character_changed', 'context_lost',
   'privacy', 'profile', 'stop', 'unmounted',
+  'pose_guard_invalidated',
 ]);
+const START_POSE_REJECTIONS = new Set(['motion_start_pose_epoch', 'motion_start_pose_stale',
+  'motion_execution_revoked', 'motion_execution_expired']);
 const safeReason = value => SAFE_REASONS.has(value) ? value : 'cancelled';
 const clone = value => JSON.parse(JSON.stringify(value));
 const token = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,96}$/.test(value);
@@ -364,6 +367,14 @@ export class CompanionExecutionBridge {
         this._emit({ kind: 'receipt_delivery', execution_id: receipt.execution_id,
           receipt_seq: receipt.receipt_seq, status: unconfirmed ? 'unconfirmed' : 'acknowledged',
           ...(unconfirmed ? { reason: ack.reason } : {}) });
+        if (unconfirmed && receipt.status === 'started' && START_POSE_REJECTIONS.has(ack.reason)
+          && execution && !execution.terminal && sameBinding(execution.binding, receipt)
+          && sameBinding(this.binding, receipt) && sameBinding(heldBinding(this.robot), receipt)) {
+          // Core can reject a genuine first-frame report that arrived outside
+          // its original pose window. Stop our still-live execution promptly;
+          // a late rejection for a retired owner must not stop its successor.
+          this.cancel('pose_guard_invalidated');
+        }
       }
       if (this.outbox.length) this._emit({ kind: 'receipt_delivery', status: 'unconfirmed',
         pending: this.outbox.length });
