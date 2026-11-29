@@ -176,6 +176,27 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
             smoke.exercise(self.current, None, "fresh", report, "unused", driver=changed_policy)
         self.assertTrue(report["cleanup"]["confirmed"])
 
+    def test_child_uses_the_same_system_temp_and_retains_redacted_bounded_errors(self):
+        temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+        with tempfile.TemporaryDirectory(prefix="ai-tutor-release-install-", dir=temp_root) as directory:
+            fixture = Path(directory)
+            (fixture/"synthetic local profile").mkdir()
+            nonce = "b"*32
+            def failing(args, *, env, **kwargs):
+                self.assertEqual({env[k] for k in ("TMP", "TEMP", "TMPDIR")}, {str(temp_root)})
+                self.assertEqual(env["LOCALAPPDATA"], str(fixture/"synthetic local profile"))
+                detail = f"Lock check failed at {fixture} and {self.current.root} {nonce}. " + "x"*2400 + " OwnedPathCheck"
+                return subprocess.CompletedProcess(args, 1, "", detail)
+            with patch.dict(os.environ, {"TMP": str(self.work/"other temp"), "TEMP": str(self.work/"another temp")}), \
+                 patch.object(subprocess, "run", side_effect=failing), self.assertRaises(smoke.ArtifactError) as error:
+                smoke.invoke_driver("unused", self.current.root, fixture, nonce, "current", False)
+            message = str(error.exception)
+            self.assertIn("Lock check failed at <fixture>", message)
+            self.assertIn("OwnedPathCheck", message)
+            self.assertNotIn(str(fixture), message)
+            self.assertNotIn(nonce, message)
+            self.assertLess(len(message), 1750)
+
     def test_candidate_change_during_failed_install_is_an_executor_error(self):
         args = self.args()
         def failed_install(*params):

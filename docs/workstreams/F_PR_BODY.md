@@ -28,7 +28,7 @@ F 没有修改后端业务、Store、前端业务组件或 PM 共享路由，也
 
 | 命令 | 结果 |
 |---|---|
-| `python -B -m unittest discover -s scripts/validation -p "test_release*.py" -v` | 134 项：132 通过、2 个 Windows 专属用例跳过、0 失败 |
+| `python -B -m unittest discover -s scripts/validation -p "test_release*.py" -v` | 136 项：134 通过、2 个 Windows 专属用例跳过、0 失败 |
 | `pwsh -NoProfile -File scripts/test-build-rust.ps1` | 12 项通过 |
 | `pwsh -NoProfile -File scripts/test-install-rust.ps1` | 45 份安装回执及程序包/路径/停止边界检查通过；4 个 Windows 共享锁场景单列 |
 | `node --test frontend/tests/robot-companion.test.mjs` | 18 项通过 |
@@ -36,9 +36,11 @@ F 没有修改后端业务、Store、前端业务组件或 PM 共享路由，也
 | `cargo check --locked --offline -p ai-tutor --bin ptz-read-probe` | 预期退出 101，准确要求 `windows-diagnostics`，未开始编译 Windows 目标 |
 | `git diff --check` | 通过 |
 
-134 项中包括 16 集中执行器、26 资产、20 浏览器探针、9 相机适配、5 构建边界、11 现场导入、9 HTTP、11 冻结安装、13 预检、14 Rust 输出检查。模型、媒体和部分进程为明确标注的合成夹具；实际执行的 PowerShell 文件事务、临时 HTTP 和进程清理分别记录。
+136 项中包括 16 集中执行器、26 资产、20 浏览器探针、9 相机适配、5 构建边界、11 现场导入、9 HTTP、12 冻结安装、14 预检、14 Rust 输出检查。模型、媒体和部分进程为明确标注的合成夹具；实际执行的 PowerShell 文件事务、临时 HTTP 和进程清理分别记录。
 
 首 Windows CI 的前端 PowerShell 命令解析实际失败并保留原 run；修复后 `1eab19751bce908646c6fc1877a7305a52af2daa` 的 [Windows-2022 复验](https://github.com/heeh02/AI-Tutor/actions/runs/46311649547) 全部成功。此后新增模块由本分支的 `Release offline checks` 工作流重新测试，最终交付引用对应 head 的新 run。该工作流另保存只读 Windows 环境预检，不把退出 2 的缺环境误记作产品失败或全面通过。
+
+集中模块首个 Windows run [46314658043](https://github.com/heeh02/AI-Tutor/actions/runs/46314658043) 进一步发现目录枚举后的发布访问拒绝、安装驱动退出、用户主目录回退与文本编码问题，原 1 个失败/5 个错误保留。后续窄修复没有降低候选、目录或回执检查；新增两项回归，安装错误现在带有界脱敏诊断，修复结果以新 head 的 Windows run 为准。
 
 ## 尚未验收及接线负责人
 

@@ -110,7 +110,11 @@ GitHub Actions `release-offline-checks.yml` 在 Windows-2022 跑工具链/安装
 python -B -m unittest discover -s scripts/validation -p "test_release*.py" -v
 ```
 
-父会话整合后本地实跑 134 项 Python 用例，132 通过、2 项因 Windows 环境跳过、0 失败，耗时 41.398 秒。两项跳过分别是 Windows 完整候选入口的 junction 拒绝和冻结包第二目标的真实 NTFS 共享锁回滚。新增回归覆盖集中执行器、预检、冻结安装、浏览器证据、相机适配、现场导入、Rust 输出和候选目录/换行保护；合成模型/进程/媒体和真实 PowerShell 文件事务按层级记录。最终 Windows 结果随对应提交交付，不把旧提交的数目套用到新候选。
+父会话整合后先实跑 134 项 Python 用例。Windows 定向修复后再实跑 136 项：134 通过、2 项因 Windows 环境跳过、0 失败，耗时 35.669 秒。两项跳过分别是 Windows 完整候选入口的 junction 拒绝和冻结包第二目标的真实 NTFS 共享锁回滚。新增回归覆盖集中执行器、预检、冻结安装、浏览器证据、相机适配、现场导入、Rust 输出和候选目录/换行保护；合成模型/进程/媒体和真实 PowerShell 文件事务按层级记录。最终 Windows 结果随对应提交交付，不把旧提交的数目套用到新候选。
+
+[集中模块首个 Windows run 46314658043](https://github.com/heeh02/AI-Tutor/actions/runs/46314658043) 在 `b3bab7d5234c5e3b05786db765b19c2e8be9211b` 上实跑 134 项，记录 1 个失败、5 个错误、1 个 Linux 专属跳过。问题是完整模块组发布目录访问拒绝、安装驱动退出、显式 RUSTUP_HOME 情况下仍急求用户主目录，以及测试读取源文件使用本机默认编码。对应修复采用完整物化目录名称数组、安装子进程统一系统临时目录与有界脱敏诊断、主目录惰性回退、显式 UTF-8；原失败保留，新的 Windows 结果必须由修复提交的 run 给出。
+
+该 Windows run 的只读预检报告已上传，31 项中 6 项满足执行前提；MSVC/SDK、CMake、Chromium 可用，项目所需 libclang、Python Playwright 与 wasm32 Rust 标准库缺失。预检没有运行正式候选验收。正式 GLB、两 PNG、ONNX/ORT 及真实模型/设备仍各自需要准备。
 
 当前本机配置 PowerShell/Cargo 路径后的只读预检为 31 项、4 项可执行、退出 2、无执行器错误；可执行项是工具链夹具、安装可移植夹具、Python 回归和 renderer Node 测试。预检本身不运行这些用例。其他 27 项存在环境、跨组依赖或授权缺项，同一用例可以同时有几种原因。
 

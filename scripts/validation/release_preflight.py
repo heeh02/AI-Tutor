@@ -198,6 +198,15 @@ def _exe(path):
     return path.is_file() and os.access(path, os.X_OK)
 
 
+def _configured_directory(variable, home_relative):
+    if value := os.environ.get(variable):
+        return Path(value)
+    try:
+        return Path.home() / home_relative
+    except (OSError, RuntimeError):
+        return None
+
+
 def _browser_binary(path):
     if not _exe(path):
         return False
@@ -224,18 +233,22 @@ def _browsers():
         if executable := shutil.which(name):
             yield Path(executable)
     if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
         for name in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
             if directory := os.environ.get(name):
                 for exe in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
                     yield Path(directory) / exe
-        cache = base / "ms-playwright"
     else:
         for name in ("/usr/lib/chromium/chromium", "/opt/google/chrome/chrome", "/opt/microsoft/msedge/msedge",
                      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"):
             yield Path(name)
-        cache = Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache") / "ms-playwright"
-    cache = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", str(cache)))
+    if configured := os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+        cache = Path(configured)
+    else:
+        base = (_configured_directory("LOCALAPPDATA", "AppData/Local") if os.name == "nt" else
+                _configured_directory("XDG_CACHE_HOME", "Library/Caches" if sys.platform == "darwin" else ".cache"))
+        if base is None:
+            return
+        cache = base / "ms-playwright"
     for suffix in ("chrome-win64/chrome.exe", "chrome-win/chrome.exe", "chrome-linux64/chrome", "chrome-linux/chrome"):
         yield from sorted(cache.glob("chromium-*/" + suffix), reverse=True)
 
@@ -294,7 +307,9 @@ def _sdk():
 
 
 def _wasm_std(root):
-    rustup = Path(os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")))
+    rustup = _configured_directory("RUSTUP_HOME", ".rustup")
+    if rustup is None:
+        return None
     channel = os.environ.get("RUSTUP_TOOLCHAIN")
     for filename, pattern in (("rust-toolchain.toml", r'(?m)^\s*channel\s*=\s*"([^"]+)"'),
                               ("rust-toolchain", r"^\s*([A-Za-z0-9_.-]+)\s*$")):
@@ -363,9 +378,10 @@ def resolve_tool(name, root, context):
             ("pwsh",) if name == "powershell" else (name,))
         path = next((Path(result) for item in names if (result := shutil.which(item))), None)
         if name == "cargo" and not path:
-            candidate = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))) / "bin" / (
-                "cargo.exe" if os.name == "nt" else "cargo")
-            path = candidate if _exe(candidate) else None
+            cargo_home = _configured_directory("CARGO_HOME", ".cargo")
+            if cargo_home is not None:
+                candidate = cargo_home / "bin" / ("cargo.exe" if os.name == "nt" else "cargo")
+                path = candidate if _exe(candidate) else None
         if name == "cmake" and not path and platform.system() == "Windows":
             linker = _msvc()
             if linker and len(linker.parents) > 7:

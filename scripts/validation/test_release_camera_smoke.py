@@ -171,7 +171,7 @@ class CameraDispatchTests(unittest.TestCase):
         self.assertEqual(report["evidence_files"], {"probe/raw-camera/report.json": hash_file(raw_saved)})
         self.assertEqual(report["run_id"], "synthetic-run")
         self.assertEqual(report["freeze_sha256"], "9"*64)
-        self.assertNotIn("PRIVATE-SYNTHETIC-ONLY", raw_saved.read_text()+self.args.report.read_text())
+        self.assertNotIn("PRIVATE-SYNTHETIC-ONLY", raw_saved.read_text(encoding="utf-8")+self.args.report.read_text(encoding="utf-8"))
 
     def test_changed_candidate_after_real_product_assertion_prevents_attribution(self):
         self.args.real_single_camera = True

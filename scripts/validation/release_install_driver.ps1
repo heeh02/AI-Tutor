@@ -20,7 +20,10 @@ if ([IO.Path]::GetDirectoryName($testDir) -ne $temp -or
 }
 $installRoot = Get-ProjectPath $testDir 'project with spaces'
 $profilePath = Get-ProjectPath $testDir 'synthetic local profile'
-if ($env:LOCALAPPDATA -ne $profilePath) { throw 'A synthetic local profile is required.' }
+if (-not $env:LOCALAPPDATA -or [IO.Path]::GetFullPath($env:LOCALAPPDATA) -ne $profilePath -or
+    ((Get-Item -LiteralPath $profilePath).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'A synthetic local profile is required.'
+}
 $prefix = 'inputs/' + $Bundle + '/'
 $plan = Get-Content -LiteralPath (Get-ProjectPath $installRoot ($prefix+'program.json')) -Raw -Encoding UTF8 | ConvertFrom-Json
 $programs = [string[]]@($plan.program_files)

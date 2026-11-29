@@ -197,10 +197,26 @@ class PreflightTests(unittest.TestCase):
             path.write_bytes(b"fixture")
         with patch.dict(os.environ, {"PATH": str(self.root), "VSINSTALLDIR": str(vs), "WindowsSdkDir": str(kit),
                                      "RUSTUP_HOME": str(rust), "RUSTUP_TOOLCHAIN": "test-host"}, clear=True), \
-             patch.object(pre.platform, "system", return_value="Windows"):
+             patch.object(pre.platform, "system", return_value="Windows"), \
+             patch.object(Path, "home", side_effect=AssertionError("An explicit tool location must not resolve the home directory")):
             self.assertEqual(pre.resolve_tool("msvc_x64", self.root, {}), str(cc/"bin/Hostx64/x64/link.exe"))
             self.assertEqual(pre.resolve_tool("windows_sdk", self.root, {}), str(kit/"Lib/10.0.99999.0/um/x64/kernel32.lib"))
             self.assertIsNotNone(pre.resolve_tool("wasm32_rust_std", self.root, {}))
+
+    def test_explicit_cargo_and_browser_cache_do_not_need_a_user_profile(self):
+        cargo = self.root/"cargo/bin"/("cargo.exe" if os.name == "nt" else "cargo")
+        cargo.parent.mkdir(parents=True)
+        cargo.write_bytes(b"synthetic command")
+        cargo.chmod(0o755)
+        with patch.dict(os.environ, {"CARGO_HOME": str(cargo.parent.parent), "PLAYWRIGHT_BROWSERS_PATH": str(self.root)}, clear=True), \
+             patch.object(pre.shutil, "which", return_value=None), patch.object(Path, "home", side_effect=AssertionError):
+            self.assertEqual(pre.resolve_tool("cargo", self.root, {}), str(cargo))
+            list(pre._browsers())
+        with patch.dict(os.environ, {}, clear=True), patch.object(pre.shutil, "which", return_value=None), \
+             patch.object(Path, "home", side_effect=RuntimeError("No account profile")):
+            self.assertIsNone(pre._wasm_std(self.root))
+            self.assertIsNone(pre.resolve_tool("cargo", self.root, {}))
+            list(pre._browsers())
 
 
 if __name__ == "__main__":

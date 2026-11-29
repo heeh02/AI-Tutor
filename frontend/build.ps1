@@ -106,7 +106,9 @@ function Get-RendererModules($Policy, [string]$Directory) {
     $entryPath = Join-Path $Directory $entry
     Assert-PlainPath $entryPath
     $active = $false
-    foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($Directory)) {
+    # Materialize names before the early break. Windows PowerShell can keep a
+    # partially consumed .NET directory enumerator open across the stage rename.
+    foreach ($item in [IO.Directory]::GetFileSystemEntries($Directory)) {
         if ($group.files -ccontains [IO.Path]::GetFileName($item)) { $active = $true; break }
     }
     if (-not $active) {

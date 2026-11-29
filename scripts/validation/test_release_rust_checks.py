@@ -133,7 +133,7 @@ class RustEvidenceTests(unittest.TestCase):
             self.assertEqual("windows-diagnostics" in argv, mode == "backend")
             self.assertEqual(rust.FACE in argv, mode == "face")
             self.assertEqual("--exact" in argv, mode == "face")
-        self.assertIn("fn native_face_model_contract_and_blank_inference()", (ROOT/"rust/ai-tutor/src/vision.rs").read_text())
+        self.assertIn("fn native_face_model_contract_and_blank_inference()", (ROOT/"rust/ai-tutor/src/vision.rs").read_text(encoding="utf-8"))
 
     def test_running_test_must_match_observed_compiler_executable_and_source(self):
         executable = self.target/"debug/probe"

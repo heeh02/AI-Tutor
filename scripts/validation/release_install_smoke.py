@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -157,16 +158,24 @@ def retained_snapshot(paths):
 
 
 def invoke_driver(powershell, root, fixture, nonce, label, locked):
+    # Python, Win32 GetTempPath and Windows PowerShell can choose different
+    # TEMP/TMP variables or spell the same directory with an 8.3 alias.
+    # Bind the child to Python's existing system temp, never to an arbitrary
+    # parent supplied as a driver argument.
+    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+    ensure(fixture.parent.resolve(strict=True) == temp_root, "Driver fixture is outside the system temporary directory")
     driver = checked_path(root / "scripts/validation/release_install_driver.ps1")
     args = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(driver),
             "-Fixture", str(fixture), "-Nonce", nonce, "-Bundle", label]
     if locked:
         args.append("-LockSecond")
-    env = {**os.environ, "LOCALAPPDATA": str(fixture / "synthetic local profile")}
+    env = {**os.environ, "TMPDIR": str(temp_root), "TEMP": str(temp_root), "TMP": str(temp_root),
+           "LOCALAPPDATA": str((fixture / "synthetic local profile").resolve(strict=True))}
     result = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                             encoding="utf-8", errors="replace", timeout=180, check=False)
     if result.returncode != 0:
-        raise ArtifactError(f"Isolated PowerShell driver exited {result.returncode} before returning a receipt")
+        detail = diagnostic_excerpt(result.stderr or result.stdout, root, fixture, nonce)
+        raise ArtifactError(f"Isolated PowerShell driver exited {result.returncode} before returning a receipt. {detail}")
     try:
         data = json.loads(result.stdout.strip().splitlines()[-1])
     except (IndexError, json.JSONDecodeError) as exc:
@@ -177,8 +186,21 @@ def invoke_driver(powershell, root, fixture, nonce, label, locked):
     return data
 
 
+def diagnostic_excerpt(message, root, fixture, nonce):
+    message = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", message or "No diagnostic text")
+    aliases = [(str(root), "<source>"), (str(fixture), "<fixture>"), (nonce, "<fixture-id>")]
+    for name in ("USERPROFILE", "HOME", "TEMP", "TMP", "TMPDIR"):
+        if value := os.environ.get(name):
+            aliases.append((value, "<local-directory>"))
+    for value, replacement in sorted(aliases, key=lambda pair: -len(pair[0])):
+        message = re.sub(re.escape(value), lambda _: replacement, message, flags=re.IGNORECASE)
+    message = " ".join(message.split())
+    return message if len(message) <= 1600 else message[:1050]+" ... "+message[-500:]
+
+
 def exercise(current, previous, scenario, report, powershell, driver=invoke_driver):
-    fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-install-"))
+    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+    fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-install-", dir=temp_root))
     project = fixture / "project with spaces"
     account = fixture / "synthetic local profile"
     nonce = uuid.uuid4().hex
