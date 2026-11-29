@@ -1,0 +1,55 @@
+{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--test","--test-reporter=tap","frontend/tests/companion-motion-plan.test.mjs"],"candidate_sha":"1f3f9e30b0efd2ab12da992367c34854972c23a2"}
+TAP version 13
+# Subtest: each profile advertises only its named actions and mapped joint ranges
+ok 1 - each profile advertises only its named actions and mapped joint ranges
+  ---
+  duration_ms: 1.979454
+  type: 'test'
+  ...
+# Subtest: shared fixture plans retain their exact affected parts; the default profile stays wave-only
+ok 2 - shared fixture plans retain their exact affected parts; the default profile stays wave-only
+  ---
+  duration_ms: 1.266204
+  type: 'test'
+  ...
+# Subtest: canonical sparse plans compare equally across JSON field order and are deeply immutable
+ok 3 - canonical sparse plans compare equally across JSON field order and are deeply immutable
+  ---
+  duration_ms: 0.671048
+  type: 'test'
+  ...
+# Subtest: rejects unknown plan structure, navigation and ambiguous named/keyframe forms
+ok 4 - rejects unknown plan structure, navigation and ambiguous named/keyframe forms
+  ---
+  duration_ms: 0.344807
+  type: 'test'
+  ...
+# Subtest: enforces one side, exact virtual axis names and finite closed angle ranges
+ok 5 - enforces one side, exact virtual axis names and finite closed angle ranges
+  ---
+  duration_ms: 2.334026
+  type: 'test'
+  ...
+# Subtest: enforces integer frame times, frame and scalar bounds independently
+ok 6 - enforces integer frame times, frame and scalar bounds independently
+  ---
+  duration_ms: 0.477873
+  type: 'test'
+  ...
+# Subtest: speed checks use the previous declaration of each sparse axis at 120 degrees per second
+ok 7 - speed checks use the previous declaration of each sparse axis at 120 degrees per second
+  ---
+  duration_ms: 0.237219
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 131.448443
+
+{"status":"PASS","reason":null,"exit_code":0,"signal":null}
