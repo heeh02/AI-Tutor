@@ -1,11 +1,26 @@
+import gc
 import hashlib
 import json
 import os
 from pathlib import Path
+import traceback
 
 from contract import MODEL_ID, MODEL_NAME, wav_bytes
 
 OFFICIAL_SYSTEM = "You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, capable of perceiving auditory and visual inputs, as well as generating text and speech."
+
+
+def clear_error_frames(error):
+    # Wrapped errors can retain the tensor-producing frame in their cause or context.
+    pending = [error]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        traceback.clear_frames(current.__traceback__)
+        pending.extend((current.__cause__, current.__context__))
 
 
 def file_hash(path):
@@ -26,6 +41,13 @@ class OmniEngine:
         self.model = None
         self.processor = None
         self.torch = None
+
+    def release(self):
+        self.model = self.processor = None
+        torch, self.torch = self.torch, None
+        if torch is not None:
+            gc.collect()
+            torch.cuda.empty_cache()
 
     def verify_files(self):
         manifest_path = self.model_dir / "download-manifest.json"
@@ -136,6 +158,17 @@ class OmniEngine:
     def generate(self, request):
         if self.model is None or self.processor is None:
             raise RuntimeError("Model is not ready")
+        try:
+            return self._generate(request)
+        except Exception as error:
+            # A failed model/decoder call can retain CUDA tensors in its traceback
+            # even after _generate returns. Keep the traceback locations for the log.
+            clear_error_frames(error)
+            raise
+        finally:
+            self.torch.cuda.empty_cache()
+
+    def _generate(self, request):
         from qwen_omni_utils import process_mm_info
         conversation = self.prepare_messages(request)
         text = self.processor.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
@@ -169,8 +202,6 @@ class OmniEngine:
         audio = None
         if request["audio_output"]:
             audio = wav_bytes(result[2].detach().cpu().numpy())
-        del inputs, result
-        self.torch.cuda.empty_cache()
         return {"text": text[0], "audio": audio, "finished": finished}
 
     def warmup(self):

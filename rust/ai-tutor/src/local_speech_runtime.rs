@@ -38,7 +38,13 @@ impl LocalSpeechRuntime {
             .as_ref()
             .map(|local| {
                 let mut status = local.status();
-                status["mode"] = json!(mode_name(local.policy().mode));
+                let policy = local.policy();
+                status["mode"] = json!(mode_name(policy.mode));
+                if let Some(engine @ ("qwen" | "cosy")) =
+                    policy.managed.as_ref().map(|config| config.engine.as_str())
+                {
+                    status["configured_engine"] = json!(engine);
+                }
                 status
             })
             .unwrap_or_else(|| self.fallback.lock().unwrap().clone());

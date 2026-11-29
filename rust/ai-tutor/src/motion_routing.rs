@@ -12,6 +12,7 @@ enum MotionFailure {
     Unavailable,
     Provider,
     InvalidOutput,
+    Deadline,
 }
 
 impl MotionFailure {
@@ -20,6 +21,17 @@ impl MotionFailure {
             Self::Unavailable => "motion_provider_unavailable",
             Self::Provider => "motion_provider_failed",
             Self::InvalidOutput => "motion_invalid_output",
+            Self::Deadline => "motion_deadline",
+        }
+    }
+
+    fn from_provider_error(selected: Selection, error: anyhow::Error) -> Self {
+        // An exhausted local budget is not a model failure eligible for remote fallback.
+        // The sidecar/client exposes this fixed category without returning model content.
+        if selected == Selection::Omni && error.to_string() == "omni_deadline" {
+            Self::Deadline
+        } else {
+            Self::Provider
         }
     }
 }
@@ -29,6 +41,7 @@ pub(crate) struct ScriptedMotionRequest {
     pub(crate) provider: &'static str,
     pub(crate) system: &'static str,
     pub(crate) user: String,
+    pub(crate) remaining_budget: Duration,
     pub(crate) response: tokio::sync::oneshot::Sender<Result<String>>,
 }
 
@@ -143,14 +156,21 @@ impl KimiProvider {
                 let _permit = self.gate.acquire().await?;
                 check_current(&observed, deadline)?;
                 let first = self
-                    .motion_candidate(selected, &user, &request_id, &snapshot)
+                    .motion_candidate(selected, &user, &request_id, &snapshot, deadline)
                     .await;
                 check_current(&observed, deadline)?;
                 let (plan, provider, fallback_reason) = match first {
                     Ok(plan) => (plan, selected, None),
+                    Err(MotionFailure::Deadline) => bail!("motion_deadline"),
                     Err(reason) if selected == Selection::Omni && allow_remote_fallback => {
                         let remote = self
-                            .motion_candidate(Selection::FlashOff, &user, &request_id, &snapshot)
+                            .motion_candidate(
+                                Selection::FlashOff,
+                                &user,
+                                &request_id,
+                                &snapshot,
+                                deadline,
+                            )
                             .await;
                         check_current(&observed, deadline)?;
                         let plan = remote.map_err(|failure| {
@@ -191,13 +211,23 @@ impl KimiProvider {
         user: &str,
         request_id: &str,
         snapshot: &CompanionContextSnapshot,
+        deadline: Deadline,
     ) -> Result<ValidatedMotionPlan, MotionFailure> {
-        let content = self.motion_text(selected, user).await?;
+        let content = self.motion_text(selected, user, deadline).await?;
         parse_motion_response(&content, request_id, snapshot)
             .map_err(|_| MotionFailure::InvalidOutput)
     }
 
-    async fn motion_text(&self, selected: Selection, user: &str) -> Result<String, MotionFailure> {
+    async fn motion_text(
+        &self,
+        selected: Selection,
+        user: &str,
+        deadline: Deadline,
+    ) -> Result<String, MotionFailure> {
+        let remaining_budget = deadline.saturating_duration_since(Deadline::now());
+        if remaining_budget.is_zero() {
+            return Err(MotionFailure::Deadline);
+        }
         let system = motion_system_prompt();
         #[cfg(test)]
         if let Some(transport) = &self.foreground.motion_transport {
@@ -211,6 +241,7 @@ impl KimiProvider {
                     },
                     system,
                     user: user.to_owned(),
+                    remaining_budget,
                     response,
                 })
                 .await
@@ -218,7 +249,7 @@ impl KimiProvider {
             return receive
                 .await
                 .map_err(|_| MotionFailure::Provider)?
-                .map_err(|_| MotionFailure::Provider);
+                .map_err(|error| MotionFailure::from_provider_error(selected, error));
         }
         if selected == Selection::Omni {
             let service = self
@@ -228,10 +259,13 @@ impl KimiProvider {
                 .filter(|service| service.ready())
                 .ok_or(MotionFailure::Unavailable)?;
             let response = service
-                .infer(json!({"messages":[{"role":"system","content":system},
-                {"role":"user","content":user}], "modalities":["text"], "max_tokens":2048}))
+                .infer_with_timeout(
+                    json!({"messages":[{"role":"system","content":system},
+                    {"role":"user","content":user}], "modalities":["text"], "max_tokens":2048}),
+                    remaining_budget,
+                )
                 .await
-                .map_err(|_| MotionFailure::Provider)?;
+                .map_err(|error| MotionFailure::from_provider_error(selected, error))?;
             response["choices"][0]["message"]["content"]
                 .as_str()
                 .map(str::to_owned)

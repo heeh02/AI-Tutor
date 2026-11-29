@@ -10,6 +10,8 @@ mod capture_endpoint_tests;
 mod capture_processing;
 #[cfg(test)]
 mod capture_processing_tests;
+#[cfg(test)]
+mod capability_evidence_tests;
 mod echo_cancel;
 mod final_transcript;
 mod input_devices;
@@ -211,6 +213,9 @@ impl AudioService {
             state["capture_pending_result"] = json!(false);
             state["endpoint_mode"] = json!(EndpointMode::Manual);
             state["capture_processing"] = processing_policy.status();
+            state["whisper_runtime"] = json!({
+                "model_loaded":false, "ready":false, "inference":"not_observed"
+            });
         }
         let (capture, receive) = mpsc::sync_channel(AUDIO_QUEUE_CAPACITY);
         let capture_info = info.clone();
@@ -289,6 +294,20 @@ impl AudioService {
 
     pub fn status(&self) -> Value {
         let mut status = self.info.lock().unwrap().clone();
+        // Model presence and the generic ASR admission flag also cover unloaded
+        // fallback/other engines. Only the Whisper owner records its successful
+        // load. Read that cached fact without waiting for the inference mutex.
+        let whisper_loaded = status["whisper_runtime"]["model_loaded"] == true;
+        let whisper_inference = if status["whisper_runtime"]["inference"] == "last_request_succeeded" {
+            "last_request_succeeded"
+        } else {
+            "not_observed"
+        };
+        status["whisper_runtime"] = json!({
+            "model_loaded":whisper_loaded,
+            "ready":whisper_loaded && !self.closing.load(Ordering::SeqCst),
+            "inference":whisper_inference,
+        });
         status["recording_generation"] = json!(self.record_generation.load(Ordering::SeqCst));
         if status["barge_in"]["recording_generation"]
             .as_u64()
@@ -750,6 +769,7 @@ impl AudioService {
                         path.to_str().ok_or_else(|| anyhow!("模型路径无效"))?,
                         options,
                     )?);
+                    info.lock().unwrap()["whisper_runtime"]["model_loaded"] = json!(true);
                 }
                 let mut pcm = resample(&samples, rate, 16000);
                 samples.fill(0.0);
@@ -800,6 +820,13 @@ impl AudioService {
                 }
                 Ok(text.trim().to_owned())
             })();
+            // Local inference evidence only, not confirmation of delivery,
+            // transcript accuracy, learner understanding, or learning gain.
+            info.lock().unwrap()["whisper_runtime"]["inference"] = json!(if result.is_ok() {
+                "last_request_succeeded"
+            } else {
+                "not_observed"
+            });
             samples.fill(0.0);
             patch(&info, "asr_backend_ms", json!(start.elapsed().as_millis()));
             patch(&info, "asr_ms", json!(asr_started.elapsed().as_millis()));

@@ -81,12 +81,13 @@ Keep successful JSON and WAV bodies compatible. On the already authenticated
 ```json
 {
   "schema_version": 1,
-  "instance_id": "synthetic-service-instance",
+  "instance_id": "00000000000040008000000000000001",
+  "queued": 0,
   "active": null,
   "events": [
-    {"seq": 7, "work_id": 3, "operation": "chat", "event": "caller_cancelled", "reason": "disconnect"},
-    {"seq": 8, "work_id": 3, "operation": "chat", "event": "engine_exited", "reason": "returned"},
-    {"seq": 9, "work_id": 4, "operation": "speech", "event": "admitted"}
+    {"seq": 7, "elapsed_ms": 100, "work_id": 3, "operation": "chat", "event": "caller_cancelled", "reason": "disconnect", "phase": "running"},
+    {"seq": 8, "elapsed_ms": 150, "work_id": 3, "operation": "chat", "event": "engine_exited", "reason": "returned"},
+    {"seq": 9, "elapsed_ms": 151, "work_id": 4, "operation": "speech", "event": "admitted"}
   ]
 }
 ```
