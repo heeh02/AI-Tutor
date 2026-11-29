@@ -1,6 +1,13 @@
 param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
+# Windows PowerShell launched through Python can inherit another edition's
+# PSModulePath. Load both in-box modules from this engine before using their
+# JSON, filesystem, or assembly commands. The calling process is unchanged.
+foreach ($module in @('Microsoft.PowerShell.Management','Microsoft.PowerShell.Utility')) {
+    $manifest = [IO.Path]::Combine($PSHOME, 'Modules', $module, ($module + '.psd1'))
+    Import-Module -Name $manifest -Scope Local -ErrorAction Stop
+}
 Add-Type -AssemblyName System.Runtime.Serialization
 
 function Assert-AssetName([string]$Name) {
@@ -51,7 +58,12 @@ function Read-Inventory([string]$Path) {
 
 function Get-Sha([string]$Path) {
     Assert-PlainPath $Path
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() }
+        finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
 }
 
 function Assert-Hash([string]$Name, [string]$Expected, [string]$Actual) {

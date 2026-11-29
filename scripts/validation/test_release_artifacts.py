@@ -398,6 +398,29 @@ class ReleaseArtifactsTest(unittest.TestCase):
                                  self.candidate["ui_manifest_sha256"])
                 self.assertEqual(release.verify_candidate(*self.args), self.candidate)
 
+    @unittest.skipUnless(POWERSHELL, "PowerShell required for module discovery regression")
+    def test_native_packager_works_with_foreign_module_path_and_no_get_filehash(self):
+        foreign = self.work / "other edition modules"
+        foreign.mkdir()
+        env = {**self.env, "F3_TEST_FOREIGN_MODULES": str(foreign),
+               "F3_TEST_PACKAGER": str(self.root / "frontend/build.ps1"), "F3_TEST_OUTPUT": str(self.ui)}
+        # Set the path INSIDE the child: some engines repair PSModulePath on
+        # startup. The important case is an already-running host with no
+        # discoverable Utility/Management modules and a missing hash command.
+        script = """
+$ErrorActionPreference = 'Stop'
+$env:PSModulePath = $env:F3_TEST_FOREIGN_MODULES
+$PSModuleAutoLoadingPreference = 'None'
+Remove-Module Microsoft.PowerShell.Utility,Microsoft.PowerShell.Management -Force -ErrorAction SilentlyContinue
+function global:Get-FileHash { throw 'Get-FileHash unavailable in this host' }
+& $env:F3_TEST_PACKAGER -OutputDirectory $env:F3_TEST_OUTPUT
+"""
+        result = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+                                cwd=self.root, env=env, text=True, errors="replace",
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(release.verify_candidate(*self.args), self.candidate)
+
     def test_default_dist_does_not_mark_its_own_build_dirty(self):
         destination = self.root / "frontend/dist"
         for ps in ([False, True] if POWERSHELL else [False]):
