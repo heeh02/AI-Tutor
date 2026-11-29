@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { CompanionExecutionBridge, PLAN_BUDGET_MS, RECEIPT_TIMEOUT_MS } from '../companion-execution-bridge.js';
 import { MotionExecutionController } from '../companion-motion-controller.js';
 import fixture from './fixtures/b-renderer-wave-v1.json' with { type: 'json' };
+import upperFixture from './fixtures/b-renderer-upper-body-v2.json' with { type: 'json' };
 
 // Actual controller, deterministic local clock, fake transport and renderer port.
 // Actual Three.js node application is covered by robot-companion.test.mjs.
@@ -15,12 +16,162 @@ const deferred = () => {
 };
 const drain = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
+test('extended named requests retain click action and use the same receipt path', async () => {
+  for (const action of ['rest', 'nod', 'listen', 'think']) {
+    const s = setup({}, 'xiaoyu_upper_body_v2');
+    assert.equal((await s.bridge.requestMotion({ action })).status, 'accepted');
+    assert.equal(s.calls.plan[0].action, action);
+    assert.equal(s.calls.claim[0].action, action);
+    assert.equal(Object.hasOwn(s.calls.claim[0], 'plan'), false);
+    for (let i = 0; i < 12; i++) s.advance(100, true);
+    await drain();
+    assert.deepEqual(s.robot.receipts.map(value => value.status), ['started', 'completed']);
+    assert.equal(s.bridge.snapshot().pending_receipts, 0);
+    s.bridge.dispose();
+  }
+});
+
+test('explicit keyframe request reaches the live preflight port only on the v2 profile', async () => {
+  let s;
+  s = setup({ claim: async request => ({ ...s.grant(request), plan: {
+    ...structuredClone(upperFixture.plans[4]), plan_id: request.request_id,
+  } }) }, 'xiaoyu_upper_body_v2');
+  assert.equal((await s.bridge.requestMotion({ action: null })).status, 'accepted');
+  assert.equal(s.calls.plan[0].action, null);
+  for (let i = 0; i < 15; i++) s.advance(100, true);
+  await drain();
+  assert.equal(s.robot.receipts.at(-1).status, 'completed');
+  s.bridge.dispose();
+  const old = setup();
+  for (const action of [null, 'rest', 'nod', 'listen', 'think', 'walk_to']) {
+    assert.equal((await old.bridge.requestMotion({ action })).reason, 'unsupported_action');
+  }
+  assert.equal(old.calls.plan.length, 0);
+  old.bridge.dispose();
+});
+
+test('wave convenience and explicit intent reject a differently authorized action', async () => {
+  let s;
+  s = setup({ claim: async request => {
+    const grant = s.grant(request);
+    grant.plan.action = 'nod';
+    return grant;
+  } }, 'xiaoyu_upper_body_v2');
+  assert.equal((await s.bridge.requestWave({ action: 'nod' })).reason, 'invalid_authorization');
+  assert.equal(s.calls.plan[0].action, 'wave');
+  assert.equal(s.robot.executeCalls, 0);
+  s.bridge.dispose();
+});
+
+test('reentrant bind cannot adopt a new coordinator after cancelling the old identity', () => {
+  const s = setup();
+  let replacement;
+  const identity = { ...IDENTITY, generation: IDENTITY.generation + 1 };
+  s.robot.addEventListener('motion-binding-change', () => {
+    if (replacement) return;
+    s.robot.binding.rig_version = 'xiaoyu_upper_body_v2';
+    replacement = new CompanionExecutionBridge({ robot: s.robot, clock: s.clock });
+    assert.equal(replacement.bind(identity).status, 'bound');
+  }, { once: true });
+  assert.equal(s.bridge.bind(identity).reason, 'binding_owned');
+  const captured = replacement.snapshot().binding;
+  s.bridge.dispose();
+  assert.deepEqual(s.robot.getMotionBinding(), captured);
+  replacement.dispose();
+});
+
+test('stale event detail cannot erase the coordinator bound by an earlier listener', () => {
+  const robot = new RendererPort(() => 1000);
+  let replacement;
+  robot.addEventListener('motion-binding-change', () => {
+    if (replacement) assert.equal(replacement.bind(IDENTITY).ok, true);
+  });
+  replacement = new CompanionExecutionBridge({ robot });
+  robot.dispatchEvent(new CustomEvent('motion-binding-change', { detail: { binding: null, reason: 'visible' } }));
+  assert.deepEqual(replacement.snapshot().binding, robot.controller.snapshot().binding);
+  replacement.dispose();
+});
+
+test('dispose cancels actual held execution even before the hidden renderer callback runs', async () => {
+  const s = setup();
+  await s.bridge.requestWave();
+  s.advance(100, true);
+  s.robot.getMotionSnapshot = () => s.robot.controller.snapshot();
+  s.robot.getMotionBinding = () => null; // document.hidden made only readiness unavailable
+  s.bridge.dispose();
+  assert.equal(s.robot.controller.snapshot().active, null);
+  assert.equal(s.robot.controller.snapshot().binding, null);
+  assert.deepEqual(s.robot.receipts.map(receipt => receipt.status), ['started', 'interrupted']);
+  await drain();
+  assert.equal(s.bridge.snapshot().pending_receipts, 0);
+});
+
+test('actual lifecycle terminal is sent before server mount retirement, including idle registration', async () => {
+  const order = [];
+  const s = setup({ receipt: async receipt => { order.push(receipt.status); return { ...receipt, accepted: true }; },
+    cancel: async request => { order.push(request.reason); return { cancelled: true }; } });
+  await s.bridge.requestWave();
+  s.advance(100, true);
+  s.robot.cancelMotion('hidden');
+  await drain();
+  assert.deepEqual(order, ['started', 'interrupted', 'hidden']);
+  assert.equal(s.calls.cancel.length, 1);
+  assert.equal(s.calls.cancel[0].execution_epoch, 1);
+  s.bridge.dispose();
+  const idle = setup();
+  idle.robot.cancelMotion('unmounted');
+  await drain();
+  assert.equal(idle.calls.cancel.length, 1);
+  assert.equal(idle.calls.cancel[0].reason, 'unmounted');
+  assert.match(idle.calls.cancel[0].request_id, /^retire-/);
+  idle.bridge.dispose();
+});
+
+test('pending planning cancellation never waits on an unrelated hung old receipt', async () => {
+  const oldReceipt = deferred(), laterPlan = deferred();
+  let planned = 0;
+  const s = setup({ receipt: () => oldReceipt.promise,
+    plan: async request => ++planned === 1 ? { status: 'planned_only', request_id: request.request_id } : laterPlan.promise });
+  await s.bridge.requestWave();
+  for (let i = 0; i < 12; i++) s.advance(100, true);
+  await drain();
+  assert.equal(s.bridge.snapshot().pending_receipts, 2);
+  const waiting = s.bridge.requestWave({ allow_remote_fallback: true });
+  await drain();
+  s.bridge.cancel('cancelled');
+  await drain();
+  assert.equal(s.calls.cancel.length, 1);
+  assert.equal(s.calls.cancel[0].request_id, 'request-2');
+  assert.equal((await waiting).ok, false);
+  assert.equal(s.bridge.snapshot().pending_receipts, 2, 'old facts remain unconfirmed');
+  s.advance(RECEIPT_TIMEOUT_MS);
+  await drain();
+  s.bridge.dispose();
+});
+
+test('definitively inadmissible old receipts remain unconfirmed and cannot block a new mount', async () => {
+  const s = setup({ receipt: async receipt => ({ ...receipt, accepted: false,
+    unconfirmable: true, reason: 'motion_renderer_mismatch' }) });
+  await s.bridge.requestWave();
+  s.advance(100, true);
+  s.robot.cancelMotion('hidden');
+  await drain();
+  assert.equal(s.bridge.snapshot().pending_receipts, 0);
+  assert.equal(s.events.filter(event => event.kind === 'receipt_delivery'
+    && event.status === 'acknowledged').length, 0);
+  assert.equal(s.events.filter(event => event.kind === 'receipt_delivery'
+    && event.reason === 'motion_renderer_mismatch').length, 2);
+  assert.equal(s.bridge.bind(IDENTITY).ok, true);
+  assert.equal((await s.bridge.requestWave()).status, 'accepted');
+  s.bridge.dispose();
+});
+
 class RendererPort extends EventTarget {
-  constructor(clock) {
+  constructor(clock, profile = 'xiaoyu_wave_v1') {
     super();
     this.clock = clock;
     this.binding = { identity: null, renderer_instance_id: 'synthetic-mount-1',
-      execution_epoch: 1, rig_version: 'xiaoyu_wave_v1' };
+      execution_epoch: 1, rig_version: profile };
     this.executeCalls = 0;
     this.receipts = [];
     this.controller = new MotionExecutionController({ clock, onReceipt: receipt => {
@@ -36,7 +187,12 @@ class RendererPort extends EventTarget {
     if (result.ok) this.binding = structuredClone(binding);
     return result;
   }
-  executeMotion(grant) { this.executeCalls++; return this.controller.admit(grant, this.clock()); }
+  executeMotion(grant) {
+    this.executeCalls++;
+    // This port exercises async routing, not real joint reachability. The
+    // component suite checks actual Three.js first-pose/axis preflight.
+    return this.controller.admit(grant, this.clock(), () => true);
+  }
   present() { this.controller.advance(this.clock()); this.controller.presented(this.clock()); }
   cancelMotion(reason) {
     this.controller.invalidate(reason);
@@ -47,21 +203,21 @@ class RendererPort extends EventTarget {
   invalidateMotion(reason) { this.cancelMotion(reason); }
 }
 
-function setup(overrides = {}) {
+function setup(overrides = {}, profile = 'xiaoyu_wave_v1') {
   let time = 1000, nextId = 0;
   const timers = new Map();
   let nextTimer = 0;
   const calls = { plan: [], claim: [], cancel: [], receipt: [] };
   const events = [];
   const clock = () => time;
-  const robot = new RendererPort(clock);
+  const robot = new RendererPort(clock, profile);
   const grant = request => ({
     bridge_version: 'b_renderer_v1', status: 'authorized', identity: request.identity,
     renderer_instance_id: request.renderer_instance_id, execution_epoch: request.execution_epoch,
     rig_version: request.rig_version, request_id: request.request_id,
     execution_id: `execution-${request.request_id}`, deadline_ms: time + 5000, source: 'explicit_user',
     plan: { protocol_version: 1, plan_id: request.request_id, duration_ms: 1200,
-      action: 'wave', root_motion: { kind: 'stay' }, keyframes: [] },
+      action: Object.hasOwn(request, 'action') ? request.action : 'wave', root_motion: { kind: 'stay' }, keyframes: [] },
   });
   const implementations = {
     plan: async request => ({ status: 'planned_only', request_id: request.request_id }),
