@@ -2113,6 +2113,15 @@ mod tests {
                 "received",
                 &[],
             )?;
+            for (memory_id, kind, scope, content) in [
+                ("preference-1", "help_preference", "cross_session_explicit", "以后先给一个生活例子"),
+                ("technical-1", "reported_progress", "current_session", "模拟小车的内部技术报告"),
+            ] {
+                store.db.execute(
+                    "INSERT INTO memories(memory_id,learner_id,activity_scope,kind,content,source_event_ids,source_type,scope,created_at,updated_at,status,supersedes,epoch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    rusqlite::params![memory_id,lid,"modular_rover",kind,content,"[]","learner_statement",scope,"now","now","active","[]",0],
+                )?;
+            }
             let mut state = session["state"].clone();
             state["goal"] = json!("让模拟小车在墙前停下并亮绿灯");
             store.checkpoint(&sid, &state)?;
@@ -2131,6 +2140,7 @@ mod tests {
                 "activity_finished",
                 "activity_title",
                 "child_name",
+                "companion_preferences",
                 "has_records",
                 "memory_count",
                 "recent_child_words",
@@ -2142,8 +2152,10 @@ mod tests {
         assert_eq!(digest["child_name"], "小林");
         assert_eq!(digest["activity_title"], "陪伴时光");
         assert!(!digest.to_string().contains("模拟小车"));
+        assert!(!digest.to_string().contains("内部技术报告"));
         assert_eq!(digest["recent_child_words"], json!(["我想搭一座桥。"]));
-        assert_eq!(digest["memory_count"], 0);
+        assert_eq!(digest["companion_preferences"], json!(["以后先给一个生活例子"]));
+        assert_eq!(digest["memory_count"], 2);
         assert_eq!(digest["activity_finished"], false);
         assert_eq!(digest["has_records"], true);
         assert!(!digest.to_string().contains("另一个孩子"));

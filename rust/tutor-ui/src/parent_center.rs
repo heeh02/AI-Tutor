@@ -28,7 +28,7 @@ struct ParentDigest {
     activity_title: String,
     activity_finished: bool,
     recent_child_words: Vec<String>,
-    memory_count: u64,
+    companion_preferences: Vec<String>,
     has_records: bool,
 }
 
@@ -50,14 +50,22 @@ impl ParentDigest {
             .into_iter()
             .filter(|word| !word.is_empty())
             .collect();
-        let memory_count = object.get("memory_count")?.as_u64()?;
+        let companion_preferences = object
+            .get("companion_preferences")?
+            .as_array()?
+            .iter()
+            .map(|preference| Some(preference.as_str()?.trim().to_owned()))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .filter(|preference| !preference.is_empty())
+            .collect();
         let has_records = object.get("has_records")?.as_bool()?;
         Some(Self {
             child_name,
             activity_title,
             activity_finished,
             recent_child_words,
-            memory_count,
+            companion_preferences,
             has_records,
         })
     }
@@ -102,13 +110,10 @@ fn render_activity(digest: &ParentDigest, language: &str) -> Html {
 
 fn render_growth_clues(digest: &ParentDigest, language: &str) -> Html {
     html! {<section class="parent-record-card parent-growth-card" aria-labelledby="parent-growth-title">
-        <div class="parent-section-label"><span>{icon("sparkle")}</span><h3 id="parent-growth-title">{if language == "en" { "Growth clues" } else { "成长线索" }}</h3></div>
-        {if digest.memory_count == 0 {
-            empty_message(language, "还没有已保存的成长线索。", "No growth clues have been saved yet.")
-        } else {html!{<>
-            <p class="parent-memory-count"><strong>{digest.memory_count}</strong><span>{if language == "en" { "saved clues" } else { "条已保存的成长线索" }}</span></p>
-            <p class="parent-clue-note">{if language == "en" { "These are records from companion time, not grades or conclusions about ability." } else { "这些来自陪伴过程，不是评分，也不代表能力结论。" }}</p>
-        </>}}}
+        <div class="parent-section-label"><span>{icon("heart")}</span><h3 id="parent-growth-title">{if language == "en" { "Companion preferences" } else { "陪伴偏好" }}</h3></div>
+        {if digest.companion_preferences.is_empty() {
+            empty_message(language, "还没有保存的陪伴偏好。", "No companion preferences have been saved yet.")
+        } else {html!{<blockquote class="parent-highlight-quote parent-preference-quote"><small>{if language == "en" { "Saved for future companion time" } else { "用于今后的陪伴" }}</small><p>{&digest.companion_preferences[0]}</p></blockquote>}}}
     </section>}
 }
 

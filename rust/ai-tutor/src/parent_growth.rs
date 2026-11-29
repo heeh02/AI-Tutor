@@ -3,6 +3,7 @@ use super::*;
 const CHILD_NAME_MAX_CHARS: usize = 48;
 const ACTIVITY_TITLE_MAX_CHARS: usize = 240;
 const CHILD_WORDS_MAX_CHARS: usize = 500;
+const PREFERENCE_MAX_CHARS: usize = 500;
 
 fn bounded_text(value: &Value, key: &str, max_chars: usize) -> String {
     s(value, key).chars().take(max_chars).collect()
@@ -15,6 +16,7 @@ pub(super) fn empty_digest() -> Value {
         "activity_title": "",
         "activity_finished": false,
         "recent_child_words": [],
+        "companion_preferences": [],
         "memory_count": 0,
         "has_records": false,
     })
@@ -35,6 +37,15 @@ pub(super) fn project(store: &Store, session: &Value) -> Result<Value> {
         .iter()
         .map(|turn| bounded_text(turn, "content", CHILD_WORDS_MAX_CHARS))
         .collect::<Vec<_>>();
+    let companion_preferences = store
+        .rows(
+            "SELECT content FROM memories WHERE learner_id=? AND status='active' AND kind='help_preference' AND scope='cross_session_explicit' ORDER BY rowid DESC LIMIT 1",
+            [learner_id],
+        )?
+        .iter()
+        .map(|memory| bounded_text(memory, "content", PREFERENCE_MAX_CHARS))
+        .filter(|content| !content.is_empty())
+        .collect::<Vec<_>>();
     let memory_count = store
         .one(
             "SELECT COUNT(*) AS count FROM memories WHERE learner_id=? AND status='active'",
@@ -51,6 +62,7 @@ pub(super) fn project(store: &Store, session: &Value) -> Result<Value> {
         "activity_title": if has_activity { "陪伴时光" } else { "" },
         "activity_finished": activity_finished,
         "recent_child_words": recent_child_words,
+        "companion_preferences": companion_preferences,
         "memory_count": memory_count,
         "has_records": has_records,
     }))
