@@ -281,13 +281,14 @@ impl App {
                     <div class="parent-teacher-tools-content">{self.render_teacher(ctx)}<details class="teacher-full-records"><summary>{icon("history")}{if en{"Teaching records and diagnostics"}else{"教学记录与诊断"}}{icon("chevron")}</summary><div>{self.render_records_page(ctx,state)}</div></details></div>
                 </details>
             </div>}}else{Html::default()}}
+            {self.render_activity_start_status(ctx)}
             {match self.view {
                 AppView::Home => html!{<>
                     <RobotHome ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={self.data["audio"].clone()} ui_language={self.ui_language.clone()} generating={matches!(session["status"].as_str(),Some("generating"|"running"))} has_session={self.has_session()} learner_name={name} simulator={simulator} on_chat={ctx.link().callback(|_|Msg::FocusVoice)} on_profile={ctx.link().callback(|_|Msg::ToggleTeacher)}/>
                     {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
                 </>},
                 AppView::Voice => self.render_voice_companion(ctx,camera_open),
-                AppView::Activities => html!{<ActivityGallery key={self.gallery_owner()} ui_language={self.ui_language.clone()} disabled={self.input_disabled()||!self.busy.is_empty()} has_draft={!self.input.is_empty()||self.recording_draft.has_reviews()} selected={self.selected_activity} on_select={ctx.link().callback({let owner=self.gallery_owner(); move |kind| Msg::ChooseActivity(owner.clone(),kind)})}/>},
+                AppView::Activities => html!{<ActivityGallery key={self.gallery_owner()} ui_language={self.ui_language.clone()} disabled={!self.can_choose_activity()} has_draft={!self.input.is_empty()||self.recording_draft.has_reviews()} selected={self.selected_activity} on_select={ctx.link().callback({let owner=self.gallery_owner(); move |kind| Msg::ChooseActivity(owner.clone(),kind)})}/>},
                 AppView::Conversation => self.render_conversation_workspace(ctx,camera_open),
                 AppView::Records => html!{<ParentRecordsPage parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}/>},
             }}
@@ -532,6 +533,41 @@ impl App {
         </section>}
     }
 
+    fn render_activity_start_status(&self, ctx: &Context<Self>) -> Html {
+        let pending = self.activity_start.pending();
+        let unknown = self.activity_start.uncertain();
+        let held = self.activity_start.held_drafts(&self.data);
+        let drafts = self.activity_start.pending_drafts(&self.data).or(held);
+        let error = self.activity_start.error();
+        if !pending && held.is_none() && error.is_none() {
+            return Html::default();
+        }
+        let en = self.ui_language == "en";
+        html! {<section class="activity-start-status" data-activity-start-status={if unknown {"unknown"} else if pending {"pending"} else if held.is_some() {"held"} else {"error"}}
+            aria-label={if en {"Activity selection"} else {"活动选择"}}>
+            <p role="status">{if unknown {
+                if en {"The activity result is not confirmed. Check the current activity or retry the same selection."} else {"活动结果待核对。可以刷新当前活动，或用同一个请求编号重试。"}
+            } else if pending {
+                if en {"Checking the new activity. Both drafts are kept here until it is confirmed."} else {"正在核对新活动。确认前，两份原稿都保留在这里。"}
+            } else if held.is_some() {
+                if en {"The original drafts are kept here. Check the current activity before choosing what to do next."} else {"原稿保留在这里，请先核对当前活动再决定下一步。"}
+            } else {
+                if en {"The activity selection was not confirmed. Check the current activity before trying again."} else {"活动选择未获确认，请核对当前活动后再试。"}
+            }}</p>
+            {error.map(|message|html!{<p class="fine-print">{message}</p>}).unwrap_or_default()}
+            {drafts.map(|drafts|html!{<div class="activity-start-drafts">
+                <label>{if en {"Original text draft"} else {"原文字草稿"}}<textarea readonly={true} value={drafts.typed.clone()}/></label>
+                {drafts.transcript.as_ref().map(|text|html!{<label>{if en {"Transcript kept for review"} else {"保留的待审转写"}}<textarea readonly={true} value={text.clone()}/></label>}).unwrap_or_default()}
+            </div>}).unwrap_or_default()}
+            {if unknown {html!{<div class="activity-start-actions">
+                <button type="button" class="secondary" disabled={!self.online} data-activity-start-retry="true" onclick={ctx.link().callback(|_|Msg::RetryActivityStart)}>{if en {"Retry the same selection"} else {"重试同一次选择"}}</button>
+                <button type="button" class="text-button" onclick={ctx.link().callback(|_|Msg::FetchState(true))}>{if en {"Refresh current activity"} else {"刷新当前活动"}}</button>
+                <button type="button" class="text-button" data-activity-start-park="true" onclick={ctx.link().callback(|_|Msg::ParkActivityStart)}>{if en {"Stop waiting and keep drafts"} else {"停止等待并保留原稿"}}</button>
+            </div>}}else{Html::default()}}
+            {if !pending && held.is_some() {html!{<><p class="fine-print">{if en {"Copy any text you still need before closing this backup. This does not undo a server operation."} else {"请先复制仍需保留的文字，再关闭备份。关闭不会撤销服务端操作。"}}</p><button type="button" class="text-button" data-activity-start-dismiss="true" onclick={ctx.link().callback(|_|Msg::DismissActivityDrafts)}>{if en {"Reviewed — close backup"} else {"已核对，关闭备份"}}</button></>}}else{Html::default()}}
+        </section>}
+    }
+
     fn render_recording_review(&self, ctx: &Context<Self>) -> Html {
         html! {<RecordingReview
         transcript={self.recording_draft.review(ReviewKind::Transcript).map(str::to_owned)}
@@ -587,7 +623,7 @@ impl App {
                 None
             }
         });
-        html! {<button ref={self.voice_button.clone()} class={classes!("ptt",self.recording.then_some("recording"))} disabled={self.voice_loop.active()||!self.has_session()||session["status"]=="finished"||self.transcribing||!self.busy.is_empty()||self.recording_draft.review(ReviewKind::Transcript).is_some()} onpointerdown={pointer_down} onpointerup={ctx.link().callback(|_|Msg::RecordEnd)} onpointercancel={ctx.link().callback(|_|Msg::RecordEnd)} onblur={ctx.link().callback(|_|Msg::RecordEnd)} onkeydown={key_down} onkeyup={key_up}>{icon("mic")}{if self.recording{t(&self.ui_language,"松开结束")}else{t(&self.ui_language,"按住说话")}}</button>}
+        html! {<button ref={self.voice_button.clone()} class={classes!("ptt",self.recording.then_some("recording"))} disabled={self.activity_transition_pending()||self.voice_loop.active()||!self.has_session()||session["status"]=="finished"||self.transcribing||!self.busy.is_empty()||self.recording_draft.review(ReviewKind::Transcript).is_some()} onpointerdown={pointer_down} onpointerup={ctx.link().callback(|_|Msg::RecordEnd)} onpointercancel={ctx.link().callback(|_|Msg::RecordEnd)} onblur={ctx.link().callback(|_|Msg::RecordEnd)} onkeydown={key_down} onkeyup={key_up}>{icon("mic")}{if self.recording{t(&self.ui_language,"松开结束")}else{t(&self.ui_language,"按住说话")}}</button>}
     }
 
     fn render_dialogue(&self, ctx: &Context<Self>) -> Html {

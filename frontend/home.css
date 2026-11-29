@@ -398,3 +398,21 @@ main.home-view { min-height: calc(100svh - 84px); padding-top: 0; }
   .ambient-orb, .home-primary-actions::after { animation: none !important; }
   .home-primary-actions::after { display: none; }
 }
+
+.activity-start-status {
+  max-width: 920px;
+  margin: 16px auto;
+  padding: 18px;
+  border: 1px solid #d5e1eb;
+  border-radius: 18px;
+  background: #f7fbff;
+  color: #203a51;
+}
+.activity-start-drafts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+.activity-start-drafts label { display: grid; gap: 6px; font-size: .92rem; }
+.activity-start-drafts textarea { width: 100%; min-height: 90px; resize: vertical; }
+.activity-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

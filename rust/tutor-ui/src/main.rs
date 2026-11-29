@@ -2,6 +2,7 @@
 
 mod activity_history;
 mod activity_history_state;
+mod activity_start;
 mod activity_summary;
 mod api;
 mod app;

@@ -228,6 +228,27 @@ impl RecordingDraft {
         *transcript = text;
         true
     }
+    /// Carry reviewed text into a verified new activity after its owner reset.
+    /// A recording, unknown submission or newly edited review owns its slot.
+    pub fn restore_activity_transcript(
+        &mut self,
+        session: &str,
+        learner: &str,
+        text: Option<&str>,
+    ) -> bool {
+        if session.is_empty()
+            || self.session != session
+            || learner.is_empty()
+            || self.learner != learner
+            || self.start.is_some()
+            || self.binding.is_some()
+            || self.has_reviews()
+        {
+            return false;
+        }
+        self.transcript = text.map(str::to_owned);
+        true
+    }
     /// Consume the reviewed text for one explicit send. A separate draft
     /// requires its own keep/replace/append choice first.
     pub fn confirm_transcript(&mut self, current: &str) -> Result<Option<String>, ()> {
@@ -297,6 +318,31 @@ mod tests {
         assert!(state.begin(intent(1), current));
         assert!(state.bind(&intent(1), binding(5, 10)));
         state
+    }
+    #[test]
+    fn activity_carry_requires_an_observed_empty_owner_and_preserves_review_choices() {
+        let mut state = draft("");
+        assert!(!state.restore_activity_transcript("A", "learner-a", Some("other")));
+        state.observe("B", "learner-a", 0, "zh");
+        assert!(!state.restore_activity_transcript("A", "learner-a", Some("wrong session")));
+        assert!(!state.restore_activity_transcript("B", "learner-b", Some("wrong owner")));
+        assert!(state.restore_activity_transcript("B", "learner-a", Some(" 让小鲸鱼去找月亮\n")));
+        assert_eq!(
+            state.review(ReviewKind::Transcript),
+            Some(" 让小鲸鱼去找月亮\n")
+        );
+        assert!(state.edit_transcript(String::new()));
+        assert!(!state.restore_activity_transcript(
+            "B",
+            "learner-a",
+            Some("must not replace a cleared review")
+        ));
+        assert_eq!(state.review(ReviewKind::Transcript), Some(""));
+        state.dismiss(ReviewKind::Transcript);
+        let submitted = state.submitted("sent".into());
+        assert!(state.failed_submission(submitted, &mut String::new()));
+        assert!(!state.restore_activity_transcript("B", "learner-a", None));
+        assert_eq!(state.review(ReviewKind::Submission), Some("sent"));
     }
     #[test]
     fn manual_final_in_an_empty_composer_is_editable_and_confirmed_only_once() {

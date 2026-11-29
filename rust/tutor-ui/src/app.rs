@@ -1,5 +1,8 @@
 use crate::{
     activity_history_state::{ContinuationIntent, ContinueRequest, HistoricalActivity},
+    activity_start::{
+        self, ActivityStart, StartAttempt, StartDrafts, StartResponse, StartedActivity,
+    },
     api::{
         activity_transition_calls, api, calls, continue_activity, ActivityTransition, ApiResult,
         Call, ContinueResult,
@@ -105,6 +108,10 @@ pub enum Msg {
     FocusVoice,
     ConfirmTranscript,
     ChooseActivity(String, ActivityKind),
+    ActivityStarted(StartAttempt, StartResponse),
+    RetryActivityStart,
+    ParkActivityStart,
+    DismissActivityDrafts,
     EditTranscript(String),
     RerecordTranscript,
     VoiceCaptions(bool),
@@ -183,6 +190,7 @@ pub struct App {
     pub busy: String,
     pub input: String,
     pub selected_activity: Option<ActivityKind>,
+    pub activity_start: ActivityStart,
     pub voice_captions_open: bool,
     pub camera_id: String,
     pub browser_audio: Rc<RefCell<BrowserAudio>>,
@@ -285,6 +293,47 @@ fn focus_waits_for_enabled_control(target: Option<FocusTarget>, busy: bool) -> b
 }
 
 impl App {
+    pub fn can_choose_activity(&self) -> bool {
+        self.online
+            && self.has_session()
+            && self.busy.is_empty()
+            && !self.activity_transition_pending()
+            && !self.comparison_saving()
+            && !self.sending_request()
+            && !self.recording
+            && !self.record_start_pending
+            && !self.transcribing
+            && self
+                .recording_draft
+                .review(ReviewKind::Submission)
+                .is_none()
+            && self.activity_start.held_drafts(&self.data).is_none()
+            && self.delete_target.is_none()
+            && self.forget_selection.is_none()
+            && (self.data["session"]["status"] != "finished"
+                || activity_start::available(&self.data))
+    }
+    fn launch_activity_start(&mut self, ctx: &Context<Self>, attempt: StartAttempt) {
+        self.pause_voice_loop(ctx, "user");
+        self.reset_browser_audio();
+        self.pending_read = None;
+        self.close_segment_speech(ctx, "user");
+        ctx.link().send_future(async move {
+            let response = activity_start::post(&attempt).await;
+            Msg::ActivityStarted(attempt, response)
+        });
+    }
+    fn apply_started_activity(&mut self, ctx: &Context<Self>, started: StartedActivity) {
+        if self.activity_start.restore(
+            &started,
+            &self.data,
+            &mut self.input,
+            &mut self.recording_draft,
+        ) {
+            self.selected_activity = Some(started.kind);
+            self.navigate(ctx, AppView::Voice, true);
+        }
+    }
     fn loop_owner(&self) -> LoopOwner {
         LoopOwner {
             session: self.session_id(),
@@ -745,7 +794,8 @@ impl App {
                 && (self.recording || self.record_start_pending || self.transcribing))
     }
     pub fn activity_transition_pending(&self) -> bool {
-        self.continuation.request.is_some()
+        self.activity_start.pending()
+            || self.continuation.request.is_some()
             || matches!(
                 self.busy.as_str(),
                 "结束活动" | "新建活动" | "切换档案" | "创建档案" | "继续活动"
@@ -898,6 +948,9 @@ impl App {
             return;
         }
         if self.continuation.request.is_some() && !action.permitted_while_busy() {
+            return;
+        }
+        if self.activity_start.pending() && !action.permitted_while_busy() {
             return;
         }
         if matches!(
@@ -1179,7 +1232,8 @@ impl App {
                 let expected_generation = self.expected_generation();
                 self.invalidate_audio();
                 let ticket = self.guard.borrow().capture();
-                let input = self.input.trim().to_owned();
+                // Empty checking is separate: preserve exactly what was confirmed.
+                let input = self.input.clone();
                 let nonce = format!(
                     "speech-{}-{:016x}",
                     js_sys::Date::now() as u64,
@@ -1460,6 +1514,7 @@ impl Component for App {
             busy: String::new(),
             input: String::new(),
             selected_activity: None,
+            activity_start: ActivityStart::default(),
             voice_captions_open: true,
             camera_id: String::new(),
             browser_audio: Rc::new(RefCell::new(BrowserAudio::default())),
@@ -1762,6 +1817,7 @@ impl Component for App {
                         }
                         let old_owner = self.gallery_owner();
                         self.data = data;
+                        let started_activity = self.activity_start.observe(&self.data);
                         let refreshed_learner = self.learner();
                         if old_learner["learner_id"] == refreshed_learner["learner_id"]
                             && old_learner["epoch"] != refreshed_learner["epoch"]
@@ -1905,6 +1961,18 @@ impl Component for App {
                             ctx.link().send_message(Msg::LoadMemories);
                         }
                         self.autoplay_completed_stream(ctx, &old_sid);
+                        if !self.activity_start.pending()
+                            && (activity_start::available(&self.data)
+                                || sid != old_sid
+                                || owner_changed)
+                        {
+                            self.selected_activity = self.data["session"]["activity_kind"]
+                                .as_str()
+                                .and_then(ActivityKind::from_id);
+                        }
+                        if let Some(started) = started_activity {
+                            self.apply_started_activity(ctx, started);
+                        }
                     }
                     Err(error) => {
                         self.online = false;
@@ -1985,6 +2053,9 @@ impl Component for App {
             Msg::RouteChanged(view) => return self.navigate(ctx, view, false),
             Msg::Field(field, value) => match field {
                 Field::Input => {
+                    if self.activity_start.pending() {
+                        return false;
+                    }
                     self.pause_voice_loop(ctx, "edited");
                     self.set_input(value);
                 }
@@ -2125,7 +2196,7 @@ impl Component for App {
                 if self.view != AppView::Activities || owner != self.gallery_owner() {
                     return false;
                 }
-                if self.input_disabled() {
+                if !self.can_choose_activity() {
                     self.error =
                         t(&self.ui_language, "当前活动尚未准备好，请稍后再试。").to_owned();
                     return true;
@@ -2133,11 +2204,57 @@ impl Component for App {
                 if !self.busy.is_empty() {
                     return false;
                 }
+                if activity_start::available(&self.data) {
+                    if self.form_payload().is_some()
+                        || self
+                            .comparison_guard
+                            .as_ref()
+                            .is_some_and(|guard| guard.blocks_navigation(&self.comparison_owner()))
+                    {
+                        self.error = t(
+                            &self.ui_language,
+                            "请先保存当前模块或观察报告，再继续过去的活动。",
+                        )
+                        .to_owned();
+                        return true;
+                    }
+                    let drafts = StartDrafts {
+                        typed: self.input.clone(),
+                        transcript: self
+                            .recording_draft
+                            .review(ReviewKind::Transcript)
+                            .map(str::to_owned),
+                    };
+                    if let Some(attempt) = self.activity_start.begin(&self.data, kind, drafts) {
+                        self.launch_activity_start(ctx, attempt);
+                    }
+                    return true;
+                }
                 self.pause_voice_loop(ctx, "edited");
                 // Keep application guidance separate from both child-owned text slots.
                 // C2 selection HTTP is enabled only after the E/PM contract freeze.
                 self.selected_activity = Some(kind);
                 self.navigate(ctx, AppView::Voice, true);
+            }
+            Msg::ActivityStarted(attempt, response) => {
+                if let Some(started) = self.activity_start.complete(&attempt, response, &self.data)
+                {
+                    self.apply_started_activity(ctx, started);
+                }
+                ctx.link().send_message(Msg::FetchState(true));
+            }
+            Msg::RetryActivityStart => {
+                if self.online {
+                    if let Some(attempt) = self.activity_start.retry(&self.data) {
+                        self.launch_activity_start(ctx, attempt);
+                    }
+                }
+            }
+            Msg::ParkActivityStart => {
+                self.activity_start.park_unknown(&self.data);
+            }
+            Msg::DismissActivityDrafts => {
+                self.activity_start.dismiss_held(&self.data);
             }
             Msg::Module(id, checked) => {
                 self.inventory.set_module(&id, checked);
@@ -2349,6 +2466,9 @@ impl Component for App {
             }
             Msg::ClearError => self.error.clear(),
             Msg::EditTranscript(text) => {
+                if self.activity_start.pending() {
+                    return false;
+                }
                 if self.input_disabled() || !self.busy.is_empty() {
                     return false;
                 }
@@ -2356,6 +2476,9 @@ impl Component for App {
                 return self.recording_draft.edit_transcript(text);
             }
             Msg::RerecordTranscript => {
+                if self.activity_start.pending() {
+                    return false;
+                }
                 if self.input_disabled() || !self.busy.is_empty() {
                     return false;
                 }
@@ -2399,6 +2522,9 @@ impl Component for App {
                 }
             }
             Msg::AdoptRecordingText(kind, append) => {
+                if self.activity_start.pending() {
+                    return false;
+                }
                 self.pause_voice_loop(ctx, "edited");
                 if self.input_disabled() || !self.busy.is_empty() {
                     return false;
@@ -2416,9 +2542,15 @@ impl Component for App {
                 }
             }
             Msg::DismissRecordingText(kind) => {
+                if self.activity_start.pending() {
+                    return false;
+                }
                 self.recording_draft.dismiss(kind);
             }
             Msg::ClearInputDraft => {
+                if self.activity_start.pending() {
+                    return false;
+                }
                 self.pause_voice_loop(ctx, "edited");
                 self.set_input(String::new());
             }
