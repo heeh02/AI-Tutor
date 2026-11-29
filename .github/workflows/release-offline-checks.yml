@@ -1,0 +1,56 @@
+name: Release offline checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [work/f-windows-release, integration/companion-next]
+    paths:
+      - '.cargo/**'
+      - '.gitattributes'
+      - '.github/workflows/release-offline-checks.yml'
+      - 'frontend/**'
+      - 'scripts/*rust.ps1'
+      - 'scripts/windows-toolchain.ps1'
+      - 'scripts/build-release-candidate.ps1'
+      - 'scripts/validation/*release*'
+  pull_request:
+    paths:
+      - '.cargo/**'
+      - '.gitattributes'
+      - '.github/workflows/release-offline-checks.yml'
+      - 'frontend/**'
+      - 'scripts/*rust.ps1'
+      - 'scripts/windows-toolchain.ps1'
+      - 'scripts/build-release-candidate.ps1'
+      - 'scripts/validation/*release*'
+
+permissions:
+  contents: read
+
+jobs:
+  fixture-checks:
+    # This job checks software fixtures. It does not build or certify a release,
+    # contact teaching providers, open a browser, or access physical devices.
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Toolchain discovery fixtures on Windows PowerShell
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-build-rust.ps1
+      - name: Discover the runner MSVC and SDK without building the product
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 --version
+      - name: Temporary installation transactions and provider selection
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
+      - name: Artifact and HTTP evidence checks
+        run: python -m unittest discover -s scripts/validation -p "test_release*.py" -v
+      - name: Renderer module checks
+        run: node --test frontend/tests/robot-companion.test.mjs

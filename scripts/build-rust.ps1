@@ -1,11 +1,39 @@
 $ErrorActionPreference = 'Stop'
-$taskRoot = Split-Path -Parent $PSScriptRoot
-Set-Location -LiteralPath $taskRoot
-$taskMsvc = 'C:\BuildTools\VC\Tools\MSVC\14.44.35207'
-$taskSdk = 'C:\Program Files (x86)\Windows Kits\10'
-$env:PATH = "$taskMsvc\bin\Hostx64\x64;C:\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH
-$env:INCLUDE = "$taskMsvc\include;$taskSdk\Include\10.0.26100.0\ucrt;$taskSdk\Include\10.0.26100.0\um;$taskSdk\Include\10.0.26100.0\shared"
-$env:LIB = "$taskMsvc\lib\x64;$taskSdk\Lib\10.0.26100.0\um\x64;$taskSdk\Lib\10.0.26100.0\ucrt\x64"
-Remove-Item Env:WHISPER_DONT_GENERATE_BINDINGS -ErrorAction SilentlyContinue
-& cargo @args
-if ($LASTEXITCODE -ne 0) { throw 'Rust build/check failed.' }
+$PSNativeCommandUseErrorActionPreference = $false
+$cargoArguments = $args
+. (Join-Path $PSScriptRoot 'windows-toolchain.ps1')
+
+$original = @{}
+Get-ChildItem Env: | ForEach-Object { $original[$_.Name] = $_.Value }
+$build = Resolve-WindowsToolchain ($original.Clone())
+$linker = Find-WindowsBuildFile $build.PATH 'link.exe'
+$sdk = Find-WindowsBuildFile $build.LIB 'kernel32.lib'
+if (!$build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER) {
+    $build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $linker
+}
+Write-Host "Windows x64 Cargo linker: $($build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER)"
+Write-Host "Windows SDK library: $sdk"
+
+# Keep an explicitly configured CMake first, otherwise use the VS bundled copy if present.
+if ($build.VSINSTALLDIR -and !(Find-WindowsBuildFile $build.PATH 'cmake.exe')) {
+    $cmake = Join-Path $build.VSINSTALLDIR 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin'
+    if ([IO.File]::Exists((Join-Path $cmake 'cmake.exe'))) { $build.PATH = "$cmake;$($build.PATH)" }
+}
+$build.Remove('WHISPER_DONT_GENERATE_BINDINGS')
+$changed = @{}
+Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+try {
+    foreach ($name in (@($original.Keys) + @($build.Keys) | Select-Object -Unique)) {
+        if ($original[$name] -ceq $build[$name]) { continue }
+        $changed[$name] = $original[$name]
+        [Environment]::SetEnvironmentVariable($name, $build[$name], 'Process')
+    }
+    & cargo @cargoArguments
+    $cargoExit = $LASTEXITCODE
+} finally {
+    foreach ($name in $changed.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $changed[$name], 'Process')
+    }
+    Pop-Location
+}
+exit $cargoExit
