@@ -136,6 +136,35 @@ fn render_records(digest: Option<&ParentDigest>, language: &str) -> Html {
     </div>}
 }
 
+#[derive(Properties, PartialEq)]
+pub struct ParentRecordsPageProps {
+    pub parent_digest: Value,
+    pub ui_language: String,
+}
+
+#[function_component(ParentRecordsPage)]
+pub fn parent_records_page(props: &ParentRecordsPageProps) -> Html {
+    let language = props.ui_language.as_str();
+    let digest = ParentDigest::from_value(&props.parent_digest);
+    let child_name = digest
+        .as_ref()
+        .map(|digest| digest.child_name.as_str())
+        .filter(|name| !name.is_empty());
+    html! {<section class="parent-records-page activity-page" aria-labelledby="parent-records-page-title">
+        <header class="activity-page-heading">
+            <h1 id="parent-records-page-title">{if language == "en" { "Growth records" } else { "成长记录" }}</h1>
+            <p>{if language == "en" { "Companion activities and your child's own words." } else { "陪伴活动与孩子原话。" }}</p>
+        </header>
+        <div class="parent-center parent-records-page-card">
+            <div class="parent-child-heading">
+                <span class="parent-child-avatar">{child_name.and_then(|name| name.chars().next()).map(|initial| html!{{initial}}).unwrap_or_else(|| icon("heart"))}</span>
+                <div><small>{if language == "en" { "Child" } else { "孩子" }}</small><h3>{child_name.unwrap_or(if language == "en" { "No child selected" } else { "尚未选择孩子" })}</h3></div>
+            </div>
+            {render_records(digest.as_ref(), language)}
+        </div>
+    </section>}
+}
+
 #[function_component(ParentCenter)]
 pub fn parent_center(props: &ParentCenterProps) -> Html {
     let language = props.ui_language.as_str();

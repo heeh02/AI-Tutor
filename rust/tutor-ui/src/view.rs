@@ -23,7 +23,7 @@ use crate::{
     module_inventory::ModuleInventory,
     navigation::AppView,
     operation_notice::OperationNotice,
-    parent_center::ParentCenter,
+    parent_center::{ParentCenter, ParentRecordsPage},
     recording_draft::ReviewKind,
     recording_review::RecordingReview,
     robot_companion::RobotCompanion,
@@ -254,7 +254,7 @@ impl App {
             {if !self.error.is_empty(){html!{<OperationNotice ui_language={self.ui_language.clone()} detail={self.error.clone()} on_dismiss={ctx.link().callback(|_|Msg::ClearError)}/>}}else{Html::default()}}
             {if !has_learner&&!self.teacher{html!{<div class="onboard"><span><strong>{t(&self.ui_language,"从一个匿名档案开始。")}</strong>{t(&self.ui_language,"教师选择档案后，Tutor 才会记录和召回这位学习者的进展。")}</span><button class="primary" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{t(&self.ui_language,"设置学习者")}{icon("arrow")}</button></div>}}else{Html::default()}}
             {if self.teacher{html!{<div id="teacher-settings" class="settings-anchor parent-center-anchor">
-                <ParentCenter parent_digest={parent_digest} ui_language={self.ui_language.clone()}
+                <ParentCenter parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}
                     help_style={self.help_style.clone()} reading_level={self.reading_level.clone()} speech_speed={self.speech_speed.clone()}
                     settings_disabled={!self.has_session()||!self.busy.is_empty()} clear_disabled={!self.has_session()}
                     privacy_notice={self.teaching_privacy_notice()}
@@ -267,7 +267,7 @@ impl App {
                     })}/>
                 <details class="parent-teacher-tools">
                     <summary>{icon("study")}<span><strong>{if en{"Teacher tools"}else{"教师工具"}}</strong><small>{if en{"A separate workspace for teaching preparation and profile management"}else{"用于教学准备与档案管理的独立工作区"}}</small></span>{icon("chevron")}</summary>
-                    <div class="parent-teacher-tools-content">{self.render_teacher(ctx)}</div>
+                    <div class="parent-teacher-tools-content">{self.render_teacher(ctx)}<details class="teacher-full-records"><summary>{icon("history")}{if en{"Teaching records and diagnostics"}else{"教学记录与诊断"}}{icon("chevron")}</summary><div>{self.render_records_page(ctx,state)}</div></details></div>
                 </details>
             </div>}}else{Html::default()}}
             {match self.view {
@@ -278,7 +278,7 @@ impl App {
                 AppView::Voice => self.render_voice_companion(ctx,camera_open),
                 AppView::Activities => html!{<ActivityGallery ui_language={self.ui_language.clone()} disabled={self.input_disabled()||!self.busy.is_empty()||!self.input.trim().is_empty()} has_draft={!self.input.trim().is_empty()} selected={crate::companion_activity::selected_activity(&self.input,en)} on_select={ctx.link().callback(Msg::ChooseActivity)}/>},
                 AppView::Conversation => self.render_conversation_workspace(ctx,camera_open),
-                AppView::Records => self.render_records_page(ctx,state),
+                AppView::Records => html!{<ParentRecordsPage parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}/>},
             }}
             <footer><span>{"AI Tutor"}<span class="footer-sparkle">{"✦"}</span>{if en{"Learning and everyday companion for children"}else{"儿童学习与日常陪伴"}}</span><span>{if en{"Local camera & voice · You control your learning records"}else{"本机画面与语音 · 学习记录由你管理"}}</span></footer></main>
             {if !self.busy.is_empty(){html!{<div class="busy-toast" role="status"><span class="spin">{icon("refresh")}</span>{t(&self.ui_language,&self.busy).to_owned()}</div>}}else{Html::default()}}
