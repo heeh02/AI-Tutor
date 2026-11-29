@@ -26,6 +26,16 @@ def main():
     shutil.copyfile(frontend/'index.html',output/'index.html')
     for name in ['style.css','home.css','activity-gallery.css','parent-center.css','home-environment.css','layout.css','bootstrap.js','robot-companion.js','home-environment.js','scene-camera.js','app-icon.svg','manifest.webmanifest']:
         shutil.copyfile(frontend/name,assets/name)
+    companion = json.loads((root/'models/companion/whale-child.json').read_text(encoding='utf-8'))
+    companion_path = root/companion['file']
+    if not companion_path.is_file() or hashlib.sha256(companion_path.read_bytes()).hexdigest()!=companion['file_sha256']:
+        raise RuntimeError('Companion GLB is missing or differs from the pinned SHA-256.')
+    shutil.copyfile(companion_path,assets/'whale-child.glb')
+    for texture in companion['textures']:
+        texture_path = root/texture['file']
+        if not texture_path.is_file() or hashlib.sha256(texture_path.read_bytes()).hexdigest()!=texture['sha256']:
+            raise RuntimeError('Companion texture is missing or differs from the pinned SHA-256.')
+        shutil.copyfile(texture_path,assets/texture_path.name)
     for source in (frontend/'vendor/three').iterdir():
         if source.is_file():
             target=assets/'vendor/three'/source.name

@@ -152,6 +152,24 @@ $taskFace=Get-Content 'models\manifest.json' -Raw -Encoding UTF8 | ConvertFrom-J
 Get-VerifiedFile $taskFace.models[0].download_url $taskFace.models[0].file $taskFace.models[0].sha256
 $taskWhisper=Get-Content 'models\whisper-rust-manifest.json' -Raw -Encoding UTF8 | ConvertFrom-Json
 Get-VerifiedFile $taskWhisper.download_transport $taskWhisper.file $taskWhisper.sha256
+$taskCompanion=Get-Content 'models\companion\whale-child.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+$taskCompanionValid=(Test-Path -LiteralPath $taskCompanion.file) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $taskCompanion.file).Hash.ToLower() -eq $taskCompanion.file_sha256
+if(-not $taskCompanionValid){
+    $taskCompanionArchive='runtime-tools\whale-child.zip'
+    Get-VerifiedFile $taskCompanion.download_url $taskCompanionArchive $taskCompanion.archive_sha256
+    Expand-Archive -LiteralPath $taskCompanionArchive -DestinationPath 'runtime-tools\whale-child' -Force
+    Copy-Item -LiteralPath (Join-Path 'runtime-tools\whale-child' $taskCompanion.archive_member) -Destination $taskCompanion.file -Force
+    if((Get-FileHash -Algorithm SHA256 -LiteralPath $taskCompanion.file).Hash.ToLower() -ne $taskCompanion.file_sha256){throw 'Companion GLB failed pinned SHA256 verification.'}
+}
+foreach($taskTexture in $taskCompanion.textures){
+    $taskTextureValid=(Test-Path -LiteralPath $taskTexture.file) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $taskTexture.file).Hash.ToLower() -eq $taskTexture.sha256
+    if(-not $taskTextureValid){
+        Get-VerifiedFile $taskCompanion.download_url 'runtime-tools\whale-child.zip' $taskCompanion.archive_sha256
+        Expand-Archive -LiteralPath 'runtime-tools\whale-child.zip' -DestinationPath 'runtime-tools\whale-child' -Force
+        Copy-Item -LiteralPath (Join-Path 'runtime-tools\whale-child' $taskTexture.archive_member) -Destination $taskTexture.file -Force
+        if((Get-FileHash -Algorithm SHA256 -LiteralPath $taskTexture.file).Hash.ToLower() -ne $taskTexture.sha256){throw 'Companion texture failed pinned SHA256 verification.'}
+    }
+}
 $taskDlls=@{ 'onnxruntime.dll'='2bc04b05efbff97049132939640963772cc16225ba1c7f1388993487c8775492'; 'onnxruntime_providers_shared.dll'='6adee08db23ba190fd1061ee99c32a5a802cac1e3576defaac820c157294c138' }
 $taskNeedDll=$false
 foreach($taskName in $taskDlls.Keys){$taskPath=Join-Path 'models\native' $taskName; if(-not(Test-Path -LiteralPath $taskPath) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $taskPath).Hash.ToLower() -ne $taskDlls[$taskName]){$taskNeedDll=$true}}

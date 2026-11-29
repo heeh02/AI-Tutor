@@ -22,6 +22,7 @@
  */
 import * as THREE from './vendor/three/three.module.min.js';
 import { applyRoomCamera } from './scene-camera.js';
+import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 
 const DEG = Math.PI / 180;
 const SOURCES = new Set(['feedback', 'commanded', 'demo']);
@@ -150,6 +151,7 @@ class AiTutorRobot extends HTMLElement {
     this._headDegrees = { yaw: 0, pitch: 0 };
     this._mood = 'idle';
     this._character = 'robot';
+    this._importedMorphs = null;
     this._view = { ...DEFAULT_VIEW };
     this._visible = true;
     this._frame = 0;
@@ -602,6 +604,7 @@ class AiTutorRobot extends HTMLElement {
     const robotCharacter = this._characterRefs(robot);
     const whaleCharacter = this._buildWhaleCharacter();
     this._characters = { robot: robotCharacter, whale: whaleCharacter };
+    this._loadWhaleCharacter(whaleCharacter);
 
     // Real shadow receiver plus a soft ambient contact shadow, on a transparent stage.
     const floor = addMesh(this._scene, new THREE.PlaneGeometry(30, 30),
@@ -631,6 +634,7 @@ class AiTutorRobot extends HTMLElement {
       _mouthOpen: this._mouthOpen, _cheekMaterial: this._cheekMaterial,
       _eyeMaterial: this._eyeMaterial, _chestMaterial: this._chestMaterial,
       _antenna: this._antenna, _antennaMaterial: this._antennaMaterial,
+      _importedMorphs: this._importedMorphs,
     };
   }
 
@@ -780,6 +784,113 @@ class AiTutorRobot extends HTMLElement {
       fluke.rotation.z = side * 0.45;
     }
     return this._characterRefs(root);
+  }
+
+  _disposeObject(root) {
+    const geometries = new Set();
+    const materials = new Set();
+    const textures = new Set();
+    root.traverse(object => {
+      if (object.geometry) geometries.add(object.geometry);
+      if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+    });
+    for (const material of materials) {
+      for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+      material.dispose();
+    }
+    for (const texture of textures) texture.dispose();
+    for (const geometry of geometries) geometry.dispose();
+  }
+
+  _loadWhaleCharacter(fallback) {
+    const fullTexture = new THREE.TextureLoader().load('/assets/whale-full.png');
+    const lipsTexture = new THREE.TextureLoader().load('/assets/whale-lips.png');
+    for (const texture of [fullTexture, lipsTexture]) {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.flipY = false;
+      texture.anisotropy = 4;
+    }
+    new GLTFLoader().load('/assets/whale-child.glb', gltf => {
+      if (this._disposed) {
+        this._disposeObject(gltf.scene);
+        return;
+      }
+      const root = new THREE.Group();
+      const body = new THREE.Group();
+      root.add(body);
+      const model = gltf.scene;
+      const bounds = new THREE.Box3().setFromObject(model);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const scale = (this._camera.isPerspectiveCamera ? 3.35 : 2.75) / size.y;
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, 0.055 - bounds.min.y * scale, -center.z * scale);
+      body.add(model);
+      const morphs = [];
+      model.traverse(object => {
+        if (object.isMesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+          const material = object.material;
+          if (material?.name === 'GLTF_MAT_C02_Skin_Full') {
+            material.map = fullTexture;
+            material.needsUpdate = true;
+          } else if (material?.name === 'GLTF_MAT_C02_Projected_Lips') {
+            material.map = lipsTexture;
+            material.needsUpdate = true;
+          }
+          if (object.morphTargetDictionary && object.morphTargetInfluences) morphs.push(object);
+        }
+      });
+      const refs = {
+        root, _bodyMotion: body, _torso: null,
+        _arms: [], _elbows: [], _wrists: [], _fingers: [], _thumbs: [],
+        _yawPivot: null, _pitchPivot: null, _expressionPivot: null,
+        _eyes: [], _pupils: [], _brows: [], _smile: null, _mouthOpen: null,
+        _cheekMaterial: null, _eyeMaterial: null, _chestMaterial: null,
+        _antenna: null, _antennaMaterial: null, _importedMorphs: morphs,
+      };
+      this._characters.whale = refs;
+      this._scene.add(root);
+      fallback.root.visible = false;
+      this._scene.remove(fallback.root);
+      this._disposeObject(fallback.root);
+      if (this._character === 'whale') this._setCharacter('whale');
+      else root.visible = false;
+      this.dispatchEvent(new CustomEvent('characterready', {
+        bubbles: true, composed: true, detail: { character: 'whale', source: 'local-glb', morphMeshes: morphs.length },
+      }));
+      this._requestFrame();
+    }, undefined, error => {
+      this.dispatchEvent(new CustomEvent('error', {
+        bubbles: true, composed: true,
+        detail: { code: 'companion-asset-unavailable', fatal: false, message: error instanceof Error ? error.message : String(error) },
+      }));
+    });
+  }
+
+  _animateImportedCharacter(elapsed, wave) {
+    if (!this._importedMorphs?.length) return;
+    const active = !this._reducedMotion;
+    const breath = active ? 0.1 + (Math.sin(elapsed * 1.45) + 1) * 0.07 : 0.1;
+    const nod = Math.min(0.35, Math.abs(this._headDegrees.pitch) / 60 + (this._mood === 'thinking' ? 0.08 : 0));
+    const turn = Math.min(0.35, Math.abs(this._headDegrees.yaw) / 60);
+    const speaking = this._mood === 'speaking' && active;
+    const mouth = speaking ? 0.18 + (Math.sin(elapsed * 8.6) + 1) * 0.28 : 0;
+    for (const mesh of this._importedMorphs) {
+      const set = (name, value) => {
+        const index = mesh.morphTargetDictionary[name];
+        if (index !== undefined) mesh.morphTargetInfluences[index] = value;
+      };
+      set('Breath', breath);
+      set('Head_Nod', nod);
+      set('Head_Turn', turn);
+      set('Arm_R', wave * 0.72 + (speaking ? (Math.sin(elapsed * 2.2) + 1) * 0.035 : 0));
+      set('Arm_L', this._mood === 'listening' ? 0.08 : 0);
+      set('Mouth_A', mouth);
+      set('Mouth_I', speaking ? mouth * 0.22 : 0);
+      set('Mouth_U', 0);
+    }
   }
 
   _bindInteraction() {
@@ -1103,11 +1214,12 @@ class AiTutorRobot extends HTMLElement {
           ? Math.sin(elapsed * 1.55) * 0.015 + Math.sin(gestureAge * 10) * wave * 0.07 : 0;
       }
     }
-    this._torso.scale.y = 1 + (active ? Math.sin(elapsed * 1.45) * 0.002 : 0);
+    if (this._torso) this._torso.scale.y = 1 + (active ? Math.sin(elapsed * 1.45) * 0.002 : 0);
     const pulse = active
       ? (Math.sin(elapsed * (speaking ? 4.2 : thinking ? 1.4 : listening ? 2.4 : 1.8)) + 1) / 2 : 0.5;
-    this._chestMaterial.emissiveIntensity = 0.07 + pulse * (this._mood === 'idle' ? 0.06 : 0.18) + wave * 0.1;
-    this._antennaMaterial.emissiveIntensity = 0.07 + pulse * (listening ? 0.18 : 0.1) + wave * 0.12;
+    if (this._chestMaterial) this._chestMaterial.emissiveIntensity = 0.07 + pulse * (this._mood === 'idle' ? 0.06 : 0.18) + wave * 0.1;
+    if (this._antennaMaterial) this._antennaMaterial.emissiveIntensity = 0.07 + pulse * (listening ? 0.18 : 0.1) + wave * 0.12;
+    this._animateImportedCharacter(elapsed, wave);
   }
 
   _tick(timestamp) {
@@ -1183,6 +1295,7 @@ class AiTutorRobot extends HTMLElement {
     this._antennaMaterial = null;
     this._cheekMaterial = null;
     this._characters = null;
+    this._importedMorphs = null;
     this._pointer = null;
     this._lastFrame = 0;
     this._lastAnimationElapsed = 0;

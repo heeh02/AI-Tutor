@@ -18,6 +18,10 @@ models/qwen-omni/*.safetensors
 models/qwen-omni/*.pt
 models/qwen-omni/.gitattributes
 models/memory/
+models/companion/*.glb
+models/companion/*.blend
+models/companion/*.png
+models/companion/*.zip
 models/ggml-base.bin
 runtime-tools/
 archive/pre-rust-reference/frontend/node_modules/

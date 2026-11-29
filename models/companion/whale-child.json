@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "whale-child",
+  "release": "v1.0.0",
+  "source": "https://github.com/ningfangtianwai-pixel/ai-girls-3d",
+  "download_url": "https://github.com/ningfangtianwai-pixel/ai-girls-3d/releases/download/v1.0.0/whale-child.zip",
+  "archive_sha256": "1731ef20764ad8410affb147d2bbead8dd5df29acd6f907d2b1229df13371146",
+  "archive_member": "whale-child/whale-child.glb",
+  "file": "models/companion/whale-child.glb",
+  "file_sha256": "7f1ac3f2282e5cbcb5468939667d2ba61469d4c30a534cdb2e7799f4d020cccb",
+  "license": "CC-BY-4.0",
+  "attribution": "Manny / ningfangtianwai-pixel, AI Girls 3D",
+  "height_m": 0.99989,
+  "vertices": 45445,
+  "triangles": 90893,
+  "textures": [
+    {
+      "archive_member": "whale-child/textures/C02_Full_Working_Mesh_BaseColor.png",
+      "file": "models/companion/whale-full.png",
+      "sha256": "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274"
+    },
+    {
+      "archive_member": "whale-child/textures/C02_Quad_Lips_BaseColor.png",
+      "file": "models/companion/whale-lips.png",
+      "sha256": "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a"
+    }
+  ]
+}
