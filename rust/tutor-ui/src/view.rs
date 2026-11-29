@@ -522,11 +522,12 @@ impl App {
         };
         html! {<section class="voice-companion" data-vision-audio={self.browser_audio.borrow().phase().as_str()} aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
             <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a></div>
-            <div class="home-robot-scene voice-robot-scene has-room"><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}/></div>
+            <div class="home-robot-scene voice-robot-scene has-room" ref={self.motion_node.clone()}><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}/></div>
             {self.selected_activity.map(|kind| html!{<p class="voice-activity-label" data-activity-kind={kind.id()}>{kind.metadata().title(en)}</p>}).unwrap_or_default()}
             <p class="voice-status" role="status">{status}</p>
             {if !audio_status.is_empty() { html!{<p class="voice-audio-status" role="status">{audio_status}</p>} } else {Html::default()}}
             <label class="voice-auto-speak"><input type="checkbox" checked={self.auto_speak} onchange={ctx.link().callback(|_| Msg::ToggleSpeak)}/>{if en {"Read replies aloud"} else {"自动朗读回复"}}</label>
+            {self.render_motion_controls(ctx)}
             {controls}
             {latest_reply.unwrap_or_default()}
             {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
@@ -565,6 +566,21 @@ impl App {
                 <button type="button" class="text-button" data-activity-start-park="true" onclick={ctx.link().callback(|_|Msg::ParkActivityStart)}>{if en {"Stop waiting and keep drafts"} else {"停止等待并保留原稿"}}</button>
             </div>}}else{Html::default()}}
             {if !pending && held.is_some() {html!{<><p class="fine-print">{if en {"Copy any text you still need before closing this backup. This does not undo a server operation."} else {"请先复制仍需保留的文字，再关闭备份。关闭不会撤销服务端操作。"}}</p><button type="button" class="text-button" data-activity-start-dismiss="true" onclick={ctx.link().callback(|_|Msg::DismissActivityDrafts)}>{if en {"Reviewed — close backup"} else {"已核对，关闭备份"}}</button></>}}else{Html::default()}}
+        </section>}
+    }
+
+    fn render_motion_controls(&self, ctx: &Context<Self>) -> Html {
+        let en = self.ui_language == "en";
+        let phase = self.motion_phase();
+        html! {<section class="motion-controls" data-motion-phase={phase.id()}
+            aria-label={if en {"Virtual motion"} else {"虚拟动作"}}>
+            <button type="button" class="text-button" data-motion-start="true"
+                disabled={!self.can_plan_motion()} onclick={ctx.link().callback(|_|Msg::PlanMotion)}>
+                {if self.motion_session.enabled() {if en {"Ask Xiao Yu to wave"} else {"让小宇挥手"}} else if en {"Plan a virtual wave"} else {"规划虚拟挥手"}}</button>
+            {if self.motion_pending() {html!{<button type="button" class="text-button"
+                data-motion-cancel="true" onclick={ctx.link().callback(|_|Msg::CancelMotion)}>
+                {if en {"Cancel motion"} else {"取消动作"}}</button>}} else {Html::default()}}
+            <p role="status">{phase.label(en)}</p>
         </section>}
     }
 

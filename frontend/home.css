@@ -416,3 +416,8 @@ main.home-view { min-height: calc(100svh - 84px); padding-top: 0; }
 .activity-start-drafts label { display: grid; gap: 6px; font-size: .92rem; }
 .activity-start-drafts textarea { width: 100%; min-height: 90px; resize: vertical; }
 .activity-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.motion-controls { margin: 8px 0 16px; text-align: center; }
+.motion-controls .text-button { margin: 0 5px; }
+.motion-controls p { margin: 6px auto; max-width: 34em; font-size: .9rem; color: #4a6176; }
+.motion-controls p:empty { display: none; }
