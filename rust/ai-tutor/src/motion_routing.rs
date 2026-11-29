@@ -13,6 +13,7 @@ enum MotionFailure {
     Provider,
     InvalidOutput,
     Deadline,
+    Cancelled,
 }
 
 impl MotionFailure {
@@ -22,17 +23,21 @@ impl MotionFailure {
             Self::Provider => "motion_provider_failed",
             Self::InvalidOutput => "motion_invalid_output",
             Self::Deadline => "motion_deadline",
+            Self::Cancelled => "foreground_cancelled",
         }
     }
 
     fn from_provider_error(selected: Selection, error: anyhow::Error) -> Self {
-        // An exhausted local budget is not a model failure eligible for remote fallback.
-        // The sidecar/client exposes this fixed category without returning model content.
-        if selected == Selection::Omni && error.to_string() == "omni_deadline" {
-            Self::Deadline
-        } else {
-            Self::Provider
+        // Caller expiry, disconnect and owned service shutdown are terminal;
+        // none supplies authority for a remote model attempt.
+        if selected == Selection::Omni {
+            match error.to_string().as_str() {
+                "omni_deadline" => return Self::Deadline,
+                "omni_client_disconnected" | "omni_service_stopping" => return Self::Cancelled,
+                _ => {}
+            }
         }
+        Self::Provider
     }
 }
 
@@ -162,6 +167,7 @@ impl KimiProvider {
                 let (plan, provider, fallback_reason) = match first {
                     Ok(plan) => (plan, selected, None),
                     Err(MotionFailure::Deadline) => bail!("motion_deadline"),
+                    Err(MotionFailure::Cancelled) => bail!("foreground_cancelled"),
                     Err(reason) if selected == Selection::Omni && allow_remote_fallback => {
                         let remote = self
                             .motion_candidate(

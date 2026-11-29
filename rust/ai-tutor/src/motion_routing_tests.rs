@@ -551,3 +551,34 @@ async fn motion_sidecar_deadline_never_spends_remote_fallback_permission() -> Re
     assert_eq!(provider.gate.available_permits(), 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn motion_sidecar_disconnect_or_owner_stop_never_enters_remote_fallback() -> Result<()> {
+    for code in ["omni_client_disconnected", "omni_service_stopping"] {
+        let dir = tempfile::tempdir()?;
+        let mut provider = KimiProvider::new(dir.path())?;
+        let mut requests = provider.scripted_motion_for_test();
+        let operation = provider.start_motion(
+            "sidecar-cancelled",
+            "wave",
+            snapshot("simulator", "cancelled", 1),
+            true,
+        )?;
+        let (result, ()) = tokio::join!(operation, async {
+            let local = next(&mut requests).await;
+            assert_eq!(local.provider, "qwen_omni");
+            local.response.send(Err(anyhow!(code))).unwrap();
+        });
+        assert_eq!(
+            result.err().expect("terminal cancellation").to_string(),
+            "foreground_cancelled"
+        );
+        assert!(
+            requests.try_recv().is_err(),
+            "{code} must not start DeepSeek"
+        );
+        assert!(provider.calls.lock().unwrap().is_empty());
+        assert_eq!(provider.gate.available_permits(), 1);
+    }
+    Ok(())
+}

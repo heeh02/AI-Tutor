@@ -3,6 +3,8 @@
 mod owned;
 use anyhow::{Result, anyhow, ensure};
 pub(crate) use owned::OwnedAsrService;
+#[cfg(windows)]
+pub(crate) use owned::{AsrJob as ManagedProcessJob, InterpreterWait as ManagedInterpreter};
 use reqwest::{Client, RequestBuilder, Url};
 use serde::Deserialize;
 use serde_json::Value;

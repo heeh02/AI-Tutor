@@ -98,7 +98,9 @@ async def generate(request, operation, payload, deadline):
 async def lifespan(app):
     state = app.state.model = {"phase": "loading", "ready": False, "error": None}
     engine = app.state.engine = OmniEngine(ROOT / "models" / "qwen-omni")
-    lifecycle = app.state.lifecycle = InferenceLifecycle()
+    lifecycle = app.state.lifecycle = InferenceLifecycle(getattr(app.state, "owner_instance", None))
+    if getattr(app.state, "owner_stopping", False):
+        lifecycle.begin_close()
 
     def startup_step(function):
         try:
@@ -151,17 +153,21 @@ async def health(request: Request):
 
 
 @app.get("/v1/models")
-async def models(request: Request):
+async def models(request: Request, response: Response):
     if not authorized(request):
         return error_response(401, "unauthorized", "Local engine authentication required")
     if not request.app.state.model["ready"]:
-        return error_response(503, "model_not_ready", "The local model is not ready")
+        unavailable = error_response(503, "model_not_ready", "The local model is not ready")
+        unavailable.headers["X-AI-Tutor-Omni-Instance"] = request.app.state.lifecycle.instance_id
+        unavailable.headers["X-AI-Tutor-Omni-Phase"] = request.app.state.model["phase"]
+        return unavailable
+    response.headers["X-AI-Tutor-Omni-Instance"] = request.app.state.lifecycle.instance_id
     return {"object": "list", "data": [request.app.state.engine.status()],
             "x_ai_tutor": {"runtime": request.app.state.lifecycle.snapshot()}}
 
 
 @app.post("/v1/chat/completions")
-async def completions(request: Request):
+async def completions(request: Request, response: Response):
     if not authorized(request):
         return error_response(401, "unauthorized", "Local engine authentication required")
     if request.app.state.lifecycle.closing:
@@ -180,6 +186,7 @@ async def completions(request: Request):
                 "format": "wav", "sample_rate": 24000,
                 "transcript": result["text"],
             }
+        response.headers["X-AI-Tutor-Omni-Instance"] = request.app.state.lifecycle.instance_id
         return {
             "id": "omni_" + uuid.uuid4().hex,
             "created": int(time.time()), "model": MODEL_ID,

@@ -29,8 +29,8 @@ class _Work:
 
 
 class InferenceLifecycle:
-    def __init__(self):
-        self.instance_id = uuid.uuid4().hex
+    def __init__(self, instance_id=None):
+        self.instance_id = instance_id or uuid.uuid4().hex
         self.closing = False
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="omni-engine")
         self._waiting = {}  # FIFO in insertion order. Only the head can acquire a free lane.
