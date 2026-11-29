@@ -156,6 +156,12 @@ try {
 @echo off
 if not exist "Cargo.toml" exit /b 81
 if defined WHISPER_DONT_GENERATE_BINDINGS exit /b 82
+if "%~1"=="--version" (
+    if not "%~2"=="" exit /b 85
+    if not "%PSModulePath%"=="%F1_EXPECT_MODULE_PATH%" exit /b 86
+    echo fixture-cargo version response
+    exit /b 0
+)
 if not "%~1/%~2/%~3/%~4/%~5/%~6/%~7"=="test/--locked/--target-dir/fixture dir/--/--nocapture/" exit /b 83
 if not "%CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER%"=="%F1_EXPECT_LINKER%" exit /b 84
 exit /b 37
@@ -166,6 +172,11 @@ exit /b 37
 #!/bin/sh
 [ -f Cargo.toml ] || exit 81
 [ -z "${WHISPER_DONT_GENERATE_BINDINGS+x}" ] || exit 82
+if [ "$1" = "--version" ]; then
+    [ "$#" -eq 1 ] && [ "$PSModulePath" = "$F1_EXPECT_MODULE_PATH" ] || exit 86
+    echo 'fixture-cargo version response'
+    exit 0
+fi
 [ "$#" -eq 6 ] && [ "$1/$2/$3/$4/$5/$6" = "test/--locked/--target-dir/fixture dir/--/--nocapture" ] || exit 83
 [ "$CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER" = "$F1_EXPECT_LINKER" ] || exit 84
 exit 37
@@ -177,6 +188,10 @@ exit 37
     $variables.WHISPER_DONT_GENERATE_BINDINGS = 'caller value'
     $variables.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $null
     $variables.F1_EXPECT_LINKER = Find-WindowsBuildFile $customVS.PATH 'link.exe'
+    $variables.F1_BUILD_WRAPPER = $wrapper
+    $variables.F1_CARGO_BIN = $customVS.PATH
+    $variables.F1_EXPECT_MODULE_PATH = Join-Path $fixtureRoot 'other engine modules'
+    [void][IO.Directory]::CreateDirectory($variables.F1_EXPECT_MODULE_PATH)
     $saved = @{}
     Push-Location -LiteralPath $fixtureRoot
     try {
@@ -193,6 +208,29 @@ exit 37
         $env:F1_EXPECT_LINKER = 'caller linker'
         & $wrapper @requested
         Assert-Case ($LASTEXITCODE -eq 37 -and $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ceq 'caller linker') 'Explicit Cargo linker override is honored and preserved'
+
+        # Use the actual Windows PowerShell 5.1 executable even when the test
+        # host is pwsh. Set the foreign path inside the fresh engine so its
+        # startup normalization cannot conceal the missing built-in modules.
+        $engine = if ($onWindows) {
+            [IO.Path]::Combine([Environment]::SystemDirectory, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+        } else { [IO.Path]::Combine($PSHOME, 'pwsh') }
+        $child = @'
+$ErrorActionPreference = 'Stop'
+Remove-Module Microsoft.PowerShell.Management,Microsoft.PowerShell.Utility -ErrorAction SilentlyContinue
+$env:PSModulePath = $env:F1_EXPECT_MODULE_PATH
+$env:PATH = $env:F1_CARGO_BIN
+# Newer engines can auto-discover their own built-ins despite the foreign path.
+$PSModuleAutoLoadingPreference = 'None'
+& $env:F1_BUILD_WRAPPER --version 6>$null
+$cargoExit = $LASTEXITCODE
+if ($env:PSModulePath -cne $env:F1_EXPECT_MODULE_PATH) { exit 87 }
+exit $cargoExit
+'@
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($child))
+        $response = @(& $engine -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded)
+        if ($LASTEXITCODE -ne 0) { throw "Fresh PowerShell wrapper fixture exited $LASTEXITCODE." }
+        Assert-Case ($response -contains 'fixture-cargo version response') 'Fresh PowerShell loads its built-ins and preserves the foreign module path for Cargo and its caller'
     } finally {
         foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
         Pop-Location

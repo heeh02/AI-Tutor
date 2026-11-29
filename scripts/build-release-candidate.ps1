@@ -4,6 +4,12 @@ param(
     [switch]$NoHttpSmoke
 )
 $ErrorActionPreference = 'Stop'
+# A caller running PowerShell 7 can pass its module search path to Windows
+# PowerShell. Import this engine's core modules explicitly before using them.
+foreach ($taskModule in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Utility')) {
+    $taskModulePath = [IO.Path]::Combine($PSHOME, 'Modules', $taskModule, ($taskModule + '.psd1'))
+    Import-Module -Name $taskModulePath -Scope Local -ErrorAction Stop
+}
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'This candidate build requires a Windows x64 host. Offline fixture checks have separate entry points.'
 }
@@ -40,7 +46,34 @@ function Get-CandidateGitState {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect candidate source status.' }
     return [PSCustomObject]@{ sha=$taskSha; dirty=([bool]$taskChanges) }
 }
+function Assert-CandidateDirectoryPath([string]$Path) {
+    # Inspect every existing ancestor before creating a directory or compiling.
+    # GetFullPath alone cannot detect a junction below an otherwise safe target.
+    $taskInspect = [IO.Path]::GetFullPath($Path)
+    while ($taskInspect) {
+        try {
+            $taskAttributes = [IO.File]::GetAttributes($taskInspect)
+            if (($taskAttributes -band [IO.FileAttributes]::ReparsePoint) -or
+                -not ($taskAttributes -band [IO.FileAttributes]::Directory)) {
+                throw ('Candidate directories must not traverse a redirected or non-directory path: ' + $taskInspect)
+            }
+        } catch [IO.FileNotFoundException] {
+            # A new leaf is allowed; its existing ancestors still need checking.
+        } catch [IO.DirectoryNotFoundException] {}
+        $taskInspect = [IO.Path]::GetDirectoryName($taskInspect)
+    }
+}
+function Get-CandidateProgramAssets([string]$SourceRoot) {
+    # Use the production installer's reviewed bundle list; never package weights,
+    # local policies, reference recordings or credentials alongside program code.
+    . (Join-Path $SourceRoot 'scripts\install-rust.ps1') -FunctionsOnly
+    @(Get-LocalSpeechProgramFiles)
+    @(Get-LocalAsrProgramFiles)
+    @(Get-FinalAsrProgramFiles)
+    @(Get-LocalMemoryProgramFiles)
+}
 try {
+    Assert-CandidateDirectoryPath $taskRoot
     Set-Location -LiteralPath $taskRoot
     $taskBefore = Get-CandidateGitState
     if ($taskBefore.dirty) { throw 'Commit or isolate source edits before creating a release candidate.' }
@@ -54,6 +87,7 @@ try {
         throw 'Within the checkout, put candidate output below target so release evidence cannot dirty its own source.'
     }
     if (Test-Path -LiteralPath $taskOutput) { throw 'Candidate output must be a new directory; previous candidates are retained.' }
+    Assert-CandidateDirectoryPath $taskOutput
     $taskPython = Get-Command $PythonExecutable -CommandType Application -ErrorAction Stop
     $taskPowerShell = Join-Path $PSHOME 'powershell.exe'
     if (-not (Test-Path -LiteralPath $taskPowerShell)) {
@@ -71,6 +105,7 @@ try {
     $taskNativeRelease = Join-Path $taskNativeBuild 'x86_64-pc-windows-msvc\release'
     Invoke-CandidateCommand $taskPowerShell @('-NoProfile','-ExecutionPolicy','Bypass','-File',
         (Join-Path $PSScriptRoot 'build-rust.ps1'),'build','--locked','--release','-p','ai-tutor',
+        '--features','windows-diagnostics',
         '--target-dir',$taskNativeBuild,'--target','x86_64-pc-windows-msvc',
         '--bin','ai-tutor','--bin','ptz-read-probe','--bin','tutorctl','--bin','ptz-calibrate-probe')
     $taskReport.status = 'building_ui'
@@ -87,6 +122,23 @@ try {
         Copy-Item -LiteralPath (Join-Path $taskNativeRelease $taskName) -Destination $taskTarget
         $taskReport.native_files[$taskName] = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskTarget).Hash.ToLowerInvariant()
     }
+    $taskReport.program_files = [ordered]@{}
+    foreach ($taskAsset in @(Get-CandidateProgramAssets $taskRoot)) {
+        $taskRelative = $taskAsset.Relative.Replace('\','/')
+        if (-not $taskRelative.StartsWith('bin/', [StringComparison]::Ordinal) -or
+            $taskRelative.Contains('..') -or $taskRelative.Contains(':') -or
+            $taskReport.program_files.Contains($taskRelative)) {
+            throw 'Invalid or duplicate program bundle destination.'
+        }
+        $taskSource = Join-Path $taskRoot $taskAsset.Source
+        $taskDestination = Join-Path (Join-Path $taskOutput 'program-files') $taskRelative
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($taskDestination)) | Out-Null
+        $taskSourceDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskSource).Hash.ToLowerInvariant()
+        [IO.File]::Copy($taskSource, $taskDestination)
+        $taskDestinationDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskDestination).Hash.ToLowerInvariant()
+        if ($taskSourceDigest -cne $taskDestinationDigest) { throw ('Program bundle changed during copy: ' + $taskRelative) }
+        $taskReport.program_files[$taskRelative] = $taskDestinationDigest
+    }
     Remove-Item -LiteralPath $taskNativeBuild -Recurse -Force
     $taskExe = Join-Path $taskBin 'ai-tutor.exe'
     $taskManifest = Join-Path $taskOutput 'candidate-manifest.json'
@@ -95,6 +147,7 @@ try {
     $taskDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskManifest).Hash.ToLowerInvariant()
     $taskReport.candidate_manifest_sha256 = $taskDigest
     [IO.File]::WriteAllText((Join-Path $taskOutput 'candidate-manifest.sha256'), $taskDigest + '  candidate-manifest.json' + [Environment]::NewLine)
+    Write-Host ('Candidate manifest SHA-256: ' + $taskDigest)
     $taskReport.status = 'built_http_not_run'
     if (-not $NoHttpSmoke) {
         $taskReport.status = 'running_http'
@@ -103,6 +156,8 @@ try {
             '--manifest-sha256',$taskDigest,'--output',(Join-Path $taskOutput 'http'),'--no-browser')
         $taskReport.status = 'verified_http'
     }
+    $taskFinalSource = Get-CandidateGitState
+    if ($taskFinalSource.sha -ne $taskBefore.sha -or $taskFinalSource.dirty) { throw 'Source changed before the candidate run completed.' }
     Write-Host ('Candidate retained at: ' + $taskOutput)
 } catch {
     $taskReport.failed_phase = $taskReport.status
@@ -114,6 +169,10 @@ try {
     if ($taskOutput -and (Test-Path -LiteralPath $taskOutput -PathType Container) -and $taskReport.git) {
         [IO.File]::WriteAllText((Join-Path $taskOutput 'release-build.json'),
             ($taskReport | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+        $taskBuildDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $taskOutput 'release-build.json')).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText((Join-Path $taskOutput 'release-build.sha256'),
+            $taskBuildDigest + '  release-build.json' + [Environment]::NewLine)
+        Write-Host ('Release build report SHA-256: ' + $taskBuildDigest)
     }
     Set-Location -LiteralPath $taskPreviousLocation
 }

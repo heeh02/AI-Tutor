@@ -198,6 +198,88 @@ class ReleaseArtifactsTest(unittest.TestCase):
         digest = release.hash_file(self.record)
         self.assertEqual(self.candidate, release.verify_candidate(*self.args, expected_manifest_sha256=digest.upper()))
 
+    def test_renderer_group_packs_five_synthetic_modules_with_identical_manifests(self):
+        front = self.root / "frontend"
+        group = json.loads((front / "release_assets.json").read_bytes())["renderer_modules"]
+        names = {"companion-execution-bridge.js", "companion-motion-controller.js", "companion-motion-plan.js",
+                 "companion-upper-body-rig.js", "companion-wave-rig.js"}
+        self.assertEqual(set(group["files"]), names)
+        self.assertEqual(len(self.candidate["files"]), 25)
+        # Exercise the group using synthetic JS only. The old entry is enough:
+        # an integrated module on disk independently activates the full set.
+        for name in names:
+            (front / name).write_text("export default " + json.dumps("synthetic " + name) + ";\n", encoding="utf-8")
+        private = front / "tests/companion-motion.browser.mjs"
+        private.parent.mkdir()
+        private.write_text("export default 'synthetic test fixture';", encoding="ascii")
+        expected = set(self.candidate["files"]) | {"assets/" + n for n in names}
+        first = None
+        for ps in ([False, True] if POWERSHELL else [False]):
+            with self.subTest(powershell=ps):
+                output, record = self.work / ("ui-" + str(ps)), self.work / ("external-" + str(ps) + ".json")
+                result = invoke_build(self.root, output, self.env, powershell=ps)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                candidate = release.create_candidate(self.root, self.exe, output, record)
+                self.assertEqual(set(candidate["files"]), expected)
+                self.assertEqual(candidate, release.verify_candidate(self.root, self.exe, output, record, release.hash_file(record)))
+                for name in names:
+                    self.assertEqual(candidate["files"]["assets/" + name], release.hash_file(front / name))
+                observed = (record.read_bytes(), (output / release.BUILD_MANIFEST).read_bytes())
+                if first is not None:
+                    self.assertEqual(observed, first)
+                first = observed
+                changed = output / "assets/companion-motion-plan.js"
+                changed.write_bytes(b"export default 'edited asset';")
+                with self.assertRaisesRegex(release.ArtifactError, "companion-motion-plan.js"):
+                    release.verify_candidate(self.root, self.exe, output, record, release.hash_file(record))
+
+    def test_renderer_partial_or_referenced_but_absent_fails_before_replacing_ui(self):
+        front = self.root / "frontend"
+        entry = front / "robot-companion.js"
+        original = entry.read_bytes()
+        before = release.hash_file(self.ui / release.BUILD_MANIFEST)
+        first = front / "companion-execution-bridge.js"
+        for partial in (False, True):
+            if partial:
+                entry.write_bytes(original)
+                first.write_bytes(b"export default 'only one synthetic module';")
+            else:
+                entry.write_bytes(original + b"\nconst motion = import('./companion-motion-plan.js?v=1');\n")
+            expected_missing = "companion-motion-controller.js" if partial else first.name
+            for ps in ([False, True] if POWERSHELL else [False]):
+                with self.subTest(partial=partial, powershell=ps):
+                    result = invoke_build(self.root, self.ui, self.env, powershell=ps)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(expected_missing, result.stdout)
+                    self.assertEqual(before, release.hash_file(self.ui / release.BUILD_MANIFEST))
+            with self.assertRaisesRegex(release.ArtifactError, expected_missing):
+                release.verify_candidate(*self.args)
+
+    def test_packaged_renderer_reference_is_checked_even_if_inventory_hashes_were_rewritten(self):
+        target = self.ui / "assets/robot-companion.js"
+        target.write_bytes(target.read_bytes() + b"\nexport { plan } from './companion-motion-plan.js';\n")
+        build_path = self.ui / release.BUILD_MANIFEST
+        build = json.loads(build_path.read_bytes())
+        build["files"]["assets/robot-companion.js"] = release.hash_file(target)
+        write_json(build_path, build)
+        forged = {**self.candidate, "files":build["files"], "ui_manifest_sha256":release.hash_file(build_path)}
+        write_json(self.record, forged)
+        with self.assertRaisesRegex(release.ArtifactError, "companion-execution-bridge.js"):
+            release.verify_candidate(*self.args, expected_manifest_sha256=release.hash_file(self.record))
+
+    def test_renderer_group_validation_also_applies_when_inactive(self):
+        front = self.root / "frontend"
+        policy = json.loads((front / "release_assets.json").read_bytes())
+        (front / "robot-companion.js").write_bytes(b"// import('./companion-wave-rig.js')\n/* 'companion-motion-plan.js' */\n")
+        self.assertEqual(release.renderer_module_files(policy, front), [])
+        policy["renderer_modules"]["files"].append("../outside.js")
+        write_json(front / "release_assets.json", policy)
+        for ps in ([False, True] if POWERSHELL else [False]):
+            with self.subTest(powershell=ps):
+                result = invoke_build(self.root, self.ui, self.env, powershell=ps)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("outside.js", result.stdout)
+
     def test_changed_wasm_keeps_expected_and_observed_hashes(self):
         path = self.ui / "assets/tutor_ui_bg.wasm"
         path.write_bytes(WASM + b"\0\x02\x01x")

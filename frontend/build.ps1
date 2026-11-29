@@ -83,6 +83,51 @@ function Add-Asset($Inventory, [string]$Name, [string]$Source, [string]$Pin) {
     $Inventory.Add($Name, [pscustomobject]@{Source=$Source; Hash=$hash})
 }
 
+function Get-RendererModules($Policy, [string]$Directory) {
+    if ($null -eq $Policy.PSObject.Properties['renderer_modules']) { return }
+    $group = $Policy.renderer_modules
+    if ($null -eq $group -or @($group.PSObject.Properties.Name).Count -ne 2 -or
+        $null -eq $group.PSObject.Properties['entry'] -or $null -eq $group.PSObject.Properties['files']) {
+        throw 'Invalid renderer_modules inventory.'
+    }
+    $entry = $group.entry
+    if ($entry -isnot [string] -or $Policy.static -cnotcontains $entry -or
+        -not $entry.EndsWith('.js', [StringComparison]::Ordinal) -or $entry.Contains('/') -or
+        $group.files -isnot [array] -or -not $group.files.Count) { throw 'Invalid renderer_modules entry or file list.' }
+    Assert-AssetName $entry
+    $declared = @{}
+    foreach ($name in (@($Policy.static) + @($Policy.generated) + @($Policy.companion))) { $declared[$name] = $true }
+    foreach ($name in $group.files) {
+        if ($name -isnot [string] -or -not $name.EndsWith('.js', [StringComparison]::Ordinal) -or
+            $name.Contains('/') -or $declared.ContainsKey($name)) { throw "Invalid or duplicate renderer module: $name" }
+        Assert-AssetName $name
+        $declared[$name] = $true
+    }
+    $entryPath = Join-Path $Directory $entry
+    Assert-PlainPath $entryPath
+    $active = $false
+    foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($Directory)) {
+        if ($group.files -ccontains [IO.Path]::GetFileName($item)) { $active = $true; break }
+    }
+    if (-not $active) {
+        # Skip comments while preserving direct module strings in imports,
+        # re-exports and dynamic imports. No JS interpreter is required.
+        $tokens = '//[^\r\n]*|/\*[\s\S]*?\*/|\x22(?:\\[\s\S]|[^\x22\\])*\x22|\x27(?:\\[\s\S]|[^\x27\\])*\x27|\x60(?:\\[\s\S]|[^\x60\\])*\x60'
+        $source = [IO.File]::ReadAllText($entryPath, [Text.UTF8Encoding]::new($false, $true))
+        foreach ($match in [regex]::Matches($source, $tokens)) {
+            if ($match.Value.StartsWith('/')) { continue }
+            $specifier = $match.Value.Substring(1, $match.Length - 2).Split([char[]]'?#')[0]
+            if ($group.files -ccontains $specifier.Split('/')[-1]) { $active = $true; break }
+        }
+    }
+    if ($active) {
+        foreach ($name in $group.files) {
+            Assert-PlainPath (Join-Path $Directory $name)
+            $name
+        }
+    }
+}
+
 function Get-StageHashes([string]$Stage, [string[]]$Names) {
     $files = [ordered]@{}
     $directories = New-Object 'Collections.Generic.Stack[string]'
@@ -193,7 +238,9 @@ while ($taskMissingDirs.Count) {
     [void][IO.Directory]::CreateDirectory($nextDir)
     Assert-PlainPath $nextDir -Directory
 }
-$taskPolicy = Read-Inventory (Join-Path $PSScriptRoot 'release_assets.json')
+$taskPolicyPath = Join-Path $PSScriptRoot 'release_assets.json'
+$taskPolicyHash = Get-Sha $taskPolicyPath
+$taskPolicy = Read-Inventory $taskPolicyPath
 $taskCompanion = Read-Inventory (Join-Path $taskRoot 'models/companion/whale-child.json')
 $taskAssets = [ordered]@{}
 $taskPins = @{}
@@ -207,6 +254,8 @@ foreach ($name in $taskPolicy.static) {
     $dest = if ($name -ceq 'index.html') { $name } else { 'assets/' + $name }
     Add-Asset $taskAssets $dest ('frontend/' + $name) $taskPins[$name]
 }
+$taskRenderer = @(Get-RendererModules $taskPolicy $PSScriptRoot)
+foreach ($name in $taskRenderer) { Add-Asset $taskAssets ('assets/' + $name) ('frontend/' + $name) '' }
 $taskGenerated = @(foreach ($name in $taskPolicy.generated) {
     $dest = 'assets/' + $name
     Add-Asset $taskAssets $dest '' ''
@@ -281,6 +330,12 @@ try {
         }
     }
     $taskHashes = Get-StageHashes $taskStage @($taskAssets.Keys)
+    Assert-Hash $taskPolicyPath $taskPolicyHash (Get-Sha $taskPolicyPath)
+    $sourceRenderer = @(Get-RendererModules $taskPolicy $PSScriptRoot)
+    $servedRenderer = @(Get-RendererModules $taskPolicy (Join-Path $taskStage 'assets'))
+    if ($sourceRenderer.Count -ne $taskRenderer.Count -or $servedRenderer.Count -ne $taskRenderer.Count) {
+        throw 'Renderer module group differs between checkout and UI.'
+    }
     foreach ($name in $taskAssets.Keys) {
         if ($taskAssets[$name].Source) { Assert-Hash $name $taskAssets[$name].Hash $taskHashes[$name] }
     }

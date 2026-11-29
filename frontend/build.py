@@ -108,6 +108,8 @@ def build(root, output):
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / assets[name].source, destination)
         files = collect_files(stage, assets)
+        if asset_contract(root, stage) != assets:
+            raise ArtifactError("asset inventory changed during the UI build")
         for name, digest in expected.items():
             check_hash(name, digest, files[name])
         if checkout_git(root, staging=Path(temp)) != git:

@@ -22,6 +22,16 @@
     "vendor/three/LICENSE",
     "vendor/three/SOURCE.md"
   ],
+  "renderer_modules": {
+    "entry": "robot-companion.js",
+    "files": [
+      "companion-execution-bridge.js",
+      "companion-motion-controller.js",
+      "companion-motion-plan.js",
+      "companion-upper-body-rig.js",
+      "companion-wave-rig.js"
+    ]
+  },
   "vendor_sha256": {
     "vendor/three/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
     "vendor/three/three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",

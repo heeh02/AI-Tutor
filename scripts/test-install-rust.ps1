@@ -2,6 +2,15 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'install-rust.ps1') -FunctionsOnly
 
 function Assert-Install([bool]$Condition,[string]$Message) { if (-not $Condition) { throw $Message } }
+& {
+    $child = @{ calls = 0; arguments = @() }
+    function powershell.exe { $child.calls++; $child.arguments = @($args); $global:LASTEXITCODE = 0 }
+    Invoke-ProjectNativeBuild 'x86_64-pc-windows-msvc'
+    $expected = @('-NoProfile','-ExecutionPolicy','Bypass','-File','scripts\build-rust.ps1','build','--locked','--target-dir','target',
+                  '--target','x86_64-pc-windows-msvc','-p','ai-tutor','--features','windows-diagnostics','--bin','ai-tutor',
+                  '--bin','ptz-read-probe','--bin','tutorctl','--bin','ptz-calibrate-probe','--release')
+    Assert-Install ($child.calls -eq 1 -and ($child.arguments -join ' ') -ceq ($expected -join ' ')) 'Native packaging command drifted.'
+}
 function Write-TestFile([string]$Path,[string]$Text) {
     New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($Path)) | Out-Null
     [IO.File]::WriteAllText($Path,$Text)

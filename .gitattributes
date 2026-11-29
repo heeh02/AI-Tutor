@@ -1,2 +1,7 @@
 # Vendored source pins refer to the upstream LF bytes on every build host.
 frontend/vendor/three/* text eol=lf
+# These scripts are bundled on Windows and executed by Bash on another host.
+scripts/speech-lab/*.sh text eol=lf
+# Release evidence hashes must survive checkout on either validation host.
+scripts/*.ps1 text eol=lf
+scripts/validation/*release* text eol=lf

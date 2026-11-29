@@ -1,6 +1,12 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $cargoArguments = $args
+# Python or another PowerShell edition may pass its own PSModulePath. Resolve
+# the Windows engine's built-ins locally before calling Join-Path or other cmdlets.
+foreach ($taskModule in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Utility')) {
+    $taskModulePath = [IO.Path]::Combine($PSHOME, 'Modules', $taskModule, ($taskModule + '.psd1'))
+    Import-Module -Name $taskModulePath -Scope Local -ErrorAction Stop
+}
 . (Join-Path $PSScriptRoot 'windows-toolchain.ps1')
 
 $original = @{}

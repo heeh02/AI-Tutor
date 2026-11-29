@@ -2,6 +2,17 @@
 # the existing remote no-tool canary when Kimi is the selected teaching provider.
 param([switch]$FunctionsOnly, [switch]$VerifyKimi)
 $ErrorActionPreference = 'Stop'
+# The caller can pass another PowerShell edition's module search path. Source
+# this engine's built-ins for hashes, JSON and file operations in local scope.
+foreach ($taskModule in @('Microsoft.PowerShell.Management','Microsoft.PowerShell.Utility')) {
+    $taskModulePath = [IO.Path]::Combine($PSHOME, 'Modules', $taskModule, ($taskModule + '.psd1'))
+    Import-Module -Name $taskModulePath -Scope Local -ErrorAction Stop
+}
+
+function Invoke-ProjectNativeBuild([string]$NativeTarget) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-rust.ps1 build --locked --target-dir target --target $NativeTarget -p ai-tutor --features windows-diagnostics --bin ai-tutor --bin ptz-read-probe --bin tutorctl --bin ptz-calibrate-probe --release | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Native Rust build failed.' }
+}
 
 function Get-ProjectPath([string]$Root, [string]$Relative) {
     $taskSeparator = [IO.Path]::DirectorySeparatorChar
@@ -487,8 +498,7 @@ function Get-BuiltProjectFiles([string]$taskRoot) {
         & rustup target add wasm32-unknown-unknown | Out-Host
         if($LASTEXITCODE -ne 0){throw 'Rust WebAssembly target unavailable.'}
         $nativeTarget = 'x86_64-pc-windows-msvc'
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-rust.ps1 build --locked --target-dir target --target $nativeTarget -p ai-tutor --bin ai-tutor --bin ptz-read-probe --bin tutorctl --bin ptz-calibrate-probe --release | Out-Host
-        if($LASTEXITCODE -ne 0){throw 'Native Rust build failed.'}
+        Invoke-ProjectNativeBuild $nativeTarget
         $taskUiStage = 'target\install-ui-' + [Guid]::NewGuid().ToString('N')
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File frontend\build.ps1 -OutputDirectory (Get-ProjectPath $taskRoot $taskUiStage) | Out-Host
         if($LASTEXITCODE -ne 0){throw 'Rust UI build failed.'}

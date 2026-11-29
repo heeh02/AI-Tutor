@@ -157,13 +157,48 @@ class Asset:
     pin: str = ""
 
 
-def asset_contract(root):
+def renderer_module_files(policy, directory):
+    """Include the whole group once a member exists or the entry references one."""
+    if "renderer_modules" not in policy:
+        return []
+    group = policy["renderer_modules"]
+    if not isinstance(group, dict) or set(group) != {"entry", "files"}:
+        raise ArtifactError("invalid renderer_modules inventory")
+    entry, members = safe_name(group["entry"]), group["files"]
+    if (entry not in policy["static"] or not entry.endswith(".js") or "/" in entry
+            or not isinstance(members, list) or not members):
+        raise ArtifactError("invalid renderer_modules entry or file list")
+    declared = {safe_name(name).casefold() for name in policy["static"] + policy["generated"] + policy["companion"]}
+    for name in members:
+        if not safe_name(name).endswith(".js") or "/" in name or name.casefold() in declared:
+            raise ArtifactError(f"invalid or duplicate renderer module: {name!r}")
+        declared.add(name.casefold())
+    source = checked_path(directory / entry)
+    active = any(os.path.lexists(directory / name) for name in members)
+    if not active:
+        # Skip comments and match literal module paths, including multiline
+        # imports, re-exports and import('./name.js?version'). No JS is executed.
+        tokens = re.finditer(r'//[^\r\n]*|/\*[\s\S]*?\*/|'
+                             r'\x22(?:\\[\s\S]|[^\x22\\])*\x22|\x27(?:\\[\s\S]|[^\x27\\])*\x27|'
+                             r'\x60(?:\\[\s\S]|[^\x60\\])*\x60', source.read_text(encoding="utf-8-sig"))
+        active = any(re.split(r"[?#]", token[0][1:-1], maxsplit=1)[0].rsplit("/", 1)[-1] in members
+                     for token in tokens if not token[0].startswith("/"))
+    if active:
+        for name in members:
+            checked_path(directory / name)
+        return members
+    return []
+
+
+def asset_contract(root, ui=None):
     policy, _ = read_json(root / "frontend/release_assets.json")
     companion, _ = read_json(root / "models/companion/whale-child.json")
     check_version(policy, "asset inventory")
     check_version(companion, "companion inventory")
-    check_names("asset inventory fields", ("schema_version", "static", "vendor_sha256",
-                                           "companion", "generated"), policy)
+    fields = {"schema_version", "static", "vendor_sha256", "companion", "generated"}
+    if "renderer_modules" in policy:
+        fields.add("renderer_modules")
+    check_names("asset inventory fields", fields, policy)
     assets = {}
 
     def add(name, source="", pin=""):
@@ -187,6 +222,11 @@ def asset_contract(root):
             safe_name(name)
             add(name if name == "index.html" else "assets/" + name,
                 "frontend/" + name, pins.get(name, ""))
+        renderer = renderer_module_files(policy, root / "frontend")
+        if ui is not None and renderer != renderer_module_files(policy, ui / "assets"):
+            raise ArtifactError("renderer module group differs between checkout and UI")
+        for name in renderer:
+            add("assets/" + name, "frontend/" + name)
         for name in policy["generated"]:
             add("assets/" + safe_name(name))
         if not {"index.html", "assets/tutor_ui.js", WASM_PATH}.issubset(assets):
@@ -264,7 +304,7 @@ def compare_files(label, recorded, actual):
 def _candidate(root, exe, ui, require_source_match):
     root, ui = Path(root), Path(ui)
     exe = checked_path(exe)
-    assets = asset_contract(root)
+    assets = asset_contract(root, ui)
     build, build_sha = read_json(ui / BUILD_MANIFEST)
     check_version(build, BUILD_MANIFEST)
     check_names(BUILD_MANIFEST, ("schema_version", "git", "wasm_bindgen_version", "files"), build)
