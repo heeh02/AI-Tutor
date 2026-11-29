@@ -1,0 +1,25 @@
+{
+  "fixture_version": "b_upper_body_examples_v2",
+  "status": "synthetic_local_port_examples_not_pm_c1",
+  "binding": {
+    "identity": {"namespace": "simulator", "learner_id": "synthetic-learner", "learner_epoch": 1, "session_id": "synthetic-session", "generation": 1},
+    "renderer_instance_id": "synthetic-upper-body-mount",
+    "execution_epoch": 2,
+    "rig_version": "xiaoyu_upper_body_v2"
+  },
+  "plans": [
+    {"protocol_version": 1, "plan_id": "synthetic-rest", "duration_ms": 1200, "action": "rest", "root_motion": {"kind": "stay"}, "keyframes": []},
+    {"protocol_version": 1, "plan_id": "synthetic-nod", "duration_ms": 1200, "action": "nod", "root_motion": {"kind": "stay"}, "keyframes": []},
+    {"protocol_version": 1, "plan_id": "synthetic-listen", "duration_ms": 1800, "action": "listen", "root_motion": {"kind": "stay"}, "keyframes": []},
+    {"protocol_version": 1, "plan_id": "synthetic-think", "duration_ms": 1800, "action": "think", "root_motion": {"kind": "stay"}, "keyframes": []},
+    {"protocol_version": 1, "plan_id": "synthetic-right-keyframes", "duration_ms": 1500, "action": null, "root_motion": {"kind": "stay"}, "keyframes": [
+      {"at_ms": 500, "joints": {"shoulder_right": {"lift": 25, "swing": -10}, "elbow_right": {"bend": 25}}},
+      {"at_ms": 800, "joints": {"wrist_right": {"pitch": -10, "yaw": 15}}},
+      {"at_ms": 1200, "joints": {"shoulder_right": {"lift": 10}, "elbow_right": {"bend": 5}, "wrist_right": {"pitch": 0, "yaw": 0}}}
+    ]},
+    {"protocol_version": 1, "plan_id": "synthetic-left-keyframes", "duration_ms": 1500, "action": null, "root_motion": {"kind": "stay"}, "keyframes": [
+      {"at_ms": 500, "joints": {"shoulder_left": {"lift": 25, "twist": 12}, "elbow_left": {"bend": 25}}},
+      {"at_ms": 1000, "joints": {"shoulder_left": {"lift": 10, "twist": 0}, "elbow_left": {"bend": 5}}}
+    ]}
+  ]
+}
