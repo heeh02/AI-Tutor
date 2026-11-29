@@ -1,0 +1,663 @@
+{
+  "schema_version": 1,
+  "workstream": "D",
+  "task_pack": "2026-11-30 v1.1",
+  "record_date": "2026-11-30",
+  "timezone": "Asia/Singapore",
+  "repository": "heeh02/AI-Tutor",
+  "branch": "work/d-product-delivery",
+  "base_sha": "300de384424175f809d2a4b5b2679971e5176342",
+  "code_candidate_sha": "107b9bbb5439d1b70012e751a19aa45cc4ed9522",
+  "code_candidate_tree": "ab25ea77b9583ffd2748135bf56e3f68e97d75d6",
+  "native_wasm_source_sha": "5553d6fba9b86ac8be067b3e418ee392e9b895d1",
+  "source_difference": "After native/WASM validation only C4 browser script preflight/observation checks and handoff documentation changed; Rust and production frontend source identical.",
+  "target_branch": "integration/companion-next",
+  "pull_request": {
+    "status": "WAIT_DEP",
+    "url": null,
+    "reason": "Target branch absent at last read; task book instructs compare until PM creates it.",
+    "compare": "https://github.com/heeh02/AI-Tutor/compare/300de384424175f809d2a4b5b2679971e5176342...work/d-product-delivery"
+  },
+  "pm_frozen_contract_sha": null,
+  "producer_versions": {
+    "A": "b9c3797ebd446a1b3a92d910704a45462803fb93",
+    "B": "21f88fcda91ee227dd94ffbe8ab9d9a114ce3315",
+    "C": "bfa0723050d83503512a24687080023467600c1d",
+    "E": "b99dd68c579ac9ff68bba4f6c67ef6000c045373"
+  },
+  "environment": {
+    "os": "Linux x86_64",
+    "rust_cargo": "1.100.1",
+    "wasm_target": "wasm32-unknown-unknown",
+    "real_browser": false,
+    "browser_preflight_exit": 2,
+    "chromium_wrapper_version_exit": 127,
+    "missing": [
+      "matching frontend/dist assets",
+      "host wasm-bindgen0.2.100 CLI",
+      "/usr/lib/chromium/chromium"
+    ],
+    "real_models_gpu_windows_devices": "NOT_RUN"
+  },
+  "executed": [
+    {
+      "case_id": "D-RUST",
+      "layer": "real_ui_modules_with_controlled_dependencies",
+      "command": "PATH=/home/agent/.cargo/bin:$PATH cargo test --locked -p tutor-ui --target-dir target/ui --quiet",
+      "status": "PASS",
+      "exit_code": 0,
+      "passed": 264,
+      "failed": 0,
+      "ignored": 0,
+      "source_commit": "5553d6fba9b86ac8be067b3e418ee392e9b895d1",
+      "note": "Includes all targeted subsets; do not add their counts again."
+    },
+    {
+      "case_id": "D-WASM",
+      "layer": "compile",
+      "command": "PATH=/home/agent/.cargo/bin:$PATH cargo check --locked -p tutor-ui --target wasm32-unknown-unknown --target-dir target/ui --quiet",
+      "status": "PASS",
+      "exit_code": 0,
+      "warnings": [
+        "StartedActivity.drafts unused",
+        "MotionBridgeEvent and motion_bridge_callback await B props",
+        "motion_identity and motion_command await B props"
+      ]
+    },
+    {
+      "case_id": "D-SCRIPT",
+      "layer": "syntax",
+      "commands": [
+        "node --check scripts/workstreams/d-activity-start-browser.mjs",
+        "node --check scripts/workstreams/d-browser-audio.mjs",
+        "node --check scripts/workstreams/d-forget-browser.mjs",
+        "node --check scripts/workstreams/d-motion-browser.mjs",
+        "node --check scripts/workstreams/d-product-delivery-browser.mjs",
+        "node --check scripts/workstreams/d-provider-evidence-browser.mjs"
+      ],
+      "status": "PASS",
+      "files": 6,
+      "exit_code": 0
+    },
+    {
+      "case_id": "D-PATCH",
+      "layer": "patch_context",
+      "commands": [
+        "git apply --check docs/workstreams/patches/d_b_motion_props_AFTER_FREEZE.patch",
+        "git apply --check docs/workstreams/patches/d_c2_http_routes_PROPOSED.patch",
+        "git apply --check docs/workstreams/patches/d_confirmed_input_whitespace.patch",
+        "git apply --check docs/workstreams/patches/d_omni_blob_csp.patch"
+      ],
+      "status": "PASS",
+      "files": 4,
+      "exit_code": 0,
+      "note": "Shared implementations were not modified; this does not prove integrated compilation."
+    },
+    {
+      "case_id": "D-C2-FIXTURE",
+      "layer": "synthetic_loopback_http",
+      "command": "node scripts/workstreams/d-activity-start-browser.mjs --fixture-only",
+      "status": "PASS",
+      "exit_code": 0,
+      "observed": [
+        "extra field rejected",
+        "committed reply truncated",
+        "identical nonce replay creates one synthetic instance"
+      ],
+      "not_proven": [
+        "E Store transaction",
+        "production routing",
+        "real model context"
+      ]
+    },
+    {
+      "case_id": "D-WAV",
+      "layer": "synthetic_media",
+      "commands": [
+        "node scripts/workstreams/d-browser-audio.mjs --write-wav /tmp/d-omni-fixture.wav",
+        "Python wave independently reads the generated file"
+      ],
+      "status": "PASS",
+      "observed": {
+        "sample_rate_hz": 24000,
+        "channels": 1,
+        "sample_width_bytes": 2,
+        "frames": 28800,
+        "duration_seconds": 1.2
+      },
+      "not_proven": [
+        "real model output",
+        "physical audio playback"
+      ]
+    },
+    {
+      "case_id": "D-DIFF",
+      "layer": "repository",
+      "commands": [
+        "git diff --check",
+        "git merge-base --is-ancestor 300de384424175f809d2a4b5b2679971e5176342 HEAD",
+        "git diff --name-only 300de384424175f809d2a4b5b2679971e5176342 HEAD"
+      ],
+      "status": "PASS",
+      "note": "Only D-owned sources, workflow documentation, scripts and patch files."
+    }
+  ],
+  "remaining_acceptance": [
+    {
+      "case_id": "D-DOM",
+      "status": "NOT_RUN",
+      "owners": [
+        "D",
+        "F"
+      ],
+      "layer": "browser_with_synthetic_http",
+      "commands": [
+        "CHROME_BIN=/path/to/chrome node scripts/workstreams/d-product-delivery-browser.mjs frontend/dist"
+      ],
+      "input": [
+        "story card",
+        "synthetic transcript 让小鲸鱼去找月亮",
+        "typed draft and transcript edits",
+        "foreground/background/details/offscreen/navigation"
+      ],
+      "expected": [
+        "zero teaching writes until explicit confirmation",
+        "one effective confirmation",
+        "shown only for mounted current visible body"
+      ],
+      "blockers": [
+        "WAIT_ENV: matching built UI assets and executable Chromium"
+      ]
+    },
+    {
+      "case_id": "D-C2-DOM",
+      "status": "NOT_RUN",
+      "owners": [
+        "D",
+        "F"
+      ],
+      "layer": "browser_with_synthetic_http",
+      "commands": [
+        "CHROME_BIN=/path/to/chrome node scripts/workstreams/d-activity-start-browser.mjs frontend/dist"
+      ],
+      "input": [
+        "both drafts with whitespace/newline",
+        "committed response loss",
+        "identical retry",
+        "second story and fresh page"
+      ],
+      "expected": [
+        "one instance for identical nonce",
+        "exact drafts carried only after receipt and state match",
+        "second intent independent",
+        "exact confirmed text sent once"
+      ],
+      "blockers": [
+        "WAIT_ENV: matching built UI assets and executable Chromium"
+      ]
+    },
+    {
+      "case_id": "D-AUDIO-DOM",
+      "status": "NOT_RUN",
+      "owners": [
+        "D",
+        "F"
+      ],
+      "layer": "browser_with_synthetic_http",
+      "commands": [
+        "CHROME_BIN=/path/to/chrome node scripts/workstreams/d-browser-audio.mjs frontend/dist"
+      ],
+      "input": [
+        "synthetic WAV",
+        "autoplay rejection",
+        "wrong request_id",
+        "pending frame-meta and inference",
+        "strict and Blob CSP"
+      ],
+      "expected": [
+        "real gesture retry",
+        "correct media terminal statuses",
+        "old callbacks ignored",
+        "original-ID cancellation",
+        "no claimed physical sound; script mutes audio"
+      ],
+      "blockers": [
+        "WAIT_ENV: matching built UI assets and executable Chromium"
+      ]
+    },
+    {
+      "case_id": "D-FORGET-DOM",
+      "status": "NOT_RUN",
+      "owners": [
+        "D",
+        "F"
+      ],
+      "layer": "browser_with_synthetic_http",
+      "commands": [
+        "CHROME_BIN=/path/to/chrome node scripts/workstreams/d-forget-browser.mjs frontend/dist"
+      ],
+      "input": [
+        "A references x; B references x/y; C references y",
+        "stale preview409",
+        "lost confirmation",
+        "offline state with reachable old DELETE",
+        "profile ABA"
+      ],
+      "expected": [
+        "explicit exact-version confirmation",
+        "no automatic replay or offline downgrade",
+        "late responses cannot affect new owner"
+      ],
+      "blockers": [
+        "WAIT_ENV: matching built UI assets and executable Chromium"
+      ]
+    },
+    {
+      "case_id": "D-MOTION-DOM",
+      "status": "NOT_RUN",
+      "owners": [
+        "D",
+        "F"
+      ],
+      "layer": "browser_with_synthetic_http",
+      "commands": [
+        "CHROME_BIN=/path/to/chrome node scripts/workstreams/d-motion-browser.mjs frontend/dist"
+      ],
+      "input": [
+        "20.5-second delay",
+        "95-second timeout",
+        "duplicate click",
+        "hidden/navigation/generation/mount change"
+      ],
+      "expected": [
+        "isolated budget",
+        "original-ID cancel",
+        "planned_only never executes",
+        "zero teaching/device writes"
+      ],
+      "blockers": [
+        "WAIT_ENV: matching built UI assets and executable Chromium"
+      ]
+    },
+    {
+      "case_id": "D-C4-DOM",
+      "status": "NOT_RUN",
+      "owners": [
+        "D",
+        "F",
+        "C",
+        "PM"
+      ],
+      "layer": "browser_with_synthetic_http",
+      "commands": [
+        "CHROME_BIN=/path/to/chrome node scripts/workstreams/d-provider-evidence-browser.mjs --legacy /path/to/default-dist",
+        "CHROME_BIN=/path/to/chrome node scripts/workstreams/d-provider-evidence-browser.mjs --enabled /path/to/pinned-test-dist"
+      ],
+      "input": [
+        "default build",
+        "test build with both C4/installed pins = 0123456789abcdef0123456789abcdef01234567",
+        "installed but not ready",
+        "credentials only",
+        "past success/current preflight failure",
+        "unknown versions and offline state"
+      ],
+      "expected": [
+        "default gate closed",
+        "each evidence fact independent",
+        "missing or conflicting facts unknown",
+        "offline hides new evidence",
+        "zero writes and extra probes"
+      ],
+      "blockers": [
+        "WAIT_ENV: matching built UI assets and executable Chromium",
+        "WAIT_ENV: two corresponding compiled fixture assets; synthetic pin is not a PM freeze"
+      ]
+    },
+    {
+      "case_id": "D-STORY-STORE",
+      "status": "NOT_RUN",
+      "owners": [
+        "E",
+        "PM",
+        "D",
+        "F"
+      ],
+      "layer": "real_http_store_context",
+      "commands": [
+        "Follow d_activity_start_handoff.md real HTTP/SQLite/context procedure"
+      ],
+      "input": [
+        "real E transaction and seven-field intent",
+        "explicit confirmed original text",
+        "identical retry",
+        "separate story intent"
+      ],
+      "expected": [
+        "one activity per exact replay",
+        "activity guidance separate from child text",
+        "exact text in Store and context.user_input",
+        "second story does not extend recall without explicit continuation"
+      ],
+      "blockers": [
+        "WAIT_DEP: E/PM C2 freeze and production route",
+        "WAIT_DEP: turn whitespace/provenance wiring",
+        "WAIT_ENV: fixed integrated candidate browser and temporary SQLite"
+      ]
+    },
+    {
+      "case_id": "D-HISTORICAL-STORE",
+      "status": "NOT_RUN",
+      "owners": [
+        "E",
+        "PM",
+        "D",
+        "F"
+      ],
+      "layer": "real_http_store_context",
+      "commands": [
+        "Use an historical unknown-kind activity in the integrated browser and inspect actual Store/context"
+      ],
+      "input": [
+        "existing activity with unknown kind and source versions",
+        "new story without continuation authority"
+      ],
+      "expected": [
+        "preserve original instance/source IDs",
+        "do not infer kind from text",
+        "do not add cross-instance recall authority"
+      ],
+      "blockers": [
+        "WAIT_DEP: integrated E/PM candidate",
+        "WAIT_ENV: browser and temporary historical database"
+      ]
+    },
+    {
+      "case_id": "D-FORGET-STORE",
+      "status": "NOT_RUN",
+      "owners": [
+        "E",
+        "PM",
+        "D",
+        "F"
+      ],
+      "layer": "real_http_store",
+      "commands": [
+        "Follow d_forget_contract_proposal.md A/B/C/x/y inputs through actual preview and confirm routes"
+      ],
+      "input": [
+        "A->x; B->x/y; C->y",
+        "summary A deletion",
+        "source x withdrawal",
+        "stale preview"
+      ],
+      "expected": [
+        "summary-only deletion retains shared original",
+        "withdrawal x invalidates A/B while y/C remain",
+        "stale version writes nothing",
+        "lost confirmation not replayed by UI"
+      ],
+      "blockers": [
+        "WAIT_DEP: E/PM preview token, transaction and routes",
+        "WAIT_ENV: integrated Store/browser"
+      ]
+    },
+    {
+      "case_id": "D-C1-E2E",
+      "status": "NOT_RUN",
+      "owners": [
+        "A",
+        "B",
+        "PM",
+        "D",
+        "F"
+      ],
+      "layer": "real_http_renderer",
+      "commands": [
+        "Follow d_motion_handoff.md activation and C1 round-trip procedure"
+      ],
+      "input": [
+        "real A route and B props/assets",
+        "wave/stay1200ms",
+        "root snapshot",
+        "start/terminal receipts",
+        "lost ACK",
+        "hidden/reduced motion/WebGL loss",
+        "12Hz and60Hz"
+      ],
+      "expected": [
+        "one authorized execution",
+        "real ordered B events accepted by A",
+        "unknown result never implies completion",
+        "no hidden catch-up"
+      ],
+      "blockers": [
+        "WAIT_DEP: PM frozen contract and A/B integration",
+        "WAIT_DEP: unmapped B frame/clock reasons",
+        "WAIT_ENV: actual browser/WebGL and fixed artifacts"
+      ]
+    },
+    {
+      "case_id": "D-HANDS-FREE",
+      "status": "NOT_RUN",
+      "owners": [
+        "C",
+        "D",
+        "F"
+      ],
+      "layer": "physical_audio_and_browser",
+      "commands": [
+        "Use fixed candidate Voice page: enable continuous voice, speak, edit during capture, stop speech, then review final transcript"
+      ],
+      "input": [
+        "authorized microphone/ASR",
+        "explicit continuous mode",
+        "manual recording comparison"
+      ],
+      "expected": [
+        "unchanged eligible continuous final follows existing gate",
+        "ordinary manual final requires confirmation",
+        "stopping playback preserves current recording"
+      ],
+      "blockers": [
+        "WAIT_ENV: microphone/ASR/voice loop device execution"
+      ]
+    },
+    {
+      "case_id": "D-REAL-MEDIA",
+      "status": "NOT_RUN",
+      "owners": [
+        "C",
+        "D",
+        "F"
+      ],
+      "layer": "model_service_and_physical_output",
+      "commands": [
+        "python scripts/validation/c_layered_probe.py voice --case asr --lang zh --asr-port <owned-port> --asr-instance <owned-instance> --generation 1 --output-dir <evidence-dir>",
+        "python scripts/validation/c_layered_probe.py voice --case tts-cancel-recover --lang en --tts-port <owned-port> --tts-deadline-ms 250 --output-dir <evidence-dir>",
+        "python scripts/validation/c_layered_probe.py playback --playback-report <bridge-report> --sequence <sequence> --output-dir <evidence-dir>"
+      ],
+      "input": [
+        "C probe version bfa0723050d83503512a24687080023467600c1d merged by PM/F",
+        "fixed synthetic voice text/WAV",
+        "authorized actual model and owned services",
+        "separate playback receipt"
+      ],
+      "expected": [
+        "record model result, caller cancellation, engine exit and next admission separately",
+        "do not equate WAV receipt with heard audio"
+      ],
+      "blockers": [
+        "WAIT_ENV: authorized model weights/GPU/service credentials/devices",
+        "WAIT_DEP: integrated C probe and owner runtime"
+      ]
+    },
+    {
+      "case_id": "D-WINDOWS",
+      "status": "NOT_RUN",
+      "owners": [
+        "F",
+        "C",
+        "D"
+      ],
+      "layer": "windows_release",
+      "commands": [
+        "Run listed browser scripts against matching built assets, then C model/voice probes and authorized device scenarios from d_product_delivery_handoff.md"
+      ],
+      "input": [
+        "fixed candidate commit",
+        "binary/frontend SHA256",
+        "Windows/GPU/driver/model versions",
+        "owned time window"
+      ],
+      "expected": [
+        "separate PASS/FAIL/NOT_RUN per layer",
+        "preserve permission, cleanup and resource observations"
+      ],
+      "blockers": [
+        "WAIT_ENV: Windows release candidate and assigned execution host"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "DEP-TARGET",
+      "status": "WAIT_DEP",
+      "owners": [
+        "PM"
+      ],
+      "required": "Create integration/companion-next; then open prepared D PR.",
+      "handoff": "docs/workstreams/d_pr_description.md"
+    },
+    {
+      "id": "DEP-C2",
+      "status": "WAIT_DEP",
+      "owners": [
+        "E",
+        "PM"
+      ],
+      "required": "Freeze request/receipt/capability; merge actual transaction and route.",
+      "handoff": "docs/workstreams/patches/d_c2_http_routes_PROPOSED.patch"
+    },
+    {
+      "id": "DEP-INPUT",
+      "status": "WAIT_DEP",
+      "owners": [
+        "PM",
+        "E",
+        "D"
+      ],
+      "required": "Preserve confirmed whitespace and freeze ASR/mixed-input provenance.",
+      "handoff": "docs/workstreams/patches/d_confirmed_input_whitespace.patch"
+    },
+    {
+      "id": "DEP-C1",
+      "status": "WAIT_DEP",
+      "owners": [
+        "A",
+        "B",
+        "PM",
+        "F"
+      ],
+      "required": "Freeze C1, route A methods, install B bridge/assets and bind three D props.",
+      "handoff": "docs/workstreams/patches/d_b_motion_props_AFTER_FREEZE.patch"
+    },
+    {
+      "id": "DEP-C1-REASON",
+      "status": "WAIT_DEP",
+      "owners": [
+        "A",
+        "B",
+        "PM"
+      ],
+      "required": "Map frame_gap/invalid_clock/clock_regression to frozen Core receipt reasons.",
+      "handoff": "docs/workstreams/d_motion_handoff.md"
+    },
+    {
+      "id": "DEP-CSP",
+      "status": "WAIT_DEP",
+      "owners": [
+        "PM"
+      ],
+      "required": "Add only media-src 'self' blob:.",
+      "handoff": "docs/workstreams/patches/d_omni_blob_csp.patch"
+    },
+    {
+      "id": "DEP-OMNI-CANCEL",
+      "status": "WAIT_DEP",
+      "owners": [
+        "C",
+        "PM"
+      ],
+      "required": "Prove original-ID cancellation/registration race and true engine exit; add speech-only stop if required during continuous capture.",
+      "handoff": "docs/workstreams/d_browser_audio_handoff.md"
+    },
+    {
+      "id": "DEP-FORGET",
+      "status": "WAIT_DEP",
+      "owners": [
+        "E",
+        "PM"
+      ],
+      "required": "Freeze versioned preview/confirmation and jointly switch old DELETE with new capability.",
+      "handoff": "docs/workstreams/d_forget_contract_proposal.md"
+    },
+    {
+      "id": "DEP-C4",
+      "status": "WAIT_DEP",
+      "owners": [
+        "C",
+        "PM",
+        "F"
+      ],
+      "required": "Publish frozen evidence fixture SHA and matching deployment pin.",
+      "handoff": "docs/workstreams/d_provider_evidence_handoff.md"
+    },
+    {
+      "id": "DEP-AUDIO-ONLY",
+      "status": "WAIT_DEP",
+      "owners": [
+        "E",
+        "C",
+        "PM"
+      ],
+      "required": "Define independent hidden-caption audio delivery if desired; current playback requires real shown.",
+      "handoff": "docs/workstreams/d_product_delivery_contract.md"
+    }
+  ],
+  "delegation": {
+    "total_slots": 4,
+    "children": 3,
+    "model": "gpt-6.2-astra",
+    "reasoning_effort": "max",
+    "fork_turns": "none",
+    "ultracode_supported": false,
+    "parent_owned": [
+      "app",
+      "view",
+      "main",
+      "api",
+      "model",
+      "integration",
+      "review",
+      "git"
+    ]
+  },
+  "f_batch": {
+    "candidate_commit": "to be fixed by F after PM integration",
+    "required_artifact_evidence": [
+      "binary SHA256",
+      "frontend assets SHA256",
+      "contract freeze SHA",
+      "build switches",
+      "platform/GPU/driver/model versions",
+      "authorization and execution window",
+      "owned process cleanup"
+    ],
+    "report_rules": [
+      "missing environment is NOT_RUN",
+      "actual assertion failure is FAIL",
+      "synthetic results never certify real model/browser/device",
+      "targeted retest after owner fixes"
+    ]
+  }
+}

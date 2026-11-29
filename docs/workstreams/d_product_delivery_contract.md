@@ -3,9 +3,12 @@
 Date: 2026-11-30. Baseline: `300de384424175f809d2a4b5b2679971e5176342`.
 
 This file is D's proposal and integration handoff, not a PM freeze. The task-pack
-ownership decision is v0.1. No new shared wire contract has been published on the
-remote at development start; `integration/companion-next` is also absent. D uses
-the baseline HTTP contracts until E and PM publish an agreed contract commit.
+ownership decision is v0.1; execution follows v1.1 continuous implementation.
+The baseline HTTP contracts remain the default. The C2, C1, forgetting and C4
+consumers are implemented behind explicit version/deployment boundaries; missing
+PM freeze or shared routing affects their activation, not implementation of the
+independent modules. The final implementation and acceptance record is
+[d_product_delivery_handoff.md](d_product_delivery_handoff.md).
 
 ## Scope and ownership
 
@@ -69,7 +72,11 @@ Proposed successful response:
   "activity_kind": "story",
   "client_submission_id": "start-story-synthetic-1",
   "replayed": false,
-  "session": {"session_id":"session-story-1","activity_kind":"story"}
+  "session": {
+    "namespace":"simulator", "learner_id":"synthetic-child",
+    "session_id":"session-story-1", "activity_id":"activity-story-1",
+    "activity_kind":"story", "generation":0, "status":"idle"
+  }
 }
 ```
 
@@ -119,16 +126,28 @@ Negative and legacy cases for the eventual PM-owned fixture:
 | New story without explicit continuation | No recall authority for the preceding story solely because kinds match |
 
 The baseline session route strictly accepts only `learner_id` and `resume`, and
-turn submission rejects unknown fields. This branch therefore sends no new C2
-fields. The card's stable kind is local UI intent; the backend continues using
-its existing current activity. The UI does not claim it has created a typed
-story instance. The full HTTP → Store → context story flow is
-`WAIT_DEP (E, PM freeze/routes; then D enables the frozen start adapter)`.
+turn submission rejects unknown fields. Unadvertised deployments therefore send
+no new C2 fields; a selected card remains local UI intent. D now implements the
+seven-field C2 consumer against E's actual
+`b99dd68c579ac9ff68bba4f6c67ef6000c045373` transaction. It is invoked only when the
+same accepted state advertises
+`capabilities.activity_start = {"available":true,"contract_version":"c2_activity_start_v1"}`.
+This capability shape is a D proposal for PM to freeze and deploy with the E
+route, not a claim that the current baseline supports it.
 
-PM should freeze E's request/response, strict errors, version discovery and
-recording provenance together. D's start integration then replaces only the
-local `Msg::ChooseActivity` branch, preserving both draft slots through the
-validated transition and confirming the response's full source identity.
+The adapter waits for both the matching start receipt and the accepted state
+before restoring either draft or publishing the activity kind. Unknown outcomes
+retain the exact intent for an explicit identical retry; a bare same-kind state
+is not proof of this request. See
+[d_activity_start_handoff.md](d_activity_start_handoff.md) for full success,
+stale, replay, no-capability and stopped-waiting cases, and the PM route patch.
+
+The real HTTP → Store → context chain remains `WAIT_DEP (E/PM production
+freeze/routes and confirmed-input provenance)`. D already preserves exact
+confirmed text including leading/trailing whitespace. The baseline PM turn
+route still trims it; `patches/d_confirmed_input_whitespace.patch` limits trimming
+to the nonempty check. Stable confirmed-ASR and mixed typed/ASR provenance need a
+separate strict turns schema. No unknown provenance field is sent today.
 
 ## C3: existing wire, stricter evidence on the client
 
@@ -170,14 +189,22 @@ change; D must not manufacture `shown` to bypass that restriction.
 
 ## Other dependency boundaries
 
-- Motion UI: `WAIT_DEP (A, B, PM)` until the execution contract, registered
-  renderer bridge and frozen fixture commit exist. Existing local greetings
-  retain their meaning. Do not expose a fake execution button or merely increase
-  the generic HTTP timeout to claim 90-second planning/cancellation support.
-- Omni browser audio resources/CSP: separate slice, with C cancellation and PM's
-  narrow media-source policy. No CSP broadening in this branch.
-- Forget-summary/source-revocation UI: next slice after E's versioned preview
-  and transaction contract; the current DELETE behavior remains untouched.
+- Motion UI and its coordinator are implemented. Legacy planning has an isolated
+  95-second budget and original-ID cancellation. The C1 execution path requires
+  PM's full freeze SHA, A routes, B's real component/bridge and matching assets.
+  Existing local greetings retain their meaning. See `d_motion_handoff.md`.
+- Omni browser playback owns its actual player, Blob, callbacks and cancellable
+  inference ticket. PM receives only a `media-src 'self' blob:` patch; C owns
+  true engine-exit evidence. See `d_browser_audio_handoff.md`.
+- Forget-summary/source-withdrawal controls, preview/confirmation state and page
+  wiring are implemented. E/PM must freeze and jointly expose the versioned
+  capability and transactions. A temporary offline poll never downgrades an
+  advertised preview deployment to old DELETE. See `d_forget_contract_proposal.md`.
+- C4 provider evidence has a read-only diagnostic consumer, separately gated by
+  PM's freeze and installed contract pin. Asset presence, selection, runtime
+  readiness and inference evidence remain separate. See
+  `d_provider_evidence_handoff.md`.
 
-The final validation and environment handoff is in
-`docs/workstreams/d_product_delivery_handoff.md` when the implementation is ready.
+The authoritative validation and environment handoff is
+`docs/workstreams/d_product_delivery_handoff.md`; F's machine-readable cases are
+in `docs/workstreams/d_acceptance_20261130.json`.
