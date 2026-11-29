@@ -75,13 +75,14 @@ fn empty_message(language: &str, zh: &'static str, en: &'static str) -> Html {
     html! {<p class="parent-empty-note">{if language == "en" { en } else { zh }}</p>}
 }
 
-fn render_activity(digest: &ParentDigest, language: &str) -> Html {
-    let activity = digest.recent_child_words.first().and_then(|word| {
-        ACTIVITIES.iter().find(|activity| {
-            activity.prompt_zh == word.as_str() || activity.prompt_en == word.as_str()
+fn activity_title(words: &[String], language: &str) -> &'static str {
+    words
+        .iter()
+        .find_map(|word| {
+            ACTIVITIES.iter().find(|activity| {
+                activity.prompt_zh == word.as_str() || activity.prompt_en == word.as_str()
+            })
         })
-    });
-    let title = activity
         .map(|activity| {
             if language == "en" {
                 activity.title_en
@@ -93,7 +94,11 @@ fn render_activity(digest: &ParentDigest, language: &str) -> Html {
             "Companion time"
         } else {
             "陪伴时光"
-        });
+        })
+}
+
+fn render_activity(digest: &ParentDigest, language: &str) -> Html {
+    let title = activity_title(&digest.recent_child_words, language);
     html! {<section class="parent-record-card parent-activity-card" aria-labelledby="parent-activity-title">
         <div class="parent-section-label"><span>{icon("book")}</span><h3 id="parent-activity-title">{if language == "en" { "A recent companion moment" } else { "最近陪伴片段" }}</h3></div>
         {if digest.activity_title.is_empty() {
@@ -206,4 +211,22 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
             <button class="danger-link" disabled={props.clear_disabled} onclick={props.on_clear_data.clone()}>{icon("trash")}{if language == "en" { "Clear this child's learning data" } else { "清除当前孩子的学习数据" }}</button>
         </section>
     </section>}
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_titles_use_only_an_exact_recent_prompt() {
+        let story = ACTIVITIES[0].prompt_zh.to_owned();
+        assert_eq!(activity_title(&[story], "zh"), "互动故事");
+        assert_eq!(
+            activity_title(&["我想走木头桥。".into(), ACTIVITIES[0].prompt_en.into()], "en"),
+            "Interactive stories"
+        );
+        assert_eq!(activity_title(&["今天我想编一个故事。".into()], "zh"), "陪伴时光");
+        assert_eq!(activity_title(&[], "en"), "Companion time");
+    }
 }
