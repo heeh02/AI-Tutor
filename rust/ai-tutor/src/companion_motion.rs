@@ -1,7 +1,18 @@
-//! Session-bound planning only. No plan here is a renderer or device command.
+//! Session-bound planning and admission of candidates for a registered virtual renderer.
+#[path = "companion_motion_api.rs"]
+mod execution_api;
+
 use super::*;
-use crate::companion::{CompanionContextSnapshot, CompanionIdentity, world_snapshot};
+use crate::companion::{
+    CompanionContextSnapshot, CompanionIdentity, MOTION_CONTRACT_VERSION, MotionExecutionKernel,
+    RendererBinding, world_snapshot, world_snapshot_with_execution,
+};
 use serde::Deserialize;
+
+struct ExecutionRequest {
+    expected_identity: CompanionIdentity,
+    renderer: RendererBinding,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +23,8 @@ struct PlanRequest {
     instruction: String,
     #[serde(default)]
     allow_remote_fallback: bool,
+    #[serde(skip)]
+    execution: Option<ExecutionRequest>,
 }
 
 #[derive(Deserialize)]
@@ -38,8 +51,36 @@ fn validate_request_id(id: &str) -> Result<()> {
 
 impl PlanRequest {
     fn parse(data: &Value) -> Result<Self> {
-        let mut request: Self =
-            serde_json::from_value(data.clone()).map_err(|_| anyhow!("动作规划请求格式无效"))?;
+        let mut fields = data
+            .as_object()
+            .cloned()
+            .ok_or_else(|| anyhow!("动作规划请求格式无效"))?;
+        // Presence matters: an explicit null or a partial envelope must never select legacy mode.
+        let execution = match (
+            fields.remove("contract_version"),
+            fields.remove("expected_identity"),
+            fields.remove("renderer"),
+        ) {
+            (None, None, None) => None,
+            (Some(version), Some(owner), Some(renderer)) => {
+                ensure!(
+                    version == MOTION_CONTRACT_VERSION,
+                    "motion_contract_version"
+                );
+                ensure!(
+                    fields.contains_key("request_id"),
+                    "motion_request_id_required"
+                );
+                Some(ExecutionRequest {
+                    expected_identity: CompanionIdentity::from_wire(&owner)?,
+                    renderer: RendererBinding::from_wire(&renderer)?,
+                })
+            }
+            _ => bail!("motion_execution_envelope"),
+        };
+        let mut request: Self = serde_json::from_value(Value::Object(fields))
+            .map_err(|_| anyhow!("动作规划请求格式无效"))?;
+        request.execution = execution;
         validate_request_id(&request.request_id)?;
         request.instruction = request.instruction.trim().to_owned();
         ensure!(
@@ -51,6 +92,30 @@ impl PlanRequest {
             "动作请求学习者无效"
         );
         Ok(request)
+    }
+}
+
+/// The kernel owns the request ID once admitted, including when the caller drops its future.
+struct PlanReservation<'a> {
+    runtime: &'a Mutex<MotionExecutionKernel>,
+    execution: &'a ExecutionRequest,
+    request_id: &'a str,
+    pending: bool,
+}
+
+impl Drop for PlanReservation<'_> {
+    fn drop(&mut self) {
+        if self.pending
+            && let Ok(mut kernel) = self.runtime.lock()
+        {
+            kernel.retire_plan(
+                &self.execution.expected_identity,
+                &self.execution.renderer,
+                self.request_id,
+                "planning_failed",
+                Instant::now(),
+            );
+        }
     }
 }
 
@@ -74,14 +139,57 @@ impl Workstation {
     }
 
     pub(super) async fn plan_companion_motion(&self, data: &Value) -> Result<Value> {
+        self.plan_companion_motion_inner(None, data).await
+    }
+
+    pub(super) async fn plan_companion_motion_with_execution(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.plan_companion_motion_inner(Some(runtime), data).await
+    }
+
+    async fn plan_companion_motion_inner(
+        &self,
+        runtime: Option<&Mutex<MotionExecutionKernel>>,
+        data: &Value,
+    ) -> Result<Value> {
         let request = PlanRequest::parse(data)?;
-        let (identity, world_revision, rig_version, operation, _foreground) = {
+        let execution = match &request.execution {
+            Some(owner) => Some((
+                owner,
+                runtime.ok_or_else(|| anyhow!("motion_execution_runtime_required"))?,
+            )),
+            None => None,
+        };
+        let (identity, world_revision, rig_version, operation, _foreground, mut reservation) = {
             let _guard = self.control.lock().await;
             let identity = self.companion_motion_identity()?;
-            ensure!(
-                request.learner_id == identity.learner_id(),
-                "动作请求只能使用当前学习者档案"
-            );
+            if let Some((owner, _)) = execution {
+                ensure!(
+                    identity.matches(&owner.expected_identity)
+                        && request.learner_id == identity.learner_id(),
+                    "motion_identity_mismatch"
+                );
+            } else {
+                ensure!(
+                    request.learner_id == identity.learner_id(),
+                    "动作请求只能使用当前学习者档案"
+                );
+                if let Some(runtime) = runtime {
+                    // A cancelled future can free its provider slot just before its kernel
+                    // reservation retires. Keep a legacy call out of bound cancellation's scope.
+                    ensure!(
+                        !runtime.lock().unwrap().is_plan_pending(
+                            &identity,
+                            &request.request_id,
+                            Instant::now()
+                        ),
+                        "motion_request_in_flight"
+                    );
+                }
+            }
             let preferences = {
                 let stores = self.stores.lock().unwrap();
                 stores[identity.namespace()]
@@ -91,14 +199,33 @@ impl Workstation {
                     .map(|memory| json!({"content":s(&memory,"content")}))
                     .collect::<Vec<_>>()
             };
-            let world = world_snapshot(Some(&identity), &self.camera.status(), "lite");
-            let world_revision = world["world_revision"].clone();
-            let rig_version = world["rig_version"].clone();
-            let snapshot = CompanionContextSnapshot::new(
-                &identity,
-                "motion_plan",
-                json!({"world":world,"companion_preferences":preferences}),
-            )?;
+            let camera = self.camera.status();
+            let (world, reservation) = match execution {
+                Some((owner, runtime)) => {
+                    let mut kernel = runtime.lock().unwrap();
+                    let now = Instant::now();
+                    kernel.reserve_plan(&identity, &owner.renderer, &request.request_id, now)?;
+                    let world = world_snapshot_with_execution(&identity, &camera, &mut kernel, now);
+                    let reservation = PlanReservation {
+                        runtime,
+                        execution: owner,
+                        request_id: &request.request_id,
+                        pending: true,
+                    };
+                    (world, Some(reservation))
+                }
+                None => (world_snapshot(Some(&identity), &camera, "lite"), None),
+            };
+            let world_revision = s(&world, "world_revision").to_owned();
+            let rig_version = s(&world, "rig_version").to_owned();
+            let mut context = json!({"world":world,"companion_preferences":preferences});
+            if reservation.is_some() {
+                context["motion_execution_contract"] = json!({
+                    "contract_version":MOTION_CONTRACT_VERSION, "action":"wave", "duration_ms":1200,
+                    "root_motion":{"kind":"stay"}, "keyframes":[]
+                });
+            }
+            let snapshot = CompanionContextSnapshot::new(&identity, "motion_plan", context)?;
             // Registration is synchronous and participates in cancel_turn's
             // control lock. A new session cannot miss this in-flight call.
             let operation = self.provider.start_motion(
@@ -112,7 +239,14 @@ impl Workstation {
             // unpolled request before it can invoke either provider.
             ensure!(!self.shutting_down.load(Ordering::SeqCst), "应用正在关闭");
             let foreground = self.memory_worker.foreground();
-            (identity, world_revision, rig_version, operation, foreground)
+            (
+                identity,
+                world_revision,
+                rig_version,
+                operation,
+                foreground,
+                reservation,
+            )
         };
 
         // Network/gate waits must never block profile changes or cancellation.
@@ -123,21 +257,47 @@ impl Workstation {
         let _guard = receipt.wait_while_current(self.control.lock()).await?;
         let current = self.companion_motion_identity()?;
         ensure!(identity.matches(&current), "motion_result_stale_identity");
-        let current_world = world_snapshot(Some(&current), &self.camera.status(), "lite");
+        let camera = self.camera.status();
+        let mut delivery = reservation.as_mut().map(|reservation| {
+            let runtime = reservation.runtime;
+            (runtime.lock().unwrap(), reservation)
+        });
+        let current_world = match &mut delivery {
+            Some((kernel, _)) => {
+                world_snapshot_with_execution(&current, &camera, kernel, Instant::now())
+            }
+            None => world_snapshot(Some(&current), &camera, "lite"),
+        };
         ensure!(
             current_world["world_revision"] == world_revision
                 && current_world["rig_version"] == rig_version,
             "motion_result_stale_world"
         );
         let mut response = receipt.finish()?;
+        let execution = match delivery {
+            Some((mut kernel, reservation)) => {
+                let execution = kernel.store_candidate(
+                    &current,
+                    &reservation.execution.renderer,
+                    reservation.request_id,
+                    response["plan"].clone(),
+                    &world_revision,
+                    &rig_version,
+                    Instant::now(),
+                )?;
+                reservation.pending = false;
+                execution
+            }
+            None => json!({
+                "status":"planned_only", "executed":false,
+                "virtual_only":true, "actuator_execution":false,
+                "requires_renderer_binding":true
+            }),
+        };
         response["identity"] = identity.as_value();
-        response["world_revision"] = world_revision;
-        response["rig_version"] = rig_version;
-        response["execution"] = json!({
-            "status":"planned_only", "executed":false,
-            "virtual_only":true, "actuator_execution":false,
-            "requires_renderer_binding":true
-        });
+        response["world_revision"] = world_revision.into();
+        response["rig_version"] = rig_version.into();
+        response["execution"] = execution;
         Ok(response)
     }
 

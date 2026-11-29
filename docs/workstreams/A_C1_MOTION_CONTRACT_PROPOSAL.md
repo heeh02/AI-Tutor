@@ -51,6 +51,8 @@ Names below are proposed routes to freeze together; the implementation exposes n
 
 The existing planning cancellation route remains compatible. PM must also connect a lifecycle invalidation hook at session/profile transitions, new input, shutdown, and other host cancellation sources. B/D stop local motion immediately on browser lifecycle events and submit interruption/cancellation when possible. The server cannot infer a physical or local stop from an HTTP abort.
 
+For `hidden`, `unmounted`, `reduced_motion`, `context_lost`, and `character_changed`, the execution-cancel handler retires the **whole mount** and all its pending requests, returning `renderer_retired=true`. The bridge also cancels only that mount's still-pending provider registrations, preventing a local failure from starting a remote fallback after retirement. If no action has been requested, B may supply a fresh valid `request_id` to deliver the lifecycle event. `explicit_cancel`, `preempted`, `start_pose_unreachable`, and `lease_expired` remain request-scoped. If B can deliver an `interrupted` report, it must do so before whole-mount retirement; old-binding packets arriving later are rejected. A repeated lifecycle packet can report a retired binding error; it cannot revive the mount. On resume B registers a fresh ID with the current predecessor binding. No cancellation response proves local execution or an engine has physically stopped.
+
 ## State, idempotence, and deadlines
 
 Planning reserves the request ID before starting the model. Candidate content is stored server-side after identity, renderer, world, rig, and timeout checks. Request IDs are retained as bounded tombstones; exhausted capacity fails closed rather than evicting an ID and allowing re-execution. The limits are 256 request IDs per registered mount and 1,024 registration IDs per Workstation kernel. A renderer remount receives a distinct execution epoch, seeded randomly for each Workstation and increased monotonically within JavaScript-safe range. Old binding requests remain invalid after the old request table is released. No data is persisted as educational memory.
@@ -68,6 +70,8 @@ Receipts report `started`, `completed`, or `interrupted`. Completion requires ac
 | Named action duration | 1,200 ms | Includes B's bounded entry/exit; reject if impossible |
 
 Fixed interruption/cancel reasons: `explicit_cancel`, `preempted`, `hidden`, `unmounted`, `reduced_motion`, `context_lost`, `character_changed`, `start_pose_unreachable`, `lease_expired`. No prompt or model text enters reason codes.
+
+Only still-pending C1 reservations can cancel a model slot. An unknown, ready, or terminal request ID never cancels a legacy planning call that happens to reuse that ID. Production routing must use `plan_companion_motion_with_execution` for both request formats so its pending-ID check also covers the provider/kernel retirement window. Legacy ID reuse remains available when no bound planning reservation is pending.
 
 ## World projection and observation
 

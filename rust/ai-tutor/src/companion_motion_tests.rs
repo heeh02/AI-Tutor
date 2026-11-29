@@ -417,3 +417,6 @@ async fn completed_receipt_does_not_block_owned_cleanup_while_control_is_held() 
     app.close().await;
     Ok(())
 }
+
+#[path = "companion_motion_execution_tests.rs"]
+mod execution_tests;

@@ -394,5 +394,170 @@
       "execution_epoch": 1,
       "rig_version": "wave_stay_v1"
     }
-  }
+  },
+  "register_response": {
+    "contract_version": "companion_motion_c1_v1",
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "rig": {
+      "rig_id": "xiaoyu_lite",
+      "rig_version": "wave_stay_v1",
+      "named_actions": [
+        "wave"
+      ]
+    },
+    "replay": false
+  },
+  "candidate_execution_response": {
+    "contract_version": "companion_motion_c1_v1",
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "virtual_only": true,
+    "actuator_execution": false,
+    "request_id": "wave-a",
+    "status": "candidate_ready",
+    "executed": false,
+    "candidate_remaining_ms": 10000
+  },
+  "claim_response": {
+    "contract_version": "companion_motion_c1_v1",
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "virtual_only": true,
+    "actuator_execution": false,
+    "request_id": "wave-a",
+    "execution_id": "wave-1-wave-a",
+    "status": "authorized",
+    "reason": null,
+    "source": "server_authorization",
+    "action": "wave",
+    "duration_ms": 1200,
+    "receipt_seq": 0,
+    "last_receipt": null,
+    "lease_remaining_ms": 5000,
+    "plan": {
+      "protocol_version": 1,
+      "plan_id": "wave-a",
+      "duration_ms": 1200,
+      "action": "wave",
+      "root_motion": {
+        "kind": "stay",
+        "target": null
+      },
+      "keyframes": []
+    },
+    "replay": false
+  },
+  "completed_response": {
+    "contract_version": "companion_motion_c1_v1",
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "virtual_only": true,
+    "actuator_execution": false,
+    "request_id": "wave-a",
+    "execution_id": "wave-1-wave-a",
+    "status": "completed",
+    "reason": null,
+    "source": "browser_renderer_report",
+    "action": "wave",
+    "duration_ms": 1200,
+    "receipt_seq": 2,
+    "last_receipt": {
+      "source": "browser_renderer_report",
+      "receipt_seq": 2,
+      "status": "completed",
+      "reason": null,
+      "age_ms": 0,
+      "fresh": true
+    },
+    "lease_remaining_ms": 3800,
+    "replay": false
+  },
+  "lifecycle_cancel": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "request_id": "wave-a",
+    "reason": "hidden"
+  },
+  "lifecycle_cancel_response": {
+    "contract_version": "companion_motion_c1_v1",
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "virtual_only": true,
+    "actuator_execution": false,
+    "request_id": "wave-a",
+    "execution_id": "wave-1-wave-a",
+    "status": "revoked_unconfirmed",
+    "reason": "hidden",
+    "source": "server_revocation",
+    "action": "wave",
+    "duration_ms": 1200,
+    "receipt_seq": 0,
+    "last_receipt": null,
+    "lease_remaining_ms": 4500,
+    "renderer_retired": true,
+    "planning_cancelled": false
+  },
+  "fixture_note": "Illustrative wire examples, not runtime evidence. Replace expected identity and the returned renderer binding; epoch 1 and elapsed milliseconds are examples."
 }

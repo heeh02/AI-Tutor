@@ -1,0 +1,91 @@
+--- a/rust/ai-tutor/src/server.rs
++++ b/rust/ai-tutor/src/server.rs
+@@ -107,6 +107,7 @@
+     ui_preferences: Mutex<UiPreferences>,
+     current: Mutex<Option<(String, String)>>,
+     control: AsyncMutex<()>,
++    motion_execution: Mutex<crate::companion::MotionExecutionKernel>,
+     camera_control: AsyncMutex<()>,
+     pending: Mutex<HashMap<String, Pending>>,
+     running: Mutex<HashMap<String, Running>>,
+@@ -162,6 +163,7 @@
+             ui_preferences: Mutex::new(ui_preferences),
+             current: Mutex::new(None),
+             control: AsyncMutex::new(()),
++            motion_execution: Mutex::new(crate::companion::MotionExecutionKernel::default()),
+             camera_control: AsyncMutex::new(()),
+             pending: Mutex::new(HashMap::new()),
+             running: Mutex::new(HashMap::new()),
+@@ -279,7 +281,12 @@
+             teaching: &teaching, audio: &audio, local_speech: &local_speech,
+             local_asr: &local_asr, final_asr: &final_asr, local_memory: &local_memory,
+         });
+-        let world = crate::companion::world_snapshot(companion_identity.as_ref(), &camera, "lite");
++        let world = match companion_identity.as_ref() {
++            Some(identity) => crate::companion::world_snapshot_with_execution(
++                identity, &camera, &mut self.motion_execution.lock().unwrap(), Instant::now(),
++            ),
++            None => crate::companion::world_snapshot(None, &camera, "lite"),
++        };
+         Ok(
+             json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world}}),
+         )
+@@ -289,6 +296,7 @@
+         self.cancel_turn().await
+     }
+     async fn cancel_turn(&self) -> Result<()> {
++        self.invalidate_companion_execution(&self.motion_execution, "preempted");
+         let current = self.current.lock().unwrap().clone();
+         if let Some((namespace, sid)) = &current {
+             self.provider.cancel_motion_for_session(namespace, sid);
+@@ -702,6 +710,7 @@
+     }
+     pub async fn begin_shutdown(&self) {
+         self.shutting_down.store(true, Ordering::SeqCst);
++        self.invalidate_companion_execution(&self.motion_execution, "shutdown");
+         // Stop registered planners before any async cleanup/control wait. The
+         // second pass below closes the admission race under the control lock.
+         if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
+@@ -721,6 +730,7 @@
+         self.pause_voice_loop(None, "shutdown");
+         {
+             let _guard = self.control.lock().await;
++            self.invalidate_companion_execution(&self.motion_execution, "shutdown");
+             if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
+                 self.provider.cancel_motion_for_session(namespace, sid);
+             }
+@@ -1024,7 +1034,25 @@
+     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
+     match (method.as_str(), parts.as_slice()) {
+         ("POST", ["api", "companion", "motion", "plan"]) => {
+-            app.plan_companion_motion(data).await
++            app.plan_companion_motion_with_execution(&app.motion_execution, data).await
++        }
++        ("POST", ["api", "companion", "renderer", "register"]) => {
++            app.register_companion_renderer(&app.motion_execution, data).await
++        }
++        ("POST", ["api", "companion", "renderer", "observe"]) => {
++            app.observe_companion_renderer(&app.motion_execution, data).await
++        }
++        ("POST", ["api", "companion", "motion", "claim"]) => {
++            app.claim_companion_motion(&app.motion_execution, data).await
++        }
++        ("POST", ["api", "companion", "motion", "receipt"]) => {
++            app.receipt_companion_motion(&app.motion_execution, data).await
++        }
++        ("POST", ["api", "companion", "motion", "execution", "cancel"]) => {
++            app.cancel_companion_execution(&app.motion_execution, data).await
++        }
++        ("POST", ["api", "companion", "motion", "execution", "status"]) => {
++            app.companion_execution_status(&app.motion_execution, data).await
+         }
+         ("POST", ["api", "companion", "motion", "cancel"]) => {
+             app.cancel_companion_motion(data).await
+@@ -1550,6 +1578,7 @@
+             // the request, and never repeat that write for a lost-response retry.
+             let response = app.stores.lock().unwrap()[&ns].save_help_preference(lid, sid, data)?;
+             if response["replayed"] != true {
++                app.invalidate_companion_execution(&app.motion_execution, "preference_changed");
+                 app.provider.cancel_motion_for_session(&ns, sid);
+                 app.memory_worker.preempt();
+                 *app.last_input.lock().unwrap() = Instant::now();

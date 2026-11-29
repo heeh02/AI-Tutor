@@ -1,0 +1,147 @@
+//! C1 handlers over one explicitly supplied Workstation-owned execution kernel.
+//!
+//! The PM integrates these methods into `server.rs` after the wire contract is
+//! frozen. Keeping the state explicit lets the real Workstation/Store tests run
+//! without installing a process-wide fallback or modifying another owner's file.
+use super::*;
+use crate::companion::{MotionExecutionKernel, world_snapshot_with_execution};
+
+impl Workstation {
+    async fn with_companion_execution<F>(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+        operation: F,
+    ) -> Result<Value>
+    where
+        F: FnOnce(&mut MotionExecutionKernel, &CompanionIdentity, &Value, Instant) -> Result<Value>,
+    {
+        let _guard = self.control.lock().await;
+        let identity = self.companion_motion_identity()?;
+        let mut kernel = runtime.lock().unwrap();
+        operation(&mut kernel, &identity, data, Instant::now())
+    }
+
+    pub(in crate::server) async fn register_companion_renderer(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+    ) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        let identity = self.companion_motion_identity()?;
+        let (result, pending) = {
+            let mut kernel = runtime.lock().unwrap();
+            let pending = kernel.pending_plans();
+            // Validate identity, rig and predecessor before cancelling anything.
+            let result = kernel.register(&identity, data, Instant::now())?;
+            (result, pending)
+        };
+        if result["replay"] == false {
+            for (owner, request_id) in pending {
+                // A remount must also prevent a cancelled local attempt from
+                // starting a permitted remote fallback on the retired binding.
+                self.provider.cancel_motion(&request_id, &owner);
+            }
+        }
+        Ok(result)
+    }
+
+    pub(in crate::server) async fn claim_companion_motion(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.with_companion_execution(runtime, data, |kernel, identity, data, now| {
+            let world = world_snapshot_with_execution(identity, &self.camera.status(), kernel, now);
+            kernel.claim(
+                identity,
+                data,
+                s(&world, "world_revision"),
+                s(&world, "rig_version"),
+                now,
+            )
+        })
+        .await
+    }
+
+    pub(in crate::server) async fn observe_companion_renderer(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.with_companion_execution(runtime, data, |kernel, identity, data, now| {
+            kernel.observe(identity, data, now)
+        })
+        .await
+    }
+
+    pub(in crate::server) async fn receipt_companion_motion(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.with_companion_execution(runtime, data, |kernel, identity, data, now| {
+            kernel.receipt(identity, data, now)
+        })
+        .await
+    }
+
+    pub(in crate::server) async fn cancel_companion_execution(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+    ) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        let identity = self.companion_motion_identity()?;
+        // Validate the full identity/mount envelope before touching the provider.
+        // Retiring the reservation first also prevents a late model response from
+        // installing a candidate if provider cancellation races completion.
+        let (mut result, pending) = {
+            let mut kernel = runtime.lock().unwrap();
+            let pending = kernel.pending_plans();
+            let result = kernel.cancel(&identity, data, Instant::now())?;
+            (result, pending)
+        };
+        // A legacy planner can reuse a retired provider request ID. Only the
+        // transition of this bound planning reservation may cancel that slot.
+        let cancel_provider = result
+            .as_object_mut()
+            .and_then(|value| value.remove("planning_cancel_required"))
+            == Some(Value::Bool(true));
+        let cancelled = if result["renderer_retired"] == true {
+            let mut cancelled = false;
+            for (owner, request_id) in pending {
+                cancelled |= self.provider.cancel_motion(&request_id, &owner);
+            }
+            cancelled
+        } else {
+            cancel_provider
+                && self
+                    .provider
+                    .cancel_motion(s(data, "request_id"), &identity)
+        };
+        result["planning_cancelled"] = json!(cancelled);
+        Ok(result)
+    }
+
+    pub(in crate::server) async fn companion_execution_status(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.with_companion_execution(runtime, data, |kernel, identity, data, now| {
+            kernel.status(identity, data, now)
+        })
+        .await
+    }
+
+    /// Host invalidation hook: call at lifecycle boundaries before asynchronous
+    /// cleanup. It revokes authority; it does not assert the browser has stopped.
+    pub(in crate::server) fn invalidate_companion_execution(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        reason: &str,
+    ) {
+        runtime.lock().unwrap().invalidate(reason, Instant::now());
+    }
+}
