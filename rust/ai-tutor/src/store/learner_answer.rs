@@ -68,7 +68,16 @@ fn valid_words(text: &str, limit: usize) -> bool {
     !text.trim().is_empty() && text.chars().count() <= limit
 }
 
+fn is_registered_question(source: &Value) -> bool {
+    source["event_kind"] == "teacher_setting"
+        && source["content"]["education_prompt"] == "question_v1"
+}
+
 impl Store {
+    pub(crate) fn is_explicit_question_or_answer(source: &Value) -> bool {
+        is_registered_question(source) || source["content"]["answer_record_version"] == 1
+    }
+
     pub(super) fn migrate_learner_answers(&self) -> Result<()> {
         self.db.execute_batch("
             CREATE TABLE IF NOT EXISTS learner_answer_questions(
@@ -490,10 +499,7 @@ impl Store {
         // A registered prompt identifies the task. Its author never submitted a learner answer.
         // Canonical candidates cite the learner's submission and follow its verified question link.
         ensure!(
-            !sources
-                .iter()
-                .any(|source| source["event_kind"] == "teacher_setting"
-                    && source["content"]["education_prompt"] == "question_v1"),
+            !sources.iter().any(is_registered_question),
             "题目来源不能作为学习者表现或意图的证据，请引用实际作答"
         );
         let structured: Vec<_> = sources

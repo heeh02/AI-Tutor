@@ -147,13 +147,14 @@ pub fn apply_reply(store: &Store, sid: &str, reply: &Value, epoch: i64) -> Resul
     store.tx(|| apply_reply_inner(store, sid, reply, epoch))
 }
 
-// History can support an answer or a source-bound memory, but it cannot become
-// a fact or temporary preference of the newly selected session. Checking every
-// source also prevents a current question from laundering historical evidence.
-fn sources_match_session(sources: &[Value], ids: &[String], sid: &str) -> bool {
+// A checkpoint claim needs current-session sources. An explicit learning question or answer
+// supports its verified answer history without establishing a goal, result, stage or preference.
+fn sources_support_checkpoint(sources: &[Value], ids: &[String], sid: &str) -> bool {
     !sources.is_empty()
         && sources.len() == ids.iter().collect::<HashSet<_>>().len()
-        && sources.iter().all(|source| s(source, "session_id") == sid)
+        && sources.iter().all(|source| {
+            s(source, "session_id") == sid && !Store::is_explicit_question_or_answer(source)
+        })
 }
 
 fn apply_reply_inner(store: &Store, sid: &str, reply: &Value, epoch: i64) -> Result<Value> {
@@ -207,7 +208,7 @@ fn apply_reply_inner(store: &Store, sid: &str, reply: &Value, epoch: i64) -> Res
         }
         let ids = strings(&candidate["source_event_ids"]);
         let sources = store.source_events(lid, &ids)?;
-        if !sources_match_session(&sources, &ids, sid) {
+        if !sources_support_checkpoint(&sources, &ids, sid) {
             rejected += 1;
             continue;
         }
@@ -265,7 +266,7 @@ fn apply_reply_inner(store: &Store, sid: &str, reply: &Value, epoch: i64) -> Res
             if s(candidate, "kind") == "help_preference" {
                 let ids = strings(&candidate["source_event_ids"]);
                 let sources = store.source_events(lid, &ids)?;
-                if !sources_match_session(&sources, &ids, sid) {
+                if !sources_support_checkpoint(&sources, &ids, sid) {
                     rejected += 1;
                     continue;
                 }

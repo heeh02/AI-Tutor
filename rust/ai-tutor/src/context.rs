@@ -185,7 +185,7 @@ pub fn build_context(
     eid: &str,
     vision: &Value,
 ) -> Result<Value> {
-    build_context_inner(store, session, learner, text, eid, vision, None)
+    store.tx(|| build_context_inner(store, session, learner, text, eid, vision, None))
 }
 
 /// Optional local semantic selection. The caller computes the vector before
@@ -203,15 +203,17 @@ pub fn build_context_with_semantic(
     embedding: QueryEmbedding<'_>,
     ranking: CandidateRanking,
 ) -> Result<Value> {
-    build_context_inner(
-        store,
-        session,
-        learner,
-        text,
-        eid,
-        vision,
-        Some((query_text, embedding, ranking)),
-    )
+    store.tx(|| {
+        build_context_inner(
+            store,
+            session,
+            learner,
+            text,
+            eid,
+            vision,
+            Some((query_text, embedding, ranking)),
+        )
+    })
 }
 
 fn build_context_inner(
@@ -278,6 +280,9 @@ fn build_context_inner(
         task["last_delivered_reply_complete"] = json!(phase == "completed");
         task["last_delivered_stream_phase"] = json!(phase);
     }
+    if hint_available && !hint_id.is_empty() && !s(&task, "last_delivered_hint").is_empty() {
+        task["last_delivered_turn_id"] = json!(hint_id);
+    }
     task["field_evidence"] = json!({});
     if let Some(fields) = state["field_evidence"].as_object() {
         for (field, value) in fields {
@@ -327,6 +332,7 @@ fn build_context_inner(
         "language": learner["language"],
         "help_style": task["session_preferences"].get("help_style").unwrap_or(&learner["help_style"]),
         "namespace": store.namespace,
+        "learner_epoch": learner["epoch"],
         "activity": kind,
         "activity_kind": kind,
         "activity_id": event["activity_id"],
@@ -402,8 +408,37 @@ fn build_context_inner(
     if event["content"]["answer_record_version"] == 1 {
         // Raw answer words are independent evidence. Conditions such as a
         // shown hint come only from the currently valid relation graph.
+        let mut trial = context.clone();
         let answer = match store.learner_answer_evidence(lid, sid, eid) {
             Ok(mut fact) => {
+                // Reply citation validation reads evidence, including when the original
+                // question or answer has fallen outside both recent-history windows.
+                for (field, path) in [
+                    ("question", "learning_answer.question.text"),
+                    ("previous_answer", "learning_answer.previous_answer.text"),
+                ] {
+                    let Some(id) = fact[field]["event_id"].as_str() else {
+                        continue;
+                    };
+                    let row = store
+                        .source_events(lid, &[id.to_owned()])?
+                        .pop()
+                        .ok_or_else(|| anyhow::anyhow!("作答引用的来源已失效"))?;
+                    ensure!(
+                        row["session_id"] == sid
+                            && row["event_version"] == fact[field]["event_version"],
+                        "作答引用的来源或版本已变化"
+                    );
+                    append_evidence(
+                        &mut trial,
+                        source(
+                            &row,
+                            Some(json!({"path":path,"verbatim":true})),
+                            false,
+                            &session_depths,
+                        ),
+                    );
+                }
                 fact["status"] = json!("verified");
                 fact.as_object_mut().unwrap().remove("answer_text");
                 fact["answer_content_reference"] = json!({"path":"user_input","verbatim":true});
@@ -411,7 +446,6 @@ fn build_context_inner(
             }
             Err(_) => json!({"status":"unavailable","event_id":eid,"assessment":"ungraded"}),
         };
-        let mut trial = context.clone();
         trial["learning_answer"] = answer;
         if fits(&trial) {
             context = trial;

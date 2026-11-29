@@ -98,6 +98,16 @@ fn fraction_revision_keeps_the_original_and_only_persists_verifiable_answer_fact
         1
     );
     store.acknowledge(sid, &hint.turn_id, "shown")?;
+    for index in 0..14 {
+        store.record_confirmed_learner_input(
+            lid,
+            sid,
+            f.id.generation,
+            &format!("thinking-{index}"),
+            &format!("我还在考虑第{index}项。"),
+            ConfirmedInputSource::Typed,
+        )?;
+    }
     next.identity.generation = store.bump(sid, "generating")?;
     let revised = store.record_learner_answer(&next)?;
     assert!(store.record_learner_answer(&next).is_err());
@@ -184,6 +194,12 @@ fn fraction_revision_keeps_the_original_and_only_persists_verifiable_answer_fact
     )?;
     assert_eq!(context["user_input"], "5/6");
     assert_eq!(context["current_user_event_id"], ids[1]);
+    let recent = store.recent_evidence(sid)?;
+    assert!(
+        recent
+            .iter()
+            .all(|row| row["event_id"] != f.question.event_id && row["event_id"] != ids[0])
+    );
     let fact = &context["learning_answer"];
     assert_eq!(fact["status"], "verified");
     assert_eq!(fact["question"]["text"], "1/2 + 1/3 等于多少？");
@@ -201,6 +217,49 @@ fn fraction_revision_keeps_the_original_and_only_persists_verifiable_answer_fact
         json!({"path":"user_input","verbatim":true})
     );
     assert!(fact.get("answer_text").is_none());
+    for (id, path) in [
+        (
+            f.question.event_id.as_str(),
+            "learning_answer.question.text",
+        ),
+        (ids[0].as_str(), "learning_answer.previous_answer.text"),
+    ] {
+        let source = context["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["event_id"] == id)
+            .unwrap();
+        assert_eq!(source["event_version"], 1);
+        assert_eq!(source["content_reference"]["path"], path);
+        assert_eq!(source["content_reference"]["verbatim"], true);
+    }
+    let request = json!({"request_id":"fraction-citation", "context":context});
+    let reply = json!({"schema_version":"1.0", "request_id":"fraction-citation",
+        "reply_text":"对于这道题，你先提交了 2/5，后来改答 5/6。", "teaching_move":"reflect",
+        "used_evidence_ids":[f.question.event_id, ids[0], ids[1]],
+        "task_update_candidates":[
+            {"field":"reported_result","value":"孩子独立答对了 5/6。","source_event_ids":[ids[1]]},
+            {"field":"stage","value":"completed","source_event_ids":[f.question.event_id]}],
+        "memory_candidates":[{"kind":"help_preference","scope":"current_session",
+            "content":"孩子以后都不要提示。","source_event_ids":[ids[0]]}],
+        "needs_clarification":false});
+    ai_tutor::tutor::validate_reply(&reply, &request)?;
+    let applied = ai_tutor::tutor::apply_reply(store, sid, &reply, next.identity.learner_epoch)?;
+    assert_eq!(
+        applied,
+        json!({"task_updates":0,"applied_memory_ids":[],"rejected_candidates":3})
+    );
+    let state = &store.session(sid)?["state"];
+    assert_eq!(state["reported_result"], "");
+    assert_eq!(state["attempts"], json!([]));
+    assert_eq!(state["stage"], "goal_setting");
+    assert_eq!(state["session_preferences"], json!({}));
+    assert_eq!(store.source_events(lid, &ids)?, original_sources);
+    assert_eq!(
+        store.memory_evidence(lid, &accepted[1])?["memory"]["kind"],
+        "concept_evidence"
+    );
     let history = store.learner_answer_history(lid, sid, &f.question)?;
     assert_eq!(history["question"]["text"], "1/2 + 1/3 等于多少？");
     assert_eq!(history["attempts"].as_array().unwrap().len(), 2);
