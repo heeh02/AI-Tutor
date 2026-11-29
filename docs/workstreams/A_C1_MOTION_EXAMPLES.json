@@ -348,6 +348,51 @@
         },
         "keyframes": []
       }
+    },
+    {
+      "name": "late_unseen_registration_without_predecessor",
+      "after": "register mount-b succeeded",
+      "request": {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "namespace": "simulator",
+          "learner_id": "learner-a",
+          "learner_epoch": 0,
+          "session_id": "session-a",
+          "generation": 0
+        },
+        "renderer_instance_id": "late-unseen-mount",
+        "rig": {
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1",
+          "named_actions": [
+            "wave"
+          ]
+        }
+      }
     }
-  ]
+  ],
+  "replace_register": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer_instance_id": "mount-b",
+    "rig": {
+      "rig_id": "xiaoyu_lite",
+      "rig_version": "wave_stay_v1",
+      "named_actions": [
+        "wave"
+      ]
+    },
+    "replaces_renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    }
+  }
 }

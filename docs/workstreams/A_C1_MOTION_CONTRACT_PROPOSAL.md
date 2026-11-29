@@ -8,7 +8,7 @@ Base: `300de384424175f809d2a4b5b2679971e5176342`.
 
 ## Compatibility and delivery boundary
 
-The existing plan request remains valid and returns `execution.status=planned_only`. It never creates an executable candidate. The new planning form adds all three fields `contract_version`, `expected_identity`, and `renderer`. Partial or explicit-null envelopes are rejected. A new request reaching an unwired legacy planning handler fails with `motion_execution_runtime_required`; it does not silently gain permission or discard identity checks.
+The existing plan request remains valid and returns `execution.status=planned_only`. It never creates an executable candidate. The new planning form adds all three fields `contract_version`, `expected_identity`, and `renderer`, and requires an explicit stable `request_id`. Partial or explicit-null envelopes are rejected. A new request reaching an unwired legacy planning handler fails with `motion_execution_runtime_required`; it does not silently gain permission or discard identity checks.
 
 The proposal is additive. Existing plan/provider/fallback fields and the planning constraint version `lite_motion_v1` remain separate from the actual renderer rig. A1 preserves the existing model router's single registration, bounded wait, cancellation, and explicit fallback permission. The handler releases both control and execution locks during model waits.
 
@@ -31,6 +31,8 @@ Registration declares a unique `renderer_instance_id` and the actual implementat
 
 Core issues the `renderer` binding `{renderer_instance_id, execution_epoch, rig_version}`. The execution epoch is server-issued. Same-current-registration retry is idempotent; a retired mount ID cannot displace the current mount. A replacement mount invalidates pending candidates and prior authorizations. The declaration is an allowlisted browser capability claim, not independent proof that browser joints moved.
 
+**Registration amendment:** a different mount ID replacing an existing mount under the same identity must include `replaces_renderer`, equal to Core's current full renderer binding. Core compares it before making any change. First registration and a new current identity need no predecessor. A successful same-current-ID retry remains idempotent even when it resends the original predecessor. This prevents a previously unseen old page's delayed first registration from replacing an already registered newer page. B/D read the current binding from the world projection when recovering a lost registration response, and perform a fresh comparison before replacing it. Every host-invalidated registration requires a fresh ID, even when the DOM is retained.
+
 All subsequent messages carry the contract, full expected identity, and that renderer binding. Claim takes only the saved `request_id`; it never accepts a caller-supplied plan. Only a server-validated `wave`, exactly 1,200 ms, root `stay` without a target, and empty keyframes is eligible. Other plans remain available through the legacy planning path, without execution authority.
 
 ## Proposed handlers and routes for PM
@@ -51,9 +53,9 @@ The existing planning cancellation route remains compatible. PM must also connec
 
 ## State, idempotence, and deadlines
 
-Planning reserves the request ID before starting the model. Candidate content is stored server-side after identity, renderer, world, rig, and timeout checks. Request IDs are retained as bounded tombstones; exhausted capacity fails closed rather than evicting an ID and allowing re-execution. A renderer remount receives a distinct execution epoch. No data is persisted as educational memory.
+Planning reserves the request ID before starting the model. Candidate content is stored server-side after identity, renderer, world, rig, and timeout checks. Request IDs are retained as bounded tombstones; exhausted capacity fails closed rather than evicting an ID and allowing re-execution. The limits are 256 request IDs per registered mount and 1,024 registration IDs per Workstation kernel. A renderer remount receives a distinct execution epoch, seeded randomly for each Workstation and increased monotonically within JavaScript-safe range. Old binding requests remain invalid after the old request table is released. No data is persisted as educational memory.
 
-Claim checks the current identity, mount, actual rig, planning facts, candidate deadline, and a fresh root observation. Claim returns one execution ID and the saved plan. A retry returns the same execution ID and remaining lease; it never renews the deadline. B must deduplicate by execution ID. A successful server claim means **authorized**, not renderer-started or completed.
+Claim checks the current identity, mount, actual rig, planning facts, candidate deadline, and a fresh root observation. Claim returns one execution ID and the saved plan. A retry returns the same execution ID and remaining lease; it never renews the deadline. B must deduplicate by execution ID. A successful server claim means **authorized**, not renderer-started or completed. If the preceding mount had an unconfirmed live grant, a remount cannot claim another wave until that grant's original lease expires. Planning can proceed during this bounded wait.
 
 Receipts report `started`, `completed`, or `interrupted`. Completion requires accepted start. Sequence numbers are positive JavaScript-safe integers. An exact duplicate of the accepted receipt is idempotent; conflicting duplicate or lower sequence is rejected. Terminal states cannot return to started/running. Revocation and expiry reject a late completion. A missing final receipt is `expired_unconfirmed`; server revocation is `revoked_unconfirmed`, not proof of stop. A renderer's accepted completion is explicitly a browser report.
 
@@ -71,7 +73,7 @@ Fixed interruption/cancel reasons: `explicit_cancel`, `preempted`, `hidden`, `un
 
 Observation is low-frequency or event-driven, with its own ordered `observation_seq`. Root `position=[x,y,z]` requires finite coordinates: x in [-1.25,1.25], y=0, z in [-0.25,1.5]; yaw is [-180,180] degrees. Receipt and observation sequences are independent. Observation does not create a completion receipt or replace the canonical action lifecycle.
 
-The world exposes the last accepted browser pose, source, Core receipt age/freshness, and action state associated with the same mount and identity. Renderer binding/rig are planning premises. Continuous position/yaw, observation age/sequence, and receipt/action progression are excluded from `world_revision`; updating them cannot starve an in-flight plan. Claim still checks fresh pose and the currently supported wave contract. Server-side camera planning premises keep their existing checks.
+The world exposes the last accepted browser pose, source, Core receipt age/freshness, and action state associated with the same mount and identity. One preceding mount's action report is retained for the same identity so a remount does not silently erase an unconfirmed outcome. Renderer binding/rig are planning premises. Continuous position/yaw, observation age/sequence, and current/previous action progression are excluded from `world_revision`; updating them cannot starve an in-flight plan. Claim still checks fresh pose and the currently supported wave contract. Server-side camera planning premises keep their existing checks.
 
 ## Required examples and next owners
 
