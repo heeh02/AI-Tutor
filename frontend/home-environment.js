@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three/three.module.min.js';
+import { applyRoomCamera } from './scene-camera.js';
 
 const STYLE = `
   :host { display:block; position:absolute; inset:0; overflow:hidden; pointer-events:none; contain:layout paint; }
@@ -99,6 +100,7 @@ class AiTutorRoom extends HTMLElement {
     this._renderer = null;
     this._scene = null;
     this._camera = null;
+    this._view = { azimuth: 0, elevation: 0 };
     this._boundTick = timestamp => this._tick(timestamp);
   }
 
@@ -123,6 +125,16 @@ class AiTutorRoom extends HTMLElement {
       this._syncPlayback();
     });
     this._listen(window, 'resize', () => this._resize(), { passive: true });
+    const companionScene = this.closest('.home-robot-scene');
+    if (companionScene) {
+      this._listen(companionScene, 'robot-viewchange', event => {
+        this._view = {
+          azimuth: Number(event.detail?.azimuth) || 0,
+          elevation: Number(event.detail?.elevation) || 0,
+        };
+        this._resize();
+      });
+    }
     if ('ResizeObserver' in window) {
       this._resizeObserver = new ResizeObserver(() => this._resize());
       this._resizeObserver.observe(this);
@@ -505,8 +517,7 @@ class AiTutorRoom extends HTMLElement {
     const narrow = aspect < 0.85;
     this._camera.aspect = aspect;
     this._camera.fov = narrow ? 45 : 36;
-    this._camera.position.set(narrow ? 4.4 : 6.7, narrow ? 4.6 : 5.1, narrow ? 13.8 : 11.5);
-    this._camera.lookAt(0, 1.35, -0.5);
+    applyRoomCamera(this._camera, narrow, this._view.azimuth, this._view.elevation);
     this._camera.updateProjectionMatrix();
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, width < 600 ? 1.5 : 1.75));
     this._renderer.setSize(width, height, false);
@@ -559,11 +570,7 @@ class AiTutorRoom extends HTMLElement {
   _syncPlayback() {
     this._stopAnimation();
     if (!this._connected || document.hidden || !this._inView || this._contextLost || !this._renderer) return;
-    if (this._reducedMotion) {
-      this._renderSafely();
-      return;
-    }
-    this._frame = requestAnimationFrame(this._boundTick);
+    this._renderSafely();
   }
 
   _stopAnimation() {

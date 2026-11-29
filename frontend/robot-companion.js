@@ -21,6 +21,7 @@
  * Public methods: resetView(), greet(), getPoseSnapshot(). Events: ready, error.
  */
 import * as THREE from './vendor/three/three.module.min.js';
+import { applyRoomCamera } from './scene-camera.js';
 
 const DEG = Math.PI / 180;
 const SOURCES = new Set(['feedback', 'commanded', 'demo']);
@@ -28,11 +29,11 @@ const MOODS = new Set(['idle', 'listening', 'thinking', 'speaking']);
 const A11Y_COPY = Object.freeze({
   zh: {
     label: '奶白色 3D 机器人学习伙伴',
-    help: '可拖动或用方向键观察机器人，轻点或按 Enter 打招呼。双击或按 Home 键恢复视角。视角操作不会移动摄像头。机器人头部姿态由页面提供的数据驱动。',
+    help: '可拖动或用方向键观察伙伴，轻点或按 Enter 打招呼。双击或按 Home 键恢复视角。视角操作不会移动摄像头。伙伴头部姿态由页面提供的数据驱动。',
   },
   en: {
     label: 'Cream-colored 3D robot learning companion',
-    help: 'Drag or use the arrow keys to view the robot. Tap or press Enter to say hello. Double-click or press Home to reset the view. View controls do not move the physical camera. The robot head follows pose data supplied by the page.',
+    help: 'Drag or use the arrow keys to view your companion. Tap or press Enter to say hello. Double-click or press Home to reset the view. View controls do not move the physical camera. The companion head follows pose data supplied by the page.',
   },
 });
 const DEFAULT_VIEW = Object.freeze({ azimuth: 0.22, elevation: 0.11 });
@@ -133,7 +134,7 @@ function makeEnvironment(renderer) {
 }
 
 class AiTutorRobot extends HTMLElement {
-  static get observedAttributes() { return ['pose', 'mood', 'lang']; }
+  static get observedAttributes() { return ['pose', 'mood', 'lang', 'character']; }
 
   constructor() {
     super();
@@ -148,6 +149,7 @@ class AiTutorRobot extends HTMLElement {
     this._cameraSessionId = null;
     this._headDegrees = { yaw: 0, pitch: 0 };
     this._mood = 'idle';
+    this._character = 'robot';
     this._view = { ...DEFAULT_VIEW };
     this._visible = true;
     this._frame = 0;
@@ -186,6 +188,7 @@ class AiTutorRobot extends HTMLElement {
       this._readLanguage();
       this._readPose(this.getAttribute('pose'));
       this._readMood(this.getAttribute('mood'));
+      this._readCharacter(this.getAttribute('character'));
       this._bindInteraction();
       this._resizeObserver = new ResizeObserver(() => this._resize());
       this._resizeObserver.observe(this);
@@ -226,6 +229,7 @@ class AiTutorRobot extends HTMLElement {
     if (name === 'pose') this._readPose(newValue);
     if (name === 'mood') this._readMood(newValue);
     if (name === 'lang') this._readLanguage();
+    if (name === 'character') this._readCharacter(newValue);
   }
 
   resetView() {
@@ -249,7 +253,7 @@ class AiTutorRobot extends HTMLElement {
       euler: { y: this._yawPivot?.rotation.y ?? this._headDegrees.yaw * DEG,
         x: this._pitchPivot?.rotation.x ?? -this._headDegrees.pitch * DEG, order: 'yaw-then-local-pitch' },
       view: { azimuth_deg: this._view.azimuth / DEG, elevation_deg: this._view.elevation / DEG },
-      mood: this._mood, gesture: this._gesture?.name ?? 'rest',
+      mood: this._mood, character: this._character, gesture: this._gesture?.name ?? 'rest',
       gaze: { ...this._gaze }, renderer: this.dataset.renderState ?? 'pending',
     };
   }
@@ -348,19 +352,25 @@ class AiTutorRobot extends HTMLElement {
   _readLanguage() {
     const copy = A11Y_COPY[this.getAttribute('lang') === 'en' ? 'en' : 'zh'];
     this.shadowRoot.querySelector('#robot-help').textContent = copy.help;
-    this._renderer?.domElement.setAttribute('aria-label', copy.label);
+    const label = this._character === 'whale'
+      ? (this.getAttribute('lang') === 'en' ? 'Blue-haired 3D whale companion' : '蓝发鲸鱼 3D 陪伴伙伴')
+      : copy.label;
+    this._renderer?.domElement.setAttribute('aria-label', label);
     this._updateFallbackLanguage();
   }
 
   _buildScene() {
     this._scene = new THREE.Scene();
-    this._camera = new THREE.OrthographicCamera(-2.5, 2.5, 2.2, -2.2, 0.1, 30);
+    const inRoom = Boolean(this.closest('.home-robot-scene.has-room'));
+    this._camera = inRoom
+      ? new THREE.PerspectiveCamera(36, 1, 0.1, 60)
+      : new THREE.OrthographicCamera(-2.5, 2.5, 2.2, -2.2, 0.1, 30);
     this._renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
     this._renderer.setClearColor(0x000000, 0);
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this._renderer.toneMappingExposure = 1.06;
+    this._renderer.toneMappingExposure = 1.03;
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const canvas = this._renderer.domElement;
@@ -371,11 +381,12 @@ class AiTutorRobot extends HTMLElement {
     this._stage.prepend(canvas);
     this._environment = makeEnvironment(this._renderer);
     this._scene.environment = this._environment.texture;
-    this._scene.environmentIntensity = 0.48;
+    this._scene.environmentIntensity = inRoom ? 0.32 : 0.48;
 
-    this._scene.add(new THREE.HemisphereLight(0xfffbf2, 0x94aabc, 1.5));
-    const key = new THREE.DirectionalLight(0xfff1df, 2.7);
-    key.position.set(-3, 7, 5);
+    this._scene.add(new THREE.HemisphereLight(inRoom ? 0xf4f5ed : 0xfffbf2, inRoom ? 0x8d755a : 0x94aabc, inRoom ? 1.35 : 1.5));
+    if (inRoom) this._scene.add(new THREE.AmbientLight(0xfff4e4, 0.42));
+    const key = new THREE.DirectionalLight(inRoom ? 0xffdfad : 0xfff1df, inRoom ? 2.65 : 2.7);
+    key.position.set(inRoom ? -4.8 : -3, inRoom ? 7.5 : 7, inRoom ? 4.5 : 5);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -3, right: 3, top: 5, bottom: -2, near: 0.1, far: 15 });
@@ -383,10 +394,10 @@ class AiTutorRobot extends HTMLElement {
     key.shadow.bias = -0.0002;
     key.shadow.radius = 3;
     this._scene.add(key);
-    const fill = new THREE.DirectionalLight(0xd9e9f5, 1.5);
-    fill.position.set(4, 2, 2);
+    const fill = new THREE.DirectionalLight(0xdce9ec, inRoom ? 0.8 : 1.5);
+    fill.position.set(inRoom ? 5 : 4, inRoom ? 3 : 2, inRoom ? 4 : 2);
     this._scene.add(fill);
-    const rim = new THREE.DirectionalLight(0xffffff, 2);
+    const rim = new THREE.DirectionalLight(0xffffff, inRoom ? 0.7 : 2);
     rim.position.set(1, 4, -4);
     this._scene.add(rim);
 
@@ -402,6 +413,11 @@ class AiTutorRobot extends HTMLElement {
     const coral = roundedMaterial(PALETTE.coral, { roughness: 0.38, clearcoat: 0.48 });
     const dark = roundedMaterial(PALETTE.dark, { roughness: 0.2, clearcoat: 0.95, metalness: 0.12 });
     const robot = new THREE.Group();
+    if (inRoom) {
+      const scale = 1.32;
+      robot.scale.setScalar(scale);
+      robot.position.y = 0.055 * (1 - scale);
+    }
     this._scene.add(robot);
 
     // Layered soles stay planted; only the torso and its child joints breathe.
@@ -583,6 +599,10 @@ class AiTutorRobot extends HTMLElement {
     addMesh(head, new THREE.TubeGeometry(reflection, 24, 0.012, 6, false),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
 
+    const robotCharacter = this._characterRefs(robot);
+    const whaleCharacter = this._buildWhaleCharacter();
+    this._characters = { robot: robotCharacter, whale: whaleCharacter };
+
     // Real shadow receiver plus a soft ambient contact shadow, on a transparent stage.
     const floor = addMesh(this._scene, new THREE.PlaneGeometry(30, 30),
       new THREE.ShadowMaterial({ color: 0x4d6475, opacity: 0.075 }), 0, 0.055, 0);
@@ -595,8 +615,171 @@ class AiTutorRobot extends HTMLElement {
     shadow.rotation.x = -Math.PI / 2;
     shadow.castShadow = false;
     shadow.receiveShadow = false;
+    this._setCharacter(this._character);
     this._applyHeadPose();
     this._updateCamera();
+  }
+
+  _characterRefs(root) {
+    return {
+      root, _bodyMotion: this._bodyMotion, _torso: this._torso,
+      _arms: this._arms, _elbows: this._elbows, _wrists: this._wrists,
+      _fingers: this._fingers, _thumbs: this._thumbs,
+      _yawPivot: this._yawPivot, _pitchPivot: this._pitchPivot,
+      _expressionPivot: this._expressionPivot, _eyes: this._eyes,
+      _pupils: this._pupils, _brows: this._brows, _smile: this._smile,
+      _mouthOpen: this._mouthOpen, _cheekMaterial: this._cheekMaterial,
+      _eyeMaterial: this._eyeMaterial, _chestMaterial: this._chestMaterial,
+      _antenna: this._antenna, _antennaMaterial: this._antennaMaterial,
+    };
+  }
+
+  _readCharacter(value) {
+    this._setCharacter(value === 'whale' ? 'whale' : 'robot');
+  }
+
+  _setCharacter(character) {
+    this._character = character;
+    this.dataset.character = character;
+    if (!this._characters) return;
+    for (const [name, refs] of Object.entries(this._characters)) refs.root.visible = name === character;
+    const { root, ...refs } = this._characters[character];
+    Object.assign(this, refs);
+    this._readLanguage();
+    this._readMood(this.getAttribute('mood'));
+    this._requestFrame();
+  }
+
+  _buildWhaleCharacter() {
+    const inRoom = this._camera.isPerspectiveCamera;
+    const root = new THREE.Group();
+    if (inRoom) {
+      const scale = 1.32;
+      root.scale.setScalar(scale);
+      root.position.y = 0.055 * (1 - scale);
+    }
+    this._scene.add(root);
+    const skin = roundedMaterial(0xffe3cf, { roughness: 0.62, clearcoat: 0.08, metalness: 0 });
+    const hair = roundedMaterial(0x285778, { roughness: 0.48, clearcoat: 0.22 });
+    const hairLight = roundedMaterial(0x4f89ad, { roughness: 0.46, clearcoat: 0.24 });
+    const dress = roundedMaterial(0x326c94, { roughness: 0.58, clearcoat: 0.12 });
+    const white = roundedMaterial(0xfff9ee, { roughness: 0.55, clearcoat: 0.16 });
+    const gold = roundedMaterial(0xd7ad57, { roughness: 0.4, clearcoat: 0.28 });
+    const dark = new THREE.MeshBasicMaterial({ color: 0x17384f, toneMapped: false });
+
+    for (const side of [-1, 1]) {
+      addMesh(root, new THREE.CapsuleGeometry(0.09, 0.22, 6, 20), white, side * 0.22, 0.34, 0);
+      addMesh(root, roundedBox(0.3, 0.15, 0.43, 0.1, 0.035), dress, side * 0.22, 0.135, 0.1);
+      addMesh(root, roundedBox(0.25, 0.06, 0.2, 0.04, 0.015), gold, side * 0.22, 0.19, 0.27);
+    }
+    this._bodyMotion = new THREE.Group();
+    root.add(this._bodyMotion);
+    const body = this._bodyMotion;
+    this._torso = addMesh(body, new THREE.CylinderGeometry(0.34, 0.64, 0.9, 48), dress, 0, 0.94, 0);
+    addMesh(body, roundedBox(0.7, 0.64, 0.48, 0.18, 0.06), white, 0, 1.45, 0);
+    addMesh(body, roundedBox(0.48, 0.56, 0.05, 0.12, 0.018), white, 0, 0.94, 0.53);
+    addMesh(body, new THREE.TorusGeometry(0.39, 0.025, 10, 40), gold, 0, 1.25, 0).rotation.x = Math.PI / 2;
+    this._chestMaterial = roundedMaterial(0xd7ad57, { emissive: 0xd7ad57, emissiveIntensity: 0.08 });
+    addMesh(body, new THREE.SphereGeometry(0.07, 20, 14), this._chestMaterial, -0.075, 1.65, 0.27).scale.set(1.2, 0.7, 0.5);
+    addMesh(body, new THREE.SphereGeometry(0.07, 20, 14), this._chestMaterial, 0.075, 1.65, 0.27).scale.set(1.2, 0.7, 0.5);
+
+    this._arms = [];
+    this._elbows = [];
+    this._wrists = [];
+    this._fingers = [];
+    this._thumbs = [];
+    for (const side of [-1, 1]) {
+      addMesh(body, new THREE.SphereGeometry(0.13, 24, 16), white, side * 0.43, 1.53, 0);
+      const arm = new THREE.Group();
+      arm.position.set(side * 0.47, 1.5, 0.01);
+      arm.userData.side = side;
+      body.add(arm);
+      addMesh(arm, new THREE.CapsuleGeometry(0.09, 0.19, 6, 20), white, 0, -0.15, 0);
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.34, 0);
+      arm.add(elbow);
+      addMesh(elbow, new THREE.SphereGeometry(0.09, 20, 14), skin);
+      addMesh(elbow, new THREE.CapsuleGeometry(0.082, 0.18, 6, 20), white, 0, -0.14, 0.01);
+      const wrist = new THREE.Group();
+      wrist.position.set(0, -0.29, 0.02);
+      elbow.add(wrist);
+      addMesh(wrist, new THREE.SphereGeometry(0.105, 22, 16), skin, 0, -0.055, 0).scale.set(0.9, 1.08, 0.75);
+      this._arms.push(arm);
+      this._elbows.push(elbow);
+      this._wrists.push(wrist);
+    }
+
+    addMesh(body, new THREE.CylinderGeometry(0.11, 0.13, 0.18, 28), skin, 0, 1.78, 0);
+    this._yawPivot = new THREE.Group();
+    this._yawPivot.position.y = 1.82;
+    body.add(this._yawPivot);
+    this._pitchPivot = new THREE.Group();
+    this._yawPivot.add(this._pitchPivot);
+    this._expressionPivot = new THREE.Group();
+    this._pitchPivot.add(this._expressionPivot);
+    const head = this._expressionPivot;
+    addMesh(head, new THREE.SphereGeometry(1, 40, 28), hair, 0, 0.52, -0.09).scale.set(0.68, 0.75, 0.61);
+    addMesh(head, new THREE.SphereGeometry(1, 40, 28), skin, 0, 0.47, 0.16).scale.set(0.59, 0.63, 0.52);
+    for (const side of [-1, 1]) {
+      const lock = addMesh(head, new THREE.CapsuleGeometry(0.11, 0.56, 8, 24), hairLight, side * 0.51, 0.14, 0.16);
+      lock.rotation.z = side * -0.08;
+      const fin = addMesh(head, new THREE.SphereGeometry(1, 24, 16), hairLight, side * 0.66, 0.68, -0.02);
+      fin.scale.set(0.26, 0.1, 0.17);
+      fin.rotation.z = side * 0.4;
+    }
+    for (const [x, angle] of [[-0.25, -0.2], [0, 0.08], [0.25, 0.2]]) {
+      const fringe = addMesh(head, new THREE.CapsuleGeometry(0.09, 0.31, 6, 20), hair, x, 0.91, 0.48);
+      fringe.rotation.z = angle;
+    }
+
+    this._eyeMaterial = new THREE.MeshBasicMaterial({ color: 0x82d6e8, toneMapped: false });
+    this._eyes = [];
+    this._pupils = [];
+    this._brows = [];
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Group();
+      eye.position.set(side * 0.22, 0.54, 0.682);
+      head.add(eye);
+      addMesh(eye, roundedBox(0.16, 0.27, 0.016, 0.075, 0.005), dark);
+      const pupil = new THREE.Group();
+      eye.add(pupil);
+      addMesh(pupil, roundedBox(0.1, 0.18, 0.017, 0.05, 0.005), this._eyeMaterial, 0, -0.025, 0.012);
+      addMesh(pupil, new THREE.SphereGeometry(0.027, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), -0.028, 0.067, 0.024).scale.z = 0.18;
+      this._eyes.push(eye);
+      this._pupils.push(pupil);
+      const brow = addMesh(head, roundedBox(0.12, 0.018, 0.008, 0.008, 0.002), hair, side * 0.22, 0.78, 0.68);
+      brow.visible = false;
+      this._brows.push(brow);
+    }
+    const smileCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(-0.09, 0.32, 0.696), new THREE.Vector3(0, 0.25, 0.704),
+      new THREE.Vector3(0.09, 0.32, 0.696));
+    this._smile = addMesh(head, new THREE.TubeGeometry(smileCurve, 24, 0.011, 8, false),
+      new THREE.MeshBasicMaterial({ color: 0xb77b72, toneMapped: false }));
+    this._mouthOpen = new THREE.Group();
+    this._mouthOpen.position.set(0, 0.28, 0.7);
+    this._mouthOpen.scale.set(0.052, 0.065, 0.008);
+    this._mouthOpen.visible = false;
+    head.add(this._mouthOpen);
+    addMesh(this._mouthOpen, new THREE.SphereGeometry(1, 24, 16),
+      new THREE.MeshBasicMaterial({ color: 0x8f5658, toneMapped: false }));
+    this._cheekMaterial = new THREE.MeshBasicMaterial({ color: 0xe5a091, transparent: true, opacity: 0.4, toneMapped: false });
+    for (const side of [-1, 1]) {
+      addMesh(head, new THREE.SphereGeometry(1, 18, 12), this._cheekMaterial, side * 0.4, 0.34, 0.675).scale.set(0.065, 0.022, 0.004);
+    }
+
+    this._antenna = new THREE.Group();
+    this._antenna.position.set(0.52, 0.85, -0.42);
+    body.add(this._antenna);
+    this._antennaMaterial = roundedMaterial(0x4f89ad, { emissive: 0x4f89ad, emissiveIntensity: 0.04 });
+    const tail = addMesh(this._antenna, new THREE.CapsuleGeometry(0.1, 0.55, 8, 24), this._antennaMaterial, 0.16, 0.12, 0);
+    tail.rotation.z = -0.72;
+    for (const side of [-1, 1]) {
+      const fluke = addMesh(this._antenna, new THREE.SphereGeometry(1, 24, 16), this._antennaMaterial, 0.41, 0.38, side * 0.12);
+      fluke.scale.set(0.28, 0.12, 0.16);
+      fluke.rotation.z = side * 0.45;
+    }
+    return this._characterRefs(root);
   }
 
   _bindInteraction() {
@@ -676,8 +859,19 @@ class AiTutorRobot extends HTMLElement {
 
   _updateCamera() {
     if (!this._camera) return;
-    const radius = 7;
     const { azimuth, elevation } = this._view;
+    if (this._camera.isPerspectiveCamera) {
+      const roomView = {
+        azimuth: azimuth - DEFAULT_VIEW.azimuth,
+        elevation: elevation - DEFAULT_VIEW.elevation,
+      };
+      applyRoomCamera(this._camera, this._camera.aspect < 0.85, roomView.azimuth, roomView.elevation);
+      this.dispatchEvent(new CustomEvent('robot-viewchange', {
+        bubbles: true, composed: true, detail: roomView,
+      }));
+      return;
+    }
+    const radius = 7;
     this._camera.position.set(radius * Math.sin(azimuth) * Math.cos(elevation),
       1.68 + radius * Math.sin(elevation), radius * Math.cos(azimuth) * Math.cos(elevation));
     this._camera.lookAt(0, 1.68, 0);
@@ -690,13 +884,19 @@ class AiTutorRobot extends HTMLElement {
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this._renderer.setSize(width, height, false);
     const aspect = width / height;
-    const compactHome = this.closest('.home-robot-scene') && height < 275;
-    const viewHeight = Math.max(compactHome ? 4.05 : 3.72, 2.8 / aspect);
-    this._camera.left = -viewHeight * aspect / 2;
-    this._camera.right = viewHeight * aspect / 2;
-    this._camera.top = viewHeight / 2;
-    this._camera.bottom = -viewHeight / 2;
+    if (this._camera.isPerspectiveCamera) {
+      this._camera.aspect = aspect;
+      this._camera.fov = aspect < 0.85 ? 45 : 36;
+    } else {
+      const compactHome = this.closest('.home-robot-scene') && height < 275;
+      const viewHeight = Math.max(compactHome ? 4.05 : 3.72, 2.8 / aspect);
+      this._camera.left = -viewHeight * aspect / 2;
+      this._camera.right = viewHeight * aspect / 2;
+      this._camera.top = viewHeight / 2;
+      this._camera.bottom = -viewHeight / 2;
+    }
     this._camera.updateProjectionMatrix();
+    this._updateCamera();
     this._requestFrame();
   }
 
@@ -902,9 +1102,9 @@ class AiTutorRobot extends HTMLElement {
   _tick(timestamp) {
     this._frame = 0;
     if (this._disposed || this._contextLost || !this._renderer || document.hidden || !this._visible) return;
-    // Thirty frames per second is enough for eye animation; PTZ updates are immediate.
+    // Cap character animation at 24 fps; camera and PTZ state updates stay immediate.
     const delta = this._lastFrame ? Math.min((timestamp - this._lastFrame) / 1000, 0.1) : 0;
-    if (this._lastFrame && delta < 1 / 32 && !this._reducedMotion) { this._requestFrame(); return; }
+    if (this._lastFrame && delta < 1 / 24 && !this._reducedMotion) { this._requestFrame(); return; }
     this._lastFrame = timestamp;
     this._elapsed += delta;
     this._animateDetails(this._elapsed);
@@ -971,6 +1171,7 @@ class AiTutorRobot extends HTMLElement {
     this._chestMaterial = null;
     this._antennaMaterial = null;
     this._cheekMaterial = null;
+    this._characters = null;
     this._pointer = null;
     this._lastFrame = 0;
     this._lastAnimationElapsed = 0;

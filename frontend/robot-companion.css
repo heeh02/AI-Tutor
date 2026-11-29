@@ -1,1 +1,50 @@
 .robot-companion{position:relative;width:100%;color:#284a66;font-family:inherit}.robot-topline{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:0 3px}.robot-presence{display:inline-flex;align-items:center;gap:7px;padding:5px 0;color:#c9dce9;font-size:11px;font-weight:500}.robot-presence i{display:block;width:6px;height:6px;border-radius:50%;background:#7b9e84;box-shadow:0 0 0 4px rgba(112,151,122,.12)}.is-live .robot-presence i{background:#4c8c68}.is-demo .robot-presence i{background:#c19232;box-shadow:0 0 0 4px rgba(193,146,50,.12)}.robot-reset{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#d6e6f1;font-size:21px;line-height:1;cursor:pointer}.robot-reset:hover{background:rgba(255,255,255,.26);color:#fff;transform:rotate(-12deg)}.robot-canvas-wrap{position:relative;isolation:isolate;height:298px;min-height:0;margin:-10px -10px -3px}.robot-canvas-wrap ai-tutor-robot{display:block;width:100%;height:100%;border-radius:24px;--robot-min-height:0px}.robot-view-hint{position:relative;margin:0 0 12px;color:#73899b;font-size:10px;text-align:center;pointer-events:none}.robot-motion-panel{margin:0 2px;border-top:1px solid rgba(64,100,130,.13)}.robot-motion-panel>summary{display:flex;align-items:center;justify-content:center;gap:7px;min-height:43px;border-radius:11px;color:#5e7f9a;font-size:11px;cursor:pointer;list-style:none}.robot-motion-panel>summary::-webkit-details-marker{display:none}.robot-motion-panel>summary>svg{width:13px;height:13px}.robot-motion-panel>summary>svg:last-child{margin-left:3px;transition:transform .2s ease}.robot-motion-panel[open]>summary>svg:last-child{transform:rotate(180deg)}.robot-motion-panel>summary:hover{color:#285b82;background:rgba(255,255,255,.35)}.robot-motion-content{padding:4px 0 13px;animation:robot-detail-in .22s ease both}.robot-pose-strip{display:flex;align-items:center;gap:20px;max-width:430px;margin:0 auto;padding:12px 15px;border:1px solid rgba(255,255,255,.68);border-radius:14px;background:rgba(255,255,255,.52)}.robot-angle{display:flex;flex-direction:column;gap:3px;min-width:62px}.robot-angle span{color:#6b8498;font-size:10px}.robot-angle strong{color:#355975;font-size:20px;font-weight:550;font-variant-numeric:tabular-nums;line-height:1.25}.robot-demo-toggle{margin-left:auto;padding:10px 12px;border:1px solid #cbdae6;border-radius:10px;background:#e4edf4;color:#486f8e;font-size:11px;font-weight:550;white-space:nowrap;cursor:pointer}.robot-demo-toggle:hover,.robot-demo-toggle.selected{border-color:#dbc187;background:#f6ead0;color:#806018}.robot-source-note{min-height:17px;margin:9px 0 0;color:#70889b;font-size:10px;line-height:1.6;text-align:center}.robot-demo-poses{display:flex;justify-content:center;gap:7px;margin:10px 0 0;flex-wrap:wrap}.robot-demo-poses button{min-height:35px;padding:7px 11px;border:1px solid #d1dfe9;border-radius:9px;background:rgba(255,255,255,.58);color:#587c98;font-size:11px;cursor:pointer}.robot-demo-poses button:hover{background:#fff;color:#2b5d82}.robot-companion button:focus-visible,.robot-motion-panel>summary:focus-visible{outline:3px solid rgba(57,113,155,.35);outline-offset:3px}@keyframes robot-detail-in{from{opacity:.4;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}@media(min-width:1500px){.robot-canvas-wrap{height:315px}}@media(max-width:760px){.robot-canvas-wrap{height:270px;margin-top:-8px}.robot-pose-strip{gap:15px;padding:11px 12px}.robot-motion-panel>summary{min-height:46px}.robot-demo-poses button{min-height:42px}}@media(prefers-reduced-motion:reduce){.robot-companion *,.robot-companion *::before,.robot-companion *::after{animation:none!important;transition:none!important}}
+
+
+.robot-topline .robot-presence {
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+}
+
+.robot-character-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255,255,255,.64);
+  border-radius: 99px;
+  background: rgba(255,255,255,.38);
+  color: #52758e;
+  font-size: 10px;
+  cursor: pointer;
+  transition: background-color .2s ease, color .2s ease, transform .2s ease;
+}
+
+.robot-character-switch:hover {
+  background: rgba(255,255,255,.78);
+  color: #174b70;
+  transform: translateY(-1px);
+}
+
+.robot-character-switch svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (max-width: 360px) {
+  .robot-character-switch {
+    min-height: 32px;
+    padding: 5px 8px;
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .robot-character-switch {
+    transition: none;
+  }
+}

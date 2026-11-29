@@ -1141,3 +1141,22 @@ main.home-view {
     transform: translateY(-28px);
   }
 }
+
+
+.home-robot-scene.has-room .robot-canvas-wrap ai-tutor-robot {
+  position: absolute;
+  top: -84px;
+  bottom: -110px;
+  left: 50%;
+  width: min(1180px, 100vw);
+  max-width: none;
+  height: auto;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 760px) {
+  .home-robot-scene.has-room .robot-canvas-wrap ai-tutor-robot {
+    top: -72px;
+    bottom: -98px;
+  }
+}

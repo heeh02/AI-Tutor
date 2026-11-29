@@ -22,6 +22,7 @@ pub enum Msg {
     DemoPose(f64, f64),
     ResetView,
     Greet,
+    ToggleCharacter,
 }
 
 pub struct RobotCompanion {
@@ -32,6 +33,7 @@ pub struct RobotCompanion {
     demo: bool,
     demo_pan: f64,
     demo_tilt: f64,
+    character: String,
     node: NodeRef,
     _timer: Interval,
 }
@@ -102,6 +104,11 @@ impl Component for RobotCompanion {
     type Properties = Props;
     fn create(ctx: &Context<Self>) -> Self {
         let link = ctx.link().clone();
+        let character = web_sys::window()
+            .and_then(|window| window.local_storage().ok().flatten())
+            .and_then(|storage| storage.get_item("ai-tutor-companion-character").ok().flatten())
+            .filter(|value| value == "robot" || value == "whale")
+            .unwrap_or_else(|| "robot".into());
         Self {
             pose: awaiting_pose(&ctx.props().camera),
             request_started_at: now(),
@@ -110,6 +117,7 @@ impl Component for RobotCompanion {
             demo: false,
             demo_pan: 0.0,
             demo_tilt: 0.0,
+            character,
             node: NodeRef::default(),
             _timer: Interval::new(200, move || link.send_message(Msg::Tick)),
         }
@@ -192,6 +200,13 @@ impl Component for RobotCompanion {
                 }
                 false
             }
+            Msg::ToggleCharacter => {
+                self.character = if self.character == "robot" { "whale".into() } else { "robot".into() };
+                if let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten()) {
+                    let _ = storage.set_item("ai-tutor-companion-character", &self.character);
+                }
+                true
+            }
             Msg::Greet => {
                 if let Some(node) = self.node.cast::<web_sys::HtmlElement>() {
                     if let Ok(method) = js_sys::Reflect::get(node.as_ref(), &"greet".into()) {
@@ -206,6 +221,7 @@ impl Component for RobotCompanion {
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let en = ctx.props().ui_language == "en";
+        let companion_name = if self.character == "whale" { "小澜" } else { "小宇" };
         let live = fresh(&self.pose, now() - self.request_started_at);
         let (pose, pan, tilt) = if self.demo {
             (
@@ -235,48 +251,48 @@ impl Component for RobotCompanion {
         let camera_running = ctx.props().camera["state"] == "running";
         let status = if self.demo {
             if en {
-                "Demo movement"
+                "Demo movement".to_owned()
             } else {
-                "演示动作"
+                "演示动作".to_owned()
             }
         } else if ctx.props().audio["recording"] == true {
             if en {
-                "I'm listening"
+                "I'm listening".to_owned()
             } else {
-                "我在认真听"
+                "我在认真听".to_owned()
             }
         } else if ctx.props().generating {
             if en {
-                "Let me think…"
+                "Let me think…".to_owned()
             } else {
-                "让我想一想…"
+                "让我想一想…".to_owned()
             }
         } else if matches!(
             ctx.props().audio["state"].as_str(),
             Some("speaking" | "playing")
         ) {
             if en {
-                "Sharing an idea"
+                "Sharing an idea".to_owned()
             } else {
-                "说给你听"
+                "说给你听".to_owned()
             }
         } else if live {
             if en {
-                "Xiao Yu is with you"
+                format!("{} is with you", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
             } else {
-                "小宇在陪着你"
+                format!("{companion_name}在陪着你")
             }
         } else if camera_running {
             if en {
-                "Xiao Yu is ready"
+                format!("{} is ready", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
             } else {
-                "小宇准备好了"
+                format!("{companion_name}准备好了")
             }
         } else {
             if en {
-                "Xiao Yu is ready"
+                format!("{} is ready", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
             } else {
-                "小宇准备好了"
+                format!("{companion_name}准备好了")
             }
         };
         let source = if self.demo {
@@ -299,9 +315,9 @@ impl Component for RobotCompanion {
             }
         } else {
             if en {
-                "Connect a camera to sync the little robot"
+                "Connect a camera to sync your companion"
             } else {
-                "连接摄像头，让小宇同步真实转动"
+                "连接摄像头，让伙伴同步真实转动"
             }
         };
         let audio = &ctx.props().audio;
@@ -320,12 +336,13 @@ impl Component for RobotCompanion {
             <div class={classes!("robot-companion",self.demo.then_some("is-demo"),live.then_some("is-live"))} data-pose-source={if self.demo {"demo"} else if live {"controller_readback"} else {"unknown"}}>
                 <style>{include_str!("../../../frontend/robot-companion.css")}</style>
                 <div class="robot-topline"><span class="robot-presence"><i/>{status}</span>
+                    <button class="robot-character-switch" onclick={ctx.link().callback(|_|Msg::ToggleCharacter)} title={if en {"Switch companion"} else {"切换陪伴伙伴"}} aria-label={if en {"Switch companion"} else {"切换陪伴伙伴"}}>{icon("sparkle")}<span>{if en {"Switch"} else {"换伙伴"}}</span></button>
                     <button class="robot-reset" onclick={ctx.link().callback(|_|Msg::ResetView)} title={if en {"Reset viewing angle"} else {"恢复观察视角"}} aria-label={if en {"Reset viewing angle"} else {"恢复观察视角"}}>{icon("refresh")}</button>
                 </div>
-                <div class="robot-canvas-wrap"><ai-tutor-robot ref={self.node.clone()} pose={pose.to_string()} mood={mood} lang={if en {"en"} else {"zh"}} aria-label={if en {"3D robot showing camera orientation"} else {"显示摄像头转动姿态的3D机器人"}}/></div>
+                <div class="robot-canvas-wrap"><ai-tutor-robot ref={self.node.clone()} pose={pose.to_string()} mood={mood} character={self.character.clone()} lang={if en {"en"} else {"zh"}} aria-label={if en {"3D companion showing camera orientation"} else {"显示摄像头转动姿态的3D伙伴"}}/></div>
                 <div class="robot-view-hint">{if en {"Drag to look around · double-click to reset"} else {"拖动看看小宇 · 双击恢复视角"}}</div>
                 <details class="robot-motion-panel">
-                    <summary onclick={ctx.link().callback(|_|Msg::Greet)} title={if en {"Tap the robot to say hello, or try a pose"} else {"轻点机器人打个招呼，或体验动作"}}>{icon("hand")}<span>{if en {"Say hello"} else {"和小宇互动"}}</span>{icon("chevron")}</summary>
+                    <summary onclick={ctx.link().callback(|_|Msg::Greet)} title={if en {"Tap the robot to say hello, or try a pose"} else {"轻点机器人打个招呼，或体验动作"}}>{icon("hand")}<span>{if en {"Say hello".to_owned()} else {format!("和{companion_name}互动")}}</span>{icon("chevron")}</summary>
                     <div class="robot-motion-content">
                         <div class="robot-pose-strip">
                             <div class="robot-angle"><span>{if en {"PAN"} else {"水平转动"}}</span><strong>{pan}</strong></div>
