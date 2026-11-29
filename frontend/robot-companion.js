@@ -869,27 +869,64 @@ class AiTutorRobot extends HTMLElement {
     });
   }
 
-  _animateImportedCharacter(elapsed, wave) {
+  _animateImportedCharacter(elapsed, wave, delta) {
     if (!this._importedMorphs?.length) return;
     const active = !this._reducedMotion;
-    const breath = active ? 0.1 + (Math.sin(elapsed * 1.45) + 1) * 0.07 : 0.1;
-    const nod = Math.min(0.35, Math.abs(this._headDegrees.pitch) / 60 + (this._mood === 'thinking' ? 0.08 : 0));
-    const turn = Math.min(0.35, Math.abs(this._headDegrees.yaw) / 60);
+    const cycle = elapsed % 10;
+    const glance = active
+      ? THREE.MathUtils.smoothstep(cycle, 1, 2.1) * (1 - THREE.MathUtils.smoothstep(cycle, 5.6, 6.9))
+      : 0;
+    const breathing = active ? 0.13 + (Math.sin(elapsed * 1.45) + 1) * 0.09 : 0.14;
+    let nod = 0.025 + glance * 0.08;
+    let turn = glance * 0.18;
+    let armL = 0;
+    let armR = 0;
+    if (this._mood === 'listening') {
+      nod = 0.15 + (active ? (Math.sin(elapsed * 1.8) + 1) * 0.035 : 0);
+      turn = 0.06;
+      armL = 0.11;
+      armR = 0.06;
+    } else if (this._mood === 'thinking') {
+      nod = 0.16;
+      turn = 0.24;
+      armL = 0.04;
+      armR = 0.18;
+    } else if (this._mood === 'speaking') {
+      nod = active ? 0.07 + (Math.sin(elapsed * 2.4) + 1) * 0.035 : 0.07;
+      turn = active ? 0.06 + (Math.sin(elapsed * 1.3) + 1) * 0.025 : 0.06;
+      armL = active ? 0.07 + (Math.sin(elapsed * 2.2) + 1) * 0.035 : 0.07;
+      armR = active ? 0.1 + (Math.sin(elapsed * 2.2 + 1.2) + 1) * 0.04 : 0.1;
+    }
+    nod = Math.max(nod, Math.min(0.4, Math.abs(this._headDegrees.pitch) / 60));
+    turn = Math.max(turn, Math.min(0.4, Math.abs(this._headDegrees.yaw) / 60));
+    armR = Math.max(armR, wave * 0.96);
+    nod += wave * 0.05;
+    turn += wave * 0.08;
     const speaking = this._mood === 'speaking' && active;
-    const mouth = speaking ? 0.18 + (Math.sin(elapsed * 8.6) + 1) * 0.28 : 0;
+    const mouthA = speaking ? 0.12 + (Math.sin(elapsed * 8.6) + 1) * 0.2 + (Math.sin(elapsed * 3.4) + 1) * 0.07 : 0;
+    const mouthI = speaking ? (Math.sin(elapsed * 5.1 + 1.3) + 1) * 0.13 : 0;
+    const mouthU = speaking ? (Math.sin(elapsed * 3.7 + 2.4) + 1) * 0.07 : 0;
+    const ease = active ? 1 - Math.exp(-delta * 9) : 1;
     for (const mesh of this._importedMorphs) {
       const set = (name, value) => {
         const index = mesh.morphTargetDictionary[name];
-        if (index !== undefined) mesh.morphTargetInfluences[index] = value;
+        if (index !== undefined) {
+          mesh.morphTargetInfluences[index] = THREE.MathUtils.lerp(mesh.morphTargetInfluences[index], value, ease);
+        }
       };
-      set('Breath', breath);
+      set('Breath', breathing);
       set('Head_Nod', nod);
       set('Head_Turn', turn);
-      set('Arm_R', wave * 0.72 + (speaking ? (Math.sin(elapsed * 2.2) + 1) * 0.035 : 0));
-      set('Arm_L', this._mood === 'listening' ? 0.08 : 0);
-      set('Mouth_A', mouth);
-      set('Mouth_I', speaking ? mouth * 0.22 : 0);
-      set('Mouth_U', 0);
+      set('Arm_R', armR);
+      set('Arm_L', armL);
+      set('Mouth_A', mouthA);
+      set('Mouth_I', mouthI);
+      set('Mouth_U', mouthU);
+    }
+    if (active && this._bodyMotion) {
+      this._bodyMotion.rotation.y += (glance - 0.4) * 0.025;
+      this._bodyMotion.rotation.z += (this._mood === 'listening' ? 0.006 : this._mood === 'thinking' ? -0.006 : 0)
+        + Math.sin(elapsed * 1.45) * 0.003;
     }
   }
 
@@ -1219,7 +1256,7 @@ class AiTutorRobot extends HTMLElement {
       ? (Math.sin(elapsed * (speaking ? 4.2 : thinking ? 1.4 : listening ? 2.4 : 1.8)) + 1) / 2 : 0.5;
     if (this._chestMaterial) this._chestMaterial.emissiveIntensity = 0.07 + pulse * (this._mood === 'idle' ? 0.06 : 0.18) + wave * 0.1;
     if (this._antennaMaterial) this._antennaMaterial.emissiveIntensity = 0.07 + pulse * (listening ? 0.18 : 0.1) + wave * 0.12;
-    this._animateImportedCharacter(elapsed, wave);
+    this._animateImportedCharacter(elapsed, wave, animationDelta);
   }
 
   _tick(timestamp) {
