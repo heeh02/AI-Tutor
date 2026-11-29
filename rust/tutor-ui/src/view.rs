@@ -214,7 +214,11 @@ impl App {
         let delete_open = self.delete_target.is_some();
         let edit_open = self.edit_memory.is_some() && self.busy.is_empty();
         let teacher_open = self.teacher;
-        let parent_clear_name = fallback(&learner["name"], t(&self.ui_language, "当前档案"));
+        let parent_clear_name = if simulator {
+            if en { "Child".to_owned() } else { "孩子".to_owned() }
+        } else {
+            fallback(&learner["name"], t(&self.ui_language, "当前档案"))
+        };
         let mut parent_digest = self.data["parent_digest"].clone();
         if simulator {
             parent_digest["child_name"] = json!(if en { "Child" } else { "孩子" });
