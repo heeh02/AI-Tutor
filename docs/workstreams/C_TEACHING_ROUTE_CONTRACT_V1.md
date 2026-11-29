@@ -59,8 +59,10 @@ not a proposed new HTTP envelope:
 The trusted owner constructs `TeachingRoutePolicy::new(&request, 1, true)` only
 after a permission decision. With primary Omni, a local unavailable/error/invalid
 reply before any segment handoff may attempt DeepSeek once. Both attempts use
-the same prepared prompts, request snapshot, call registration, gate permit, and
-original 90-second budget. Queue time is part of that budget. A false permission
+the same captured prompt templates, request snapshot, call registration, gate
+permit, and original 90-second budget. Omni's complete-JSON output and DeepSeek's
+`metadata_v2` stream use their existing different wire formatting. Queue time is
+part of that budget. A false permission
 does not block a separately selected DeepSeek primary provider.
 
 Negative examples:

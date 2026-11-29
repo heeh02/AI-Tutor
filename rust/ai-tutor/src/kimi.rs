@@ -11,8 +11,11 @@ pub mod acp_stream;
 pub(crate) use acp_stream::ScriptedSegmentRequest;
 #[path = "memory_contract.rs"]
 pub mod memory_contract;
+#[path = "teaching_route_policy.rs"]
+pub mod teaching_route_policy;
 #[path = "tutor_segments.rs"]
 pub mod tutor_segments;
+pub use teaching_route_policy::TeachingRoutePolicy;
 
 use crate::{
     context::quote_windows_arg,
