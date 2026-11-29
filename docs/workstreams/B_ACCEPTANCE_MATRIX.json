@@ -1,0 +1,1044 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "timezone": "Asia/Singapore",
+  "role": "Pro B",
+  "base_commit": "300de384424175f809d2a4b5b2679971e5176342",
+  "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+  "producer_review_commit": "b9c3797ebd446a1b3a92d910704a45462803fb93",
+  "contract_status": "C1 proposal implemented; PM freeze not supplied; v2 local only",
+  "local_suite_result": "PASS",
+  "release_acceptance": "INCOMPLETE",
+  "counts": {
+    "node": 127,
+    "yew_native": 197,
+    "wasm_check": "PASS",
+    "browser_scenarios_not_run": 17
+  },
+  "asset_sha256": {
+    "frontend/companion-motion-plan.js": "34314d45738bc93feb2416d70d70b7634a2d17ea0b205615a7c4a17a235e74a5",
+    "frontend/companion-motion-controller.js": "6e63ffa249cfcd6e050b73f6867c5c058ce1e7150d3e34bbff29480e131bea20",
+    "frontend/companion-wave-rig.js": "969831b2480667c35ca13aca2f60386f097c89e69a4846d3b7efb7d621981b5c",
+    "frontend/companion-upper-body-rig.js": "e33ebaa5467ce4d9ccbf0b5441301abc6bbf5ef93204c28b078fbfae07d8b605",
+    "frontend/companion-execution-bridge.js": "ab5f0d3a4af38900c67700e41ebf579d1a89d80c76fd613f5b6a7110a7b8b115",
+    "frontend/companion-c1-transport.js": "41d1bf5c9cd8a5c3c3509556361014e8d565a0f91ed8e245877f36b3e17f7967",
+    "frontend/robot-companion.js": "1229ae40f9d9cab5d462126a9d61b9d77cc6dfd94708ed6127dc33ee50a64f83",
+    "frontend/companion-roaming.js": "23219416a8079634a1d83e22cd74d5feda0b8dfbae588f686089adc9e60778d0"
+  },
+  "evidence_report": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/report.json",
+  "cases": [
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-companion-motion-plan",
+      "feature": "Exact profile capabilities, immutable canonical plans, sparse per-axis limits and single-side selection",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-motion-plan.test.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": {
+          "tests": 7,
+          "pass": 7,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/companion-motion-plan.log",
+      "rerun": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-motion-plan.test.mjs"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-companion-motion-controller",
+      "feature": "Joint ownership, fixed steps, actual render completion time, replay, source priority and lease invalidation",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-motion-controller.test.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": {
+          "tests": 18,
+          "pass": 18,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/companion-motion-controller.log",
+      "rerun": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-motion-controller.test.mjs"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-robot-companion",
+      "feature": "Actual Three.js nodes at 12/60 Hz, named/sparse motion, live first pose, root/head separation, slow frames, visibility and exception rollback",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/robot-companion.test.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": {
+          "tests": 54,
+          "pass": 54,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/robot-companion.log",
+      "rerun": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/robot-companion.test.mjs"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-companion-execution-bridge",
+      "feature": "Captured action/identity, 90s planning, local cancel, reentrant owner isolation, bounded ordered receipts and retired outbox recovery",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-execution-bridge.test.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": {
+          "tests": 29,
+          "pass": 29,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/companion-execution-bridge.log",
+      "rerun": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-execution-bridge.test.mjs"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-companion-c1-transport",
+      "feature": "A proposal binding/lease/registration/observation/claim/receipt adapter with synthetic HTTP-shaped responses",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-c1-transport.test.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": {
+          "tests": 19,
+          "pass": 19,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/companion-c1-transport.log",
+      "rerun": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-c1-transport.test.mjs"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-tutor-ui-native",
+      "feature": "Native Yew component and pure bridge regression suite",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/home/agent/.cargo/bin/cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "tutor-ui",
+        "--target-dir",
+        "/tmp/rbm-prob-ui"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": {
+          "pass": 197,
+          "fail": 0,
+          "ignored": 0,
+          "measured": 0,
+          "filtered": 0
+        }
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/tutor-ui-native.log",
+      "rerun": [
+        "/home/agent/.cargo/bin/cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "tutor-ui",
+        "--target-dir",
+        "/tmp/rbm-prob-ui"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-tutor-ui-wasm",
+      "feature": "WASM target compile of actual Yew component bridge",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/home/agent/.cargo/bin/cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "-p",
+        "tutor-ui",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--target-dir",
+        "/tmp/rbm-prob-ui"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": null
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/tutor-ui-wasm.log",
+      "rerun": [
+        "/home/agent/.cargo/bin/cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "-p",
+        "tutor-ui",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--target-dir",
+        "/tmp/rbm-prob-ui"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-syntax-companion-motion.browser.mjs",
+      "feature": "Browser replay script parses",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--check",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": null
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/syntax-companion-motion.browser.mjs.log",
+      "rerun": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--check",
+        "frontend/tests/companion-motion.browser.mjs"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B",
+      "result": "PASS",
+      "not_run_reason": null,
+      "case_id": "B-syntax-companion-motion-browser-fixture.js",
+      "feature": "Browser fixture script parses",
+      "required_environment": {
+        "platform": {
+          "os": "linux",
+          "release": "6.18.57",
+          "arch": "x64",
+          "node": "v24.22.3",
+          "git": "git version 2.56.1",
+          "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+          "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+        },
+        "assets": "checked-in source and fixtures; Cargo offline cache; no model/device/real WebGL"
+      },
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--check",
+        "frontend/tests/companion-motion-browser-fixture.js"
+      ],
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json"
+      ],
+      "expected": "exit 0 with all assertions passing; no skips for selected local suites",
+      "actual": {
+        "exit_code": 0,
+        "tests": null
+      },
+      "evidence": "docs/workstreams/B_ACCEPTANCE_EVIDENCE/syntax-companion-motion-browser-fixture.js.log",
+      "rerun": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--check",
+        "frontend/tests/companion-motion-browser-fixture.js"
+      ]
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-wave",
+      "feature": "Real Chromium/WebGL scenario: wave",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-v2-wave",
+      "feature": "Real Chromium/WebGL scenario: v2-wave",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-rest",
+      "feature": "Real Chromium/WebGL scenario: rest",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-nod",
+      "feature": "Real Chromium/WebGL scenario: nod",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-listen",
+      "feature": "Real Chromium/WebGL scenario: listen",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-think",
+      "feature": "Real Chromium/WebGL scenario: think",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-left-keyframes",
+      "feature": "Real Chromium/WebGL scenario: left-keyframes",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-right-keyframes",
+      "feature": "Real Chromium/WebGL scenario: right-keyframes",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one completed from actual rendering; same full tuple; promised joints move, root fixed and latest hardware readback unchanged; replay is inert.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-voice",
+      "feature": "Real Chromium/WebGL scenario: voice",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-offscreen",
+      "feature": "Real Chromium/WebGL scenario: offscreen",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-hidden-tab",
+      "feature": "Real Chromium/WebGL scenario: hidden-tab",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-reduced-motion",
+      "feature": "Real Chromium/WebGL scenario: reduced-motion",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-character",
+      "feature": "Real Chromium/WebGL scenario: character",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-profile",
+      "feature": "Real Chromium/WebGL scenario: profile",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-remount",
+      "feature": "Real Chromium/WebGL scenario: remount",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-webgl-context-loss",
+      "feature": "Real Chromium/WebGL scenario: webgl-context-loss",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Exactly one started and one interrupted; old grants rejected after restore; no automatic resume; root and device axes preserve semantics.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "B/F",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-BROWSER-late-claim",
+      "feature": "Real Chromium/WebGL scenario: late-claim",
+      "required_environment": {
+        "runtime": "Node + Playwright + matching Chromium + WebGL2; B_RENDERER_HEADFUL=1 for native tab hiding",
+        "assets": "repository Three/GLTF modules, procedural Xiao Yu, local synthetic fixtures; no model/device required"
+      },
+      "command": [
+        "node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "inputs": [
+        "frontend/tests/companion-motion-browser.html",
+        "frontend/tests/companion-motion-browser-fixture.js",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Delayed claim after profile retirement never starts; zero execution receipts.",
+      "actual": {
+        "diagnosis": "Chromium native binary and Playwright browser executable absent; prior official download returned HTTP 403; connected/cloud browser cannot reach workspace loopback. Final local runner deliberately did not reattempt.",
+        "local_runner_status": "NOT_SELECTED"
+      },
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "B_RENDERER_HEADFUL=1 node frontend/tests/companion-motion.browser.mjs; inspect target/b-renderer-browser/report.json and per-case screenshots/traces"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "A/PM, then D/B",
+      "result": "NOT_RUN",
+      "not_run_reason": "DEP_REQUIRED",
+      "case_id": "B-PRODUCTION-C1",
+      "feature": "Freeze exact C1 producer SHA, host/router kernel wiring and current identity; use B adapter from the real product entry.",
+      "required_environment": "PM-frozen contract, A Workstation handlers, D Home/Voice, configured authorized Omni or DeepSeek provider",
+      "command": null,
+      "inputs": [
+        "register",
+        "plan",
+        "observe",
+        "claim",
+        "browser started",
+        "browser completed"
+      ],
+      "expected": "One saved server candidate, one claimed lease, actual browser receipts, zero PTZ calls and zero educational Store writes.",
+      "actual": "Not executed; specific integration/environment dependency remains.",
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "See B_C1_ADAPTER.md operation map. PM/A supply the host test-process command; no stable configured executable/route process was provided for this candidate."
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "A/PM, then D/B",
+      "result": "NOT_RUN",
+      "not_run_reason": "DEP_REQUIRED",
+      "case_id": "B-EXTENDED-C1",
+      "feature": "Authorize rest/nod/listen/think and single-arm keyframes with an explicitly versioned capability extension.",
+      "required_environment": "New frozen wire schema; current C1 v1 deliberately remains wave-only",
+      "command": null,
+      "inputs": [
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json"
+      ],
+      "expected": "Extended profile claims match actual rig capabilities; v1 never admits them.",
+      "actual": "Not executed; specific integration/environment dependency remains.",
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "Use the shared versioned fixture once A/PM freeze it; current local fixtures already exercise the full implementation."
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "D",
+      "result": "NOT_RUN",
+      "not_run_reason": "DEP_REQUIRED",
+      "case_id": "B-D-ENTRY",
+      "feature": "Connect explicit Home/Voice intent, captured full identity, profile, authorization and app-lifetime receipt queue.",
+      "required_environment": "D app/view/model/API ownership and PM-frozen transport",
+      "command": null,
+      "inputs": [
+        "docs/workstreams/B_D_HOME_FORWARDING.patch",
+        "docs/workstreams/B_C1_ADAPTER.md"
+      ],
+      "expected": "User click on current page executes once; voice/page/profile interruption stops locally; late result cannot execute on a new page.",
+      "actual": "Not executed; specific integration/environment dependency remains.",
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "git apply --check docs/workstreams/B_D_HOME_FORWARDING.patch; D applies/adapts the optional forwarding patch and connects its state/Voice entry before product replay."
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "F",
+      "result": "NOT_RUN",
+      "not_run_reason": "DEP_REQUIRED",
+      "case_id": "B-F-ASSETS",
+      "feature": "Include all six new ES modules in both packaging paths and hash-manifest output.",
+      "required_environment": "F-owned build.py/build.ps1 and actual release assets",
+      "command": null,
+      "inputs": [
+        "docs/workstreams/B_F_STATIC_ASSETS.patch"
+      ],
+      "expected": "Published robot imports resolve; build manifest matches files; test harness is excluded from production assets.",
+      "actual": "Not executed; specific integration/environment dependency remains.",
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "git apply --check docs/workstreams/B_F_STATIC_ASSETS.patch; F applies the patch, then pwsh -NoProfile -File frontend/build.ps1 -OutputDirectory target/b-renderer-release"
+    },
+    {
+      "implementation_commit": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+      "owner": "F/C/D/B",
+      "result": "NOT_RUN",
+      "not_run_reason": "ENV_REQUIRED",
+      "case_id": "B-WINDOWS-PROVIDER",
+      "feature": "Full Windows product/renderer/model acceptance at fixed binary and asset hashes.",
+      "required_environment": "Windows toolchain + renderer/browser + installed/pinned/authorized Omni or DeepSeek provider; GPU if required by selected provider",
+      "command": null,
+      "inputs": [
+        "F release candidate SHA and binary/asset manifest",
+        "B_BROWSER_* cases",
+        "D real entry scenario"
+      ],
+      "expected": "Actual WebGL, real provider candidate, local interrupt, release imports and receipts pass at the same source/binary/assets.",
+      "actual": "Not executed; specific integration/environment dependency remains.",
+      "evidence": "docs/workstreams/B_HANDOFF.md",
+      "rerun": "On the release machine run the F build command above and B acceptance runner --candidate <fixed-SHA> --suite all; run D/A product-route scenario with the approved provider. No model or device readiness is inferred from a manifest file alone."
+    }
+  ]
+}

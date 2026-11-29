@@ -1,0 +1,306 @@
+{
+  "run_id": "2026-11-29T21-36-35.464Z-20",
+  "candidate_sha": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+  "actual_head": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+  "suite": "local",
+  "preflight": {
+    "status": "PASS",
+    "reason": null,
+    "tracked_clean": true,
+    "tracked_changes": null
+  },
+  "platform": {
+    "os": "linux",
+    "release": "6.18.57",
+    "arch": "x64",
+    "node": "v24.22.3",
+    "git": "git version 2.56.1",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "cargo_target": "/tmp/rbm-prob-ui",
+  "cases": [
+    {
+      "id": "companion-motion-plan",
+      "kind": "node_test",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-motion-plan.test.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "companion-motion-plan.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 211,
+      "tests": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": "companion-motion-controller",
+      "kind": "node_test",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-motion-controller.test.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "companion-motion-controller.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 207,
+      "tests": {
+        "tests": 18,
+        "pass": 18,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": "robot-companion",
+      "kind": "node_test",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/robot-companion.test.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "robot-companion.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 3127,
+      "tests": {
+        "tests": 54,
+        "pass": 54,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": "companion-execution-bridge",
+      "kind": "node_test",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-execution-bridge.test.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "companion-execution-bridge.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 182,
+      "tests": {
+        "tests": 29,
+        "pass": 29,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": "companion-c1-transport",
+      "kind": "node_test",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-c1-transport.test.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "companion-c1-transport.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 207,
+      "tests": {
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": "tutor-ui-native",
+      "kind": "cargo_test",
+      "command": [
+        "/home/agent/.cargo/bin/cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "tutor-ui",
+        "--target-dir",
+        "/tmp/rbm-prob-ui"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "tutor-ui-native.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 180000,
+      "duration_ms": 111,
+      "tests": {
+        "pass": 197,
+        "fail": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      }
+    },
+    {
+      "id": "tutor-ui-wasm",
+      "kind": "cargo_check",
+      "command": [
+        "/home/agent/.cargo/bin/cargo",
+        "check",
+        "--locked",
+        "--offline",
+        "-p",
+        "tutor-ui",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--target-dir",
+        "/tmp/rbm-prob-ui"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "tutor-ui-wasm.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 180000,
+      "duration_ms": 95
+    },
+    {
+      "id": "syntax-companion-motion.browser.mjs",
+      "kind": "syntax",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--check",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "syntax-companion-motion.browser.mjs.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 55
+    },
+    {
+      "id": "syntax-companion-motion-browser-fixture.js",
+      "kind": "syntax",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--check",
+        "frontend/tests/companion-motion-browser-fixture.js"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "syntax-companion-motion-browser-fixture.js.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 50
+    },
+    {
+      "id": "chromium-synthetic-renderer",
+      "kind": "browser",
+      "scope": "Production JS renderer in real Chromium with synthetic local grants and receipts",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "frontend/tests/companion-motion.browser.mjs"
+      ],
+      "group": "browser",
+      "selected": false,
+      "log": "chromium-synthetic-renderer.log",
+      "status": "NOT_RUN",
+      "reason": "NOT_SELECTED",
+      "executed": false,
+      "exit_code": null,
+      "signal": null
+    }
+  ],
+  "release_acceptance": "INCOMPLETE",
+  "production_route": {
+    "status": "NOT_RUN",
+    "reason": "WAIT_DEP",
+    "requires": "PM-frozen C1, A/PM authorization, D Home/Voice entry and F packaged assets"
+  },
+  "windows_release": {
+    "status": "NOT_RUN",
+    "reason": "ENV_REQUIRED",
+    "requires": "Windows release candidate and a configured authorized Omni/DeepSeek provider"
+  },
+  "test_totals": {
+    "node_test": {
+      "tests": 127,
+      "pass": 127,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "cargo_test": {
+      "pass": 197,
+      "fail": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    }
+  },
+  "status": "PASS",
+  "finished_at": "2026-11-29T21:36:39.762Z"
+}
