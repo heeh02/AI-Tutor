@@ -1,3 +1,3 @@
-{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--check","frontend/tests/companion-motion.browser.mjs"],"candidate_sha":"1f3f9e30b0efd2ab12da992367c34854972c23a2"}
+{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--check","frontend/tests/companion-motion.browser.mjs"],"candidate_sha":"f45ded68fa923788cb21eb7f43c587c0dc26e15b"}
 
 {"status":"PASS","reason":null,"exit_code":0,"signal":null}

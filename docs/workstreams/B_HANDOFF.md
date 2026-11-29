@@ -5,6 +5,16 @@ Base: `300de384424175f809d2a4b5b2679971e5176342`.
 
 The currently implementable Pro B v1.1 queue is **READY_INTERFACE**: wave, the other four named actions, finite single-arm keyframes, the local JS/Yew bridges, the proposal-compatible C1 adapter, browser scenarios and a concentrated acceptance runner are implemented. Product wiring and environment verification remain separately identified below. No PM-frozen C1 or integrated product/browser result is claimed.
 
+## Pull request target
+
+The final branch lookup still returned no `integration/companion-next`. The PR
+creation attempt was rejected by automatic approval review because the required
+base does not exist and the task packet directs a compare handoff in that case.
+No PR was created and no alternate base was substituted. Review the pushed
+branch at https://github.com/heeh02/AI-Tutor/compare/300de384424175f809d2a4b5b2679971e5176342...work/b-renderer-execution.
+PM creates the designated integration branch and freezes the contract; the
+prepared `B_PR_BODY.md` is ready for that target.
+
 ## Continuous-delivery code checkpoints
 
 | Remote commit | Deliverable |
@@ -17,6 +27,7 @@ The currently implementable Pro B v1.1 queue is **READY_INTERFACE**: wave, the o
 | `1f3f9e30b0efd2ab12da992367c34854972c23a2` | First complete local candidate, 17 browser scenarios and concentrated acceptance runner |
 | `93ea029867d0ab56923151021564c20fccaf2658` | C1 v2 measured-pose proposal and compatibility example, before implementation |
 | `251576976029d360be399376bb5a3fe48db7b1f7` | Explicit C1 v2 adapter, measured-pose state machine, cancellation barriers, exact pose ACKs and Yew duration compatibility |
+| `f45ded68fa923788cb21eb7f43c587c0dc26e15b` | Actual pose reservation/first-draw integration, ground-space root correction, 69 component tests and 20 browser scenarios; fully tested fixed candidate |
 
 See `B_UPPER_BODY_INTERFACE.md` for exact axes and `B_C1_ADAPTER.md` for the implemented producer mapping and its enablement boundary. `B_ACCEPTANCE_MATRIX.json` is the case inventory; the runner emits actual per-candidate results. Normal `git push` lacked credentials in this workspace, so these commits were published through the authorized GitHub Git-data connector. Every uploaded tree was checked against the corresponding local committed tree before advancing the work branch.
 
@@ -98,7 +109,7 @@ and proposal status.
 
 F applies `B_F_STATIC_ASSETS.patch`, adding `companion-motion-plan.js`, `companion-motion-controller.js`, `companion-pose-guard.js`, `companion-wave-rig.js`, `companion-upper-body-rig.js`, `companion-execution-bridge.js` and `companion-c1-transport.js` to **both** asset lists in `frontend/build.py` and `frontend/build.ps1`, with normal hash-manifest generation. These imports must accompany the changed renderer in a release. The patch was checked for applicability but deliberately not applied to F-owned scripts. No dependency or lockfile change is needed. Tests under `frontend/tests/` must not ship as a production authorization bypass.
 
-Software evidence: Node 24.22.3; Rust 1.100.1; Linux x86_64. 8 plan-validator + 19 controller + 13 pose-guard + 69 actual Three.js-node component + 31 async-bridge + 19 C1 v1 + 29 C1 v2 adapter tests = **188 Node tests** across the completed targeted suites. Full Yew: **198 passed, 0 failed, 0 ignored**. WASM check passes. Node tests use a renderer sink and synthetic transports, not real WebGL/model/HTTP evidence. The concentrated runner records the final complete candidate execution and exact source SHA.
+Software evidence: Node 24.22.3; Rust 1.100.1; Linux x86_64. 8 plan-validator + 19 controller + 13 pose-guard + 69 actual Three.js-node component + 31 async-bridge + 19 C1 v1 + 29 C1 v2 adapter tests = **188 Node tests** in the fixed-candidate run at `f45ded68fa923788cb21eb7f43c587c0dc26e15b`. Full Yew: **198 passed, 0 failed, 0 ignored**. WASM check passes. Node tests use a renderer sink and synthetic transports, not real WebGL/model/HTTP evidence. The concentrated runner exited 0 for that exact clean source SHA. Its release acceptance remains INCOMPLETE; see `B_ACCEPTANCE_RESULTS.md` and the unmodified runner report/logs in `B_ACCEPTANCE_EVIDENCE/`.
 
 ```bash
 node --test frontend/tests/companion-motion-plan.test.mjs frontend/tests/companion-motion-controller.test.mjs frontend/tests/companion-pose-guard.test.mjs frontend/tests/robot-companion.test.mjs frontend/tests/companion-execution-bridge.test.mjs frontend/tests/companion-c1-transport.test.mjs frontend/tests/companion-c1-v2-transport.test.mjs

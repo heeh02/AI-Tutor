@@ -1,117 +1,117 @@
-{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--test","--test-reporter=tap","frontend/tests/companion-c1-transport.test.mjs"],"candidate_sha":"1f3f9e30b0efd2ab12da992367c34854972c23a2"}
+{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--test","--test-reporter=tap","frontend/tests/companion-c1-transport.test.mjs"],"candidate_sha":"f45ded68fa923788cb21eb7f43c587c0dc26e15b"}
 TAP version 13
 # Subtest: producer examples adapt register/plan/fresh observation/claim without crossing epochs
 ok 1 - producer examples adapt register/plan/fresh observation/claim without crossing epochs
   ---
-  duration_ms: 5.588509
+  duration_ms: 6.345793
   type: 'test'
   ...
 # Subtest: claim duplicates retain earliest lease, same execution and a new observation sequence
 ok 2 - claim duplicates retain earliest lease, same execution and a new observation sequence
   ---
-  duration_ms: 1.77275
+  duration_ms: 1.751679
   type: 'test'
   ...
 # Subtest: late, started, foreign, wrong-source or wider claim cannot authorize rendering
 ok 3 - late, started, foreign, wrong-source or wider claim cannot authorize rendering
   ---
-  duration_ms: 10.86702
+  duration_ms: 10.525406
   type: 'test'
   ...
 # Subtest: legacy planning and stale candidate binding never select executable C1
 ok 4 - legacy planning and stale candidate binding never select executable C1
   ---
-  duration_ms: 1.433971
+  duration_ms: 1.680735
   type: 'test'
   ...
 # Subtest: local profile, pin and request ID limits fail before any remote call
 ok 5 - local profile, pin and request ID limits fail before any remote call
   ---
-  duration_ms: 1.963091
+  duration_ms: 2.808084
   type: 'test'
   ...
 # Subtest: claim uses current real root and rejects stale observation ACK, not guessed origin
 ok 6 - claim uses current real root and rejects stale observation ACK, not guessed origin
   ---
-  duration_ms: 0.954826
+  duration_ms: 1.301506
   type: 'test'
   ...
 # Subtest: each changed local epoch gets a fresh wire mount and exact known predecessor
 ok 7 - each changed local epoch gets a fresh wire mount and exact known predecessor
   ---
-  duration_ms: 1.116024
+  duration_ms: 1.232474
   type: 'test'
   ...
 # Subtest: ambiguous registration retries identical body before a different local mount registers
 ok 8 - ambiguous registration retries identical body before a different local mount registers
   ---
-  duration_ms: 0.812416
+  duration_ms: 0.8154
   type: 'test'
   ...
 # Subtest: concurrent registration recovery joins one exact retry and keeps its confirmed mapping
 ok 9 - concurrent registration recovery joins one exact retry and keeps its confirmed mapping
   ---
-  duration_ms: 1.010228
+  duration_ms: 0.817123
   type: 'test'
   ...
 # Subtest: concurrent plans on one local tuple share a single registered wire mount
 ok 10 - concurrent plans on one local tuple share a single registered wire mount
   ---
-  duration_ms: 0.810543
+  duration_ms: 0.956959
   type: 'test'
   ...
 # Subtest: abort before registration dispatch never creates a remote mount during cleanup
 ok 11 - abort before registration dispatch never creates a remote mount during cleanup
   ---
-  duration_ms: 0.613924
+  duration_ms: 0.600103
   type: 'test'
   ...
 # Subtest: definitive first-claim rejection does not cap a later newly issued lease
 ok 12 - definitive first-claim rejection does not cap a later newly issued lease
   ---
-  duration_ms: 0.734131
+  duration_ms: 0.907366
   type: 'test'
   ...
 # Subtest: an unusably short observed replay lease cannot be revived by a faster retry
 ok 13 - an unusably short observed replay lease cannot be revived by a faster retry
   ---
-  duration_ms: 1.153708
+  duration_ms: 1.390648
   type: 'test'
   ...
 # Subtest: same-request concurrent claims serialize so a late rejection cannot restore an old deadline
 ok 14 - same-request concurrent claims serialize so a late rejection cannot restore an old deadline
   ---
-  duration_ms: 1.086059
+  duration_ms: 3.95277
   type: 'test'
   ...
 # Subtest: old binding and cancellation-ignoring replies cannot revive a claim
 ok 15 - old binding and cancellation-ignoring replies cannot revive a claim
   ---
-  duration_ms: 0.989868
+  duration_ms: 1.145086
   type: 'test'
   ...
 # Subtest: receipt request is narrow and only the matching actual report is ACKed
 ok 16 - receipt request is narrow and only the matching actual report is ACKed
   ---
-  duration_ms: 0.838995
+  duration_ms: 0.69939
   type: 'test'
   ...
 # Subtest: definitive stale receipt is quarantined as unconfirmed; transient outage remains retryable
 ok 17 - definitive stale receipt is quarantined as unconfirmed; transient outage remains retryable
   ---
-  duration_ms: 2.10563
+  duration_ms: 0.936699
   type: 'test'
   ...
 # Subtest: full async bridge preserves actual receipts before hidden cancellation on C1
 ok 18 - full async bridge preserves actual receipts before hidden cancellation on C1
   ---
-  duration_ms: 3.418944
+  duration_ms: 3.527924
   type: 'test'
   ...
 # Subtest: wire reason mapping keeps privacy/device and visibility domains explicit
 ok 19 - wire reason mapping keeps privacy/device and visibility domains explicit
   ---
-  duration_ms: 0.090172
+  duration_ms: 0.089872
   type: 'test'
   ...
 1..19
@@ -122,6 +122,6 @@ ok 19 - wire reason mapping keeps privacy/device and visibility domains explicit
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 129.87473
+# duration_ms 141.689043
 
 {"status":"PASS","reason":null,"exit_code":0,"signal":null}

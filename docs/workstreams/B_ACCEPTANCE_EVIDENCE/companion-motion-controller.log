@@ -1,121 +1,127 @@
-{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--test","--test-reporter=tap","frontend/tests/companion-motion-controller.test.mjs"],"candidate_sha":"1f3f9e30b0efd2ab12da992367c34854972c23a2"}
+{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--test","--test-reporter=tap","frontend/tests/companion-motion-controller.test.mjs"],"candidate_sha":"f45ded68fa923788cb21eb7f43c587c0dc26e15b"}
 TAP version 13
-# Subtest: normalizes the Rust five-part identity and projects immutable bindings from envelopes
-ok 1 - normalizes the Rust five-part identity and projects immutable bindings from envelopes
+# Subtest: guarded start failures retain their actual cancellation reason before a started receipt
+ok 1 - guarded start failures retain their actual cancellation reason before a started receipt
   ---
-  duration_ms: 2.844618
+  duration_ms: 2.586889
+  type: 'test'
+  ...
+# Subtest: normalizes the Rust five-part identity and projects immutable bindings from envelopes
+ok 2 - normalizes the Rust five-part identity and projects immutable bindings from envelopes
+  ---
+  duration_ms: 0.442301
   type: 'test'
   ...
 # Subtest: rejects planning responses, stale identity components and motions outside the Xiao Yu capability
-ok 2 - rejects planning responses, stale identity components and motions outside the Xiao Yu capability
+ok 3 - rejects planning responses, stale identity components and motions outside the Xiao Yu capability
   ---
-  duration_ms: 2.752323
+  duration_ms: 1.232084
   type: 'test'
   ...
 # Subtest: bind is idempotent, a retired epoch cannot be rebound, and old feedback always identifies the old mount
-ok 3 - bind is idempotent, a retired epoch cannot be rebound, and old feedback always identifies the old mount
+ok 4 - bind is idempotent, a retired epoch cannot be rebound, and old feedback always identifies the old mount
   ---
-  duration_ms: 0.948116
+  duration_ms: 1.291772
   type: 'test'
   ...
 # Subtest: requires a full local lease and remembers rejected authorizations across deadline mutation
-ok 4 - requires a full local lease and remembers rejected authorizations across deadline mutation
+ok 5 - requires a full local lease and remembers rejected authorizations across deadline mutation
   ---
-  duration_ms: 1.380703
+  duration_ms: 0.434219
   type: 'test'
   ...
 # Subtest: duplicate grants, equivalent Rust JSON and mutable caller objects never restart a wave
-ok 5 - duplicate grants, equivalent Rust JSON and mutable caller objects never restart a wave
+ok 6 - duplicate grants, equivalent Rust JSON and mutable caller objects never restart a wave
   ---
-  duration_ms: 0.483913
+  duration_ms: 0.469621
   type: 'test'
   ...
 # Subtest: 12 and 60 Hz present the same 120 Hz motion samples and only the final rendered frame completes
-ok 6 - 12 and 60 Hz present the same 120 Hz motion samples and only the final rendered frame completes
+ok 7 - 12 and 60 Hz present the same 120 Hz motion samples and only the final rendered frame completes
   ---
-  duration_ms: 1.148861
+  duration_ms: 0.795351
   type: 'test'
   ...
 # Subtest: uses fixed ticks between endpoints and supports integer durations off the 120 Hz grid
-ok 7 - uses fixed ticks between endpoints and supports integer durations off the 120 Hz grid
+ok 8 - uses fixed ticks between endpoints and supports integer durations off the 120 Hz grid
   ---
-  duration_ms: 0.369254
+  duration_ms: 0.214666
   type: 'test'
   ...
 # Subtest: a missed presentation, hidden-length frame gap or clock rollback cannot fabricate progress
-ok 8 - a missed presentation, hidden-length frame gap or clock rollback cannot fabricate progress
+ok 9 - a missed presentation, hidden-length frame gap or clock rollback cannot fabricate progress
   ---
-  duration_ms: 0.663447
+  duration_ms: 0.48241
   type: 'test'
   ...
 # Subtest: the presentation gap starts when the preceding render actually returned
-ok 9 - the presentation gap starts when the preceding render actually returned
+ok 10 - the presentation gap starts when the preceding render actually returned
   ---
-  duration_ms: 0.359429
+  duration_ms: 0.310327
   type: 'test'
   ...
 # Subtest: arbitrates affected virtual joints and interrupts the displayed pose only on conflicting claims
-ok 10 - arbitrates affected virtual joints and interrupts the displayed pose only on conflicting claims
+ok 11 - arbitrates affected virtual joints and interrupts the displayed pose only on conflicting claims
   ---
-  duration_ms: 1.176843
+  duration_ms: 0.590078
   type: 'test'
   ...
 # Subtest: explicit wave preempts AI only once it is reachable, and an offline greet can take its arm
-ok 11 - explicit wave preempts AI only once it is reachable, and an offline greet can take its arm
+ok 12 - explicit wave preempts AI only once it is reachable, and an offline greet can take its arm
   ---
-  duration_ms: 0.687101
+  duration_ms: 0.407069
   type: 'test'
   ...
 # Subtest: ledger remains bounded without reviving either key, even with a renewed deadline
-ok 12 - ledger remains bounded without reviving either key, even with a renewed deadline
+ok 13 - ledger remains bounded without reviving either key, even with a renewed deadline
   ---
-  duration_ms: 6.060103
+  duration_ms: 3.890788
   type: 'test'
   ...
 # Subtest: observer loss and synchronous invalidation preserve ordered local transitions
-ok 13 - observer loss and synchronous invalidation preserve ordered local transitions
+ok 14 - observer loss and synchronous invalidation preserve ordered local transitions
   ---
-  duration_ms: 0.689335
+  duration_ms: 0.533595
   type: 'test'
   ...
 # Subtest: upper-body grants require the explicitly bound profile; changing it retires old grants
-ok 14 - upper-body grants require the explicitly bound profile; changing it retires old grants
+ok 15 - upper-body grants require the explicitly bound profile; changing it retires old grants
   ---
-  duration_ms: 0.443824
+  duration_ms: 0.521137
   type: 'test'
   ...
 # Subtest: the current named action or single arm owns exactly its declared parts
-ok 15 - the current named action or single arm owns exactly its declared parts
+ok 16 - the current named action or single arm owns exactly its declared parts
   ---
-  duration_ms: 1.145056
+  duration_ms: 1.267186
   type: 'test'
   ...
 # Subtest: camera attention may interrupt an AI nod but can coexist with a single-arm plan
-ok 16 - camera attention may interrupt an AI nod but can coexist with a single-arm plan
+ok 17 - camera attention may interrupt an AI nod but can coexist with a single-arm plan
   ---
-  duration_ms: 0.53603
+  duration_ms: 0.646412
   type: 'test'
   ...
 # Subtest: keyframe preflight receives an immutable normalized plan and replay compares all targets
-ok 17 - keyframe preflight receives an immutable normalized plan and replay compares all targets
+ok 18 - keyframe preflight receives an immutable normalized plan and replay compares all targets
   ---
-  duration_ms: 0.687402
+  duration_ms: 0.970409
   type: 'test'
   ...
 # Subtest: a short single-arm action needs a live pose check and an interior presentation
-ok 18 - a short single-arm action needs a live pose check and an interior presentation
+ok 19 - a short single-arm action needs a live pose check and an interior presentation
   ---
-  duration_ms: 0.562358
+  duration_ms: 0.46152
   type: 'test'
   ...
-1..18
-# tests 18
+1..19
+# tests 19
 # suites 0
-# pass 18
+# pass 19
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 150.630255
+# duration_ms 122.577695
 
 {"status":"PASS","reason":null,"exit_code":0,"signal":null}

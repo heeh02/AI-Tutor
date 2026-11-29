@@ -19,25 +19,31 @@ path while retaining the original local greeting and hardware pose readback.
 - Optional Yew props and JS coordinator capture intent and actual binding, protect
   ownership during reentrant lifecycle callbacks, and retain bounded real receipts
   through cancellation, unmount, network loss and stale-ACK recovery.
-- C1 transport maps the actual A wave producer proposal at
-  `b9c3797ebd446a1b3a92d910704a45462803fb93`, including separate server/browser epochs,
-  fresh root observation, saved-candidate claims, conservative immutable leases,
-  lossless long execution IDs, serialized recovery and exact receipt mapping.
-- Seventeen real-browser scenarios, a fixed-candidate acceptance runner, shared
+- C1 v1 retains the exact 1,200-ms wave mapping. Explicit C1 v2 follows A source
+  `84c9fda406b7208a9508b681d28cd316fd022c7d`, with five named actions, bounded
+  single-arm trajectories, separate server/browser epochs and exact pose proofs.
+  Actual root/arm reservations preserve one measured pose and an unrenewed 250-ms
+  startup window through claim and the first successfully rendered progress.
+- Registration-time cancellation, mount retirement, callback reentry, slow start
+  confirmation and rejected started receipts cannot revive old execution. The room
+  mesh scale correction is now below the actual y=0 motion root, preserving boot
+  floor height while allowing strict root observation.
+- Twenty real-browser scenarios, a fixed-candidate acceptance runner, shared
   B-local examples and a machine-readable acceptance inventory are provided.
 
 ## Validation
 
-Fixed tested candidate: `1f3f9e30b0efd2ab12da992367c34854972c23a2`.
+Fixed tested candidate: `f45ded68fa923788cb21eb7f43c587c0dc26e15b`.
 
 ```bash
 B_RENDERER_CARGO_TARGET=/tmp/rbm-prob-ui node frontend/tests/companion-renderer.acceptance.mjs \
-  --candidate 1f3f9e30b0efd2ab12da992367c34854972c23a2 --suite local
+  --candidate f45ded68fa923788cb21eb7f43c587c0dc26e15b --suite local
 ```
 
-Linux: 127 Node tests and 197 native Yew tests passed, with zero failed
+Linux: 188 Node tests and 198 native Yew tests passed, with zero failed
 or skipped/ignored tests; WASM compile and two browser script syntax checks passed.
-Logs and exact commands: `docs/workstreams/B_ACCEPTANCE_EVIDENCE/`.
+Logs and exact commands: `docs/workstreams/B_ACCEPTANCE_EVIDENCE/`. Detailed
+results, scope and rerun requirements: `docs/workstreams/B_ACCEPTANCE_RESULTS.md`.
 
 Real Chromium/WebGL scenarios are **NOT_RUN / ENV_REQUIRED**: the executable is
 missing and its official download returned 403. Windows and real model/product
@@ -49,9 +55,15 @@ model output, browser rendering or hardware operation.
 Base anchor: `300de384424175f809d2a4b5b2679971e5176342`.
 Source branch: `work/b-renderer-execution`.
 Requested PR target: `integration/companion-next` (PM has not created it at handoff).
+Automatic approval review rejected creation against that absent base. No PR was
+created; this is the prepared description for the pushed compare, not evidence
+of a successful PR API call.
 
-PM/A must freeze C1 and wire the host/router. C1 v1 remains wave-only; the fully
-implemented local v2 profile requires an explicit A/PM authorization extension.
+Compare: https://github.com/heeh02/AI-Tutor/compare/300de384424175f809d2a4b5b2679971e5176342...work/b-renderer-execution
+
+PM/A must freeze the implemented C1 v1/v2 proposal and wire the host/router.
+The local v2 rig and its actual producer adapter are implemented; production
+activation requires the PM frozen pin and integrated routes.
 D owns Home/Voice controls, application identity and the long-lived HTTP queue.
 F owns packaging and concentrated Windows/provider acceptance. Minimal applicable
 Home-forwarding and static-asset patches are provided without editing those owned

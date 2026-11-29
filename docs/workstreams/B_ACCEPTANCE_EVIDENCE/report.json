@@ -1,7 +1,7 @@
 {
-  "run_id": "2026-11-29T21-36-35.464Z-20",
-  "candidate_sha": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
-  "actual_head": "1f3f9e30b0efd2ab12da992367c34854972c23a2",
+  "run_id": "2026-11-29T22-13-23.211Z-2",
+  "candidate_sha": "f45ded68fa923788cb21eb7f43c587c0dc26e15b",
+  "actual_head": "f45ded68fa923788cb21eb7f43c587c0dc26e15b",
   "suite": "local",
   "preflight": {
     "status": "PASS",
@@ -38,10 +38,10 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 60000,
-      "duration_ms": 211,
+      "duration_ms": 269,
       "tests": {
-        "tests": 7,
-        "pass": 7,
+        "tests": 8,
+        "pass": 8,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0,
@@ -66,10 +66,38 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 60000,
-      "duration_ms": 207,
+      "duration_ms": 187,
       "tests": {
-        "tests": 18,
-        "pass": 18,
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": "companion-pose-guard",
+      "kind": "node_test",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-pose-guard.test.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "companion-pose-guard.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 310,
+      "tests": {
+        "tests": 13,
+        "pass": 13,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0,
@@ -94,10 +122,10 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 60000,
-      "duration_ms": 3127,
+      "duration_ms": 4184,
       "tests": {
-        "tests": 54,
-        "pass": 54,
+        "tests": 69,
+        "pass": 69,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0,
@@ -122,10 +150,10 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 60000,
-      "duration_ms": 182,
+      "duration_ms": 378,
       "tests": {
-        "tests": 29,
-        "pass": 29,
+        "tests": 31,
+        "pass": 31,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0,
@@ -150,10 +178,38 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 60000,
-      "duration_ms": 207,
+      "duration_ms": 241,
       "tests": {
         "tests": 19,
         "pass": 19,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "id": "companion-c1-v2-transport",
+      "kind": "node_test",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-c1-v2-transport.test.mjs"
+      ],
+      "group": "local",
+      "selected": true,
+      "log": "companion-c1-v2-transport.log",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "exit_code": 0,
+      "signal": null,
+      "timeout_ms": 60000,
+      "duration_ms": 247,
+      "tests": {
+        "tests": 29,
+        "pass": 29,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0,
@@ -182,9 +238,9 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 180000,
-      "duration_ms": 111,
+      "duration_ms": 120,
       "tests": {
-        "pass": 197,
+        "pass": 198,
         "fail": 0,
         "ignored": 0,
         "measured": 0,
@@ -215,7 +271,7 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 180000,
-      "duration_ms": 95
+      "duration_ms": 104
     },
     {
       "id": "syntax-companion-motion.browser.mjs",
@@ -234,7 +290,7 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 60000,
-      "duration_ms": 55
+      "duration_ms": 48
     },
     {
       "id": "syntax-companion-motion-browser-fixture.js",
@@ -253,7 +309,7 @@
       "exit_code": 0,
       "signal": null,
       "timeout_ms": 60000,
-      "duration_ms": 50
+      "duration_ms": 53
     },
     {
       "id": "chromium-synthetic-renderer",
@@ -286,15 +342,15 @@
   },
   "test_totals": {
     "node_test": {
-      "tests": 127,
-      "pass": 127,
+      "tests": 188,
+      "pass": 188,
       "fail": 0,
       "cancelled": 0,
       "skipped": 0,
       "todo": 0
     },
     "cargo_test": {
-      "pass": 197,
+      "pass": 198,
       "fail": 0,
       "ignored": 0,
       "measured": 0,
@@ -302,5 +358,5 @@
     }
   },
   "status": "PASS",
-  "finished_at": "2026-11-29T21:36:39.762Z"
+  "finished_at": "2026-11-29T22:13:29.447Z"
 }
