@@ -3,21 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Pro B renderer fixture</title>
+  <title>Xiao Yu renderer checks</title>
   <style>
     body { margin: 0; background: #eef3f6; color: #27465e; font: 15px system-ui, sans-serif; }
-    main { max-width: 900px; margin: 24px auto; padding: 20px; }
-    h1 { font-size: 22px; }
-    ai-tutor-robot { display: block; width: 800px; height: 580px; border-radius: 24px; }
-    p { max-width: 760px; line-height: 1.6; }
+    main { max-width: 820px; margin: 20px auto; padding: 0 20px; }
+    h1 { font-size: 23px; }
+    p { line-height: 1.5; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    label { display: grid; gap: 3px; }
+    button, select { font: inherit; }
+    .home-robot-scene { width: min(100%, 700px); height: 400px; margin: 8px auto; }
+    ai-tutor-robot { display: block; width: 100%; height: 100%; border-radius: 16px; }
+    #offscreen-target { margin-top: 130vh; min-height: 100vh; }
   </style>
 </head>
 <body>
   <main>
-    <h1>1,200 ms Xiao Yu wave — renderer fixture</h1>
-    <p>Dedicated synthetic test page. It uses the production renderer with a synthetic
-      adapter. It does not call the Rust production API or a model.</p>
-    <ai-tutor-robot lang="en" character="robot"></ai-tutor-robot>
+    <h1>Xiao Yu renderer checks</h1>
+    <p>This local test page runs the application’s Three.js renderer with synthetic plans, permissions and camera readback.</p>
+    <div class="controls">
+      <label>Rig profile <select id="profile">
+        <option value="xiaoyu_wave_v1">Wave</option><option value="xiaoyu_upper_body_v2">Upper body</option>
+      </select></label>
+      <label>Action <select id="action">
+        <option>wave</option><option>rest</option><option>nod</option><option>listen</option><option>think</option>
+        <option value="left-keyframes">Left keyframes</option><option value="right-keyframes">Right keyframes</option>
+      </select></label>
+      <button type="button" id="run">Run action</button><button type="button" id="voice">Interrupt with voice</button>
+      <output id="result" aria-live="polite"></output>
+    </div>
+    <div class="home-robot-scene has-room" id="robot-stage"><ai-tutor-robot lang="en" character="robot"></ai-tutor-robot></div>
+    <section id="offscreen-target"><h2>Offscreen check</h2><p>The robot is above the viewport at this scroll position.</p></section>
   </main>
   <script type="module" src="./companion-motion-browser-fixture.js"></script>
 </body>

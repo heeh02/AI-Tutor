@@ -3,7 +3,19 @@
 Date: 2026-11-30 (Asia/Singapore). Branch: `work/b-renderer-execution`.
 Base: `300de384424175f809d2a4b5b2679971e5176342`.
 
-The initial wave slice is **READY_INTERFACE**. The v1.1 continuous-delivery queue proceeds in this branch after this checkpoint: the remaining named actions, finite single-arm keyframes, the C1 adapter and consolidated acceptance cases. This document separates implemented code from product wiring and environment verification.
+The currently implementable Pro B v1.1 queue is **READY_INTERFACE**: wave, the other four named actions, finite single-arm keyframes, the local JS/Yew bridges, the proposal-compatible C1 adapter, browser scenarios and a concentrated acceptance runner are implemented. Product wiring and environment verification remain separately identified below. No PM-frozen C1 or integrated product/browser result is claimed.
+
+## Continuous-delivery code checkpoints
+
+| Remote commit | Deliverable |
+|---|---|
+| `7abed9a864c0667b96c1c1b181b3ce7be4d7fbd6` | Local interface and C1 compatibility proposal, before implementation |
+| `bc343748de86e41becfa47016722aed14bd2ac80` | Authorized wave, local lifecycle, receipts, JS/Yew bridges and initial tests |
+| `21f88fcda91ee227dd94ffbe8ab9d9a114ce3315` | Explicit upper-body v2 proposal and positive examples, before extension |
+| `7a3d45d7f1dded2f2811fbcddc3a0dae9f2dc213` | Named actions, single-arm keyframes, actual presentation timing, rig visibility and rollback |
+| `76c5bb14f9ad4ab84de40f73c3928c82fa6ab892` | C1 adapter, captured action, cancellation/ownership/recovery and response-loss handling |
+
+See `B_UPPER_BODY_INTERFACE.md` for exact axes and `B_C1_ADAPTER.md` for the implemented producer mapping and its enablement boundary. `B_ACCEPTANCE_MATRIX.json` is the case inventory; the runner emits actual per-candidate results. Normal `git push` lacked credentials in this workspace, so these commits were published through the authorized GitHub Git-data connector. Every uploaded tree was checked against the corresponding local committed tree before advancing the work branch.
 
 ## Checkpoint 1: implemented behavior
 
@@ -17,18 +29,19 @@ The initial wave slice is **READY_INTERFACE**. The v1.1 continuous-delivery queu
 
 ## D: concrete Home/Voice wiring
 
-Owned B props are `motion_identity: Option<Value>`, `motion_command: Option<Value>`, and `on_motion_event: Callback<Value>`; each has a default. D forwards them at `home.rs`'s `RobotCompanion` and `view.rs`'s Voice `RobotCompanion` call sites. D owns the explicit action button and the long-lived transport/receipt queue.
+Owned B props are `motion_identity: Option<Value>`, `motion_command: Option<Value>`, `motion_profile: Option<String>`, and `on_motion_event: Callback<Value>`; each has a default. D forwards them at `home.rs`'s `RobotCompanion` and `view.rs`'s Voice `RobotCompanion` call sites. D owns the explicit action button and the long-lived transport/receipt queue. The applyable `B_D_HOME_FORWARDING.patch` adds optional Home forwarding with source-compatible defaults; it was checked against this fixed-base checkout and is deliberately not applied to D's owned file. D still supplies the app state/Voice entry and actual frozen transport.
 
 ```rust
 <RobotCompanion
     // existing ptz/camera/audio/ui_language/generating props
     motion_identity={current_companion_identity.clone()}
     motion_command={pending_renderer_command.clone()}
+    motion_profile={selected_motion_profile.clone()}
     on_motion_event={ctx.link().callback(Msg::CompanionMotionEvent)}
 />
 ```
 
-The identifiers in this integration snippet are D's application state, not newly existing app fields. On `{kind:"binding",binding}` retain the full current binding. At the actual click, increment a positive JS-safe `intent_id` and issue `{kind:"request",intent_id,binding}`. The binding echo is mandatory. The component generates a fresh request ID and emits `{kind:"request",intent_id,request_id,binding,captured_at_ms}`. D captures its instruction/fallback permission at that click, sends plan then claim against the same frozen C1 identity, and supplies `{kind:"authorize",grant}` only after separate server authorization.
+The identifiers in this integration snippet are D's application state, not newly existing app fields. On `{kind:"binding",binding}` retain the full current binding. At the actual click, increment a positive JS-safe `intent_id` and issue `{kind:"request",intent_id,binding,action}`. The binding echo is mandatory. Missing action defaults to wave; explicit null requests keyframes only on the v2 profile. The component generates a fresh request ID and emits `{kind:"request",intent_id,request_id,binding,action,captured_at_ms}`. D captures its instruction/fallback permission at that click, sends plan then claim against the same frozen C1 identity, and supplies `{kind:"authorize",grant}` only after separate server authorization. A differently authorized action is rejected rather than substituted.
 
 `{kind:"cancel",request_id}` is request scoped. `{kind:"invalidate",reason:"stop"|"privacy"|"profile_changed"}` immediately retires the local binding. For a sustained privacy block remove `motion_identity` until the block ends; the renderer also exposes `setMotionBarrier(source, active)` for held local stop/privacy/profile gates. Prop commands left over at a new component mount are deliberately inert. Receive callbacks at an owner surviving route teardown so an actual terminal event is not discarded with the old page.
 
@@ -38,7 +51,7 @@ D must retain the 90,000 ms total budget from capture, including response delive
 
 ## A/PM: C1 proposal comparison
 
-Read-only review of A proposal at `458de24ef80494b41717ad8c2271cdd25e3948c5`:
+Read-only review of A's proposal and actual producer at `b9c3797ebd446a1b3a92d910704a45462803fb93`:
 
 | A wire proposal | B local port | Required adapter behavior |
 |---|---|---|
@@ -55,24 +68,25 @@ Read-only review of A proposal at `458de24ef80494b41717ad8c2271cdd25e3948c5`:
 
 A's current proposal limits executable wave to exactly 1,200 ms; B's local wave profile supports 1,200–10,000 ms and tests the shared 1,200 ms value. The C1 adapter must keep A's narrower limit. Subsequent named-action/keyframe capability work does not silently widen a `wave_stay_v1` registration.
 
-At this checkpoint the PM-frozen C1 commit, response examples and `integration/companion-next` are absent. This is `WAIT_DEP` for the production adapter/HTTP integration, owned by A/PM; it does not block local controls or subsequent B implementation. No A/PM-owned code or shared fixture was edited.
+A's response examples are now available and the narrow C1 adapter is implemented against them. The PM-frozen C1 commit, extended capability wire contract and `integration/companion-next` remain absent at handoff. Production enablement and extended authorization are `WAIT_DEP` for A/PM/D. No A/PM-owned code or shared fixture was edited; B's copied producer fixture states its source and proposal status.
 
 ## F: packaging and concentrated acceptance
 
-F adds `companion-motion-controller.js`, `companion-wave-rig.js`, and `companion-execution-bridge.js` to the static asset copy lists in **both** `frontend/build.py` and `frontend/build.ps1`, with normal hash-manifest generation. The first two are required imports of `robot-companion.js`; do not publish its changed file without them. No dependency or lockfile change is needed. The browser test files under `frontend/tests/` are test-only and must not ship as a production bypass.
+F applies `B_F_STATIC_ASSETS.patch`, adding `companion-motion-plan.js`, `companion-motion-controller.js`, `companion-wave-rig.js`, `companion-upper-body-rig.js`, `companion-execution-bridge.js` and `companion-c1-transport.js` to **both** asset lists in `frontend/build.py` and `frontend/build.ps1`, with normal hash-manifest generation. These imports must accompany the changed renderer in a release. The patch was checked for applicability but deliberately not applied to F-owned scripts. No dependency or lockfile change is needed. Tests under `frontend/tests/` must not ship as a production authorization bypass.
 
-Checkpoint software evidence: Node 24.22.3; Rust 1.100.1; Linux x86_64. 12 controller tests, 36 actual Three.js-node component tests and 20 async-bridge tests. Full Yew: **193 passed, 0 failed, 0 ignored**. WASM check passes. Node tests use a renderer sink and synthetic transports, not real WebGL/model/HTTP evidence.
+Software evidence: Node 24.22.3; Rust 1.100.1; Linux x86_64. 7 plan-validator + 18 controller + 54 actual Three.js-node component + 29 async-bridge + 19 C1 adapter tests = **127 Node tests**. Full Yew: **197 passed, 0 failed, 0 ignored**. WASM check passes. Node tests use a renderer sink and synthetic transports, not real WebGL/model/HTTP evidence. The concentrated runner records the final complete candidate execution and exact source SHA.
 
 ```bash
-node --test frontend/tests/companion-motion-controller.test.mjs frontend/tests/robot-companion.test.mjs frontend/tests/companion-execution-bridge.test.mjs
+node --test frontend/tests/companion-motion-plan.test.mjs frontend/tests/companion-motion-controller.test.mjs frontend/tests/robot-companion.test.mjs frontend/tests/companion-execution-bridge.test.mjs frontend/tests/companion-c1-transport.test.mjs
 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test --locked --offline -p tutor-ui --target-dir /tmp/rbm-prob-ui
 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo check --locked --offline -p tutor-ui --target wasm32-unknown-unknown --target-dir /tmp/rbm-prob-ui
 node frontend/tests/companion-motion.browser.mjs
+B_RENDERER_CARGO_TARGET=/tmp/rbm-prob-ui node frontend/tests/companion-renderer.acceptance.mjs --candidate "$(git rev-parse HEAD)" --suite local
 ```
 
 The `/tmp` target with debug data disabled was used after the original `target/ui` compilation hit a workspace quota; it changes no checked-in profile/configuration. The browser command is delivered and syntax checked, but **NOT_RUN / ENV_REQUIRED**: the local Chromium executable is missing; its official download returned HTTP 403. Connected browser and cloud browser cannot reach this workspace's loopback server, so no visual result is claimed. Do not keep retrying these unavailable environments.
 
-Browser rerun prerequisites: Node, Playwright plus its matching Chromium, software/native WebGL and access to the local test server. `PLAYWRIGHT_MODULE_PATH` may identify an installed Playwright module without changing project dependencies. The command writes screenshots/JSON to `target/b-renderer-browser` on success. It verifies the actual production JS renderer with a **synthetic local adapter**; production-route browser verification additionally needs A/PM's test process and D/F's page/assets, followed by a Windows release + configured authorized Omni/DeepSeek run. No real model/device was invoked here.
+Browser rerun prerequisites: Node, Playwright plus its matching Chromium, software/native WebGL and access to the local test server. `PLAYWRIGHT_MODULE_PATH` and `B_RENDERER_CHROMIUM_EXECUTABLE` may identify installed tools without dependency changes. `B_RENDERER_HEADFUL=1` enables actual desktop tab-visibility testing. The script writes per-case screenshots/traces and JSON, including failures/environment gaps, under `target/b-renderer-browser`. Its **17 scenarios** use a synthetic local adapter and the actual renderer: default/extended wave, rest/nod/listen/think, both single arms, eight lifecycle interruptions and a late claim after profile retirement. Product-route verification additionally needs A/PM's test process and D/F's page/assets, followed by a fixed Windows release and configured authorized Omni/DeepSeek run. No real model/device was invoked here.
 
 ## Actual delegation
 
