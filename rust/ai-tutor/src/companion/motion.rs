@@ -5,10 +5,10 @@ use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
 // Version of the host's planning limits, independent of any mounted browser rig.
 pub(super) const LITE_RIG_VERSION: &str = "lite_motion_v1";
-const MAX_AXIS_DEGREES_PER_SECOND: f64 = 120.0;
+pub(super) const MAX_AXIS_DEGREES_PER_SECOND: f64 = 120.0;
 const MAX_DURATION_MS: u32 = 10_000;
-const MAX_KEYFRAMES: usize = 16;
-const MAX_TARGETS: usize = 48;
+pub(super) const MAX_KEYFRAMES: usize = 16;
+pub(super) const MAX_TARGETS: usize = 48;
 const NAMED_ACTIONS: &[&str] = &["rest", "wave", "nod", "listen", "think"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,11 +40,23 @@ struct RootMotion {
     target: Option<[f64; 2]>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum RootMotionKind {
     Stay,
     WalkTo,
+}
+
+impl<'de> Deserialize<'de> for RootMotionKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // A unit enum's derived decoder also accepts {"stay":null}. The wire
+        // protocol requires the documented string, without silent normalization.
+        match String::deserialize(deserializer)?.as_str() {
+            "stay" => Ok(Self::Stay),
+            "walk_to" => Ok(Self::WalkTo),
+            other => Err(de::Error::unknown_variant(other, &["stay", "walk_to"])),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -190,12 +202,22 @@ impl MotionPlan {
 }
 
 impl ValidatedMotionPlan {
+    pub(super) fn keyframe_targets(&self) -> impl Iterator<Item = (u32, &str, &str, f64)> {
+        self.0.keyframes.iter().flat_map(|frame| {
+            frame.joints.0.iter().flat_map(move |(joint, axes)| {
+                axes.0
+                    .iter()
+                    .map(move |(axis, angle)| (frame.at_ms, joint.as_str(), axis.as_str(), *angle))
+            })
+        })
+    }
+
     pub fn into_value(self) -> Result<Value> {
         Ok(serde_json::to_value(self.0)?)
     }
 }
 
-fn joint_axis_range(joint: &str, axis: &str) -> Option<std::ops::RangeInclusive<f64>> {
+pub(super) fn joint_axis_range(joint: &str, axis: &str) -> Option<std::ops::RangeInclusive<f64>> {
     let range = match joint {
         "spine" => match axis {
             "pitch" => -15.0..=15.0,
@@ -373,6 +395,21 @@ mod tests {
                 r#"{{"protocol_version":1,"plan_id":"a","duration_ms":1000,"root_motion":{{"kind":"stay"}},"keyframes":[{{"at_ms":0,"joints":{joints}}}]}}"#
             );
             assert!(serde_json::from_str::<MotionPlan>(&raw).is_err());
+        }
+    }
+
+    #[test]
+    fn root_motion_kind_requires_the_wire_string_representation() {
+        let mut value = serde_json::to_value(plan()).unwrap();
+        assert!(serde_json::from_value::<MotionPlan>(value.clone()).is_ok());
+        for invalid in [
+            json!({"stay":null}),
+            json!({"walk_to":null}),
+            Value::Null,
+            json!(1),
+        ] {
+            value["root_motion"]["kind"] = invalid;
+            assert!(serde_json::from_value::<MotionPlan>(value.clone()).is_err());
         }
     }
 }

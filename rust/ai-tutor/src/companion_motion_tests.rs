@@ -420,3 +420,6 @@ async fn completed_receipt_does_not_block_owned_cleanup_while_control_is_held() 
 
 #[path = "companion_motion_execution_tests.rs"]
 mod execution_tests;
+
+#[path = "companion_motion_extended_tests.rs"]
+mod extended_tests;

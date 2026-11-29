@@ -58,7 +58,7 @@ impl Workstation {
                 data,
                 s(&world, "world_revision"),
                 s(&world, "rig_version"),
-                now,
+                Instant::now(),
             )
         })
         .await

@@ -9,10 +9,13 @@ use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{CompanionIdentity, motion::LITE_RIG_VERSION};
+use super::{
+    CompanionIdentity, ExecutionRig, ReportedJointPose, StartPoseSnapshot,
+    motion::LITE_RIG_VERSION, trajectory::START_POSE_FRESHNESS, validate_arm_start,
+};
 
 pub const MOTION_CONTRACT_VERSION: &str = "companion_motion_c1_v1";
-const RENDERER_RIG_VERSION: &str = "wave_stay_v1";
+pub const MOTION_CONTRACT_V2: &str = "companion_motion_c1_v2";
 const JS_SAFE_MAX: u64 = (1 << 53) - 1;
 const MAX_MOUNTS: usize = 1024;
 const MAX_REQUESTS_PER_MOUNT: usize = 256;
@@ -51,7 +54,10 @@ fn check_fields(value: &Value, common: &[&str], extra: &[&str]) -> Result<()> {
 
 fn check_identity(current: &CompanionIdentity, data: &Value) -> Result<()> {
     ensure!(
-        data["contract_version"] == MOTION_CONTRACT_VERSION,
+        matches!(
+            data["contract_version"].as_str(),
+            Some(MOTION_CONTRACT_VERSION | MOTION_CONTRACT_V2)
+        ),
         "motion_contract_version"
     );
     let expected = CompanionIdentity::from_wire(&data["expected_identity"])?;
@@ -74,7 +80,10 @@ impl RendererBinding {
                 && data["execution_epoch"]
                     .as_u64()
                     .is_some_and(|n| (1..=JS_SAFE_MAX).contains(&n))
-                && data["rig_version"] == RENDERER_RIG_VERSION,
+                && data["rig_version"]
+                    .as_str()
+                    .and_then(ExecutionRig::contract_for_rig_version)
+                    .is_some(),
             "motion_renderer_binding"
         );
         Self::deserialize(data).map_err(|_| anyhow!("motion_renderer_binding"))
@@ -131,18 +140,22 @@ struct Observation {
     position: [f64; 3],
     yaw_deg: f64,
     received: Instant,
+    joint_pose: Option<ReportedJointPose>,
 }
 
 impl Observation {
     fn projection(&self, binding: &RendererBinding, current: bool, now: Instant) -> Value {
         let age = elapsed(now, self.received);
-        json!({
+        let mut view = json!({
             "source":"browser_renderer_report", "renderer":binding,
             "coordinate_space":"virtual_scene_root", "observation_seq":self.sequence,
             "position":self.position, "yaw_deg":self.yaw_deg,
-            "age_ms":age_ms(age),
-            "fresh":current && age <= FRESHNESS
-        })
+            "age_ms":age_ms(age), "fresh":current && age <= FRESHNESS
+        });
+        if let Some(pose) = &self.joint_pose {
+            view["joint_pose"] = json!(pose);
+        }
+        view
     }
 }
 
@@ -151,24 +164,7 @@ struct Candidate {
     plan: Value,
     world_revision: String,
     ready: Instant,
-}
-
-// This function receives only the model router's validated server result. Checking its
-// exact canonical shape here keeps every retained plan bounded and narrows C1 to one action.
-fn supported_plan(plan: &Value, request_id: &str) -> bool {
-    let root = &plan["root_motion"];
-    plan.as_object().is_some_and(|m| m.len() == 6)
-        && plan["protocol_version"].as_u64() == Some(1)
-        && plan["plan_id"] == request_id
-        && plan["duration_ms"].as_u64() == Some(1200)
-        && plan["action"] == "wave"
-        && plan["keyframes"].as_array().is_some_and(Vec::is_empty)
-        && root.as_object().is_some_and(|m| {
-            m.keys()
-                .all(|key| matches!(key.as_str(), "kind" | "target"))
-                && root["kind"] == "stay"
-                && root["target"].is_null()
-        })
+    lease: Duration,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,6 +236,8 @@ struct Execution {
     granted: Instant,
     outcome: Outcome,
     last_receipt: Option<(Receipt, Instant)>,
+    pose_binding: Option<Value>,
+    start_received: Option<Instant>,
 }
 
 impl Execution {
@@ -260,7 +258,7 @@ impl Execution {
             | (Outcome::Started, Outcome::Completed)
             | (Outcome::Authorized | Outcome::Started, Outcome::Interrupted(_)) => {}
             (Outcome::Revoked(_), Outcome::Interrupted(_))
-                if elapsed(now, self.granted) < LEASE => {}
+                if elapsed(now, self.granted) < self.candidate.lease => {}
             (Outcome::Revoked(_), _) => bail!("motion_execution_revoked"),
             (Outcome::Expired, _) => bail!("motion_execution_expired"),
             (Outcome::Completed | Outcome::Interrupted(_), _) => bail!("motion_execution_terminal"),
@@ -289,18 +287,26 @@ impl Request {
             Self::Ready(candidate) if elapsed(now, candidate.ready) >= CANDIDATE_WINDOW => {
                 *self = Self::Retired("candidate_expired");
             }
-            Self::Claimed(exec) if exec.outcome.live() && elapsed(now, exec.granted) >= LEASE => {
+            Self::Claimed(exec)
+                if exec.outcome.live() && elapsed(now, exec.granted) >= exec.candidate.lease =>
+            {
                 exec.outcome = Outcome::Expired;
             }
             _ => {}
         }
     }
 
-    fn revoke(&mut self, reason: &'static str) {
+    fn revoke(&mut self, reason: &'static str) -> bool {
         match self {
-            Self::Planning(_) | Self::Ready(_) => *self = Self::Retired(reason),
-            Self::Claimed(exec) if exec.outcome.live() => exec.outcome = Outcome::Revoked(reason),
-            _ => {}
+            Self::Planning(_) | Self::Ready(_) => {
+                *self = Self::Retired(reason);
+                true
+            }
+            Self::Claimed(exec) if exec.outcome.live() => {
+                exec.outcome = Outcome::Revoked(reason);
+                true
+            }
+            _ => false,
         }
     }
 }
@@ -310,7 +316,11 @@ struct Mount {
     identity: CompanionIdentity,
     binding: RendererBinding,
     replaces: Option<RendererBinding>,
-    rig: Value,
+    contract_version: &'static str,
+    rig: ExecutionRig,
+    pose_sequence_floor: u64,
+    ownership_epoch: u64,
+    last_joint_pose: Option<ReportedJointPose>,
     retired: bool,
     observation: Option<Observation>,
     requests: BTreeMap<String, Request>,
@@ -319,8 +329,8 @@ struct Mount {
 
 impl Mount {
     fn register_reply(&self, replay: bool) -> Value {
-        json!({"contract_version":MOTION_CONTRACT_VERSION,"identity":self.identity.as_value(),
-            "renderer":self.binding,"rig":self.rig,"replay":replay})
+        json!({"contract_version":self.contract_version,"identity":self.identity.as_value(),
+            "renderer":self.binding,"rig":self.rig.as_value(),"replay":replay})
     }
 
     fn advance(&mut self, now: Instant) {
@@ -337,7 +347,15 @@ impl Mount {
     }
 
     fn execution_id(&self, request_id: &str) -> String {
-        format!("wave-{}-{request_id}", self.binding.execution_epoch)
+        format!(
+            "{}-{}-{request_id}",
+            if self.contract_version == MOTION_CONTRACT_VERSION {
+                "wave"
+            } else {
+                "motion"
+            },
+            self.binding.execution_epoch
+        )
     }
 
     fn request_view(&self, id: &str, now: Instant) -> Result<Value> {
@@ -365,16 +383,30 @@ impl Mount {
                     mark_receipt_age(&mut report, time, now);
                     report
                 });
-                json!({
+                let pose_binding = exec.pose_binding.as_ref().map(|binding| {
+                    let mut binding = binding.clone();
+                    let age = exec
+                        .start_received
+                        .and_then(|received| now.checked_duration_since(received))
+                        .unwrap_or(Duration::MAX);
+                    binding["start_window_remaining_ms"] =
+                        json!(age_ms(START_POSE_FRESHNESS.saturating_sub(age)));
+                    binding
+                });
+                let mut report = json!({
                     "status":exec.outcome.status(),"reason":exec.outcome.reason(),
                     "source":exec.outcome.source(),"request_id":id,"execution_id":self.execution_id(id),
                     "action":exec.candidate.plan["action"],"duration_ms":exec.candidate.plan["duration_ms"],
                     "receipt_seq":exec.last_receipt.map_or(0, |(r, _)| r.sequence),"last_receipt":last_receipt,
-                    "lease_remaining_ms":remaining_ms(LEASE, exec.granted, now)
-                })
+                    "lease_remaining_ms":remaining_ms(exec.candidate.lease, exec.granted, now)
+                });
+                if let Some(binding) = pose_binding {
+                    report["pose_binding"] = binding;
+                }
+                report
             }
         };
-        view["contract_version"] = json!(MOTION_CONTRACT_VERSION);
+        view["contract_version"] = json!(self.contract_version);
         view["identity"] = self.identity.as_value();
         view["renderer"] = json!(self.binding);
         view["request_id"] = json!(id);
@@ -399,13 +431,17 @@ impl Mount {
 struct PreviousMountAction {
     summary: Value,
     granted: Instant,
+    lease: Duration,
     receipt_time: Option<Instant>,
 }
 
 impl PreviousMountAction {
     fn projection(&self, now: Instant) -> Value {
         let mut view = self.summary.clone();
-        view["lease_remaining_ms"] = json!(remaining_ms(LEASE, self.granted, now));
+        if view["pose_binding"].is_object() {
+            view["pose_binding"]["start_window_remaining_ms"] = json!(0);
+        }
+        view["lease_remaining_ms"] = json!(remaining_ms(self.lease, self.granted, now));
         if let Some(time) = self.receipt_time {
             mark_receipt_age(&mut view["last_receipt"], time, now);
         }
@@ -420,7 +456,7 @@ pub struct MotionExecutionKernel {
     last_epoch: u64,
     mount: Option<Mount>,
     previous_action: Option<PreviousMountAction>,
-    replaced_grant: Option<Instant>,
+    replaced_grant: Option<(Instant, Duration)>,
 }
 
 impl Default for MotionExecutionKernel {
@@ -485,11 +521,12 @@ impl MotionExecutionKernel {
             .as_str()
             .filter(|id| valid_id(id))
             .ok_or_else(|| anyhow!("motion_renderer_id"))?;
-        ensure!(
-            data["rig"]
-                == json!({"rig_id":"xiaoyu_lite","rig_version":RENDERER_RIG_VERSION,"named_actions":["wave"]}),
-            "motion_renderer_rig"
-        );
+        let contract_version = match data["contract_version"].as_str() {
+            Some(MOTION_CONTRACT_VERSION) => MOTION_CONTRACT_VERSION,
+            Some(MOTION_CONTRACT_V2) => MOTION_CONTRACT_V2,
+            _ => bail!("motion_contract_version"),
+        };
+        let rig = ExecutionRig::from_wire(contract_version, &data["rig"])?;
         let replaces = data
             .get("replaces_renderer")
             .map(RendererBinding::from_wire)
@@ -499,6 +536,10 @@ impl MotionExecutionKernel {
                 && mount.identity == *current
                 && mount.binding.renderer_instance_id == id
             {
+                ensure!(
+                    mount.contract_version == contract_version && mount.rig == rig,
+                    "motion_renderer_rig"
+                );
                 ensure!(
                     replaces.is_none() || mount.replaces == replaces,
                     "motion_renderer_replace_mismatch"
@@ -523,10 +564,14 @@ impl MotionExecutionKernel {
             binding: RendererBinding {
                 renderer_instance_id: id.into(),
                 execution_epoch: self.last_epoch,
-                rig_version: RENDERER_RIG_VERSION.into(),
+                rig_version: rig.rig_version().into(),
             },
             replaces,
-            rig: data["rig"].clone(),
+            contract_version,
+            rig,
+            pose_sequence_floor: 0,
+            ownership_epoch: 0,
+            last_joint_pose: None,
             retired: false,
             observation: None,
             requests: BTreeMap::new(),
@@ -559,16 +604,18 @@ impl MotionExecutionKernel {
             return;
         };
         let granted = exec.granted;
+        let lease = exec.candidate.lease;
         let receipt_time = exec.last_receipt.map(|(_, time)| time);
-        if matches!(exec.outcome, Outcome::Revoked(_)) && elapsed(now, granted) < LEASE {
+        if matches!(exec.outcome, Outcome::Revoked(_)) && elapsed(now, granted) < lease {
             // The next authenticated mount may belong to another tab or identity.
             // Carry only the original deadline across that boundary.
-            self.replaced_grant = Some(granted);
+            self.replaced_grant = Some((granted, lease));
         }
         if same_owner {
             self.previous_action = Some(PreviousMountAction {
                 summary: old.request_view(&id, now).expect("claimed record present"),
                 granted,
+                lease,
                 receipt_time,
             });
         }
@@ -603,7 +650,12 @@ impl MotionExecutionKernel {
         check_fields(data, COMMON_FIELDS, fields)?;
         check_identity(current, data)?;
         let binding = RendererBinding::from_wire(&data["renderer"])?;
-        self.registered(current, &binding, now)
+        let mount = self.registered(current, &binding, now)?;
+        ensure!(
+            data["contract_version"] == mount.contract_version,
+            "motion_contract_version"
+        );
+        Ok(mount)
     }
 
     pub fn reserve_plan(
@@ -647,9 +699,13 @@ impl MotionExecutionKernel {
             matches!(record, Request::Planning(_)),
             "motion_candidate_retired"
         );
-        if !supported_plan(&plan, id) {
+        if plan["plan_id"] != id {
             *record = Request::Retired("plan_rejected");
             bail!("motion_candidate_unsupported");
+        }
+        if let Err(error) = mount.rig.validates_candidate(&plan) {
+            *record = Request::Retired("plan_rejected");
+            return Err(error);
         }
         if rig_version != LITE_RIG_VERSION
             || world_revision.is_empty()
@@ -658,7 +714,13 @@ impl MotionExecutionKernel {
             *record = Request::Retired("world_changed");
             bail!("motion_result_stale_world");
         }
+        let lease = if mount.contract_version == MOTION_CONTRACT_VERSION {
+            LEASE
+        } else {
+            Duration::from_millis(plan["duration_ms"].as_u64().expect("validated duration") + 2_000)
+        };
         *record = Request::Ready(Candidate {
+            lease,
             plan,
             world_revision: world_revision.into(),
             ready: now,
@@ -696,14 +758,15 @@ impl MotionExecutionKernel {
         now: Instant,
     ) -> Result<Value> {
         let id = request_id(data)?;
-        let previous_lease_live = self
-            .replaced_grant
-            .is_some_and(|grant| elapsed(now, grant) < LEASE);
+        let replaced_grant = self.replaced_grant;
+        let previous_lease_live =
+            replaced_grant.is_some_and(|(grant, lease)| elapsed(now, grant) < lease);
         let mount = self.message(current, data, &["request_id"], now)?;
         let record = mount
             .requests
             .get_mut(id)
             .ok_or_else(|| anyhow!("motion_candidate_unknown"))?;
+        let replay = matches!(&*record, Request::Claimed(_));
         let candidate = match record {
             Request::Ready(candidate) => &*candidate,
             Request::Claimed(exec) if exec.outcome.live() => &exec.candidate,
@@ -719,7 +782,42 @@ impl MotionExecutionKernel {
             record.revoke("world_changed");
             bail!("motion_result_stale_world");
         }
-        let replay = matches!(record, Request::Claimed(_));
+        let pose_binding = if !replay
+            && candidate.plan["keyframes"]
+                .as_array()
+                .is_some_and(|frames| !frames.is_empty())
+        {
+            let observation = mount
+                .observation
+                .as_ref()
+                .ok_or_else(|| anyhow!("motion_start_pose_missing"))?;
+            ensure!(
+                observation.sequence > mount.pose_sequence_floor,
+                "motion_start_pose_preempted"
+            );
+            let pose = observation
+                .joint_pose
+                .clone()
+                .ok_or_else(|| anyhow!("motion_start_pose_missing"))?;
+            let sample = StartPoseSnapshot::new(
+                current,
+                &mount.binding,
+                observation.sequence,
+                pose,
+                observation.received,
+            )?;
+            Some(serde_json::to_value(validate_arm_start(
+                &candidate.plan,
+                current,
+                &mount.binding,
+                &mount.rig,
+                mount.ownership_epoch,
+                &sample,
+                now,
+            )?)?)
+        } else {
+            None
+        };
         if !replay {
             ensure!(
                 mount
@@ -729,6 +827,22 @@ impl MotionExecutionKernel {
                 "motion_observation_required"
             );
             ensure!(!previous_lease_live, "motion_execution_busy");
+            if pose_binding.is_some()
+                && let Some((grant, lease)) = replaced_grant
+            {
+                // A report captured before the retired page's unconfirmed lease ended
+                // cannot establish the starting pose of the subsequent takeover.
+                ensure!(
+                    mount
+                        .observation
+                        .as_ref()
+                        .is_some_and(|observation| observation
+                            .received
+                            .checked_duration_since(grant)
+                            .is_some_and(|age| age >= lease)),
+                    "motion_start_pose_preempted"
+                );
+            }
             if let Some(Request::Claimed(other)) = mount
                 .last_execution
                 .as_ref()
@@ -739,13 +853,33 @@ impl MotionExecutionKernel {
                 ensure!(
                     !other.outcome.live()
                         && !(matches!(other.outcome, Outcome::Revoked(_))
-                            && elapsed(now, other.granted) < LEASE),
+                            && elapsed(now, other.granted) < other.candidate.lease),
                     "motion_execution_busy"
                 );
+                if pose_binding.is_some()
+                    && matches!(other.outcome, Outcome::Expired | Outcome::Revoked(_))
+                {
+                    ensure!(
+                        mount
+                            .observation
+                            .as_ref()
+                            .is_some_and(|observation| observation
+                                .received
+                                .checked_duration_since(other.granted)
+                                .is_some_and(|age| age >= other.candidate.lease)),
+                        "motion_start_pose_preempted"
+                    );
+                }
             }
             let Some(Request::Ready(candidate)) = mount.requests.remove(id) else {
                 unreachable!("claim checked ready")
             };
+            let start_received = pose_binding.as_ref().and_then(|_| {
+                mount
+                    .observation
+                    .as_ref()
+                    .map(|observation| observation.received)
+            });
             mount.requests.insert(
                 id.into(),
                 Request::Claimed(Execution {
@@ -753,6 +887,8 @@ impl MotionExecutionKernel {
                     granted: now,
                     outcome: Outcome::Authorized,
                     last_receipt: None,
+                    pose_binding,
+                    start_received,
                 }),
             );
             mount.last_execution = Some(id.into());
@@ -774,7 +910,7 @@ impl MotionExecutionKernel {
         let mount = self.message(
             current,
             data,
-            &["observation_seq", "position", "yaw_deg"],
+            &["observation_seq", "position", "yaw_deg", "joint_pose"],
             now,
         )?;
         let sequence = valid_seq(&data["observation_seq"])?;
@@ -789,6 +925,16 @@ impl MotionExecutionKernel {
             (-1.25..=1.25).contains(&x) && y == 0.0 && (-0.25..=1.5).contains(&z),
             "motion_observation_pose"
         );
+        let joint_pose = match data.get("joint_pose") {
+            Some(pose) => {
+                ensure!(
+                    mount.rig.supports_keyframes(),
+                    "motion_joint_pose_unsupported"
+                );
+                Some(ReportedJointPose::from_wire(pose)?)
+            }
+            None => None,
+        };
         let mut replay = false;
         if let Some(previous) = &mount.observation {
             ensure!(
@@ -797,18 +943,42 @@ impl MotionExecutionKernel {
             );
             if sequence == previous.sequence {
                 ensure!(
-                    position == previous.position && yaw_deg == previous.yaw_deg,
+                    position == previous.position
+                        && yaw_deg == previous.yaw_deg
+                        && joint_pose == previous.joint_pose,
                     "motion_observation_conflict"
                 );
                 replay = true;
             }
         }
         if !replay {
+            if let Some(pose) = &joint_pose {
+                let epoch = pose.ownership_epoch();
+                ensure!(epoch >= mount.ownership_epoch, "motion_joint_pose_epoch");
+                if epoch == mount.ownership_epoch
+                    && let Some(previous) = &mount.last_joint_pose
+                {
+                    ensure!(pose.same_owners(previous), "motion_joint_pose_owner_epoch");
+                }
+                if epoch > mount.ownership_epoch {
+                    // A changed arbiter ownership generation invalidates a checked start.
+                    for record in mount.requests.values_mut() {
+                        if matches!(record, Request::Claimed(exec) if exec.pose_binding.is_some()) {
+                            record.revoke("ownership_changed");
+                        }
+                    }
+                    mount.pose_sequence_floor =
+                        mount.observation.as_ref().map_or(0, |o| o.sequence);
+                }
+                mount.ownership_epoch = epoch;
+                mount.last_joint_pose = Some(pose.clone());
+            }
             mount.observation = Some(Observation {
                 sequence,
                 position,
                 yaw_deg,
                 received: now,
+                joint_pose,
             });
         }
         let observation = mount
@@ -817,7 +987,7 @@ impl MotionExecutionKernel {
             .unwrap()
             .projection(&mount.binding, true, now);
         Ok(
-            json!({"contract_version":MOTION_CONTRACT_VERSION,"identity":current.as_value(),
+            json!({"contract_version":mount.contract_version,"identity":current.as_value(),
             "renderer":mount.binding,"observation":observation,"replay":replay}),
         )
     }
@@ -843,7 +1013,27 @@ impl MotionExecutionKernel {
         let Some(Request::Claimed(exec)) = mount.requests.get_mut(id) else {
             bail!("motion_execution_unknown")
         };
+        if receipt.reported == Outcome::Started
+            && exec.outcome == Outcome::Authorized
+            && let Some(binding) = &exec.pose_binding
+        {
+            if binding["ownership_epoch"].as_u64() != Some(mount.ownership_epoch) {
+                exec.outcome = Outcome::Revoked("ownership_changed");
+                bail!("motion_start_pose_epoch");
+            }
+            if !exec
+                .start_received
+                .and_then(|received| now.checked_duration_since(received))
+                .is_some_and(|age| age <= START_POSE_FRESHNESS)
+            {
+                exec.outcome = Outcome::Revoked("start_pose_expired");
+                bail!("motion_start_pose_stale");
+            }
+        }
         let replay = exec.receipt(receipt, now)?;
+        if !replay && !receipt.reported.live() {
+            mount.pose_sequence_floor = mount.observation.as_ref().map_or(0, |o| o.sequence);
+        }
         let mut view = mount.request_view(id, now)?;
         view["replay"] = json!(replay);
         Ok(view)
@@ -866,12 +1056,13 @@ impl MotionExecutionKernel {
         let mut view = if renderer_retired {
             // A hidden or lost renderer cannot accept a different delayed request. The mount
             // tombstone also covers unknown request IDs when its table is already at capacity.
+            mount.pose_sequence_floor = mount.observation.as_ref().map_or(0, |o| o.sequence);
             mount.retire(reason);
             let unknown = Request::Retired(reason);
             mount.record_view(id, mount.requests.get(id).unwrap_or(&unknown), now)
         } else {
-            if let Some(request) = mount.requests.get_mut(id) {
-                request.revoke(reason);
+            let changed = if let Some(request) = mount.requests.get_mut(id) {
+                request.revoke(reason)
             } else {
                 // An explicit cancellation may overtake the original planning request in transit.
                 ensure!(
@@ -879,6 +1070,10 @@ impl MotionExecutionKernel {
                     "motion_request_capacity"
                 );
                 mount.requests.insert(id.into(), Request::Retired(reason));
+                true
+            };
+            if changed {
+                mount.pose_sequence_floor = mount.observation.as_ref().map_or(0, |o| o.sequence);
             }
             mount.request_view(id, now)?
         };
@@ -935,13 +1130,17 @@ impl MotionExecutionKernel {
                 .request_view(id, now)
                 .expect("execution record retained for mount")
         });
-        json!({
-            "renderer_binding":mount.binding,"rig":mount.rig,
+        let mut projection = json!({
+            "renderer_binding":mount.binding,"rig":mount.rig.as_value(),
             "mount_state":if mount.retired {"retired"} else {"active"},
             "position":mount.observation.as_ref().map(|o| o.position), "yaw_deg":mount.observation.as_ref().map(|o| o.yaw_deg),
             "observation":observation,"active_plan":action,
             "previous_mount_action":self.previous_action.as_ref().map(|action| action.projection(now))
-        })
+        });
+        if mount.contract_version != MOTION_CONTRACT_VERSION {
+            projection["contract_version"] = json!(mount.contract_version);
+        }
+        projection
     }
 }
 

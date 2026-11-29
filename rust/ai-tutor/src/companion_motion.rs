@@ -4,12 +4,14 @@ mod execution_api;
 
 use super::*;
 use crate::companion::{
-    CompanionContextSnapshot, CompanionIdentity, MOTION_CONTRACT_VERSION, MotionExecutionKernel,
-    RendererBinding, world_snapshot, world_snapshot_with_execution,
+    CompanionContextSnapshot, CompanionIdentity, ExecutionRig, MOTION_CONTRACT_V2,
+    MOTION_CONTRACT_VERSION, MotionExecutionKernel, RendererBinding, world_snapshot,
+    world_snapshot_with_execution,
 };
 use serde::Deserialize;
 
 struct ExecutionRequest {
+    contract_version: &'static str,
     expected_identity: CompanionIdentity,
     renderer: RendererBinding,
 }
@@ -63,17 +65,25 @@ impl PlanRequest {
         ) {
             (None, None, None) => None,
             (Some(version), Some(owner), Some(renderer)) => {
-                ensure!(
-                    version == MOTION_CONTRACT_VERSION,
-                    "motion_contract_version"
-                );
+                let contract_version = match version.as_str() {
+                    Some(MOTION_CONTRACT_VERSION) => MOTION_CONTRACT_VERSION,
+                    Some(MOTION_CONTRACT_V2) => MOTION_CONTRACT_V2,
+                    _ => bail!("motion_contract_version"),
+                };
                 ensure!(
                     fields.contains_key("request_id"),
                     "motion_request_id_required"
                 );
+                let renderer = RendererBinding::from_wire(&renderer)?;
+                ensure!(
+                    ExecutionRig::contract_for_rig_version(&renderer.rig_version)
+                        == Some(contract_version),
+                    "motion_contract_version"
+                );
                 Some(ExecutionRequest {
+                    contract_version,
                     expected_identity: CompanionIdentity::from_wire(&owner)?,
-                    renderer: RendererBinding::from_wire(&renderer)?,
+                    renderer,
                 })
             }
             _ => bail!("motion_execution_envelope"),
@@ -219,11 +229,27 @@ impl Workstation {
             let world_revision = s(&world, "world_revision").to_owned();
             let rig_version = s(&world, "rig_version").to_owned();
             let mut context = json!({"world":world,"companion_preferences":preferences});
-            if reservation.is_some() {
-                context["motion_execution_contract"] = json!({
-                    "contract_version":MOTION_CONTRACT_VERSION, "action":"wave", "duration_ms":1200,
-                    "root_motion":{"kind":"stay"}, "keyframes":[]
-                });
+            if let Some(reservation) = &reservation {
+                context["motion_execution_contract"] = if reservation.execution.contract_version
+                    == MOTION_CONTRACT_VERSION
+                {
+                    json!({"contract_version":MOTION_CONTRACT_VERSION,"action":"wave","duration_ms":1200,
+                        "root_motion":{"kind":"stay"},"keyframes":[]})
+                } else {
+                    let hint_age = context["world"]["virtual"]["observation"]["age_ms"].as_u64();
+                    let starting_pose_hint = hint_age
+                        .filter(|age| *age <= 250)
+                        .map(|_| context["world"]["virtual"]["observation"]["joint_pose"].clone())
+                        .unwrap_or(Value::Null);
+                    json!({"contract_version":MOTION_CONTRACT_V2,
+                        "named_actions":context["world"]["virtual"]["rig"]["named_actions"],
+                        "keyframes":context["world"]["virtual"]["rig"]["keyframes"],
+                        "duration_ms_range":[100,10000], "max_axis_degrees_per_second":120,
+                        "root_motion":{"kind":"stay"},
+                        "starting_pose_hint":starting_pose_hint,"starting_pose_hint_age_ms":hint_age,
+                        "starting_pose_hint_advisory":true,"starting_pose_max_age_ms":250,
+                        "starting_pose_source":"browser_renderer_report", "revalidate_live_start_on_claim":true})
+                };
             }
             let snapshot = CompanionContextSnapshot::new(&identity, "motion_plan", context)?;
             // Registration is synchronous and participates in cancel_turn's
