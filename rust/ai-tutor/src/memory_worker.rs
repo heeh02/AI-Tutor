@@ -380,10 +380,13 @@ fn build_request(claim: &Value, mode: MemoryWorkerMode) -> Result<Value> {
             "未明确标记的来源不得进入合成模型检验"
         );
     }
-    let sources:Vec<_>=sources.iter().map(|source|json!({"event_id":source["event_id"],"event_version":source["event_version"],"event_kind":source["event_kind"],"source_type":source["source_type"],"content":source["content"]})).collect();
+    let sources:Vec<_>=sources.iter().map(|source|json!({"event_id":source["event_id"],"event_version":source["event_version"],"event_kind":source["event_kind"],"source_type":source["source_type"],"content":crate::store::model_evidence_content(&source["content"])})).collect();
     let request = json!({"request_id":uid("memory_request"),"learner_id":job["learner_id"],"session_id":job["session_id"],
         "_memory_job_id":job["job_id"],"_memory_attempt":job["attempts"],
-        "prompt_version":memory_contract::PROMPT_VERSION,"context":{"namespace":job["namespace"],"sources":sources,"output_status":"shadow_only"}});
+        "prompt_version":memory_contract::PROMPT_VERSION,"context":{"namespace":job["namespace"],
+        "activity_id":claim["activity"]["activity_id"],"activity_kind":claim["activity"]["activity_kind"].as_str().unwrap_or("unknown"),
+        "source_interpretation":"story领域记录孩子的叙事选择；虚构情节不是现实经历、实验结果或掌握证据。接受的text是孩子本次确认的原话。",
+        "sources":sources,"output_status":"shadow_only"}});
     // Preflight before a provider starts. Evidence is never silently truncated.
     build_prompt(
         memory_contract::POLICY,
@@ -461,6 +464,55 @@ impl Drop for SyntheticProbeDirectory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_model_gets_confirmed_words_while_raw_asr_remains_local() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::open(directory.path().join("confirmed-asr.sqlite3"), "real")?;
+        let learner = store.create_learner("SYNTHETIC_ASR", "zh", "guided")?;
+        let lid = s(&learner, "learner_id");
+        let session = store.create_session_with_kind(lid, "story")?;
+        let sid = s(&session, "session_id");
+        let accepted = "让小鲸鱼去找月亮";
+        let raw = "让小金鱼去咬月亮";
+        let receipt = store.record_confirmed_learner_input(
+            lid,
+            sid,
+            0,
+            "asr-memory-test",
+            accepted,
+            crate::store::ConfirmedInputSource::AsrConfirmed {
+                transcript: raw.into(),
+            },
+        )?;
+        let ids = vec![s(&receipt, "event_id").to_owned()];
+        let limits = MemoryJobLimits::default();
+        let timestamp = clock_ms();
+        store.enqueue_memory_job(
+            lid,
+            sid,
+            &ids,
+            memory_contract::PROMPT_VERSION,
+            &limits,
+            timestamp,
+        )?;
+        let claim = store
+            .claim_memory_job("synthetic-worker", &limits, timestamp)?
+            .unwrap();
+        let request = build_request(&claim, MemoryWorkerMode::OptInReal)?;
+        assert_eq!(request["context"]["activity_kind"], "story");
+        assert_eq!(request["context"]["activity_id"], session["activity_id"]);
+        let content = &request["context"]["sources"][0]["content"];
+        assert_eq!(content["text"], accepted);
+        assert_eq!(content["input_source"], "asr_confirmed");
+        assert!(content.get("asr_transcript").is_none());
+        assert!(!request.to_string().contains(raw));
+        assert_eq!(
+            store.source_events(lid, &ids)?[0]["content"]["asr_transcript"],
+            raw
+        );
+        Ok(())
+    }
 
     #[test]
     fn dropping_foreground_under_store_lock_never_waits_for_commit_control() -> Result<()> {

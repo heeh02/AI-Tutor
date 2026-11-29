@@ -269,7 +269,10 @@ impl Store {
                 self.db.execute("UPDATE memory_jobs SET status='leased',attempts=attempts+1,lease_owner=?,lease_token=?,lease_until_ms=?,updated_at_ms=? WHERE job_id=?",params![worker,token,until,now_ms,id])?;
                 self.db.execute("INSERT INTO memory_job_attempts VALUES(?,?,?,?,?,?,?,?,NULL,'reserved')",params![id,(attempts+1) as i64,self.namespace,s(&job,"learner_id"),s(&job,"session_id"),day,token,now_ms])?;
                 let receipt=json!({"job_id":id,"lease_owner":worker,"lease_token":token,"attempt_no":attempts+1,"lease_until_ms":until});
-                return Ok(Some(json!({"job":self.memory_job_status(s(&job,"learner_id"),id)?,"receipt":receipt,"sources":sources})));
+                let sid=s(&job,"session_id");
+                let identity=self.one("SELECT activity_id FROM sessions WHERE session_id=?",[sid])?.ok_or_else(||anyhow!("记忆活动不存在"))?;
+                let activity=json!({"activity_id":identity["activity_id"],"activity_kind":self.session_activity_kind(sid)?});
+                return Ok(Some(json!({"job":self.memory_job_status(s(&job,"learner_id"),id)?,"receipt":receipt,"sources":sources,"activity":activity})));
             }
             Ok(None)
         })

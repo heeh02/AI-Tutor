@@ -318,12 +318,13 @@ impl Store {
         }
         let id = uid("memory");
         let timestamp = now();
+        let activity_scope = self.memory_scope_for_write(lid, memory_kind, &ids, &supersedes)?;
         self.db.execute(
             "INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![
                 id,
                 lid,
-                "modular_rover",
+                activity_scope,
                 memory_kind,
                 content,
                 json!(ids).to_string(),

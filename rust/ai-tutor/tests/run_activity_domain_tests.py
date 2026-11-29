@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Run original activity tests against the real library without Windows-only bins.
+
+Requires Python 3.11+, Cargo and the product's native build prerequisites.
+The temporary harness changes no product manifest, lockfile or source.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import tomllib
+
+TESTS = (
+    "activity_continuation", "education_provenance", "product_workflow",
+    "context_retrieval", "scoped_semantic_context", "memory_activity",
+    "memory_embeddings", "semantic_preference_priority", "education_memory",
+    "memory_pending_grounding",
+)
+DEPENDENCIES = ("anyhow", "axum", "chrono", "rusqlite", "serde_json", "tempfile", "tokio", "tower")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tests", nargs="*")
+    parser.add_argument("--test-threads", type=int, default=3)
+    parser.add_argument("--prepare-only", action="store_true")
+    args = parser.parse_args()
+    selected = args.tests or TESTS
+    if any(name not in TESTS for name in selected) or args.test_threads < 1:
+        parser.error("Choose a listed E test target and a positive thread count.")
+    repo = Path(__file__).resolve().parents[3]
+    lock_bytes = (repo / "Cargo.lock").read_bytes()
+    packages = tomllib.loads(lock_bytes.decode())["package"]
+    versions = {}
+    for name in DEPENDENCIES:
+        matches = [p["version"] for p in packages if p["name"] == name]
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected one locked version for {name}: {matches}")
+        versions[name] = matches[0]
+    quote = lambda value: json.dumps(str(value))
+    with tempfile.TemporaryDirectory(prefix="ai-tutor-e-activity-") as directory:
+        root = Path(directory)
+        manifest = [
+            '[package]', 'name = "ai-tutor-e-activity-validation"', 'version = "0.0.0"',
+            'edition = "2024"', 'autobins = false', '', '[workspace]', '', '[dependencies]',
+            f'ai-tutor = {{ path = {quote(repo / "rust/ai-tutor")} }}',
+        ]
+        for name, version in versions.items():
+            features = {"axum": ["ws", "macros"], "tokio": ["full", "test-util"],
+                        "tower": ["util"], "rusqlite": ["bundled"]}.get(name)
+            extra = f", features = {json.dumps(features)}" if features else ""
+            manifest.append(f'{name} = {{ version = "={version}"{extra} }}')
+        manifest += [
+            '', '[patch.crates-io]',
+            f'nokhwa-bindings-windows = {{ path = {quote(repo / "vendor/nokhwa-bindings-windows")} }}',
+        ]
+        for name in selected:
+            manifest += ['', '[[test]]', f'name = "{name}"',
+                         f'path = {quote(repo / "rust/ai-tutor/tests" / (name + ".rs"))}']
+        (root / "Cargo.toml").write_text("\n".join(manifest) + "\n")
+        (root / "Cargo.lock").write_bytes(lock_bytes)
+        cargo = shutil.which("cargo")
+        if not cargo:
+            raise RuntimeError("cargo must be available in PATH")
+        base = [cargo, "--offline", "--manifest-path", str(root / "Cargo.toml")]
+        rustc_info = subprocess.check_output(["rustc", "-vV"], text=True)
+        host = next(line.split(": ", 1)[1] for line in rustc_info.splitlines() if line.startswith("host: "))
+        # Resolve the new root while preserving the copied dependency lock;
+        # generate-lockfile would instead upgrade transitive cached versions.
+        subprocess.run([base[0], "metadata", *base[1:], "--format-version", "1", "--filter-platform", host],
+                       check=True, stdout=subprocess.DEVNULL)
+        baseline = {(p["name"], p["version"], p.get("source"), p.get("checksum")) for p in packages}
+        resolved = tomllib.loads((root / "Cargo.lock").read_text())["package"]
+        changed = [(p["name"], p["version"]) for p in resolved
+                   if p["name"] != "ai-tutor-e-activity-validation"
+                   and (p["name"], p["version"], p.get("source"), p.get("checksum")) not in baseline]
+        if changed:
+            raise RuntimeError(f"Harness would change locked dependencies: {changed}")
+        if (repo / "Cargo.lock").read_bytes() != lock_bytes:
+            raise RuntimeError("Product lockfile changed during setup")
+        print("E validation: actual library + original tests; product lockfile unchanged.", flush=True)
+        if args.prepare_only:
+            return 0
+        command = [base[0], "test", *base[1:], "--locked", "--tests", "--target-dir",
+                   os.environ.get("CARGO_TARGET_DIR", str(repo / "target")), "--",
+                   f"--test-threads={args.test_threads}"]
+        return subprocess.run(command, cwd=repo, check=False).returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

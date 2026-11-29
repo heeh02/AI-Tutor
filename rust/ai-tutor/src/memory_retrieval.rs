@@ -2,7 +2,7 @@
 //! Model I/O never holds teaching control or Store locks. Store owns source validity.
 use super::Workstation;
 use crate::{
-    context::{build_context, build_context_with_semantic, memory_recall_query},
+    context::{build_context, build_context_with_semantic, session_recall_query},
     local_memory::{EmbeddingRole, EncodeResult, Encoded, LocalMemoryPolicy, OwnedEmbedding},
     memory_embedding::EmbeddingProfile,
     store::{
@@ -616,15 +616,15 @@ impl Workstation {
             return Ok(request);
         };
         let key = PROFILE.model_key();
-        let query = memory_recall_query(&binding.text, s(&binding.session["state"], "goal"))
-            .ok_or_else(|| anyhow!("记忆查询为空"))?
-            .to_owned();
-        let before = {
+        let (query, before) = {
             let _control = self.control.lock().await;
             let stores = self.stores.lock().unwrap();
             let store = &stores[&binding.scope.namespace];
             binding.validate(self, store)?;
-            store.embedding_coverage_for_session(&binding.scope.session, &key)?
+            (
+                session_recall_query(store, &binding.session, &binding.text)?,
+                store.embedding_coverage_for_session(&binding.scope.session, &key)?,
+            )
         };
         let result = if before.eligible == 0 {
             QueryResult {

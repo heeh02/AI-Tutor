@@ -215,7 +215,7 @@ fn bilingual_retrieval_corpus_reports_semantic_gaps_without_claiming_model_quali
         let store = Store::open(dir.path().join("recall.sqlite3"), "real")?;
         let learner = store.create_learner("synthetic", "zh", "guided")?;
         let lid = s(&learner, "learner_id");
-        let session = store.create_session(lid)?;
+        let session = store.create_session_with_kind(lid, "modular_rover")?;
         let (_, id) = observed(&store, lid, s(&session, "session_id"), s(case, "content"))?;
         let actual = store
             .recall(lid, s(case, "query"), 5)?
