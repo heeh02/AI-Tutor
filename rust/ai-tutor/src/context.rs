@@ -80,7 +80,9 @@ fn source(
     } else {
         // The local source keeps the original ASR for audit. A later context
         // may quote only the words the learner accepted after editing.
-        if row["content"].get("asr_transcript").is_some() {
+        if row["content"].get("asr_transcript").is_some()
+            || row["content"]["answer_record_version"] == 1
+        {
             result["original_content_included"] = json!(false);
         }
         result["content"] = model_evidence_content(&row["content"]);
@@ -264,9 +266,15 @@ fn build_context_inner(
             task[key] = value.clone();
         }
     }
-    if let Some(phase) =
-        store.delivered_tutor_stream_phase(lid, s(state, "last_delivered_turn_id"))?
-    {
+    let hint_id = s(state, "last_delivered_turn_id");
+    let hint_available = hint_id.is_empty() || store.one(
+        "SELECT 1 FROM turns WHERE learner_id=? AND session_id=? AND turn_id=?
+         AND role='assistant' AND content=? AND status IN('shown','speech_started','speech_completed','speech_interrupted')",
+        rusqlite::params![lid,sid,hint_id,s(state,"last_delivered_hint")],
+    )?.is_some();
+    if !hint_available {
+        task["last_delivered_hint"] = json!("");
+    } else if let Some(phase) = store.delivered_tutor_stream_phase(lid, hint_id)? {
         task["last_delivered_reply_complete"] = json!(phase == "completed");
         task["last_delivered_stream_phase"] = json!(phase);
     }
@@ -391,6 +399,27 @@ fn build_context_inner(
         fits(&context),
         "完整输入与必要事实超过本机上下文上限；未截断事实，请缩短输入或开始新活动"
     );
+    if event["content"]["answer_record_version"] == 1 {
+        // Raw answer words are independent evidence. Conditions such as a
+        // shown hint come only from the currently valid relation graph.
+        let answer = match store.learner_answer_evidence(lid, sid, eid) {
+            Ok(mut fact) => {
+                fact["status"] = json!("verified");
+                fact.as_object_mut().unwrap().remove("answer_text");
+                fact["answer_content_reference"] = json!({"path":"user_input","verbatim":true});
+                fact
+            }
+            Err(_) => json!({"status":"unavailable","event_id":eid,"assessment":"ungraded"}),
+        };
+        let mut trial = context.clone();
+        trial["learning_answer"] = answer;
+        if fits(&trial) {
+            context = trial;
+        } else {
+            context["learning_answer"] =
+                json!({"status":"omitted_budget","event_id":eid,"assessment":"ungraded"});
+        }
+    }
     // The explicit choice is current; the selected goal and plan remain history.
     // Resolve again from Store rather than trusting a caller-supplied snapshot.
     let continuation = store.session_continuation(sid)?;
@@ -610,6 +639,13 @@ fn build_context_inner(
         .cloned()
         .collect();
     for turn in turns.iter().rev() {
+        if store.one(
+            "SELECT 1 FROM turns WHERE learner_id=? AND session_id=? AND turn_id=?
+             AND role=? AND content=? AND status IN('shown','speech_started','speech_completed','speech_interrupted')",
+            rusqlite::params![lid,sid,s(turn,"turn_id"),s(turn,"role"),s(turn,"content")],
+        )?.is_none() {
+            continue;
+        }
         let mut value =
             json!({"turn_id":turn["turn_id"],"role":turn["role"],"delivery":turn["status"]});
         if turn["delivery_mode"] == "segments" {
@@ -618,7 +654,9 @@ fn build_context_inner(
             value["delivery_scope"] =
                 json!("only_acknowledged_displayed_prefix; not_hardware_or_comprehension_evidence");
         }
-        if s(turn, "role") == "assistant" && turn["content"] == state["last_delivered_hint"] {
+        if s(turn, "role") == "assistant"
+            && turn["content"] == context["task"]["last_delivered_hint"]
+        {
             value["text_reference"] = json!("task.last_delivered_hint")
         } else {
             value["text"] = turn["content"].clone()

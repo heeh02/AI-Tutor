@@ -14,11 +14,13 @@ mod embeddings;
 mod experiments;
 mod help_preference;
 mod history;
+mod learner_answer;
 mod memory_activity;
 mod memory_comparison;
 mod memory_discovery;
 mod memory_policy;
 mod memory_review;
+mod selective_forget;
 mod tutor_delivery;
 mod tutor_speech;
 pub use activity_selection::{ActivityStartIntent, ConfirmedInputSource};
@@ -26,6 +28,10 @@ pub use consolidation::MemoryJobLimits;
 pub use embeddings::{
     CandidateRanking, EligibleMemoryEmbedding, EmbeddingCoverage, EmbeddingExclusion,
     MemoryEmbeddingSnapshot, QueryEmbedding, RecallCandidate,
+};
+pub use learner_answer::{
+    AnswerIdentity, AnswerInput, AnswerIntent, AnswerRevision, AnswerSourceRef, HintReceiptRef,
+    QuestionIntent,
 };
 pub(crate) use tutor_speech::TutorSpeechWork;
 
@@ -59,6 +65,11 @@ pub(crate) fn model_evidence_content(content: &Value) -> Value {
     let mut projected = content.clone();
     if let Some(object) = projected.as_object_mut() {
         object.remove("asr_transcript");
+        // This condition is derived from a live question/answer/receipt graph.
+        // Raw source history can outlive those dependencies after withdrawal.
+        if object.get("answer_record_version") == Some(&json!(1)) {
+            object.remove("support_level");
+        }
     }
     projected
 }
@@ -107,6 +118,8 @@ impl Store {
         store.migrate_memory_jobs()?;
         store.migrate_memory_embeddings()?;
         store.migrate_tutor_delivery()?;
+        store.migrate_learner_answers()?;
+        store.migrate_selective_forget()?;
         store.migrate_experiments()?;
         store.migrate_help_preference_receipts()?;
         Ok(())
@@ -584,28 +597,47 @@ impl Store {
         limit: usize,
     ) -> Result<(Vec<Value>, Option<i64>)> {
         ensure!((1..=100).contains(&limit), "记忆分页数量必须为1至100");
-        self.learner(lid)?;
-        let mut rows = match before {
-            Some(cursor) => self.rows(
-                "SELECT rowid AS page_cursor,* FROM memories WHERE learner_id=? AND status='active' AND rowid<? ORDER BY rowid DESC LIMIT ?",
-                params![lid, cursor, (limit + 1) as i64],
-            )?,
-            None => self.rows(
-                "SELECT rowid AS page_cursor,* FROM memories WHERE learner_id=? AND status='active' ORDER BY rowid DESC LIMIT ?",
-                params![lid, (limit + 1) as i64],
-            )?,
-        };
-        let has_more = rows.len() > limit;
-        rows.truncate(limit);
-        let next = if has_more {
-            rows.last().and_then(|row| row["page_cursor"].as_i64())
-        } else {
-            None
-        };
-        for row in &mut rows {
-            row.as_object_mut().unwrap().remove("page_cursor");
-        }
-        Ok((Self::decode_memories(rows)?, next))
+        self.tx(|| {
+            self.learner(lid)?;
+            let mut rows = Vec::new();
+            let mut cursor = before;
+            // Answer sources may remain after a question or hint is withdrawn.
+            // Keep scanning past unavailable derivatives so a filtered row does
+            // not hide an older, still valid page.
+            while rows.len() <= limit {
+                let batch = self.rows(
+                    "SELECT rowid AS page_cursor,* FROM memories WHERE learner_id=?1 AND status='active'
+                     AND (?2 IS NULL OR rowid<?2) ORDER BY rowid DESC LIMIT ?3",
+                    params![lid, cursor, (limit + 1) as i64],
+                )?;
+                if batch.is_empty() {
+                    break;
+                }
+                for row in batch {
+                    cursor = row["page_cursor"].as_i64();
+                    let ids = strings(&serde_json::from_str::<Value>(s(&row, "source_event_ids"))?);
+                    let sources = self.source_events(lid, &ids)?;
+                    if self.structured_answer_sources_current(&sources)?
+                        && self.summary_dependencies_current(lid, s(&row, "memory_id"))? {
+                        rows.push(row);
+                        if rows.len() > limit {
+                            break;
+                        }
+                    }
+                }
+            }
+            let has_more = rows.len() > limit;
+            rows.truncate(limit);
+            let next = if has_more {
+                rows.last().and_then(|row| row["page_cursor"].as_i64())
+            } else {
+                None
+            };
+            for row in &mut rows {
+                row.as_object_mut().unwrap().remove("page_cursor");
+            }
+            Ok((Self::decode_memories(rows)?, next))
+        })
     }
     fn active_memories(&self, lid: &str) -> Result<Vec<Value>> {
         self.learner(lid)?;
@@ -627,11 +659,28 @@ impl Store {
         let mut eligible = Vec::new();
         for memory in memories {
             let sources = self.source_events(lid, &strings(&memory["source_event_ids"]))?;
-            if self.comparison_context_for_sources(lid, &sources)?["status"] != "unavailable" {
+            if self.structured_answer_sources_current(&sources)?
+                && self.summary_dependencies_current(lid, s(&memory, "memory_id"))?
+                && self.comparison_context_for_sources(lid, &sources)?["status"] != "unavailable"
+            {
                 eligible.push(memory);
             }
         }
         Ok(eligible)
+    }
+    pub(crate) fn visible_memory_count(&self, lid: &str) -> Result<usize> {
+        self.tx(|| {
+            let mut total = 0;
+            let mut before = None;
+            loop {
+                let (page, next) = self.memory_page(lid, before, 100)?;
+                total += page.len();
+                if next.is_none() {
+                    return Ok(total);
+                }
+                before = next;
+            }
+        })
     }
     fn decode_memories(mut rows: Vec<Value>) -> Result<Vec<Value>> {
         for row in &mut rows {
@@ -744,6 +793,8 @@ impl Store {
         let mut record_epoch=epoch;
         let sources=self.source_events(lid,&ids)?;let unique:HashSet<_>=ids.iter().collect();if sources.len()!=unique.len(){return Ok(None)}
         if !self.candidate_versions_match(candidate, &sources)? { return Ok(None); }
+        if self.validate_structured_answer_candidate(candidate, &sources).is_err() { return Ok(None); }
+        if self.summary_is_suppressed(lid,s(candidate,"kind"),s(candidate,"scope"),s(candidate,"content"),&ids)? { return Ok(None); }
         if s(candidate,"kind")=="reported_progress" && sources.iter().any(|row|s(row,"event_kind")=="plan") {return Ok(None)}
         if s(candidate,"kind")=="pending_experiment" && sources.iter().any(|row|s(row,"event_kind")=="plan" && row["content"]["accepted"]!=true) {return Ok(None)}
         if sources.iter().any(|r|!["learner_report","operator_confirmed","simulated"].contains(&s(r,"source_type"))||(self.namespace=="real"&&s(r,"source_type")=="simulated")){return Ok(None)}
@@ -773,6 +824,9 @@ impl Store {
             if supersedes.is_empty(){return Ok(None)}
             if !self.memories_share_activity(lid,&supersedes)? { return Ok(None); }
             let current_id=s(current,"event_id").to_owned();
+            // Corrections retain only the new source. Check that final shape
+            // before invalidating any of the older evidence.
+            if self.summary_is_suppressed(lid,s(candidate,"kind"),s(candidate,"scope"),s(candidate,"content"),&[current_id.clone()])? { return Ok(None); }
             let (new_epoch,affected_memories)=self.invalidate_correction_sources(lid,&older.into_iter().collect::<Vec<_>>(),&[current_id.clone()])?;
             supersedes=affected_memories;
             record_epoch=new_epoch;
@@ -808,6 +862,8 @@ impl Store {
             // Erasure cannot depend on readable historical bindings. Keep only
             // a live selection's valid kind; erase archived choices/old intents.
             self.db.execute("DELETE FROM activity_start_receipts WHERE learner_id=?",[lid])?;
+            self.db.execute("DELETE FROM selective_forget_decisions WHERE learner_id=?",[lid])?;
+            self.db.execute("DELETE FROM memory_summary_dependencies WHERE learner_id=?",[lid])?;
             self.db.execute("DELETE FROM session_activity_kinds WHERE learner_id=? AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.session_id=session_activity_kinds.session_id AND s.learner_id=session_activity_kinds.learner_id AND s.activity_id=session_activity_kinds.activity_id AND s.status!='finished' AND session_activity_kinds.namespace=?)",params![lid,self.namespace])?;
             let mut non_rover=empty_state();non_rover["requires_inventory_confirmation"]=json!(false);
             self.db.execute("UPDATE sessions SET state=CASE WHEN EXISTS(SELECT 1 FROM session_activity_kinds k WHERE k.session_id=sessions.session_id AND k.learner_id=sessions.learner_id AND k.activity_id=sessions.activity_id AND k.namespace=? AND k.activity_kind!='modular_rover') THEN ? ELSE ? END,generation=generation+1,status=CASE WHEN status='finished' THEN 'finished' ELSE 'idle' END WHERE learner_id=?",params![self.namespace,non_rover.to_string(),empty_state().to_string(),lid])?;
@@ -909,6 +965,14 @@ impl Store {
     }
     pub fn correct_memory(&self, lid: &str, mid: &str, content: &str) -> Result<String> {
         let id = self.tx(|| {
+            ensure!(
+                self.summary_dependencies_current(lid, mid)?,
+                "派生摘要的输入已失效"
+            );
+            ensure!(
+                !self.summary_contains_structured_answer(lid, mid)?,
+                "作答证据须通过明确的答案或转写订正更新；自由编辑不能替换孩子原答"
+            );
             ensure!(
                 !content.trim().is_empty() && content.chars().count() <= 800,
                 "更正内容长度无效"

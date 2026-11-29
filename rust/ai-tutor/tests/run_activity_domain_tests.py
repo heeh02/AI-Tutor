@@ -18,6 +18,8 @@ TESTS = (
     "context_retrieval", "scoped_semantic_context", "memory_activity",
     "memory_embeddings", "semantic_preference_priority", "education_memory",
     "memory_pending_grounding",
+    "learner_answer", "selective_forget", "memory_support_levels",
+    "memory_jobs", "memory_worker",
 )
 DEPENDENCIES = ("anyhow", "axum", "chrono", "rusqlite", "serde_json", "tempfile", "tokio", "tower")
 

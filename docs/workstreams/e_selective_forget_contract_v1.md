@@ -18,6 +18,8 @@ The following example uses A citing x, B citing x and y, C citing y, and D citin
 
 `memory_source_links` identifies source inputs and their versions. A trusted derivative producer records a genuine summary input with `register_memory_dependency(lid, derived_memory_id, input_memory_id)` in its write transaction. Both endpoints must be live evidence for the same learner. Duplicate registration is idempotent and cycles are rejected. Existing rows have no inferred summary edges. A `supersedes` list records replacement history. A correction with independent evidence can therefore survive erasure of the replaced summary.
 
+Recalling or indexing a derivative rechecks every recorded input against current source versions, structured-answer receipts, comparison availability and activity authorization. An ordinary source correction can therefore make the derivative unavailable independently of selective erasure. An activity-scoped input requires the same activity or a live explicit ancestor. A cross-session derivative can use only eligible, persistent cross-session evidence. Generic correction cannot rewrite a structured answer through a dependent summary. A legacy hard delete preserves an input ID as long as a surviving summary cites it, so the missing evidence keeps that summary unavailable.
+
 The preview also shows explicit structured-answer dependencies. Withdrawing a question, prior answer or referenced hint turn can invalidate a later answer's educational interpretation. Its primary spoken or written answer remains stored. Comparison backgrounds and continuation choices depend on the original live source IDs and versions. The preview identifies any affected comparison and direct continuation link. Ordinary ancestry and comparison projections are recomputed by their Store readers.
 
 ## Store and proposed route integration
@@ -52,6 +54,8 @@ The client returns the digest from the displayed preview. The runtime can match 
 | Matching preview | Recompute the graph under SQLite `BEGIN IMMEDIATE`, apply it atomically, return the same impact plus `committed: true` |
 | Retried confirmation after commit | The consumed target is no longer eligible. The Store applies no second change |
 | Failed write | Roll back records, decisions, indexes and source invalidation together |
+
+For a conflict, the route can call `Store::selective_forget_repreview(&error)` and return HTTP 409 with the contained JSON. A stale digest or epoch returns `{"code":"stale_preview","action":"preview","preview":{...}}` with the freshly computed impact and digest. The client displays that impact and obtains fresh confirmation. A removed or unavailable target returns `{"code":"target_unavailable","action":"refresh_targets","preview":null}`. Other failures use the route's ordinary error mapping.
 
 ## Retention and automatic work
 

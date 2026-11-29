@@ -466,6 +466,100 @@ mod tests {
     use super::*;
 
     #[test]
+    fn withdrawn_hint_does_not_survive_as_a_condition_in_raw_memory_model_sources() -> Result<()> {
+        use crate::store::{
+            AnswerIdentity, AnswerInput, AnswerIntent, AnswerRevision, AnswerSourceRef,
+            HintReceiptRef, QuestionIntent,
+        };
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(dir.path().join("answer-withdrawal.db"), "simulator")?;
+        let learner = store.create_learner("SYNTHETIC_ANSWER", "zh", "guided")?;
+        let lid = s(&learner, "learner_id");
+        let session = store.create_session_with_kind(lid, "curiosity")?;
+        let sid = s(&session, "session_id");
+        let identity = AnswerIdentity {
+            namespace: "simulator".into(),
+            learner_id: lid.into(),
+            session_id: sid.into(),
+            activity_id: s(&session, "activity_id").into(),
+            learner_epoch: 0,
+            generation: 0,
+        };
+        let question = store.record_learning_question(&QuestionIntent {
+            identity: identity.clone(),
+            text: "1/2 + 1/3 等于多少？".into(),
+        })?;
+        let mut intent = AnswerIntent {
+            identity,
+            request_id: "first-answer".into(),
+            question: AnswerSourceRef {
+                event_id: s(&question, "event_id").into(),
+                event_version: 1,
+            },
+            text: "2/5".into(),
+            input: AnswerInput::Typed {},
+            revision: AnswerRevision::Initial {},
+            hint: None,
+        };
+        let first = store.record_learner_answer(&intent)?;
+        let hint = store.add_turn(
+            sid,
+            "hint",
+            0,
+            "assistant",
+            "先把分母化为六。",
+            "generated",
+            &[s(&first, "event_id").into()],
+        )?;
+        store.acknowledge(sid, &hint, "shown")?;
+        intent.request_id = "second-answer".into();
+        intent.text = "5/6".into();
+        intent.revision = AnswerRevision::KnowledgeRevision {
+            previous: AnswerSourceRef {
+                event_id: s(&first, "event_id").into(),
+                event_version: 1,
+            },
+        };
+        intent.hint = Some(HintReceiptRef {
+            turn_id: hint.clone(),
+            generation: 0,
+            sequence: None,
+        });
+        let revised = store.record_learner_answer(&intent)?;
+        let eid = s(&revised, "event_id").to_owned();
+        store
+            .db
+            .execute("DELETE FROM turns WHERE turn_id=?", [hint])?;
+        assert!(store.learner_answer_evidence(lid, sid, &eid).is_err());
+        let ids = vec![eid];
+        let limits = MemoryJobLimits::default();
+        let timestamp = clock_ms();
+        store.enqueue_memory_job(
+            lid,
+            sid,
+            &ids,
+            memory_contract::PROMPT_VERSION,
+            &limits,
+            timestamp,
+        )?;
+        let claim = store
+            .claim_memory_job("answer-worker", &limits, timestamp)?
+            .unwrap();
+        assert_eq!(claim["sources"][0]["content"]["support_level"], "hinted");
+        let request = build_request(&claim, MemoryWorkerMode::OptInReal)?;
+        assert_eq!(request["context"]["sources"][0]["content"]["text"], "5/6");
+        assert!(
+            request["context"]["sources"][0]["content"]
+                .get("support_level")
+                .is_none()
+        );
+        assert!(!request.to_string().contains("hinted"));
+        assert!(!request.to_string().contains("先把分母化为六。"));
+        assert_eq!(store.source_events(lid, &ids)?[0]["content"]["text"], "5/6");
+        Ok(())
+    }
+
+    #[test]
     fn memory_model_gets_confirmed_words_while_raw_asr_remains_local() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let store = Store::open(directory.path().join("confirmed-asr.sqlite3"), "real")?;

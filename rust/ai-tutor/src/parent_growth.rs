@@ -93,13 +93,9 @@ pub(super) fn project(store: &Store, session: &Value) -> Result<Value> {
         .map(|memory| bounded_text(memory, "content", PREFERENCE_MAX_CHARS))
         .filter(|content| !content.is_empty())
         .collect::<Vec<_>>();
-    let memory_count = store
-        .one(
-            "SELECT COUNT(*) AS count FROM memories WHERE learner_id=? AND status='active'",
-            [learner_id],
-        )?
-        .and_then(|row| row["count"].as_u64())
-        .unwrap_or(0);
+    // Match the compatible list across every page, including its live answer
+    // and derived-summary checks. A raw legacy record is still a visible row.
+    let memory_count = store.visible_memory_count(learner_id)?;
     let has_records = activity_finished
         || !title.is_empty()
         || !recent_child_words.is_empty()
