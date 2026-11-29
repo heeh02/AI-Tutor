@@ -193,7 +193,8 @@ def runtime_snapshot(catalog):
                 "omni_runtime_event_observation_unavailable")
     check(isinstance(runtime.get("instance_id"), str) and re.fullmatch("[a-f0-9]{32}", runtime["instance_id"])
           and isinstance(runtime.get("events"), list) and len(runtime["events"]) <= 64
-          and type(runtime.get("queued")) is int and "active" in runtime, "invalid_omni_runtime_snapshot")
+          and type(runtime.get("queued")) is int and runtime["queued"] >= 0 and "active" in runtime,
+          "invalid_omni_runtime_snapshot")
     numbers = [event.get("seq") for event in runtime["events"] if isinstance(event, dict)]
     check(len(numbers) == len(runtime["events"]) and all(type(n) is int and n > 0 for n in numbers)
           and all(b == a + 1 for a, b in zip(numbers, numbers[1:])), "invalid_omni_event_sequences")
@@ -208,7 +209,7 @@ def tts_recovery_events(before, after, report):
           and after["active"] is None, "omni_event_gap_or_busy_after_recovery")
     check([e.get("event") for e in events] ==
           ["admitted", "caller_cancelled", "engine_exited", "admitted", "engine_exited"]
-          and all(e.get("operation") == "speech" and type(e.get("work_id")) is int for e in events),
+          and all(e.get("operation") == "speech" and type(e.get("work_id")) is int and e["work_id"] > 0 for e in events),
           "omni_cancel_exit_and_readmission_order_unconfirmed")
     old, new = events[0]["work_id"], events[3]["work_id"]
     check(old != new and [e["work_id"] for e in events] == [old, old, old, new, new]
@@ -217,7 +218,8 @@ def tts_recovery_events(before, after, report):
           "omni_cancel_exit_and_readmission_identity_unconfirmed")
     report["observed"]["exclusive_slot_events"] = {
         "instance_id": before["instance_id"],
-        "events": [{k: e[k] for k in ("seq", "work_id", "event", "reason") if k in e} for e in events],
+        "events": [{k: e[k] for k in (("seq", "work_id", "event") if e["event"] == "admitted"
+                                        else ("seq", "work_id", "event", "reason"))} for e in events],
     }
     report["cleanup"]["omni_idle_after_recovery"] = True
 

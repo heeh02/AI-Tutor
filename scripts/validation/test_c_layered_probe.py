@@ -260,7 +260,7 @@ class VoiceReportTests(unittest.TestCase):
             stream.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
             stream.writeframes(b"\x01\x00" * 64)
         events = [
-            {"seq": 1, "work_id": 7, "operation": "speech", "event": "admitted"},
+            {"seq": 1, "work_id": 7, "operation": "speech", "event": "admitted", "reason": "private wire field"},
             {"seq": 2, "work_id": 7, "operation": "speech", "event": "caller_cancelled",
              "reason": "deadline", "phase": "running"},
             {"seq": 3, "work_id": 7, "operation": "speech", "event": "engine_exited", "reason": "returned"},
@@ -305,6 +305,7 @@ class VoiceReportTests(unittest.TestCase):
                     self.assertFalse(row["observed"]["cancellation"]["old_wav_returned"])
                 if scenario == "ordered":
                     self.assertTrue(row["cleanup"]["omni_idle_after_recovery"])
+                    self.assertNotIn("private wire field", json.dumps(row))
 
     def run_asr(self, language, *, cancel=False, wrong_text=False):
         class TestEngine:
