@@ -1262,9 +1262,12 @@ class AiTutorRobot extends HTMLElement {
   _tick(timestamp) {
     this._frame = 0;
     if (this._disposed || this._contextLost || !this._renderer || document.hidden || !this._visible) return;
-    // Cap character animation at 24 fps; camera and PTZ state updates stay immediate.
+    // Idle animation uses fewer frames; interaction and speech stay responsive.
     const delta = this._lastFrame ? Math.min((timestamp - this._lastFrame) / 1000, 0.1) : 0;
-    if (this._lastFrame && delta < 1 / 24 && !this._reducedMotion) { this._requestFrame(); return; }
+    const engaged = this._mood !== 'idle' || this._gesture || this._pointer
+      || this._gazeTarget.x !== 0 || this._gazeTarget.y !== 0;
+    const frameInterval = 1 / (engaged ? 24 : 12);
+    if (this._lastFrame && delta < frameInterval && !this._reducedMotion) { this._requestFrame(); return; }
     this._lastFrame = timestamp;
     this._elapsed += delta;
     this._animateDetails(this._elapsed);
