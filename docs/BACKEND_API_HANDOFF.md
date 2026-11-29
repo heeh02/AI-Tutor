@@ -39,7 +39,9 @@
 
 | 方法与路径 | 请求与用途 |
 |---|---|
-| `GET /api/state` | 完整工作台状态：档案、当前会话、教学提供方、音频、语义检索、指标和有界错误列表 |
+| `GET /api/state` | 完整工作台状态：档案、当前会话、教学提供方、音频、语义检索、指标和有界错误列表；`companion` 包含共享能力与世界投影 |
+| `GET /api/companion/capabilities` | 只读模型/语音/表现层能力目录；区分适配器注册、权重安装、当前选择和真实就绪，未实现的仿真与 DSH 明确为 false |
+| `GET /api/companion/world` | 当前身份、图像目标方向和新鲜设备读回；不含原始媒体，不虚构三维位置，虚拟姿态未共享时对应字段为 null |
 | `POST /api/learners` | `{"name":"匿名名","namespace":"simulator","language":"zh","help_style":"guided"}`；`namespace` 为 `real` 或 `simulator` |
 | `POST /api/sessions` | `{"learner_id":"...","resume":true}`；只在这里切换当前档案/恢复活动 |
 | `GET /api/learners/{lid}/sessions` | 活动目录；界面另用续做接口，不能通过查看历史改变当前活动 |

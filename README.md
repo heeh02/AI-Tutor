@@ -99,7 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File frontend/build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
 ```
 
-当前回归基线：后端核心 **706 通过、0 失败、24 忽略**，其余集成测试通过；界面 **184/184**；Omni 本地协议 **11/11**；机器人组件 **10/10**。这些结果不替代实体设备或现场体验验收。
+当前回归基线：后端核心 **738 通过、0 失败、24 忽略**，其余集成测试通过；界面 **184/184**；Omni 本地协议 **11/11**；机器人组件 **10/10**。这些结果不替代实体设备或现场体验验收。
 
 ## 发布限制
 
@@ -125,6 +125,7 @@ archive/             已退出生产链路的参考原型
 更多技术入口：
 
 - [Rust 架构](docs/RUST_ARCHITECTURE.md)
+- [统一陪伴智能体平台架构](docs/COMPANION_PLATFORM_ARCHITECTURE.md)
 - [CLI 使用说明](docs/CLI.md)
 - [后端 API 交接](docs/BACKEND_API_HANDOFF.md)
 - [验收报告](ACCEPTANCE_REPORT.md)

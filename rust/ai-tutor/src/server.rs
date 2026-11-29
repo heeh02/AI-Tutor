@@ -237,13 +237,15 @@ impl Workstation {
                 persisted.insert(key.clone(), json!(count));
             }
         }
-        let (session, parent_digest) = if let Some((ns, sid)) = current {
+        let (session, parent_digest, companion_identity) = if let Some((ns, sid)) = current {
             let store = &stores[&ns];
             let session = store.session(&sid)?;
             let parent_digest = parent_growth::project(store, &session)?;
-            (session, parent_digest)
+            let learner = store.learner(s(&session, "learner_id"))?;
+            let identity = crate::companion::CompanionIdentity::from_session(&ns, &session, &learner)?;
+            (session, parent_digest, Some(identity))
         } else {
-            (Value::Null, parent_growth::empty_digest())
+            (Value::Null, parent_growth::empty_digest(), None)
         };
         drop(stores);
         let ptz = self.ptz.status();
@@ -266,8 +268,18 @@ impl Workstation {
             &learners,
             self.shutting_down.load(Ordering::SeqCst),
         );
+        let teaching = self.provider.foreground_status();
+        let audio = self.audio.status();
+        let local_speech = self.local_speech_status();
+        let local_asr = self.local_asr_status();
+        let final_asr = self.final_asr_status();
+        let capabilities = crate::companion::catalog(&self.root, crate::companion::RuntimeCapabilities {
+            teaching: &teaching, audio: &audio, local_speech: &local_speech,
+            local_asr: &local_asr, final_asr: &final_asr, local_memory: &local_memory,
+        });
+        let world = crate::companion::world_snapshot(companion_identity.as_ref(), &camera, "lite");
         Ok(
-            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":self.provider.foreground_status(),"audio":self.audio.status(),"local_speech":self.local_speech_status(),"local_asr":self.local_asr_status(),"final_asr":self.final_asr_status(),"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly"}),
+            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world}}),
         )
     }
     async fn cancel(&self) -> Result<()> {
@@ -1049,6 +1061,14 @@ async fn dispatch(
             app.provider.cancel(&id).await?;
             Ok(json!({"cancelled":true,"request_id":id}))
         }
+        ("GET", ["api", "companion", "capabilities"]) => {
+            let state = app.state()?;
+            Ok(state["companion"]["capabilities"].clone())
+        }
+        ("GET", ["api", "companion", "world"]) => {
+            let state = app.state()?;
+            Ok(state["companion"]["world"].clone())
+        }
         ("GET", ["api", "state"]) => {
             // Capture adoption changes the session generation and lease together.
             let _control = app.control.lock().await;
@@ -1757,6 +1777,32 @@ mod voice_loop_integration_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn companion_read_apis_share_the_current_identity_without_starting_devices() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = Workstation::new(dir.path().into(), "fixture-token".into())?;
+        let (lid, sid) = {
+            let stores = app.stores.lock().unwrap();
+            let learner = stores["real"].create_learner("synthetic companion", "zh", "guided")?;
+            let session = stores["real"].create_session(s(&learner, "learner_id"))?;
+            (s(&learner, "learner_id").to_owned(), s(&session, "session_id").to_owned())
+        };
+        *app.current.lock().unwrap() = Some(("real".into(), sid.clone()));
+        let capabilities = dispatch(app.clone(), &Method::GET, "/api/companion/capabilities", &json!({})).await?;
+        let world = dispatch(app.clone(), &Method::GET, "/api/companion/world", &json!({})).await?;
+        assert_eq!(capabilities["protocol_version"], 1);
+        assert_eq!(capabilities["actuator_execution"], false);
+        assert_eq!(world["identity"]["learner_id"], json!(lid));
+        assert_eq!(world["identity"]["session_id"], json!(sid));
+        assert_eq!(world["execution"]["virtual_only"], true);
+        assert!(world["virtual"]["position"].is_null());
+        assert_eq!(app.camera.status()["state"], "closed");
+        assert_eq!(app.audio.status()["recording"], false);
+        app.close().await;
+        Ok(())
+    }
+
     #[tokio::test]
     async fn report_sources_and_memory_explanations_keep_owner_and_evidence_type() -> Result<()> {
         let dir = tempfile::tempdir()?;

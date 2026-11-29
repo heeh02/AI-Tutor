@@ -15,6 +15,7 @@
 | 教学后端 | Rust直接管理官方Kimi Code2.3.1子进程，无shell或脚本中转 |
 | 可选中英语义检索 | 显式启用的本地 BGE-M3 CPU 服务、SQLite 向量缓存与有界查询；失败回退词面召回 |
 | 可选 Omni 多模态推理 | 本地 Qwen2.5-Omni-7B-GPTQ-Int4 官方运行时与纯 PyTorch 量化后端；Rust 管理进程、随机鉴权、请求与真实就绪状态 |
+| 共享陪伴协议 | Rust `companion` 模块提供身份、真实能力目录、感知世界投影与分级 MotionPlan 校验；不启动模型或设备 |
 | 快慢记忆、来源、中文召回、删除 | Rust / rusqlite / SQLite，真实与模拟独立数据库 |
 | 物理云台 | Rust状态与冻结保护；校准失败后禁止一切应用运动命令 |
 

@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod camera_pose;
+pub mod companion;
 pub mod context;
 mod final_asr;
 pub mod frame_motion;
