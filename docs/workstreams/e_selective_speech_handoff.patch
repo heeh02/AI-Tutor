@@ -46,7 +46,7 @@
      /// A segment callback or an empty queue is insufficient: require the full
 --- a/rust/ai-tutor/src/activity_evidence.rs
 +++ b/rust/ai-tutor/src/activity_evidence.rs
-@@ -177,5 +177,4 @@
+@@ -186,5 +186,4 @@
          let before = self.audio.speech_epoch();
 -        for (rid, generation) in &streams {
 -            self.preempt_segment_speech(sid, rid, *generation);
@@ -54,12 +54,12 @@
 +        let speech_retirement =
 +            self.retire_withdrawn_speech_locked(&identity.namespace, sid, &playback_turns, &streams);
          for (rid, generation) in &requests {
-@@ -193,4 +192,2 @@
+@@ -202,4 +201,2 @@
          }
 -        // The speech owner privately holds manual playback and stream handles.
 -        // Report the exact remaining owner checks without stopping other audio.
          json!({"pending_turn_ids_removed":removed,"running_request_ids_signalled":signals,
-@@ -198,3 +195,3 @@
+@@ -207,3 +204,3 @@
              "segment_preemption_requested":streams,"speech_epoch_before":before,"speech_epoch_after":after,
 -            "speech_owner_checks":{"manual_turn_ids":playback_turns,"stream_requests":streams}})
 +            "speech_owner_checks":{"manual_turn_ids":playback_turns,"stream_requests":streams},"speech_owner_results":speech_retirement})

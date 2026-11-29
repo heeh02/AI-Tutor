@@ -20,6 +20,7 @@ TESTS = (
     "memory_pending_grounding",
     "learner_answer", "selective_forget", "memory_support_levels",
     "memory_jobs", "memory_worker",
+    "request_context",
 )
 DEPENDENCIES = ("anyhow", "axum", "chrono", "rusqlite", "serde_json", "tempfile", "tokio", "tower")
 

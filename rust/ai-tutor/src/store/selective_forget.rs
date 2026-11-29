@@ -285,38 +285,61 @@ impl Store {
             }
             None
         };
-        let turns = if source.is_some() {
+        let direct_turns = if source.is_some() {
             self.turns_using_source(lid, target)?
         } else {
             Vec::new()
         };
-        let turn_ids = ids(&turns, "turn_id");
-        let answers = if source.is_some() {
-            self.answer_events_dependent_on_source(lid, target, &turn_ids)?
-        } else {
-            Vec::new()
+        let mut turn_ids: BTreeSet<String> = ids(&direct_turns, "turn_id").into_iter().collect();
+        let raw = if source.is_some() { target } else { "" };
+        // Reading an affected summary can produce a shown hint, which can
+        // condition an answer, which in turn can supply another summary and reply.
+        // Grow only actual registered inputs and outputs until no new turn is found.
+        let (answers, memories, context_requests) = loop {
+            let answers = self.answer_events_dependent_on_source(
+                lid,
+                raw,
+                &turn_ids.iter().cloned().collect::<Vec<_>>(),
+            )?;
+            let memories = self.selective_memory_rows(lid, mode, target, &answers)?;
+            let contexts=self.rows("SELECT c.*,r.status AS run_status FROM tutor_request_contexts c
+                JOIN provider_runs r ON r.request_id=c.request_id AND r.session_id=c.session_id AND r.learner_id=c.learner_id
+                WHERE c.namespace=?1 AND c.learner_id=?2 AND EXISTS(SELECT 1 FROM tutor_request_context_inputs i
+                    WHERE i.request_id=c.request_id AND i.namespace=c.namespace AND i.learner_id=c.learner_id AND (
+                        (i.input_kind='event' AND i.input_id=?3) OR
+                        (i.input_kind='memory' AND i.input_id IN(SELECT value FROM json_each(?4))) OR
+                        (i.input_kind='turn' AND i.input_id IN(SELECT value FROM json_each(?5))) OR
+                        (i.input_kind='legacy_hint' AND i.input_id IN(SELECT value FROM json_each(?5)) AND NOT EXISTS(
+                            SELECT 1 FROM tutor_request_context_inputs w JOIN turns wt ON wt.turn_id=w.input_id AND wt.learner_id=c.learner_id AND wt.session_id=c.session_id
+                            WHERE w.request_id=c.request_id AND w.namespace=c.namespace AND w.learner_id=c.learner_id AND w.input_kind='legacy_hint'
+                                AND w.input_id NOT IN(SELECT value FROM json_each(?5)))) OR
+                        (i.input_kind='answer' AND i.input_id IN(SELECT value FROM json_each(?6)))))
+                ORDER BY c.request_id",
+                params![self.namespace,lid,raw,json!(ids(&memories,"memory_id")).to_string(),
+                    json!(turn_ids).to_string(),json!(answers).to_string()])?;
+            let bound = ids(&contexts, "request_id");
+            let outputs=self.rows("SELECT t.turn_id FROM turns t JOIN tutor_request_contexts c
+                ON c.request_id=t.request_id AND c.session_id=t.session_id AND c.learner_id=t.learner_id AND c.generation=t.generation
+                WHERE c.namespace=? AND c.learner_id=? AND t.role='assistant'
+                    AND c.request_id IN(SELECT value FROM json_each(?))",params![self.namespace,lid,json!(bound).to_string()])?;
+            let before = turn_ids.len();
+            turn_ids.extend(ids(&outputs, "turn_id"));
+            if turn_ids.len() == before {
+                break (answers, memories, contexts);
+            }
         };
+        let turns = self.rows(
+            "SELECT * FROM turns WHERE learner_id=? AND turn_id IN(SELECT value FROM json_each(?))
+            ORDER BY turn_id",
+            params![lid, json!(turn_ids).to_string()],
+        )?;
+        let context_ids = ids(&context_requests, "request_id");
+        let cjson = json!(context_ids).to_string();
         let ajson = json!(answers).to_string();
         let answer_versions = self.rows(
             "SELECT event_id,version,status FROM education_event_meta WHERE namespace=? AND learner_id=?
              AND event_id IN (SELECT value FROM json_each(?)) ORDER BY event_id",
             params![self.namespace, lid, ajson],
-        )?;
-        let memories = self.rows(
-            "WITH RECURSIVE roots(id) AS (
-                SELECT memory_id FROM memories WHERE learner_id=?2 AND memory_id=?4 AND ?3='forget_summary'
-                UNION SELECT memory_id FROM memory_source_links WHERE namespace=?1 AND learner_id=?2
-                    AND ?3='withdraw_source' AND (event_id=?4 OR event_id IN (SELECT value FROM json_each(?5)))),
-             affected(id) AS (SELECT id FROM roots UNION
-                SELECT d.derived_memory_id FROM memory_summary_dependencies d JOIN affected a ON d.input_memory_id=a.id
-                WHERE d.namespace=?1 AND d.learner_id=?2)
-             SELECT m.*,CASE WHEN m.memory_id NOT IN (SELECT id FROM roots) THEN 'derived_from_summary'
-                    WHEN ?3='forget_summary' THEN 'selected_summary'
-                    WHEN EXISTS(SELECT 1 FROM memory_source_links l WHERE l.namespace=?1 AND l.learner_id=?2
-                        AND l.memory_id=m.memory_id AND l.event_id=?4) THEN 'cites_source' ELSE 'answer_evidence_withdrawn' END AS reason
-             FROM affected a JOIN memories m ON m.memory_id=a.id WHERE m.learner_id=?2
-                AND m.status NOT IN('forgotten','withdrawn') ORDER BY m.memory_id",
-            params![self.namespace,lid,mode,target,ajson],
         )?;
         let mids = ids(&memories, "memory_id");
         let mjson = json!(mids).to_string();
@@ -354,26 +377,34 @@ impl Store {
                 WHERE l.memory_id=me.memory_id AND l.namespace=me.namespace AND l.learner_id=me.learner_id
                   AND ?5 IN(c.observation_id,c.untested_id,c.pending_id))))
             ORDER BY me.memory_id,me.model_key",params![self.namespace,lid,mjson,mode,target])?;
-        let tids: BTreeSet<_> = turn_ids.into_iter().collect();
+        let tids = turn_ids;
         let tjson = json!(tids).to_string();
         let states = self.selective_state_changes(lid, source.as_ref(), &mids, &tids)?;
-        let runs = self.rows("SELECT r.request_id,r.session_id,r.status FROM provider_runs r WHERE r.learner_id=?
-            AND EXISTS(SELECT 1 FROM turns t WHERE t.learner_id=r.learner_id AND t.session_id=r.session_id
-                AND t.request_id=r.request_id AND t.turn_id IN(SELECT value FROM json_each(?)))
-            ORDER BY r.request_id",params![lid,tjson])?;
+        let runs = self.rows("SELECT r.request_id,r.session_id,r.status,
+            COALESCE(c.generation,(SELECT max(t.generation) FROM turns t WHERE t.learner_id=r.learner_id
+                AND t.session_id=r.session_id AND t.request_id=r.request_id AND t.turn_id IN(SELECT value FROM json_each(?2)))) AS generation
+            FROM provider_runs r LEFT JOIN tutor_request_contexts c ON c.request_id=r.request_id AND c.learner_id=r.learner_id
+                AND c.session_id=r.session_id AND c.namespace=?4 WHERE r.learner_id=?1 AND
+                (r.request_id IN(SELECT value FROM json_each(?3)) OR EXISTS(SELECT 1 FROM turns t WHERE t.learner_id=r.learner_id
+                 AND t.session_id=r.session_id AND t.request_id=r.request_id AND t.turn_id IN(SELECT value FROM json_each(?2))))
+            ORDER BY r.request_id",params![lid,tjson,cjson,self.namespace])?;
         // An old unfinished turn cannot cancel independent work in the
         // current generation. A live speech gate can outlive text delivery.
         let cancellation_bindings = self.rows(
             "SELECT s.session_id,s.generation,l.epoch FROM sessions s JOIN learners l ON l.learner_id=s.learner_id
-             WHERE s.learner_id=?1 AND EXISTS(SELECT 1 FROM turns t WHERE t.session_id=s.session_id
+             WHERE s.learner_id=?1 AND (EXISTS(SELECT 1 FROM tutor_request_contexts c JOIN provider_runs r ON r.request_id=c.request_id
+                AND r.learner_id=c.learner_id AND r.session_id=c.session_id WHERE c.namespace=?4 AND c.learner_id=s.learner_id
+                AND c.session_id=s.session_id AND c.generation=s.generation AND c.learner_epoch=l.epoch
+                AND r.status='running' AND c.request_id IN (SELECT value FROM json_each(?3)))
+                OR EXISTS(SELECT 1 FROM turns t WHERE t.session_id=s.session_id
                 AND t.learner_id=s.learner_id AND t.generation=s.generation AND t.turn_id IN(SELECT value FROM json_each(?2))
                 AND (t.status IN('generated','generating','speech_started')
                   OR EXISTS(SELECT 1 FROM provider_runs r WHERE r.request_id=t.request_id AND r.session_id=t.session_id
                     AND r.learner_id=t.learner_id AND r.status='running')
                   OR EXISTS(SELECT 1 FROM tutor_streams st WHERE st.turn_id=t.turn_id AND st.learner_id=t.learner_id
                     AND st.session_id=t.session_id AND st.generation=s.generation AND st.learner_epoch=l.epoch
-                    AND (st.phase IN('generating','final_pending') OR st.speech_gate='open'))))
-             ORDER BY s.session_id",params![lid,tjson])?;
+                    AND (st.phase IN('generating','final_pending') OR st.speech_gate='open')))))
+             ORDER BY s.session_id",params![lid,tjson,cjson,self.namespace])?;
         let cancelled = ids(&cancellation_bindings, "session_id");
         let deliveries = self.rows(
             "SELECT st.*,CASE WHEN st.turn_id IN(SELECT value FROM json_each(?2)) THEN 'turn_erased'
@@ -404,8 +435,9 @@ impl Store {
         let jobs = self.rows(
             "SELECT job_id,status,epoch,generation,state_revision,source_snapshot FROM memory_jobs j
              WHERE learner_id=?1 AND namespace=?2 AND status!='invalidated' AND (
-                (?3='withdraw_source' AND EXISTS(SELECT 1 FROM json_each(j.source_snapshot)
-                    WHERE json_extract(value,'$.event_id')=?4 OR json_extract(value,'$.event_id') IN (SELECT value FROM json_each(?6))))
+                EXISTS(SELECT 1 FROM json_each(j.source_snapshot) WHERE
+                    (?3='withdraw_source' AND json_extract(value,'$.event_id')=?4) OR
+                    json_extract(value,'$.event_id') IN (SELECT value FROM json_each(?6)))
                 OR (j.status IN('pending','leased','shadow_ready') AND session_id IN (SELECT value FROM json_each(?5))))
              ORDER BY job_id",params![lid,self.namespace,mode,target,json!(changed_sids).to_string(),ajson])?;
         let job_ids = ids(&jobs, "job_id");
@@ -457,6 +489,7 @@ impl Store {
             jobs,
             candidates,
             runs,
+            context_requests,
             comparisons,
             continuations,
             answers,
@@ -479,6 +512,16 @@ impl Store {
             .map(|v| json!({"memory_id":v["memory_id"],"model_key":v["model_key"]}))
             .collect();
         let run_ids = ids(&runs, "request_id");
+        let provider_bindings: Vec<_>=runs.iter().filter(|r|{
+            let current=cancellation_bindings.iter().any(|session|session["session_id"]==r["session_id"]
+                && session["generation"]==r["generation"]);
+            current && (r["status"]=="running" || turns.iter().any(|t| t["request_id"]==r["request_id"]
+                && matches!(s(t,"status"),"generated"|"generating"|"speech_started")) ||
+                deliveries.iter().any(|st|st["request_id"]==r["request_id"]
+                    && (st["speech_gate"]=="open" || matches!(s(st,"phase"),"generating"|"final_pending"))))
+        }).map(|r|json!({
+            "request_id":r["request_id"],"session_id":r["session_id"],"generation":r["generation"]
+        })).collect();
         let turn_bindings: Vec<_> = turns
             .iter()
             .map(|row| {
@@ -501,7 +544,7 @@ impl Store {
             "impact":{"source_event_ids":source.iter().map(|_|target).collect::<Vec<_>>(),"memories":memory_impact,
                 "summary_dependencies":edges,"turn_ids":tids,"affected_turns":turn_bindings,
                 "state_fields":state_impact,"embedding_indexes":index_impact,
-                "job_ids":job_ids,"candidate_ids":candidate_ids,"provider_request_ids":run_ids,
+                "job_ids":job_ids,"candidate_ids":candidate_ids,"provider_request_ids":run_ids,"affected_provider_requests":provider_bindings,
                 "tutor_streams":stream_impact,"tutor_segments":segment_impact,
                 "answer_event_ids_losing_context":answers,"sessions_cancelling_pending_work":cancelled,
                 "comparison_ids":ids(&comparisons,"comparison_id"),"continuation_session_ids":ids(&continuations,"session_id")}});
@@ -517,6 +560,32 @@ impl Store {
             cancelled_sessions: cancelled,
             indexes,
         })
+    }
+
+    fn selective_memory_rows(
+        &self,
+        lid: &str,
+        mode: &str,
+        target: &str,
+        answers: &[String],
+    ) -> Result<Vec<Value>> {
+        let ajson = json!(answers).to_string();
+        self.rows(
+            "WITH RECURSIVE roots(id) AS (
+                SELECT memory_id FROM memories WHERE learner_id=?2 AND memory_id=?4 AND ?3='forget_summary'
+                UNION SELECT memory_id FROM memory_source_links WHERE namespace=?1 AND learner_id=?2
+                    AND ((?3='withdraw_source' AND event_id=?4) OR event_id IN (SELECT value FROM json_each(?5)))),
+             affected(id) AS (SELECT id FROM roots UNION
+                SELECT d.derived_memory_id FROM memory_summary_dependencies d JOIN affected a ON d.input_memory_id=a.id
+                WHERE d.namespace=?1 AND d.learner_id=?2)
+             SELECT m.*,CASE WHEN m.memory_id NOT IN (SELECT id FROM roots) THEN 'derived_from_summary'
+                    WHEN ?3='forget_summary' AND m.memory_id=?4 THEN 'selected_summary'
+                    WHEN ?3='withdraw_source' AND EXISTS(SELECT 1 FROM memory_source_links l WHERE l.namespace=?1 AND l.learner_id=?2
+                        AND l.memory_id=m.memory_id AND l.event_id=?4) THEN 'cites_source' ELSE 'answer_evidence_withdrawn' END AS reason
+             FROM affected a JOIN memories m ON m.memory_id=a.id WHERE m.learner_id=?2
+                AND m.status NOT IN('forgotten','withdrawn') ORDER BY m.memory_id",
+            params![self.namespace,lid,mode,target,ajson],
+        )
     }
 
     fn independent_applied_candidate(
@@ -595,6 +664,19 @@ impl Store {
                     state["session_preferences"] = json!({});
                     fields.push("session_preferences".into());
                 }
+                // This legacy scalar carries no event ID. Check the latest
+                // actual matching learner turn in this session before clearing it.
+                let latest = s(&state,"latest_input");
+                if source["session_id"] == sid && !latest.is_empty() {
+                    if let Some(turn) = self.one("SELECT turn_id FROM turns WHERE learner_id=? AND session_id=?
+                        AND role='user' AND content=? ORDER BY rowid DESC LIMIT 1",params![lid,sid,latest])? {
+                        if turns.contains(s(&turn,"turn_id")) {
+                            state["latest_input"] = json!("");
+                            fields.push("latest_input".into());
+                        }
+                    }
+                }
+            }
                 let hint_turn = s(&state,"last_delivered_turn_id");
                 let mut remove_hint = turns.contains(hint_turn);
                 let hint = s(&state,"last_delivered_hint");
@@ -609,19 +691,6 @@ impl Store {
                     state.as_object_mut().unwrap().remove("last_delivered_turn_id");
                     fields.push("last_delivered_hint".into());
                 }
-                // This legacy scalar carries no event ID. Check the latest
-                // actual matching learner turn in this session before clearing it.
-                let latest = s(&state,"latest_input");
-                if source["session_id"] == sid && !latest.is_empty() {
-                    if let Some(turn) = self.one("SELECT turn_id FROM turns WHERE learner_id=? AND session_id=?
-                        AND role='user' AND content=? ORDER BY rowid DESC LIMIT 1",params![lid,sid,latest])? {
-                        if turns.contains(s(&turn,"turn_id")) {
-                            state["latest_input"] = json!("");
-                            fields.push("latest_input".into());
-                        }
-                    }
-                }
-            }
             if let Some(finished) = state.get_mut("finish_memory_ids").and_then(Value::as_array_mut) {
                 let before = finished.len();
                 finished.retain(|value| !memories.iter().any(|id| value == id));

@@ -65,6 +65,39 @@ impl Fixture {
         );
         receiver
     }
+
+    fn tutor_request(&self, id: &mut AnswerIdentity, rid: &str, words: &str) -> Result<Value> {
+        let stores = self.app.stores.lock().unwrap();
+        let store = &stores[&id.namespace];
+        id.generation = store.bump(&id.session_id, "generating")?;
+        let input = store.record_confirmed_learner_input(
+            &id.learner_id,
+            &id.session_id,
+            id.generation,
+            rid,
+            words,
+            crate::store::ConfirmedInputSource::Typed,
+        )?;
+        let session = store.session(&id.session_id)?;
+        let learner = store.learner(&id.learner_id)?;
+        let context = crate::context::build_context(
+            store,
+            &session,
+            &learner,
+            words,
+            s(&input, "event_id"),
+            &json!({}),
+        )?;
+        let request = json!({"request_id":rid,"session_id":id.session_id,"learner_id":id.learner_id,
+            "generation":id.generation,"context":context});
+        store.start_run(
+            rid,
+            &id.learner_id,
+            &id.session_id,
+            request.to_string().chars().count(),
+        )?;
+        Ok(request)
+    }
 }
 
 fn reference(value: &Value) -> AnswerSourceRef {
@@ -412,5 +445,171 @@ async fn forgetting_a_summary_preserves_a_stream_and_withdrawing_its_input_revok
         );
     }
     f.app.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn final_request_inputs_revoke_an_inflight_tutor_before_its_first_reply() -> Result<()> {
+    for mode in ["forget_summary", "withdraw_source"] {
+        let f = Fixture::new()?;
+        let mut id = f.selected.clone();
+        let (x, target) = {
+            let stores = f.app.stores.lock().unwrap();
+            let store = &stores[&id.namespace];
+            let event = store.record_education_event(
+                &id.learner_id,
+                &id.session_id,
+                "simulated",
+                "learner_statement",
+                &json!({"text":"An earlier choice was a silver moon."}),
+            )?;
+            let x = s(&event, "event_id").to_owned();
+            let target = if mode == "forget_summary" {
+                store
+                    .add_memory(
+                        &id.learner_id,
+                        &json!({"kind":"reported_progress","scope":"current_activity",
+                    "content":"Chose a silver moon.","source_event_ids":[x]}),
+                        id.learner_epoch,
+                    )?
+                    .unwrap()
+            } else {
+                x.clone()
+            };
+            (x, target)
+        };
+        // y starts this request. x is visible only via selected model context:
+        // there is no assistant turn, segment or cited result to infer the link.
+        let rid = "tutor-uses-history";
+        let request = f.tutor_request(&mut id, rid, "silver moon")?;
+        assert_ne!(request["context"]["current_user_event_id"], x);
+        assert!(
+            request["context"]["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["event_id"] == x)
+        );
+        if mode == "forget_summary" {
+            assert!(
+                request["context"]["slow_memory"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["memory_id"] == target)
+            );
+        }
+        let unrelated = f.running(&f.other, "another-profile-request");
+        let mut run = f.running(&id, rid);
+        let mut wrong_namespace = request.clone();
+        wrong_namespace["context"]["namespace"] = json!("real");
+        assert!(
+            f.app
+                .prepare_memory_context(wrong_namespace, None, &mut run)
+                .await
+                .is_err()
+        );
+        let before = f.app.preview_selective_forget(&id, mode, &target).await?;
+        assert_eq!(before["impact"]["affected_provider_requests"], json!([]));
+        assert_eq!(
+            f.app
+                .prepare_memory_context(request.clone(), None, &mut run)
+                .await?,
+            request
+        );
+        let preview = f.app.preview_selective_forget(&id, mode, &target).await?;
+        assert_eq!(
+            preview["impact"]["affected_provider_requests"],
+            json!([{
+                "request_id":rid,"session_id":id.session_id,"generation":id.generation
+            }])
+        );
+        assert_eq!(preview["impact"]["affected_turns"], json!([]));
+        assert!(
+            f.app
+                .commit_selective_forget(
+                    &id,
+                    mode,
+                    &target,
+                    id.learner_epoch,
+                    s(&before, "preview_digest")
+                )
+                .await
+                .is_err()
+        );
+        assert!(!*run.borrow());
+        let result = f
+            .app
+            .commit_selective_forget(
+                &id,
+                mode,
+                &target,
+                id.learner_epoch,
+                s(&preview, "preview_digest"),
+            )
+            .await?;
+        assert_eq!(
+            result["runtime_cleanup"]["running_request_ids_signalled"],
+            json!([rid])
+        );
+        assert!(*run.borrow() && !*unrelated.borrow());
+        let (_, mut unsignalled) = watch::channel(false);
+        assert!(
+            f.app
+                .prepare_memory_context(request.clone(), None, &mut unsignalled)
+                .await
+                .is_err()
+        );
+        let calls_before = f.app.provider.status()["metrics"]["requests"]
+            .as_u64()
+            .unwrap();
+        assert!(
+            f.app
+                .generate_whole_cancellable(&request, &mut run)
+                .await
+                .is_err()
+        );
+        assert_eq!(f.app.provider.status()["metrics"]["requests"], calls_before);
+        {
+            let stores = f.app.stores.lock().unwrap();
+            let session = stores[&id.namespace].session(&id.session_id)?;
+            assert_eq!(session["generation"], id.generation + 1);
+            assert_eq!(session["turns"].as_array().unwrap().len(), 1);
+            assert_eq!(session["turns"][0]["role"], "user");
+            assert_eq!(session["turns"][0]["content"], "silver moon");
+        }
+        let next = f.tutor_request(&mut id, "new-independent", "fresh ocean")?;
+        let mut next_run = f.running(&id, "new-independent");
+        let prepared = f
+            .app
+            .prepare_memory_context(next, None, &mut next_run)
+            .await?;
+        let (list, key) = if mode == "forget_summary" {
+            ("slow_memory", "memory_id")
+        } else {
+            ("evidence", "event_id")
+        };
+        assert!(
+            !prepared["context"][list]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row[key] == target)
+        );
+        assert!(
+            f.app
+                .commit_selective_forget(
+                    &id,
+                    mode,
+                    &target,
+                    id.learner_epoch,
+                    s(&preview, "preview_digest")
+                )
+                .await
+                .is_err()
+        );
+        assert!(!*next_run.borrow());
+        f.app.close().await;
+    }
     Ok(())
 }

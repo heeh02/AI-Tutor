@@ -277,12 +277,22 @@ impl Fixture {
     fn request(&self, id: &str) -> Result<(Value, RetrievalBinding)> {
         let stores = self.app.stores.lock().unwrap();
         let store = &stores["simulator"];
+        let generation = store.bump(&self.session, "generating")?;
         let event = store.record_education_event(
             &self.learner,
             &self.session,
             "simulated",
             "learner_statement",
             &json!({"text":QUESTION}),
+        )?;
+        store.add_turn(
+            &self.session,
+            id,
+            generation,
+            "user",
+            QUESTION,
+            "shown",
+            &[s(&event, "event_id").into()],
         )?;
         let mut state = store.session(&self.session)?["state"].clone();
         state["latest_input"] = json!(QUESTION);
@@ -319,12 +329,12 @@ impl Fixture {
     fn no_delivery(&self) -> Result<()> {
         assert!(self.app.pending.lock().unwrap().is_empty());
         assert!(self.app.running.lock().unwrap().is_empty());
-        assert!(
-            self.app.stores.lock().unwrap()["simulator"].session(&self.session)?["turns"]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
+        let session = self.app.stores.lock().unwrap()["simulator"].session(&self.session)?;
+        let turns = session["turns"].as_array().unwrap();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0]["role"], "user");
+        assert_eq!(turns[0]["content"], QUESTION);
+        assert_eq!(turns[0]["evidence"].as_array().unwrap().len(), 1);
         Ok(())
     }
 }

@@ -20,6 +20,7 @@ mod memory_comparison;
 mod memory_discovery;
 mod memory_policy;
 mod memory_review;
+mod request_context;
 mod selective_forget;
 mod tutor_delivery;
 mod tutor_speech;
@@ -120,6 +121,7 @@ impl Store {
         store.migrate_tutor_delivery()?;
         store.migrate_learner_answers()?;
         store.migrate_selective_forget()?;
+        store.migrate_tutor_request_contexts()?;
         store.migrate_experiments()?;
         store.migrate_help_preference_receipts()?;
         Ok(())
@@ -859,6 +861,7 @@ impl Store {
             self.db.execute("DELETE FROM turns WHERE learner_id=?",[lid])?;
             self.db.execute("DELETE FROM events WHERE learner_id=?",[lid])?;
             self.db.execute("DELETE FROM provider_runs WHERE learner_id=?",[lid])?;
+            self.clear_tutor_request_contexts(lid)?;
             // Erasure cannot depend on readable historical bindings. Keep only
             // a live selection's valid kind; erase archived choices/old intents.
             self.db.execute("DELETE FROM activity_start_receipts WHERE learner_id=?",[lid])?;

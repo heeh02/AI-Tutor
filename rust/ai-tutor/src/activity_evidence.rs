@@ -14,7 +14,7 @@ struct AffectedTurn {
 }
 
 #[derive(Deserialize)]
-struct AffectedStream {
+struct AffectedRequest {
     session_id: String,
     request_id: String,
     generation: i64,
@@ -23,7 +23,8 @@ struct AffectedStream {
 #[derive(Deserialize)]
 struct ConfirmedImpact {
     affected_turns: Vec<AffectedTurn>,
-    tutor_streams: Vec<AffectedStream>,
+    tutor_streams: Vec<AffectedRequest>,
+    affected_provider_requests: Vec<AffectedRequest>,
 }
 
 impl Workstation {
@@ -128,7 +129,12 @@ impl Workstation {
         impact: &ConfirmedImpact,
     ) -> Value {
         let sid = &identity.session_id;
-        let mut requests = BTreeSet::new();
+        let mut requests: BTreeSet<_> = impact
+            .affected_provider_requests
+            .iter()
+            .filter(|request| &request.session_id == sid)
+            .map(|request| (request.request_id.clone(), request.generation))
+            .collect();
         let mut turns = BTreeSet::new();
         let mut playback_turns = BTreeSet::new();
         for turn in impact
@@ -165,7 +171,10 @@ impl Workstation {
         let mut signals = BTreeSet::new();
         {
             let running = self.running.lock().unwrap();
-            for (rid, _) in &requests {
+            for (rid, _) in requests
+                .iter()
+                .filter(|(_, generation)| *generation == identity.generation)
+            {
                 if let Some(run) = running.get(rid).filter(|run| &run.sid == sid) {
                     if !run.cancellation.send_replace(true) {
                         self.bump_metric("cancelled");
