@@ -1,14 +1,16 @@
-const DEG = Math.PI / 180;
-const MAX_SPEED = 120 * DEG;
+import { MAX_AXIS_DEGREES_PER_SECOND, XIAOYU_WAVE_V1 } from './companion-motion-plan.js';
+
+export const DEG = Math.PI / 180;
+export const POSE_EPSILON = 1e-12; // radians, for round trips from a captured angle through degrees
+const MAX_SPEED = MAX_AXIS_DEGREES_PER_SECOND * DEG;
 const RAMP = 0.42;
 const EASE = 0.125;
 const SHOULDER = 48 * DEG;
 const ELBOW = 43 * DEG;
 const WRIST_SWING = 18 * DEG;
-const WAVE_JOINTS = ['shoulder', 'elbow', 'wrist'];
+export const XIAOYU_WAVE_RIG = XIAOYU_WAVE_V1;
 
-// A constant-speed ramp with short, continuous acceleration/deceleration.
-// Its derivative is bounded by 1/(1-EASE). The exit retraces the entry.
+// A constant-speed ramp with short continuous acceleration/deceleration.
 function lift(progress) {
   const p = Math.min(progress, 1 - progress) / RAMP;
   if (p >= 1) return 1;
@@ -17,60 +19,107 @@ function lift(progress) {
   return (p - EASE / 2) / (1 - EASE);
 }
 
-export const XIAOYU_WAVE_RIG = 'xiaoyu_wave_v1';
+// Each required pivot must still be visible on its original chain into the live scene.
+export function visibleBranch(scene, ...nodes) {
+  if (scene?.isScene !== true || !scene.visible) return false;
+  let parent = scene;
+  for (const node of nodes) {
+    if (node?.visible !== true || node.parent !== parent) return false;
+    parent = node;
+  }
+  return true;
+}
 
-// These are the procedural Xiao Yu joints, captured before the Xiao Lan rig is
-// built. The camera readback pivots are deliberately outside this adapter.
+export function armPart(refs, side) {
+  const i = refs._arms.findIndex(arm => arm.userData.side === side);
+  const shoulder = refs._arms[i], elbow = refs._elbows[i], wrist = refs._wrists[i];
+  const scene = refs.root?.parent;
+  return {
+    attached: () => visibleBranch(scene, refs.root, refs._bodyMotion, shoulder, elbow, wrist),
+    // Axis names are semantic degrees. The sign converts to/from a local Euler
+    // component. elbow_roll is an internal gesture axis, never a keyframe input.
+    axes: { lift: [shoulder, 'z', side], swing: [shoulder, 'x', 1], twist: [shoulder, 'y', side],
+      bend: [elbow, 'x', -1], elbow_roll: [elbow, 'z', 1], pitch: [wrist, 'x', 1], yaw: [wrist, 'z', side] },
+  };
+}
+
 export class XiaoYuWaveRig {
-  constructor({ root, _arms, _elbows, _wrists }) {
-    const right = _arms.findIndex(arm => arm.userData.side === 1);
-    this.root = root;
-    this.shoulder = _arms[right];
-    this.elbow = _elbows[right];
-    this.wrist = _wrists[right];
+  constructor(refs) {
+    this.root = refs.root;
+    this.parts = { right_arm: armPart(refs, 1) };
     this.motion = null;
-    this.recovering = false;
+    this.recoveringParts = new Set();
+  }
+
+  supportsProfile(version) {
+    return version === XIAOYU_WAVE_RIG && this.parts.right_arm.attached();
+  }
+
+  get recovering() { return this.recoveringParts.size > 0; }
+  ownsPart(name) { return Boolean(this.motion?.pose.parts[name]); }
+
+  capture(names) {
+    const { x, y, z } = this.root.position;
+    const yaw = this.root.rotation.y;
+    if (![x, y, z, yaw, this.root.rotation.x, this.root.rotation.z].every(Number.isFinite)) return null;
+    const pose = { x, y, z, yaw, parts: {}, channels: [] };
+    for (const name of names) {
+      const part = this.parts[name];
+      if (!part?.attached()) return null;
+      const channels = {};
+      for (const [axis, [node, component, sign]] of Object.entries(part.axes)) {
+        if (![node.rotation.x, node.rotation.y, node.rotation.z].every(Number.isFinite)) return null;
+        // A synchronous preemption can arrive during a render. The last
+        // presented value belongs to the old execution until that render returns.
+        const start = this.motion?.pose.parts[name]?.[axis]?.drawn ?? node.rotation[component];
+        if (!Number.isFinite(start)) return null;
+        const channel = { node, component, sign, start, drawn: start, sample: null };
+        channels[axis] = channel;
+        pose.channels.push(channel);
+      }
+      pose.parts[name] = channels;
+    }
+    return pose;
   }
 
   prepare(durationMs) {
-    if (!this.shoulder || this.elbow?.parent !== this.shoulder || this.wrist?.parent !== this.elbow) return null;
-    const shoulder = this.shoulder.rotation.z;
-    const elbow = this.elbow.rotation.z;
-    const wrist = this.wrist.rotation.z;
-    const { x, y, z } = this.root.position;
-    const yaw = this.root.rotation.y;
-    if (![x, y, z].every(Number.isFinite) || [this.root, this.shoulder, this.elbow, this.wrist].some(node =>
-      ![node.rotation.x, node.rotation.y, node.rotation.z].every(Number.isFinite))) return null;
-    if (shoulder < -20 * DEG || shoulder > 110 * DEG || Math.abs(elbow) > 125 * DEG) return null;
+    const pose = this.capture(['right_arm']);
+    if (!pose) return null;
+    const { lift: shoulder, elbow_roll: elbow, yaw: wrist } = pose.parts.right_arm;
     const reach = MAX_SPEED * durationMs / 1000 * RAMP * (1 - EASE);
-    // sin²(πp) sin(2πp) peaks at ±3√3/8. Its derivative is at most 2π.
-    if (Math.abs(SHOULDER - shoulder) > reach || Math.abs(ELBOW - elbow) > reach
-        || Math.abs(wrist) + WRIST_SWING * 3 * Math.sqrt(3) / 8 > 35 * DEG
+    // sin²(πp) sin(2πp) peaks at ±3√3/8 and its derivative is at most 2π.
+    if (shoulder.start < -20 * DEG || shoulder.start > 110 * DEG || Math.abs(elbow.start) > 125 * DEG
+        || Math.abs(SHOULDER - shoulder.start) > reach || Math.abs(ELBOW - elbow.start) > reach
+        || Math.abs(wrist.start) + WRIST_SWING * 3 * Math.sqrt(3) / 8 > 35 * DEG
         || WRIST_SWING * 2 * Math.PI > MAX_SPEED * durationMs / 1000) return null;
-    return { shoulder, elbow, wrist, x, y, z, yaw };
+    shoulder.sample = frame => shoulder.start + (SHOULDER - shoulder.start) * lift(frame.progress);
+    elbow.sample = frame => elbow.start + (ELBOW - elbow.start) * lift(frame.progress);
+    wrist.sample = frame => frame.finishing ? wrist.start : wrist.start
+      + WRIST_SWING * Math.sin(Math.PI * frame.progress) ** 2 * Math.sin(2 * Math.PI * frame.progress);
+    return pose;
   }
 
   start(executionId, pose, now) {
-    this.motion = { executionId, pose, drawn: { shoulder: pose.shoulder, elbow: pose.elbow, wrist: pose.wrist, at: now } };
-    this.recovering = false;
+    this.motion = { executionId, pose, drawnAt: now, moved: false };
+    for (const part of Object.keys(pose.parts)) this.recoveringParts.delete(part);
   }
 
-  apply(frame, now) {
+  apply(frame, now, secondsSinceRender = Infinity) {
     if (!this.motion || frame.execution_id !== this.motion.executionId) return false;
-    const { pose, drawn } = this.motion;
-    const p = frame.progress;
-    const height = lift(p);
-    const swing = p === 1 ? 0 : Math.sin(Math.PI * p) ** 2 * Math.sin(2 * Math.PI * p);
-    const targets = { shoulder: pose.shoulder + (SHOULDER - pose.shoulder) * height,
-      elbow: pose.elbow + (ELBOW - pose.elbow) * height, wrist: pose.wrist + WRIST_SWING * swing };
+    const { pose, drawnAt } = this.motion;
+    if (!Object.keys(pose.parts).every(name => this.parts[name].attached())) return false;
     // Irregular RAFs can cross three simulation ticks in barely two ticks of
-    // wall time. Also bound the change between frames actually drawn.
-    const limit = MAX_SPEED * Math.max(0, now - drawn.at) / 1000;
-    if (frame.finishing && WAVE_JOINTS.some(name => Math.abs(targets[name] - drawn[name]) > limit + 1e-12)) return false;
-    for (const name of WAVE_JOINTS) {
-      const delta = targets[name] - drawn[name];
-      this[name].rotation.z = Math.abs(delta) <= limit + 1e-12 ? targets[name] : drawn[name] + Math.sign(delta) * limit;
+    // wall time. Bound both the trajectory and each actually displayed change.
+    // A new execution may be admitted inside somebody else's render callback.
+    // That scene's eventual return is also a lower bound on the previous draw.
+    const limit = MAX_SPEED * Math.min(secondsSinceRender, Math.max(0, now - drawnAt) / 1000);
+    for (const channel of pose.channels) {
+      const target = channel.sample ? channel.sample(frame) : channel.start;
+      const delta = target - channel.drawn;
+      if (!Number.isFinite(delta) || (frame.finishing && Math.abs(delta) > limit + 1e-12)) return false;
+      channel.next = Math.abs(delta) <= limit + 1e-12 ? target : channel.drawn + Math.sign(delta) * limit;
     }
+    for (const channel of pose.channels) channel.node.rotation[channel.component] = channel.next;
     this.root.position.set(pose.x, pose.y, pose.z);
     this.root.rotation.y = pose.yaw;
     return true;
@@ -78,50 +127,52 @@ export class XiaoYuWaveRig {
 
   presented(frame, now) {
     if (this.motion?.executionId !== frame.execution_id) return false;
-    for (const name of WAVE_JOINTS) this.motion.drawn[name] = this[name].rotation.z;
-    this.motion.drawn.at = now;
+    for (const channel of this.motion.pose.channels) {
+      channel.drawn = channel.node.rotation[channel.component];
+      if (channel.requiresMovement && Math.abs(channel.drawn - channel.start) > POSE_EPSILON) this.motion.moved = true;
+    }
+    this.motion.drawnAt = now;
     return true;
   }
 
+  get missedMovement() { return this.motion?.pose.requiresMovement && !this.motion.moved; }
+
   release(executionId) {
     if (this.motion?.executionId !== executionId) return;
-    // A thrown renderer or lost context can leave unpresented rotations in
-    // the scene graph. The next owner must take over the last visible pose.
-    for (const name of WAVE_JOINTS) this[name].rotation.z = this.motion.drawn[name];
+    // Roll back graph mutations from a failed or unpresented render.
+    const { pose } = this.motion;
     this.motion = null;
-    this.recovering = true;
+    for (const part of Object.keys(pose.parts)) this.recoveringParts.add(part);
+    for (const channel of pose.channels) channel.node.rotation[channel.component] = channel.drawn;
+    this.root.position.set(pose.x, pose.y, pose.z);
+    this.root.rotation.y = pose.yaw;
   }
 
-  // The next owner supplies its ordinary targets. Take over from the actual
-  // last drawn joints even when the action was interrupted near its peak.
-  recover(shoulderX, shoulderZ, elbowX, elbowZ, wristX, wristZ, delta) {
-    const maxChange = MAX_SPEED * delta;
+  recoverPart(name, rawTargets, delta) {
+    const limit = MAX_SPEED * delta;
     let settled = true;
-    const move = (joint, axis, target) => {
-      const change = target - joint.rotation[axis];
-      if (Math.abs(change) <= maxChange) joint.rotation[axis] = target;
+    for (const [axis, target] of Object.entries(rawTargets)) {
+      const [node, component] = this.parts[name].axes[axis];
+      const change = target - node.rotation[component];
+      if (Math.abs(change) <= limit) node.rotation[component] = target;
       else {
-        joint.rotation[axis] += Math.sign(change) * maxChange;
+        node.rotation[component] += Math.sign(change) * limit;
         settled = false;
       }
-    };
-    move(this.shoulder, 'x', shoulderX);
-    move(this.shoulder, 'z', shoulderZ);
-    move(this.elbow, 'x', elbowX);
-    move(this.elbow, 'z', elbowZ);
-    move(this.wrist, 'x', wristX);
-    move(this.wrist, 'z', wristZ);
-    this.recovering = !settled;
+    }
+    if (settled) this.recoveringParts.delete(name);
   }
 
   snapshot() {
     const { x, y, z } = this.root.position;
-    return {
-      shoulder_z_deg: this.shoulder.rotation.z / DEG,
-      elbow_z_deg: this.elbow.rotation.z / DEG,
-      wrist_z_deg: this.wrist.rotation.z / DEG,
-      root: { x, y, z, yaw_deg: this.root.rotation.y / DEG },
-      recovering: this.recovering,
-    };
+    const angles = {};
+    for (const [name, part] of Object.entries(this.parts)) {
+      if (!part.attached()) continue;
+      angles[name] = Object.fromEntries(Object.entries(part.axes).map(([axis, [node, component, sign]]) =>
+        [axis, sign * node.rotation[component] / DEG]));
+    }
+    return { shoulder_z_deg: angles.right_arm?.lift ?? null, elbow_z_deg: angles.right_arm?.elbow_roll ?? null,
+      wrist_z_deg: angles.right_arm?.yaw ?? null, root: { x, y, z, yaw_deg: this.root.rotation.y / DEG },
+      recovering: this.recovering, angles_deg: angles };
   }
 }

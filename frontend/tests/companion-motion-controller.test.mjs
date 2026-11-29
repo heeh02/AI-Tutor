@@ -6,6 +6,7 @@ import {
 } from '../companion-motion-controller.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/b-renderer-wave-v1.json', import.meta.url), 'utf8'));
+const upper = JSON.parse(readFileSync(new URL('./fixtures/b-renderer-upper-body-v2.json', import.meta.url), 'utf8'));
 const t0 = fixture.now_ms;
 
 function grant(id, fields = {}) {
@@ -33,6 +34,11 @@ function present(controller, now) {
   assert.ok(frame);
   assert.equal(controller.presented(now), true);
   return frame;
+}
+
+function upperGrant(plan, fields = {}) {
+  return { ...grant(), ...structuredClone(upper.binding), plan: structuredClone(plan),
+    execution_id: 'execution-' + plan.plan_id, request_id: plan.plan_id, ...fields };
 }
 
 test('normalizes the Rust five-part identity and projects immutable bindings from envelopes', () => {
@@ -251,6 +257,20 @@ test('a missed presentation, hidden-length frame gap or clock rollback cannot fa
   }
 });
 
+test('the presentation gap starts when the preceding render actually returned', () => {
+  const { controller, receipts } = harness();
+  controller.admit(grant());
+  const first = controller.advance(t0 + 40);
+  assert.equal(controller.presented(t0 + 170), true);
+  assert.equal(receipts[0].elapsed_ms, first.elapsed_ms);
+  // 310 ms since sampling the previous pose, only 180 ms since it was drawn.
+  const next = controller.advance(t0 + 350);
+  assert.equal(next.elapsed_ms, 350);
+  assert.equal(controller.presented(t0 + 360), true);
+  assert.equal(controller.advance(t0 + 611), null);
+  assert.deepEqual([receipts.at(-1).reason, receipts.at(-1).elapsed_ms], ['frame_gap', 350]);
+});
+
 test('arbitrates affected virtual joints and interrupts the displayed pose only on conflicting claims', () => {
   const { controller, receipts } = harness();
   controller.setSource('roaming', true);
@@ -354,4 +374,144 @@ test('observer loss and synchronous invalidation preserve ordered local transiti
   }).reason, 'stale_binding');
   assert.equal(pending.controller.advance(t0 + 10), null);
   assert.deepEqual(pending.receipts, []);
+});
+
+test('upper-body grants require the explicitly bound profile; changing it retires old grants', () => {
+  const { controller, receipts } = harness();
+  const nod = upperGrant(upper.plans.find(p => p.action === 'nod'));
+  assert.equal(controller.admit(nod).reason, 'stale_binding');
+  assert.equal(controller.admit({ ...nod, ...fixture.binding }).reason, 'unsupported_plan');
+  assert.equal(controller.bind({ ...fixture.binding, rig_version: upper.binding.rig_version }).reason, 'stale_binding');
+  assert.equal(controller.admit(grant()).status, 'accepted');
+  present(controller, t0 + 50);
+  assert.equal(controller.bind(upper.binding).status, 'bound');
+  assert.equal(receipts.at(-1).rig_version, fixture.binding.rig_version);
+  assert.equal(receipts.at(-1).status, 'interrupted');
+  assert.equal(controller.admit(grant(), t0 + 50).reason, 'stale_binding');
+  assert.equal(controller.admit(nod, t0 + 50).status, 'accepted');
+  assert.equal(controller.admit({ ...nod, plan: { ...nod.plan, action: 'rest' } }, t0 + 50).reason, 'execution_id_reused');
+  present(controller, t0 + 100);
+  controller.invalidate('profile_changed');
+  assert.equal(receipts.at(-1).rig_version, upper.binding.rig_version);
+  assert.equal(receipts.at(-1).reason, 'profile_changed');
+  assert.equal(controller.bind(upper.binding).reason, 'stale_binding');
+  const nextDefault = { ...fixture.binding, execution_epoch: upper.binding.execution_epoch + 1 };
+  assert.equal(controller.bind(nextDefault).status, 'bound');
+  assert.equal(controller.admit(nod, t0 + 100).reason, 'stale_binding');
+  assert.equal(controller.admit({ ...nod, ...nextDefault }, t0 + 100).reason, 'unsupported_plan');
+});
+
+test('the current named action or single arm owns exactly its declared parts', () => {
+  const { controller } = harness();
+  controller.bind(upper.binding);
+  const partsByAction = {
+    wave: ['right_arm'], rest: ['left_arm', 'right_arm', 'expression_head'],
+    nod: ['expression_head'], listen: ['right_arm', 'expression_head'], think: ['left_arm', 'expression_head'],
+    'synthetic-right-keyframes': ['right_arm'], 'synthetic-left-keyframes': ['left_arm'],
+  };
+  for (const plan of [...upper.plans, fixture.authorization.plan]) {
+    assert.equal(controller.admit(upperGrant(plan), t0, () => true).status, 'accepted');
+    const owners = controller.snapshot().owners;
+    assert.equal(owners.root, 'explicit_user');
+    for (const joint of ['left_arm', 'right_arm', 'expression_head']) {
+      const expected = partsByAction[plan.action ?? plan.plan_id].includes(joint) ? 'explicit_user' : 'idle';
+      assert.equal(owners[joint], expected, plan.plan_id + ' ' + joint);
+      assert.ok(controller.owns(expected, joint));
+    }
+    assert.equal(controller.owns('explicit_user', 'hardware_head'), false);
+    assert.equal(controller.cancel('explicit_cancel'), true);
+  }
+});
+
+test('camera attention may interrupt an AI nod but can coexist with a single-arm plan', () => {
+  const { controller, receipts } = harness();
+  controller.bind(upper.binding);
+  const ai = plan => upperGrant(plan, { source: 'ai' });
+  controller.setSource('voice', true, ['left_arm']);
+  const nod = ai(upper.plans.find(p => p.action === 'nod'));
+  assert.equal(controller.admit(nod).status, 'accepted');
+  present(controller, t0 + 100);
+  controller.setSource('camera_attention', true);
+  assert.equal(receipts.at(-1).reason, 'preempted_camera_attention');
+  const listen = ai(upper.plans.find(p => p.action === 'listen'));
+  assert.equal(controller.admit(listen, t0 + 100).reason, 'preempted_camera_attention');
+  const right = ai(upper.plans.find(p => p.plan_id === 'synthetic-right-keyframes'));
+  assert.equal(controller.admit(right, t0 + 100, () => true).status, 'accepted');
+  assert.deepEqual(controller.snapshot().owners, {
+    root: 'ai', left_arm: 'voice', right_arm: 'ai', expression_head: 'camera_attention',
+  });
+  controller.setSource('voice', false);
+  assert.ok(controller.owns('idle', 'left_arm'));
+  controller.setSource('privacy', true);
+  assert.equal(receipts.at(-1).execution_id, right.execution_id);
+  assert.equal(receipts.at(-1).reason, 'preempted_privacy');
+  assert.deepEqual(Object.values(controller.snapshot().owners), Array(4).fill('privacy'));
+});
+
+test('keyframe preflight receives an immutable normalized plan and replay compares all targets', () => {
+  const { controller } = harness();
+  controller.bind(upper.binding);
+  const original = upperGrant(upper.plans.find(p => p.plan_id === 'synthetic-right-keyframes'));
+  const mutable = structuredClone(original);
+  let calls = 0;
+  let prepared;
+  const check = plan => { calls++; prepared = plan; return true; };
+  assert.equal(controller.admit(mutable, t0, check).status, 'accepted');
+  const initial = prepared.keyframes[0].joints.shoulder_right.lift;
+  mutable.plan.keyframes[0].joints.shoulder_right.lift++;
+  assert.equal(prepared.keyframes[0].joints.shoulder_right.lift, initial);
+  assert.ok(Object.isFrozen(prepared.keyframes[0].joints.shoulder_right));
+  const equivalent = structuredClone(original);
+  const first = equivalent.plan.keyframes[0];
+  first.joints = Object.fromEntries(Object.entries(first.joints).reverse());
+  first.joints.shoulder_right = Object.fromEntries(Object.entries(first.joints.shoulder_right).reverse());
+  equivalent.plan.root_motion.target = null;
+  assert.equal(controller.admit(equivalent, t0, check).status, 'duplicate');
+  for (const change of [
+    plan => { plan.keyframes[0].at_ms++; }, plan => { plan.keyframes[0].joints.shoulder_right.lift++; },
+    plan => { delete plan.keyframes[0].joints.elbow_right; }, plan => { plan.duration_ms++; },
+    plan => { plan.action = 'wave'; plan.keyframes = []; },
+  ]) {
+    const changed = structuredClone(original);
+    change(changed.plan);
+    assert.equal(controller.admit(changed, t0, check).reason, 'execution_id_reused');
+  }
+  assert.equal(calls, 1);
+  controller.cancel();
+  assert.equal(controller.admit(original, t0, check).status, 'duplicate');
+  assert.equal(controller.admit({ ...original, execution_id: 'another-execution' }, t0, check).reason, 'request_id_reused');
+  assert.equal(calls, 1);
+});
+
+test('a short single-arm action needs a live pose check and an interior presentation', () => {
+  const { controller, receipts } = harness();
+  controller.bind(upper.binding);
+  const arm = {
+    protocol_version: 1, action: null, duration_ms: 100, root_motion: { kind: 'stay' },
+    keyframes: [{ at_ms: 50, joints: { wrist_right: { yaw: 2 } } }, { at_ms: 100, joints: { wrist_right: { yaw: 0 } } }],
+  };
+  const make = id => upperGrant({ ...arm, plan_id: id });
+  assert.equal(controller.admit(make('unverified'), t0).reason, 'unreachable_pose');
+  assert.equal(controller.admit(make('unreachable'), t0, () => false).reason, 'unreachable_pose');
+  assert.deepEqual(receipts, []);
+  assert.equal(controller.admit(make('not-drawn'), t0, () => true).status, 'accepted');
+  controller.advance(t0 + 50);
+  assert.equal(controller.advance(t0 + 100), null);
+  assert.deepEqual(receipts.map(r => [r.status, r.reason, r.elapsed_ms]), [['interrupted', 'frame_gap', 0]]);
+  assert.equal(controller.admit(make('drawn'), t0 + 100, () => true).status, 'accepted');
+  present(controller, t0 + 150);
+  const end = controller.advance(t0 + 200);
+  assert.equal(end.finishing, true);
+  assert.equal(receipts.at(-1).status, 'started');
+  assert.equal(controller.presented(t0 + 200), true);
+  assert.deepEqual(receipts.slice(1).map(r => [r.status, r.elapsed_ms]), [['started', 50], ['completed', 100]]);
+  // The rig may also detect an entirely missed short excursion after an
+  // interior frame was presented. Preserve its diagnosis and last drawn pose.
+  assert.equal(controller.admit(make('excursion-missed'), t0 + 200, () => true).status, 'accepted');
+  present(controller, t0 + 250);
+  assert.ok(controller.advance(t0 + 300).finishing);
+  controller.cancel('frame_gap');
+  assert.deepEqual([receipts.at(-1).status, receipts.at(-1).reason, receipts.at(-1).elapsed_ms],
+    ['interrupted', 'frame_gap', 50]);
+  assert.equal(controller.presented(t0 + 300), false);
 });

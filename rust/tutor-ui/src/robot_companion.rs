@@ -19,11 +19,20 @@ pub struct Props {
     /// Current five-part companion identity supplied by Home/Voice.
     #[prop_or_default]
     pub motion_identity: Option<Value>,
+    /// Absent uses the wave-only rig. An extended virtual rig must be selected explicitly.
+    #[prop_or_default]
+    pub motion_profile: Option<String>,
     /// An edge issued after receiving the current binding. Never replay it on mount.
     #[prop_or_default]
     pub motion_command: Option<Value>,
     #[prop_or_default]
     pub on_motion_event: Callback<Value>,
+}
+
+impl Props {
+    fn profile(&self) -> &str {
+        self.motion_profile.as_deref().unwrap_or(bridge::DEFAULT_PROFILE)
+    }
 }
 
 pub enum Msg {
@@ -144,7 +153,9 @@ impl RobotCompanion {
             if let Some(reason) = blocked {
                 self.motion.invalidate(reason, &props.on_motion_event);
             }
-            self.motion.refresh(blocked.is_none().then_some(identity), reason, &props.on_motion_event);
+            self.motion.refresh(
+                blocked.is_none().then_some(identity), props.profile(), reason, &props.on_motion_event,
+            );
         }
     }
 }
@@ -175,7 +186,7 @@ impl Component for RobotCompanion {
     }
     fn changed(&mut self, ctx: &Context<Self>, old: &Props) -> bool {
         let props = ctx.props();
-        if props.motion_identity != old.motion_identity {
+        if props.motion_identity != old.motion_identity || props.profile() != old.profile() {
             self.motion.invalidate("profile_changed", &old.on_motion_event);
         } else if mood(props) != "idle" && mood(old) == "idle" {
             self.motion.invalidate("voice", &props.on_motion_event);
