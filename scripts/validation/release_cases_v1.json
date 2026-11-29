@@ -1,0 +1,1482 @@
+{
+  "schema_version": 1,
+  "catalog_version": "f-release-v1.1",
+  "cases": [
+    {
+      "case_id": "f.toolchain.fixtures",
+      "owner": "F",
+      "feature": "Discover installed x64 developer environment or compatible Build Tools and SDK",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "software_fixture",
+      "scenario": "Discover installed x64 developer environment or compatible Build Tools and SDK",
+      "expected": "Exact linker and SDK are selected from default or spaced custom roots; missing files fail clearly and caller environment survives.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "powershell"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/test-build-rust.ps1",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
+      ],
+      "input_files": [
+        ".cargo/config.toml"
+      ],
+      "argv": [
+        "{powershell}",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts/test-build-rust.ps1"
+      ],
+      "result_format": "exit_code",
+      "timeout_seconds": 300,
+      "cleanup": "Exit all fixture-owned processes and remove temporary fixture data."
+    },
+    {
+      "case_id": "f.install.portable",
+      "owner": "F",
+      "feature": "Program transaction and teaching-provider selection",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "software_fixture",
+      "scenario": "Temporary project with spaces, fake process observation/launch and an isolated synthetic profile; Linux explicitly omits the NTFS lock rows.",
+      "expected": "Synthetic SQLite integrity and rows, retained credentials/policy and stale-UI rollback pass; a non-Kimi selection starts zero Kimi processes.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "powershell",
+          "python"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/install-rust.ps1",
+        "scripts/test-install-rust.ps1"
+      ],
+      "input_files": [
+        "rust/ai-tutor/src/foreground_provider.rs"
+      ],
+      "argv": [
+        "{powershell}",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts/test-install-rust.ps1"
+      ],
+      "result_format": "exit_code",
+      "timeout_seconds": 300,
+      "cleanup": "Exit all fixture-owned processes and remove temporary fixture data."
+    },
+    {
+      "case_id": "f.release.python_fixtures",
+      "owner": "F",
+      "feature": "Artifact, HTTP, browser, preflight and acceptance-report negative controls",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "software_fixture",
+      "scenario": "Artifact, HTTP, browser, preflight and acceptance-report negative controls",
+      "expected": "Known good fixtures succeed; integrity substitutions, duplicate IDs, partial/failed evidence and missing resources are distinguished.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "git",
+          "powershell"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/test_release_artifacts.py",
+        "scripts/validation/test_release_http_smoke.py",
+        "scripts/validation/test_release_browser_smoke.py",
+        "scripts/validation/test_release_acceptance.py",
+        "scripts/validation/test_release_preflight.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_http_smoke.py",
+        "scripts/validation/release_browser_smoke.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/database_compatibility_smoke.py",
+        "frontend/build.py",
+        "frontend/build.ps1",
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/test_release_install_smoke.py",
+        "scripts/validation/release_install_driver.ps1",
+        "scripts/validation/release_camera_smoke.py",
+        "scripts/validation/test_release_camera_smoke.py",
+        "scripts/validation/camera_stream_smoke.py",
+        "scripts/validation/release_field_observation.py",
+        "scripts/validation/test_release_field_observation.py",
+        "scripts/validation/test_release_candidate_builder.py",
+        "scripts/build-release-candidate.ps1",
+        "scripts/install-rust.ps1",
+        "scripts/validation/release_rust_checks.py",
+        "scripts/validation/test_release_rust_checks.py"
+      ],
+      "input_files": [
+        "frontend/release_assets.json",
+        "scripts/validation/release_cases_v1.json",
+        "scripts/validation/camera_stream_method_v1.json",
+        ".gitattributes",
+        "scripts/speech-lab/tts_gpu_lease.sh",
+        "scripts/speech-lab/cuda_link_env.sh",
+        "scripts/speech-lab/start_qwen_omni.sh",
+        "scripts/speech-lab/start_cosy_omni.sh",
+        "rust/ai-tutor/src/vision.rs",
+        "rust/ai-tutor/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts/validation",
+        "-p",
+        "test_release*.py",
+        "-v"
+      ],
+      "result_format": "exit_code",
+      "timeout_seconds": 900,
+      "cleanup": "Exit all fixture-owned processes and remove temporary fixture data."
+    },
+    {
+      "case_id": "b.renderer.node",
+      "owner": "B",
+      "feature": "Renderer lifecycle, rig and movement with deterministic transports",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "renderer_component",
+      "scenario": "Renderer lifecycle, rig and movement with deterministic transports",
+      "expected": "The real Three.js component and synthetic glTF/RAF fixtures satisfy joint, remount, visibility, reduced-motion and cleanup assertions.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "node"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "frontend/tests/robot-companion.test.mjs",
+        "frontend/robot-companion.js",
+        "frontend/companion-roaming.js",
+        "frontend/vendor/three/GLTFLoader.js",
+        "frontend/vendor/three/BufferGeometryUtils.js",
+        "frontend/vendor/three/three.core.min.js",
+        "frontend/vendor/three/three.module.min.js"
+      ],
+      "input_files": [
+        "frontend/release_assets.json"
+      ],
+      "argv": [
+        "{node}",
+        "--test",
+        "frontend/tests/robot-companion.test.mjs"
+      ],
+      "result_format": "exit_code",
+      "timeout_seconds": 300,
+      "cleanup": "Exit all fixture-owned processes and remove temporary fixture data."
+    },
+    {
+      "case_id": "f.windows.backend_integration",
+      "owner": "F",
+      "feature": "Full locked ai-tutor backend and integration suites on Windows x64",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "windows_native_tests",
+      "scenario": "Full locked ai-tutor backend and integration suites on Windows x64",
+      "expected": "The matching-source backend and every expected integration harness execute tests with zero failures or filters. Retain each harness's passed, failed and ignored counts and each native test executable digest.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "powershell",
+          "cargo",
+          "msvc_x64",
+          "windows_sdk",
+          "cmake",
+          "libclang",
+          "python",
+          "git"
+        ],
+        "files": [
+          {
+            "path": "models/yolov8n-face-lindevs.onnx",
+            "sha256": "8d0bfb0c3383c5bd7a78dd24ef79a21e2aa456619b6ab5e53867092d1c7dc414"
+          },
+          {
+            "path": "models/native/onnxruntime.dll",
+            "sha256": "2bc04b05efbff97049132939640963772cc16225ba1c7f1388993487c8775492"
+          },
+          {
+            "path": "models/native/onnxruntime_providers_shared.dll",
+            "sha256": "6adee08db23ba190fd1061ee99c32a5a802cac1e3576defaac820c157294c138"
+          }
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/ai-tutor/src/lib.rs",
+        "rust/ai-tutor/tests/server_contract.rs",
+        "scripts/validation/release_rust_checks.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_artifacts.py",
+        "rust/ai-tutor/tests/activity_continuation.rs",
+        "rust/ai-tutor/tests/cli_contract.rs",
+        "rust/ai-tutor/tests/comparison_memory_context.rs",
+        "rust/ai-tutor/tests/context_constraints.rs",
+        "rust/ai-tutor/tests/context_retrieval.rs",
+        "rust/ai-tutor/tests/context_session_relations.rs",
+        "rust/ai-tutor/tests/conversation_history.rs",
+        "rust/ai-tutor/tests/education_memory.rs",
+        "rust/ai-tutor/tests/education_provenance.rs",
+        "rust/ai-tutor/tests/launcher_cli.rs",
+        "rust/ai-tutor/tests/memory_activity.rs",
+        "rust/ai-tutor/tests/memory_discovery.rs",
+        "rust/ai-tutor/tests/memory_embedding_coverage.rs",
+        "rust/ai-tutor/tests/memory_embeddings.rs",
+        "rust/ai-tutor/tests/memory_jobs.rs",
+        "rust/ai-tutor/tests/memory_pending_grounding.rs",
+        "rust/ai-tutor/tests/memory_support_levels.rs",
+        "rust/ai-tutor/tests/memory_worker.rs",
+        "rust/ai-tutor/tests/product_workflow.rs",
+        "rust/ai-tutor/tests/scoped_semantic_context.rs",
+        "rust/ai-tutor/tests/semantic_preference_priority.rs",
+        "rust/ai-tutor/tests/task_pending_grounding.rs",
+        "rust/ai-tutor/tests/task_pending_projection.rs",
+        "rust/ai-tutor/tests/tutor_stage_contract.rs"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "models/manifest.json",
+        "Cargo.toml",
+        ".cargo/config.toml",
+        "scripts/validation/release_cases_v1.json",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v1/labels.jsonl",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v1/manifest.json",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v1/queries.jsonl",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v1/record_schemas.json",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v1/scope_controls.jsonl",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v1/sources.jsonl",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/errata.json",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/labels.jsonl",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/manifest.json",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/queries.jsonl",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/record_schemas.json",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/scope_controls.jsonl",
+        "rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/sources.jsonl",
+        "rust/ai-tutor/tests/fixtures/e5_education_recall_v2.json",
+        "rust/ai-tutor/tests/fixtures/e5_retrieval_probe_v1.json",
+        "rust/ai-tutor/tests/fixtures/education_memory_v1.json",
+        "rust/ai-tutor/tests/fixtures/lexical_shadow_method_v1.json",
+        "rust/ai-tutor/tests/fixtures/memory_education_boundaries_v1.json",
+        "rust/ai-tutor/tests/fixtures/memory_education_probe_v1.json",
+        "rust/ai-tutor/tests/fixtures/voice_endpoint_v1/audio/en_short.wav",
+        "rust/ai-tutor/tests/fixtures/voice_endpoint_v1/audio/mixed_en.wav",
+        "rust/ai-tutor/tests/fixtures/voice_endpoint_v1/audio/mixed_zh.wav",
+        "rust/ai-tutor/tests/fixtures/voice_endpoint_v1/audio/zh_short.wav",
+        "rust/ai-tutor/tests/fixtures/voice_endpoint_v1/method.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_rust_checks.py",
+        "--mode",
+        "backend",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--powershell",
+        "{powershell}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 10800,
+      "cleanup": "Reap Cargo, remove this case's new target directory and retain its merged Cargo log and digests in the case output."
+    },
+    {
+      "case_id": "f.windows.face_onnx",
+      "owner": "F",
+      "feature": "Pinned ONNX face graph and CPU ONNX Runtime",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "windows_model_inference",
+      "scenario": "Pinned ONNX face graph and CPU ONNX Runtime",
+      "expected": "The matching-source library executes vision::tests::native_face_model_contract_and_blank_inference exactly once with the pinned ONNX graph and DLLs. Confirm the native test executable identity and result.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "powershell",
+          "cargo",
+          "msvc_x64",
+          "windows_sdk",
+          "cmake",
+          "libclang",
+          "python",
+          "git"
+        ],
+        "files": [
+          {
+            "path": "models/yolov8n-face-lindevs.onnx",
+            "sha256": "8d0bfb0c3383c5bd7a78dd24ef79a21e2aa456619b6ab5e53867092d1c7dc414"
+          },
+          {
+            "path": "models/native/onnxruntime.dll",
+            "sha256": "2bc04b05efbff97049132939640963772cc16225ba1c7f1388993487c8775492"
+          },
+          {
+            "path": "models/native/onnxruntime_providers_shared.dll",
+            "sha256": "6adee08db23ba190fd1061ee99c32a5a802cac1e3576defaac820c157294c138"
+          }
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1",
+        "rust/ai-tutor/src/vision.rs",
+        "scripts/validation/release_rust_checks.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_artifacts.py"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "models/manifest.json",
+        "Cargo.toml",
+        ".cargo/config.toml",
+        "scripts/validation/release_cases_v1.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_rust_checks.py",
+        "--mode",
+        "face",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--powershell",
+        "{powershell}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, remove this case's new target directory and retain its merged Cargo log and digests in the case output."
+    },
+    {
+      "case_id": "d.windows.ui_tests",
+      "owner": "D",
+      "feature": "Windows native Yew contracts",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "ui_component",
+      "scenario": "Windows native Yew contracts",
+      "expected": "The matching-source tutor-ui native harness executes tests with zero failures or filters. Record ignored tests and the observed native test executable digest.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "powershell",
+          "cargo",
+          "msvc_x64",
+          "windows_sdk",
+          "python",
+          "git"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1",
+        "rust/tutor-ui/Cargo.toml",
+        "rust/tutor-ui/src/main.rs",
+        "scripts/validation/release_rust_checks.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_artifacts.py"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "rust/tutor-ui/fixtures/classroom-language-20261104.json",
+        "rust/tutor-ui/fixtures/conversation-history-20261104.json",
+        "rust/tutor-ui/fixtures/experiment-comparison-20261104.json",
+        "rust/tutor-ui/fixtures/live-caption-tasks-20261104.json",
+        "rust/tutor-ui/fixtures/local-asr-status-20261104.json",
+        "rust/tutor-ui/fixtures/local-speech-status-20261104.json",
+        "rust/tutor-ui/fixtures/memory-evidence-20261104.json",
+        "rust/tutor-ui/fixtures/recording-draft-20261104.json",
+        "rust/tutor-ui/fixtures/segment-speech-20261104.json",
+        "rust/tutor-ui/fixtures/tutor-stream-20261104.json",
+        "rust/tutor-ui/fixtures/ui-foundation-tasks-20261103.json",
+        "Cargo.toml",
+        ".cargo/config.toml",
+        "scripts/validation/release_cases_v1.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_rust_checks.py",
+        "--mode",
+        "ui",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--powershell",
+        "{powershell}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, remove this case's new target directory and retain its merged Cargo log and digests in the case output."
+    },
+    {
+      "case_id": "f.windows.wasm_check",
+      "owner": "F",
+      "feature": "WASM compilation for the release frontend",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "wasm_compile",
+      "scenario": "WASM compilation for the release frontend",
+      "expected": "Cargo finishes a fresh compile-only check of the tutor-ui binary for wasm32-unknown-unknown and reports the expected package artifact from this case's target directory.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "powershell",
+          "cargo",
+          "msvc_x64",
+          "windows_sdk",
+          "wasm32_rust_std",
+          "python",
+          "git"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1",
+        "rust/tutor-ui/Cargo.toml",
+        "scripts/validation/release_rust_checks.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_artifacts.py"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        ".cargo/config.toml",
+        "scripts/validation/release_cases_v1.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_rust_checks.py",
+        "--mode",
+        "wasm",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--powershell",
+        "{powershell}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, remove this case's new target directory and retain its merged Cargo log and digests in the case output."
+    },
+    {
+      "case_id": "f.windows.ntfs_transactions",
+      "owner": "F",
+      "feature": "Fresh temporary install, staged upgrade, normal stop refusal and actual locked-target rollback",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "windows_install_fixture",
+      "scenario": "Fresh temporary install, staged upgrade, normal stop refusal and actual locked-target rollback",
+      "expected": "NTFS enforces the second-target, UI, voice and ASR locks. Verify complete executable/UI digests, SQLite integrity, credentials, policies and normal stop on the same transaction.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "powershell",
+          "python"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/install-rust.ps1",
+        "scripts/test-install-rust.ps1"
+      ],
+      "input_files": [
+        "rust/ai-tutor/src/foreground_provider.rs"
+      ],
+      "argv": [
+        "{powershell}",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "scripts/test-install-rust.ps1"
+      ],
+      "result_format": "exit_code",
+      "timeout_seconds": 600,
+      "cleanup": "Exit all fixture-owned processes and remove temporary fixture data."
+    },
+    {
+      "case_id": "f.windows.frozen_install",
+      "owner": "F",
+      "feature": "Install the four frozen Windows binaries, managed programs and complete UI in an empty same-host directory",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "windows_installed_candidate",
+      "scenario": "Fresh temporary directory on the existing Windows host. Preserve a seeded synthetic database, teaching policy and simulated account credential.",
+      "expected": "Installed binary, program and UI trees match the externally pinned candidate and build inventories; provider verification remains pending without a model call.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "python",
+          "powershell",
+          "git"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_install_driver.ps1",
+        "scripts/install-rust.ps1",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py"
+      ],
+      "input_files": [
+        "frontend/release_assets.json",
+        "models/companion/whale-child.json",
+        "scripts/build-release-candidate.ps1"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_install_smoke.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}",
+        "--powershell",
+        "{powershell}",
+        "--scenario",
+        "fresh"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Release the injected lock when present, remove only the nonce-marked temporary installation and verify the protected fixture; retain the hash-bound receipt."
+    },
+    {
+      "case_id": "f.windows.clean_system",
+      "owner": "F",
+      "feature": "First installation on an independently documented clean Windows x64 image",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "offline_import_of_clean_machine_install",
+      "scenario": "A clean or reverted Windows VM with no prior AI Tutor installation; an empty directory on a used machine is separate evidence.",
+      "expected": "The operator records a clean snapshot, successful first install and launch of the frozen candidate, and its matching four executable and UI digests.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python"
+        ],
+        "authorizations": [
+          "disposable_windows_image"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_field_observation.py"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_field_observation.py",
+        "import",
+        "--observation",
+        "{observation}",
+        "--observation-sha256",
+        "{observation_sha256}",
+        "--case-snapshot-sha256",
+        "{case_snapshot_sha256}",
+        "--report",
+        "{report}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 7200,
+      "cleanup": "Require the operator receipt to attest the original session and resource cleanup. The local import only reads previously captured evidence."
+    },
+    {
+      "case_id": "f.windows.previous_release_upgrade",
+      "owner": "F",
+      "feature": "Upgrade a separately identified previous release",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "windows_installed_candidate",
+      "scenario": "A separately frozen, distinct previous Windows source/binary bundle is installed into a temporary project, then upgraded to the current fixed candidate.",
+      "expected": "Record both candidate identifiers and digests; prove synthetic retained state and a repeatable rollback to the previous bundle.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "python",
+          "powershell",
+          "git"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_install_driver.ps1",
+        "scripts/install-rust.ps1",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py"
+      ],
+      "input_files": [
+        "frontend/release_assets.json",
+        "models/companion/whale-child.json",
+        "scripts/build-release-candidate.ps1"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_install_smoke.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}",
+        "--powershell",
+        "{powershell}",
+        "--scenario",
+        "upgrade",
+        "--previous-spec",
+        "{previous_install}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 1800,
+      "cleanup": "Release the injected lock when present, remove only the nonce-marked temporary installation and verify the protected fixture; retain the hash-bound receipt."
+    },
+    {
+      "case_id": "f.windows.frozen_rollback",
+      "owner": "F",
+      "feature": "Roll back a frozen release after an actual Windows sharing violation",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "windows_installed_candidate",
+      "scenario": "Fixed synthetic prior installation, then a controlled lock on the second executable while publishing the frozen current candidate.",
+      "expected": "The first replacement is restored; all original binary/UI/program digests, SQLite integrity, rows, policy and simulated credential survive; no provider or device starts.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "python",
+          "powershell",
+          "git"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_install_driver.ps1",
+        "scripts/install-rust.ps1",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py"
+      ],
+      "input_files": [
+        "frontend/release_assets.json",
+        "models/companion/whale-child.json",
+        "scripts/build-release-candidate.ps1"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_install_smoke.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}",
+        "--powershell",
+        "{powershell}",
+        "--scenario",
+        "rollback"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Release the injected lock when present, remove only the nonce-marked temporary installation and verify the protected fixture; retain the hash-bound receipt."
+    },
+    {
+      "case_id": "f.release.http",
+      "owner": "F",
+      "feature": "Real frozen release process and HTTP in an isolated synthetic profile",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "release_http",
+      "scenario": "Real frozen release process and HTTP in an isolated synthetic profile",
+      "expected": "Served bytes match the frozen candidate manifest. Session/API and synthetic SQLite assertions pass, the owned PID exits normally and removes its descriptor.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "python",
+          "git"
+        ],
+        "files": [
+          {
+            "path": "models/companion/whale-child.glb",
+            "sha256": "7f1ac3f2282e5cbcb5468939667d2ba61469d4c30a534cdb2e7799f4d020cccb"
+          },
+          {
+            "path": "models/companion/whale-full.png",
+            "sha256": "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274"
+          },
+          {
+            "path": "models/companion/whale-lips.png",
+            "sha256": "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a"
+          }
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_http_smoke.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/database_compatibility_smoke.py"
+      ],
+      "input_files": [
+        "frontend/release_assets.json",
+        "models/companion/whale-child.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_http_smoke.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--output",
+        "{probe_output}",
+        "--no-browser"
+      ],
+      "result_format": "http_v1",
+      "timeout_seconds": 240,
+      "cleanup": "Exit all fixture-owned processes and remove temporary fixture data."
+    },
+    {
+      "case_id": "f.release.webgl",
+      "owner": "F",
+      "feature": "Real Chromium/WebGL visual delivery from the same release bytes",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "release_browser",
+      "scenario": "Real Chromium/WebGL visual delivery from the same release bytes",
+      "expected": "Real WebGL2, feet and shadow, character switching/remount, hidden/resume, reduced motion, narrow viewport and release whale assets yield bound observations and cleanup.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "python",
+          "git",
+          "python_playwright",
+          "chromium"
+        ],
+        "files": [
+          {
+            "path": "models/companion/whale-child.glb",
+            "sha256": "7f1ac3f2282e5cbcb5468939667d2ba61469d4c30a534cdb2e7799f4d020cccb"
+          },
+          {
+            "path": "models/companion/whale-full.png",
+            "sha256": "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274"
+          },
+          {
+            "path": "models/companion/whale-lips.png",
+            "sha256": "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a"
+          }
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_browser_smoke.py",
+        "scripts/validation/release_http_smoke.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/database_compatibility_smoke.py"
+      ],
+      "input_files": [
+        "frontend/release_assets.json",
+        "models/companion/whale-child.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_browser_smoke.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}",
+        "--browser-executable",
+        "{chromium}",
+        "--http-report",
+        "{http_report}"
+      ],
+      "result_format": "browser_v1",
+      "timeout_seconds": 360,
+      "cleanup": "Close only the owned browser/profile and service, verify candidate digests after shutdown.",
+      "after": [
+        "f.release.http"
+      ]
+    },
+    {
+      "case_id": "ab.m1.wave_stay",
+      "owner": "A+B",
+      "feature": "Production motion authorization and browser wave/stay",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "test_process_real_browser",
+      "scenario": "A frozen test-process binary serves the production route with deterministic model transport; B drives visible joints/root and terminal receipts in a real browser.",
+      "expected": "The current mounted identity waves in place for 1200 ms; old generations and duplicates cannot execute. Hide/remount/cancel retires once without catch-up.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "chromium",
+          "python_playwright"
+        ],
+        "dependencies": [
+          "ab.m1_motion_test_process",
+          "b.m1_wave_browser_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "de.m1.story",
+      "owner": "D+E",
+      "feature": "Story input, learner text confirmation, recall and visible delivery",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "test_process_real_browser",
+      "scenario": "Frozen synthetic transcript, prior draft, story switch and old-generation completion through the production UI and store.",
+      "expected": "Synthetic ASR is confirmed once; visible learner text gains a single shown receipt. Hidden/old-generation content cannot gain shown; a new story does not widen recall.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "chromium",
+          "python_playwright"
+        ],
+        "dependencies": [
+          "de.m1_story_test_process",
+          "d.m1_story_browser_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "a.motion_lifecycle",
+      "owner": "A",
+      "feature": "Execution identity, cancellation, arbitration and expiry",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "software_contract",
+      "scenario": "A-owner fixed identity/generation snapshots and old/duplicate/cancel vectors.",
+      "expected": "A stale mount, duplicate execution/receipt and superseded generation are rejected; only one valid terminal receipt changes authoritative virtual state.",
+      "requirements": {
+        "platform": "any",
+        "dependencies": [
+          "a.frozen_execution_contract_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "b.rig_interruption",
+      "owner": "B",
+      "feature": "Named action and upper-body keyframes with reduced motion",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "renderer_component",
+      "scenario": "B-owner fixed rig, initial pose, timestep, hide/unmount/reduced-motion inputs; collect joints and root position.",
+      "expected": "Supported actions obey rig limits and speed/duration; system hints preempt correctly and remount releases resources.",
+      "requirements": {
+        "platform": "any",
+        "dependencies": [
+          "b.frozen_rig_keyframe_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "c.capability_evidence",
+      "owner": "C",
+      "feature": "Capability status separates installed files, runtime health and tested inference",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "software_contract",
+      "scenario": "Fixed model metadata and positive/negative evidence fixtures supplied with the frozen C/PM contract.",
+      "expected": "Partial weights, missing shards, unhealthy local runtime and metadata-only configuration cannot claim verified inference.",
+      "requirements": {
+        "platform": "any",
+        "dependencies": [
+          "c.frozen_capability_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "c.teaching_fallback",
+      "owner": "C",
+      "feature": "Ordinary teaching fallback before any delivery",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "software_contract",
+      "scenario": "C scripted local/remote transports, D/E receipts, fixed delivery/cancel/timeout sequences.",
+      "expected": "Same authorized snapshot, at most one fallback, no duplicate shown/audio/store side effects; after first delivery or cancellation there is no retry.",
+      "requirements": {
+        "platform": "any",
+        "dependencies": [
+          "c.frozen_teaching_fallback_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "d.visible_delivery",
+      "owner": "D",
+      "feature": "Text/audio delivery ownership and presentation receipts",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "software_contract",
+      "scenario": "D-owner draft, changing page visibility, old identity and interrupted audio fixtures.",
+      "expected": "Hidden or offscreen text cannot gain shown; stale content or interrupted audio cannot create a duplicate current receipt.",
+      "requirements": {
+        "platform": "any",
+        "dependencies": [
+          "d.frozen_delivery_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "e.learning_memory",
+      "owner": "E",
+      "feature": "Activity types, provenance, forgetting and correction",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "store_migration",
+      "scenario": "E-owner previous-version synthetic database plus expected before/after rows and rollback checks.",
+      "expected": "Legacy synthetic rows remain readable with original provenance; scoped recall and the two forget actions respect preview/confirmation and durable correction.",
+      "requirements": {
+        "platform": "any",
+        "dependencies": [
+          "e.frozen_store_contract_probe"
+        ]
+      },
+      "resources": [],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Close all connections, verify SQLite integrity, remove only the temporary database."
+    },
+    {
+      "case_id": "c.real_omni_motion",
+      "owner": "C",
+      "feature": "Real local Omni structured motion result and post-cancel recovery",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "real_model",
+      "scenario": "Explicit synthetic instruction and pre-agreed local GPU preset, retained model revision and checkable stop/restart observations.",
+      "expected": "Validate the returned motion schema, record cancel acknowledgement, actual engine exit and success of the next authorized request.",
+      "requirements": {
+        "platform": "windows_x64",
+        "files": [
+          {
+            "path": "runtime/omni-runtime/Scripts/python.exe"
+          },
+          {
+            "path": "models/qwen-omni/model-00001-of-00004.safetensors",
+            "bytes": 3980360160
+          },
+          {
+            "path": "models/qwen-omni/model-00002-of-00004.safetensors",
+            "bytes": 3137548744
+          },
+          {
+            "path": "models/qwen-omni/model-00003-of-00004.safetensors",
+            "bytes": 3993380128
+          },
+          {
+            "path": "models/qwen-omni/model-00004-of-00004.safetensors",
+            "bytes": 1595686480
+          }
+        ],
+        "dependencies": [
+          "c.frozen_real_omni_motion_probe"
+        ],
+        "authorizations": [
+          "local_omni_inference"
+        ]
+      },
+      "resources": [
+        "gpu",
+        "omni_port"
+      ],
+      "probe_files": [],
+      "input_files": [
+        "models/qwen-omni/download-manifest.json"
+      ],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "c.real_deepseek_fallback",
+      "owner": "C",
+      "feature": "Authorized real DeepSeek fallback, explicit direct route and cancellation boundary",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "real_remote_model",
+      "scenario": "Fixed synthetic text only, declared failure injection, explicit direct-DeepSeek control and request-count receipts.",
+      "expected": "With explicit permission the controlled local failure triggers exactly one remote attempt; no permission or pre-send cancel gives zero. A late response has no effect.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "deepseek_dpapi_file"
+        ],
+        "files": [
+          {
+            "path": "runtime/omni-runtime/Scripts/python.exe"
+          },
+          {
+            "path": "models/qwen-omni/model-00001-of-00004.safetensors",
+            "bytes": 3980360160
+          },
+          {
+            "path": "models/qwen-omni/model-00002-of-00004.safetensors",
+            "bytes": 3137548744
+          },
+          {
+            "path": "models/qwen-omni/model-00003-of-00004.safetensors",
+            "bytes": 3993380128
+          },
+          {
+            "path": "models/qwen-omni/model-00004-of-00004.safetensors",
+            "bytes": 1595686480
+          }
+        ],
+        "dependencies": [
+          "c.frozen_real_fallback_probe"
+        ],
+        "authorizations": [
+          "local_omni_inference",
+          "remote_deepseek_synthetic_text"
+        ]
+      },
+      "resources": [
+        "gpu",
+        "omni_port"
+      ],
+      "probe_files": [],
+      "input_files": [
+        "models/qwen-omni/download-manifest.json",
+        "scripts/validation/teaching_provider_real_plan_v1.json"
+      ],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "c.synthetic_voice",
+      "owner": "C",
+      "feature": "Synthetic audio across real ASR, model and TTS lifecycle",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "real_model_synthetic_audio",
+      "scenario": "C binds a fixed WAV and prebuilt test executable to the candidate; existing diagnostics have preset-specific historical assets and call scopes.",
+      "expected": "Record recognizer output, model and TTS owner exit, first-frame evidence and subsequent request recovery; counts do not certify field acoustics.",
+      "requirements": {
+        "platform": "windows_x64",
+        "dependencies": [
+          "c.frozen_voice_probe_and_test_binary"
+        ],
+        "authorizations": [
+          "local_voice_inference"
+        ]
+      },
+      "resources": [
+        "gpu",
+        "audio_output"
+      ],
+      "probe_files": [
+        "scripts/validation/voice_model_chain_smoke.py"
+      ],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Stop only owned GPU/speech processes, verify service ports and return the audio device."
+    },
+    {
+      "case_id": "f.field_touch",
+      "owner": "D+F",
+      "feature": "Physical touch on a real device",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "offline_import_of_field_observation",
+      "scenario": "A named authorized touch device and agreed tap sequence; desktop viewport emulation has its own browser case.",
+      "expected": "Operator records usable controls, focus and actual taps under the selected viewport; report the physical device observation.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python"
+        ],
+        "authorizations": [
+          "physical_touch"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_field_observation.py"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_field_observation.py",
+        "import",
+        "--observation",
+        "{observation}",
+        "--observation-sha256",
+        "{observation_sha256}",
+        "--case-snapshot-sha256",
+        "{case_snapshot_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Require the operator receipt to attest the original session and resource cleanup. The local import only reads previously captured evidence."
+    },
+    {
+      "case_id": "c.field_listening",
+      "owner": "C+F",
+      "feature": "Independent listening at a physical speaker",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "offline_import_of_field_observation",
+      "scenario": "Synthetic audio through the declared speaker and listening position; playback callbacks are recorded separately.",
+      "expected": "An authorized listener records audible result and interruptions for the fixed synthetic sample.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python"
+        ],
+        "authorizations": [
+          "speaker_listening"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_field_observation.py"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_field_observation.py",
+        "import",
+        "--observation",
+        "{observation}",
+        "--observation-sha256",
+        "{observation_sha256}",
+        "--case-snapshot-sha256",
+        "{case_snapshot_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Require the operator receipt to attest the original session and resource cleanup. The local import only reads previously captured evidence."
+    },
+    {
+      "case_id": "c.field_microphone",
+      "owner": "C+F",
+      "feature": "Authorized physical microphone capture",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "physical_device",
+      "scenario": "Agreed synthetic source presented to the approved microphone; preserve only redacted timing and cleanup.",
+      "expected": "Capture duration, cancel and next capture are observed on the authorized endpoint, with no private audio retained.",
+      "requirements": {
+        "platform": "windows_x64",
+        "dependencies": [
+          "cf.frozen_microphone_probe"
+        ],
+        "authorizations": [
+          "physical_microphone"
+        ]
+      },
+      "resources": [
+        "microphone"
+      ],
+      "probe_files": [],
+      "input_files": [],
+      "argv": [],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+    },
+    {
+      "case_id": "f.field_camera",
+      "owner": "F",
+      "feature": "Explicit single-camera stream, bounded slow reader and reopen",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "physical_device",
+      "scenario": "Single agreed camera on an authorized Windows workstation, fixed 60s stream, 10s slow observation and 15s reopen.",
+      "expected": "The authorized single camera opens, releases and reopens with session identity and bounded stream checks; the owned workstation exits cleanly.",
+      "requirements": {
+        "platform": "windows_x64",
+        "tools": [
+          "python"
+        ],
+        "files": [
+          {
+            "path": "models/yolov8n-face-lindevs.onnx",
+            "sha256": "8d0bfb0c3383c5bd7a78dd24ef79a21e2aa456619b6ab5e53867092d1c7dc414"
+          },
+          {
+            "path": "models/native/onnxruntime.dll",
+            "sha256": "2bc04b05efbff97049132939640963772cc16225ba1c7f1388993487c8775492"
+          },
+          {
+            "path": "models/native/onnxruntime_providers_shared.dll",
+            "sha256": "6adee08db23ba190fd1061ee99c32a5a802cac1e3576defaac820c157294c138"
+          }
+        ],
+        "authorizations": [
+          "physical_single_camera_stream"
+        ],
+        "python_packages": {
+          "websockets": "15.0.1",
+          "Pillow": "12.3.0",
+          "psutil": "7.0.0"
+        }
+      },
+      "resources": [
+        "camera",
+        "workstation"
+      ],
+      "probe_files": [
+        "scripts/validation/release_camera_smoke.py",
+        "scripts/validation/camera_stream_smoke.py",
+        "scripts/validation/database_compatibility_smoke.py",
+        "scripts/validation/release_artifacts.py"
+      ],
+      "input_files": [
+        "models/manifest.json",
+        "scripts/validation/camera_stream_method_v1.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_camera_smoke.py",
+        "--real-single-camera",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 360,
+      "cleanup": "Verify that only owned workers stop, camera access is released, and the original camera selection is restored."
+    },
+    {
+      "case_id": "f.field_ptz",
+      "owner": "F",
+      "feature": "Authorized physical PTZ observation",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "offline_import_of_physical_device",
+      "scenario": "Owner must supply bounded calibrated inputs, separate device identity, scope, stop and recovery plan. No generic camera grant permits PTZ.",
+      "expected": "On the agreed device observe the allowed motion/stop and restoration with operator acknowledgement.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python"
+        ],
+        "authorizations": [
+          "physical_ptz_motion"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_field_observation.py"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_field_observation.py",
+        "import",
+        "--observation",
+        "{observation}",
+        "--observation-sha256",
+        "{observation_sha256}",
+        "--case-snapshot-sha256",
+        "{case_snapshot_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 900,
+      "cleanup": "Require the operator receipt to attest the original session and resource cleanup. The local import only reads previously captured evidence."
+    }
+  ]
+}

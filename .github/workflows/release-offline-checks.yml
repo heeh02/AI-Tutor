@@ -50,7 +50,31 @@ jobs:
       - name: Temporary installation transactions and provider selection
         shell: powershell
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
-      - name: Artifact and HTTP evidence checks
+      - name: Release evidence, lifecycle and acceptance runner fixtures
         run: python -m unittest discover -s scripts/validation -p "test_release*.py" -v
       - name: Renderer module checks
+        if: ${{ !cancelled() }}
         run: node --test frontend/tests/robot-companion.test.mjs
+      - name: Record read-only acceptance prerequisites on this Windows host
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          python -B scripts/validation/release_acceptance.py preflight --root . --catalog scripts/validation/release_cases_v1.json --output target/windows-acceptance-preflight.json > target/windows-preflight-console.json
+          $preflightCode = $LASTEXITCODE
+          if ($preflightCode -notin @(0, 2)) {
+            Get-Content target/windows-preflight-console.json
+            exit $preflightCode
+          }
+          $preflight = Get-Content target/windows-acceptance-preflight.json -Raw | ConvertFrom-Json
+          $eligible = @($preflight.cases | Where-Object { $_.available }).Count
+          Write-Host ("Read-only preflight: " + $eligible + " eligible of " + $preflight.cases.Count + "; no acceptance cases were executed.")
+          exit 0
+      - name: Retain the Windows environment evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-acceptance-preflight
+          path: target/windows-acceptance-preflight.json
+          if-no-files-found: error
+          retention-days: 14
