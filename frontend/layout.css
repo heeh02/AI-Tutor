@@ -954,3 +954,190 @@ main.home-view {
     min-height: 48px;
   }
 }
+
+
+:root {
+  --layout-nav-block: 92px;
+}
+
+.app-shell > .learning-nav,
+.home-topbar .learning-nav {
+  position: fixed;
+  inset: auto auto calc(16px + var(--layout-safe-bottom)) 50%;
+  z-index: var(--layout-z-nav);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-self: auto;
+  gap: 6px;
+  width: min(calc(100% - 32px), 420px);
+  max-width: none;
+  height: auto;
+  min-height: 68px;
+  margin: 0;
+  padding: 7px;
+  border: 1px solid rgba(255, 255, 255, .88);
+  border-radius: 24px;
+  background: linear-gradient(120deg, rgba(248, 252, 255, .82), rgba(255, 255, 255, .64));
+  box-shadow: 0 16px 44px rgba(25, 58, 82, .13), inset 0 1px 0 rgba(255, 255, 255, .94);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  backdrop-filter: blur(28px) saturate(165%);
+}
+
+.app-shell > .learning-nav a,
+.home-topbar .learning-nav a {
+  flex-direction: row;
+  gap: 8px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 17px;
+  background: transparent;
+  color: #58748b;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+  transition: color .2s var(--ease), background-color .2s var(--ease), border-color .2s var(--ease), box-shadow .2s var(--ease), transform .2s var(--ease);
+}
+
+.app-shell > .learning-nav a svg,
+.home-topbar .learning-nav a svg {
+  flex-shrink: 0;
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.75;
+}
+
+.app-shell > .learning-nav a:hover,
+.home-topbar .learning-nav a:hover {
+  background: rgba(255, 255, 255, .5);
+  color: #173f64;
+  transform: translateY(-1px);
+}
+
+.app-shell > .learning-nav a.current,
+.app-shell > .learning-nav a:first-child.current,
+.home-topbar .learning-nav a.current,
+.home-topbar .learning-nav a:first-child.current,
+.home-topbar .learning-nav a[href="#/activities"].current,
+.home-topbar .learning-nav a[href="#/records"].current {
+  border-color: rgba(255, 255, 255, .86);
+  background: rgba(255, 255, 255, .82);
+  color: #003366;
+  box-shadow: 0 5px 15px rgba(33, 66, 91, .07), inset 0 -2px 0 rgba(196, 152, 55, .72);
+}
+
+.home-view .home-primary-actions {
+  display: block;
+  width: min(100%, 248px);
+  margin: 0 auto 18px;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.home-view .home-primary-actions::before,
+.home-view .home-primary-actions::after {
+  display: none;
+}
+
+.home-view .home-primary-actions .home-talk-button {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 22px;
+  border-radius: 18px;
+  font-size: 14px;
+}
+
+@media (max-width: 760px) {
+  :root {
+    --layout-nav-block: 84px;
+  }
+
+  .app-shell > .learning-nav,
+  .home-topbar .learning-nav {
+    inset: auto max(12px, var(--layout-safe-right)) calc(10px + var(--layout-safe-bottom)) max(12px, var(--layout-safe-left));
+    width: auto;
+    min-height: 66px;
+    padding: 6px;
+    border-radius: 22px;
+    transform: none;
+  }
+
+  .app-shell > .learning-nav a,
+  .home-topbar .learning-nav a {
+    flex-direction: column;
+    gap: 3px;
+    min-height: 52px;
+    padding: 6px 4px;
+    border-radius: 16px;
+    font-size: 11px;
+  }
+
+  .home-view .home-primary-actions .home-talk-button {
+    min-height: 52px;
+    font-size: 13px;
+  }
+
+  .activity-gallery.activity-page {
+    padding-bottom: 24px;
+  }
+
+  .activity-gallery .activity-start {
+    position: static;
+    inset: auto;
+    width: 100%;
+  }
+}
+
+@media (max-width: 760px) and (max-height: 650px) {
+  :root {
+    --layout-nav-block: 76px;
+  }
+
+  .app-shell > .learning-nav,
+  .home-topbar .learning-nav {
+    min-height: 58px;
+    padding: 4px;
+  }
+
+  .app-shell > .learning-nav a,
+  .home-topbar .learning-nav a {
+    min-height: 48px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .activity-gallery.activity-page {
+    padding-bottom: 20px;
+  }
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .app-shell > .learning-nav,
+  .home-topbar .learning-nav {
+    background: #f5f9fc;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell > .learning-nav a,
+  .home-topbar .learning-nav a {
+    transition: none;
+  }
+}
+
+
+@media (min-width: 761px) and (max-height: 850px) {
+  .home-view .home-primary-actions {
+    transform: translateY(-28px);
+  }
+}

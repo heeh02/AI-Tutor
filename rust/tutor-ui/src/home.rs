@@ -13,7 +13,6 @@ pub struct RobotHomeProps {
     pub learner_name: String,
     pub simulator: bool,
     pub on_chat: Callback<MouseEvent>,
-    pub on_activities: Callback<MouseEvent>,
     pub on_profile: Callback<MouseEvent>,
 }
 
@@ -35,7 +34,6 @@ pub fn robot_home(props: &RobotHomeProps) -> Html {
             </div>
             <div class="home-primary-actions">
                 <button class="primary home-talk-button" type="button" disabled={!props.has_session} onclick={props.on_chat.clone()}><span class="home-action-icon">{icon("mic")}</span><span>{if en {"Start talking"} else {"开始对话"}}</span></button>
-                <button class="home-activities-button" type="button" onclick={props.on_activities.clone()}><span class="home-action-icon">{icon("compass")}</span><span>{if en {"Activities"} else {"选择活动"}}</span></button>
             </div>
         </section>
     }
