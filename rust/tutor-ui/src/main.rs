@@ -38,6 +38,7 @@ mod operation_notice;
 mod parent_center;
 mod preview_browser;
 mod preview_stream;
+mod provider_evidence;
 mod recording_draft;
 mod recording_review;
 mod robot_companion;

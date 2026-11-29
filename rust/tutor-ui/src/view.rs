@@ -26,6 +26,7 @@ use crate::{
     navigation::AppView,
     operation_notice::OperationNotice,
     parent_center::{ParentCenter, ParentRecordsPage},
+    provider_evidence::FrozenEvidenceContract,
     recording_draft::ReviewKind,
     recording_review::RecordingReview,
     robot_companion::RobotCompanion,
@@ -893,7 +894,35 @@ impl App {
         let kimi = &self.data["kimi"];
         let teaching = &self.data["teaching"];
         let en = self.ui_language == "en";
+        // New evidence fields are a C proposal until PM publishes the shared
+        // fixture pin. Consume the accepted state only; do not probe a model
+        // or represent a disconnected snapshot as a current readiness fact.
+        let evidence = if self.online {
+            FrozenEvidenceContract::verify(
+                option_env!("AI_TUTOR_C4_PM_CONTRACT_SHA"),
+                option_env!("AI_TUTOR_INSTALLED_CONTRACT_SHA").unwrap_or(""),
+            )
+            .map(|contract| contract.rows(&self.data["companion"]["capabilities"], en))
+            .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let teaching_detail = match teaching["provider"].as_str() {
+            Some("qwen_omni") => format!(
+                "Qwen Omni · {}",
+                if teaching["available"] == true {
+                    if en {
+                        "Service reports ready".into()
+                    } else {
+                        "服务报告已就绪".into()
+                    }
+                } else {
+                    fallback(
+                        &teaching["error"],
+                        if en { "Not ready" } else { "尚未就绪" },
+                    )
+                }
+            ),
             Some("deepseek_flash") => format!(
                 "DeepSeek Flash · {} · {}",
                 fallback(&teaching["thinking"], "unknown"),
@@ -1056,6 +1085,24 @@ impl App {
                         <dt>{if en {"Automatic hardware actions"} else {"积木自动执行"}}</dt><dd>{if en {"Not enabled"} else {"未启用"}}</dd>
                         <dt>{if en {"UI runtime"} else {"界面运行时"}}</dt><dd>{"Rust · WebAssembly"}</dd>
                     </dl>
+                    {if evidence.is_empty() { Html::default() } else { html! {
+                        <section class="provider-evidence" aria-label={if en {"Model readiness and inference records"} else {"模型准备与推理记录"}}>
+                            <h4>{if en {"Model readiness and inference records"} else {"模型准备与推理记录"}}</h4>
+                            <p class="fine-print">{if en {"Assets, runtime state and past inference are reported separately. Past success does not establish current availability."} else {"资产、运行状态与过往推理分别记录；过往成功不代表当前可用。"}}</p>
+                            {for evidence.into_iter().map(|row| html! {
+                                <details data-provider-evidence={row.id}>
+                                    <summary>{row.name}</summary>
+                                    <dl class="capabilities">
+                                        <dt>{if en {"Adapter"} else {"适配器"}}</dt><dd>{row.adapter}</dd>
+                                        <dt>{if en {"Selected"} else {"策略选择"}}</dt><dd>{row.selected}</dd>
+                                        <dt>{if en {"Assets"} else {"资产"}}</dt><dd>{row.assets}</dd>
+                                        <dt>{if en {"Runtime"} else {"运行状态"}}</dt><dd>{row.runtime}</dd>
+                                        <dt>{if en {"Inference"} else {"推理记录"}}</dt><dd>{row.inference}</dd>
+                                    </dl>
+                                </details>
+                            })}
+                        </section>
+                    }}}
                 </div>
             </details>
         }
