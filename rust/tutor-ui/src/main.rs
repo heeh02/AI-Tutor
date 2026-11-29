@@ -15,6 +15,8 @@ mod confirm_forget;
 mod conversation_history;
 mod evidence_labels;
 mod experiment_comparison;
+mod forget_preview;
+mod forget_preview_state;
 mod help_preference;
 mod historical_comparisons;
 mod home;

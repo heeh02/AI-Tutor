@@ -62,7 +62,11 @@ pub async fn continue_activity(path: &str, body: Value) -> ContinueResult {
     continuation_result(request(path, "POST", Some(body)).await)
 }
 
-async fn request(path: &str, method: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+pub(crate) async fn request(
+    path: &str,
+    method: &str,
+    body: Option<Value>,
+) -> Result<(u16, Value), String> {
     let controller = AbortController::new().map_err(|_| "无法建立本机请求".to_owned())?;
     let abort = controller.clone();
     let timeout = Timeout::new(request_timeout_ms(path, method), move || abort.abort());

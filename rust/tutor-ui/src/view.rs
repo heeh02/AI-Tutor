@@ -8,6 +8,7 @@ use crate::{
     conversation_history::ConversationHistory,
     evidence_labels::source_label,
     experiment_comparison::ExperimentComparison,
+    forget_preview::ForgetPreview,
     help_preference::HelpPreference,
     historical_comparisons::HistoricalComparisons,
     home::{ActivityGallery, RobotHome},
@@ -270,7 +271,7 @@ impl App {
                     privacy_notice={self.teaching_privacy_notice()}
                     on_close={ctx.link().callback(|_|Msg::ToggleTeacher)}
                     on_help_style={select(ctx,Field::HelpStyle)} on_reading_level={select(ctx,Field::ReadingLevel)} on_speech_speed={select(ctx,Field::SpeechSpeed)}
-                    on_clear_data={ctx.link().callback(move |_|Msg::Delete(json!({"all":true,"content":parent_clear_name})))}
+                    on_clear_data={ctx.link().callback({let owner=self.forget_owner(); move |_|Msg::Delete(owner.clone(),json!({"all":true,"content":parent_clear_name}))})}
                     on_records={ctx.link().batch_callback(|event: MouseEvent| {
                         event.prevent_default();
                         vec![Msg::ToggleTeacher, Msg::Navigate(AppView::Records)]
@@ -293,6 +294,12 @@ impl App {
             <footer><span>{"AI Tutor"}<span class="footer-sparkle">{"✦"}</span>{if en{"Learning and everyday companion for children"}else{"儿童学习与日常陪伴"}}</span><span>{if en{"Local camera & voice · You control your learning records"}else{"本机画面与语音 · 学习记录由你管理"}}</span></footer></main>
             {if !self.busy.is_empty(){html!{<div class="busy-toast" role="status"><span class="spin">{icon("refresh")}</span>{t(&self.ui_language,&self.busy).to_owned()}</div>}}else{Html::default()}}
             {self.render_delete(ctx)}
+            {self.forget_selection.as_ref().map(|selection| html!{
+                <ForgetPreview selection={selection.clone()} current_owner={self.forget_owner()}
+                    enabled={self.forget_available()} ui_language={self.ui_language.clone()}
+                    on_close={ctx.link().callback(|_|Msg::CloseForget)}
+                    on_applied={ctx.link().callback(Msg::ForgetApplied)}/>
+            }).unwrap_or_default()}
         </div>}
     }
 
@@ -748,8 +755,10 @@ impl App {
         };
         // Any edit/delete dialog or mutation revokes already fetched details,
         // including requests which finish while a profile switch is pending.
-        let evidence_enabled =
-            self.busy.is_empty() && self.edit_memory.is_none() && self.delete_target.is_none();
+        let evidence_enabled = self.busy.is_empty()
+            && self.edit_memory.is_none()
+            && self.delete_target.is_none()
+            && self.forget_selection.is_none();
         let count = if language == "en" {
             format!("{} records to review", self.memories.len())
         } else {
@@ -806,11 +815,12 @@ impl App {
                                     <small>{summary}</small>
                                     <MemoryEvidence learner_id={learner_id.clone()} namespace={namespace.to_owned()}
                                         learner_epoch={self.learner()["epoch"].as_i64().unwrap_or(-1)}
-                                        memory={memory.clone()} ui_language={language.clone()} reading_level={self.reading_level.clone()} enabled={evidence_enabled}/>
+                                        memory={memory.clone()} ui_language={language.clone()} reading_level={self.reading_level.clone()} enabled={evidence_enabled}
+                                        on_withdraw_source={self.forget_available().then(||ctx.link().callback(Msg::OpenForget))}/>
                                 </div>
                                 <div class="memory-actions">
                                     <button id={format!("memory-edit-{id}")} class="text-button" disabled={!self.busy.is_empty()||self.edit_memory.is_some()} onclick={ctx.link().callback(move |_|Msg::Edit(edit.clone()))}>{t(language,"更正")}</button>
-                                    <button class="icon-button danger" aria-label={if language=="en" {"Forget this memory"} else {"忘记这条记忆"}} disabled={!self.busy.is_empty()||self.edit_memory.is_some()} onclick={ctx.link().callback(move |_|Msg::Delete(delete.clone()))}>{icon("trash")}</button>
+                                    <button class="icon-button danger" aria-label={if language=="en" {"Forget this memory"} else {"忘记这条记忆"}} disabled={!self.busy.is_empty()||self.edit_memory.is_some()||(self.forget_supported()&&!self.online)} onclick={ctx.link().callback({let owner=self.forget_owner(); move |_|Msg::Delete(owner.clone(),delete.clone())})}>{icon("trash")}</button>
                                 </div>
                             </div>
                         }
@@ -1039,7 +1049,7 @@ impl App {
                 on_report={ctx.link().callback(|value|Msg::Field(Field::Report,value))} on_source={ctx.link().callback(|value|Msg::Field(Field::ModuleSource,value))}
                 on_confirm={click(ctx,Action::ConfirmInventory)} on_save={click(ctx,Action::Modules)}/></div>
             <div><h3>{t(&self.ui_language,"教学与本地音频")}</h3><label class="field-label">{t(&self.ui_language,"教学语言")}<SelectControl value={self.language.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::Language)}><option value="zh">{"中文"}</option><option value="en">{"English"}</option></SelectControl></label><label class="field-label">{t(&self.ui_language,"档案提示方式")}<SelectControl value={self.help_style.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::HelpStyle)}><option value="one_step">{t(&self.ui_language,"一次一步")}</option><option value="direct">{t(&self.ui_language,"直接解释")}</option><option value="guided">{t(&self.ui_language,"适量提示")}</option></SelectControl></label>{self.render_session_preferences(ctx)}<label class="field-label">{t(&self.ui_language,"阅读表达")}<SelectControl value={self.reading_level.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::ReadingLevel)}><option value="plain">{t(&self.ui_language,"短句、少术语")}</option><option value="standard">{t(&self.ui_language,"常规说明")}</option><option value="technical">{t(&self.ui_language,"术语与完整解释")}</option></SelectControl></label><label class="field-label">{t(&self.ui_language,"朗读语速")}<SelectControl value={self.speech_speed.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::SpeechSpeed)}><option value="slow">{t(&self.ui_language,"较慢")}</option><option value="normal">{t(&self.ui_language,"正常")}</option><option value="fast">{t(&self.ui_language,"较快")}</option></SelectControl></label><p class="fine-print">{t(&self.ui_language,"按本次需要选择表达方式，不根据年龄推断能力。")}</p><label class="field-label">{t(&self.ui_language,"麦克风")}<SelectControl value={self.microphone_id.clone()} onchange={select(ctx,Field::Microphone)}><option value="">{t(&self.ui_language,"系统默认输入")}</option>{for self.microphones.iter().filter(|d|d["input_channels"].as_u64()!=Some(0)).map(|d|{let id=d.get("device_id").or_else(||d.get("index")).map(text).unwrap_or_default();html!{<option value={id}>{fallback(&d["name"],"麦克风")}</option>}})}</SelectControl></label><button class="text-button" onclick={click(ctx,Action::SpeechStop)}>{icon("volume")}{t(&self.ui_language,"停止本地播报")}</button></div>
-            <div class="privacy-card">{icon("shield")}<h3>{t(&self.ui_language,"数据与隐私")}</h3><p>{self.teaching_privacy_notice()}</p><button class="danger-link" disabled={no_session} onclick={ctx.link().callback(move |_|Msg::Delete(json!({"all":true,"content":learner_name})))}>{icon("trash")}{t(&self.ui_language,"清除当前档案学习数据")}</button></div>
+            <div class="privacy-card">{icon("shield")}<h3>{t(&self.ui_language,"数据与隐私")}</h3><p>{self.teaching_privacy_notice()}</p><button class="danger-link" disabled={no_session} onclick={ctx.link().callback({let owner=self.forget_owner(); move |_|Msg::Delete(owner.clone(),json!({"all":true,"content":learner_name}))})}>{icon("trash")}{t(&self.ui_language,"清除当前档案学习数据")}</button></div>
         </div></section>}
     }
 

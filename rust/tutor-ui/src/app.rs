@@ -7,6 +7,7 @@ use crate::{
     browser_audio::{BrowserAudio, BrowserAudioTicket, PlaybackEvent},
     companion_activity::ActivityKind,
     comparison_state::{ComparisonGuard, ComparisonOwner},
+    forget_preview_state::{self, ForgetOwner, ForgetSelection},
     i18n::t,
     model::{
         list, local_activity_owner, recoverable_input, retry_unshown_turns, session_learner, text,
@@ -163,8 +164,11 @@ pub enum Msg {
     ComparisonChanged(ComparisonGuard),
     ComparisonSettled(String, String),
     Edit(Value),
-    Delete(Value),
+    Delete(ForgetOwner, Value),
     CancelDelete,
+    OpenForget(ForgetSelection),
+    CloseForget,
+    ForgetApplied(ForgetOwner),
     CancelEdit,
 }
 
@@ -200,6 +204,8 @@ pub struct App {
     pub edit_text: String,
     memory_edit_return: Option<String>,
     pub delete_target: Option<Value>,
+    delete_owner: Option<ForgetOwner>,
+    pub forget_selection: Option<ForgetSelection>,
     pub recording: bool,
     pub record_start_pending: bool,
     pub transcribing: bool,
@@ -445,6 +451,42 @@ impl App {
     pub fn display_owner(&self) -> String {
         json!([self.gallery_owner(), self.learner()["epoch"]]).to_string()
     }
+    pub fn forget_owner(&self) -> ForgetOwner {
+        let learner = self.learner();
+        ForgetOwner {
+            namespace: text(&learner["namespace"]),
+            learner_id: text(&learner["learner_id"]),
+            learner_epoch: learner["epoch"].as_i64().unwrap_or(-1),
+        }
+    }
+    pub fn forget_supported(&self) -> bool {
+        forget_preview_state::supported(&self.data["forget_preview"])
+    }
+    pub fn forget_available(&self) -> bool {
+        self.online && self.forget_supported()
+    }
+    fn open_forget(&mut self, ctx: &Context<Self>, selection: ForgetSelection) -> bool {
+        if !self.forget_available()
+            || selection.owner != self.forget_owner()
+            || !self.busy.is_empty()
+            || self.comparison_saving()
+            || self.activity_transition_pending()
+            || self.sending_request()
+            || self.recording
+            || self.record_start_pending
+            || self.transcribing
+            || self.forget_selection.is_some()
+        {
+            return false;
+        }
+        self.stop_browser_audio();
+        self.pause_voice_loop(ctx, "user");
+        self.close_segment_speech(ctx, "user");
+        self.delete_target = None;
+        self.delete_owner = None;
+        self.forget_selection = Some(selection);
+        true
+    }
     pub fn comparison_owner(&self) -> ComparisonOwner {
         ComparisonOwner {
             learner: text(&self.data["session"]["learner_id"]),
@@ -542,6 +584,7 @@ impl App {
 
     pub fn stream_ack_enabled(&self) -> bool {
         self.delete_target.is_none()
+            && self.forget_selection.is_none()
             && matches!(self.view, AppView::Conversation | AppView::Voice)
             && SpeechKey::from_head(&self.session_id(), &self.data["session"]["tutor_stream"])
                 .is_none_or(|key| self.speech_intent.allows_ack(&key))
@@ -595,6 +638,7 @@ impl App {
         matches!(self.view, AppView::Conversation | AppView::Voice)
             && (self.view != AppView::Voice || self.voice_captions_open)
             && self.delete_target.is_none()
+            && self.forget_selection.is_none()
             && self.chat_viewport.stream_following()
             && !self.comparison_saving()
             && !self.activity_transition_pending()
@@ -675,6 +719,7 @@ impl App {
         matches!(self.view, AppView::Conversation | AppView::Voice)
             && (self.view != AppView::Voice || self.voice_captions_open)
             && self.delete_target.is_none()
+            && self.forget_selection.is_none()
             && !hidden()
             && !self.chat_viewport.history_open()
             && !self.comparison_saving()
@@ -1369,7 +1414,18 @@ impl App {
                 }
             }
             Action::ConfirmDelete => {
+                if self.delete_owner.as_ref() != Some(&self.forget_owner()) {
+                    self.delete_target = None;
+                    self.delete_owner = None;
+                    return;
+                }
                 if let Some(target) = self.delete_target.clone() {
+                    // A capability transition cannot reinterpret an open legacy dialog.
+                    if target["all"] != true && self.forget_supported() {
+                        self.delete_target = None;
+                        self.delete_owner = None;
+                        return;
+                    }
                     self.invalidate_audio();
                     let path = if target["all"] == true {
                         format!("/api/learners/{lid}/data")
@@ -1425,6 +1481,8 @@ impl Component for App {
             edit_text: String::new(),
             memory_edit_return: None,
             delete_target: None,
+            delete_owner: None,
+            forget_selection: None,
             recording: false,
             record_start_pending: false,
             transcribing: false,
@@ -1819,6 +1877,8 @@ impl Component for App {
                             self.historical_activity = None;
                             self.edit_memory = None;
                             self.delete_target = None;
+                            self.delete_owner = None;
+                            self.forget_selection = None;
                         }
                         if self.busy != "更新教学设置" || sid != old_sid {
                             let learner = self.learner();
@@ -2816,8 +2876,34 @@ impl Component for App {
                 self.memory_edit_return = None;
                 self.focus_request = Some(FocusTarget::MemoryEdit);
             }
-            Msg::Delete(memory) => self.delete_target = Some(memory),
-            Msg::CancelDelete => self.delete_target = None,
+            Msg::Delete(owner, memory) => {
+                if owner != self.forget_owner() || !self.busy.is_empty() {
+                    return false;
+                }
+                if memory["all"] != true && self.forget_supported() {
+                    return ForgetSelection::summary(&owner, &memory)
+                        .is_some_and(|selection| self.open_forget(ctx, selection));
+                }
+                self.delete_owner = Some(owner);
+                self.delete_target = Some(memory);
+            }
+            Msg::CancelDelete => {
+                self.delete_target = None;
+                self.delete_owner = None;
+            }
+            Msg::OpenForget(selection) => return self.open_forget(ctx, selection),
+            Msg::CloseForget => self.forget_selection = None,
+            Msg::ForgetApplied(owner) => {
+                let current = self.forget_owner();
+                if owner.namespace != current.namespace || owner.learner_id != current.learner_id {
+                    return false;
+                }
+                self.stop_browser_audio();
+                self.guard.borrow_mut().invalidate();
+                self.pending_read = None;
+                ctx.link().send_message(Msg::FetchState(true));
+                ctx.link().send_message(Msg::LoadMemories);
+            }
             Msg::CancelEdit => {
                 if let Some(id) = self.edit_memory.take() {
                     self.memory_edit_return = Some(id);
