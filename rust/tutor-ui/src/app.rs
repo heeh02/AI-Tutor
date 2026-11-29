@@ -4,6 +4,7 @@ use crate::{
         activity_transition_calls, api, calls, continue_activity, ActivityTransition, ApiResult,
         Call, ContinueResult,
     },
+    browser_audio::{BrowserAudio, BrowserAudioTicket, PlaybackEvent},
     companion_activity::ActivityKind,
     comparison_state::{ComparisonGuard, ComparisonOwner},
     i18n::t,
@@ -51,7 +52,6 @@ pub enum Field {
 pub enum Action {
     Camera(bool),
     LookAtCamera,
-    PlayVision,
     Track(String),
     ClearTrack,
     Send,
@@ -128,9 +128,9 @@ pub enum Msg {
     RetryContinuation,
     ContinuationDone(u64, ContinueRequest, ContinueResult),
     VoiceBegin,
-    VisionDone(u64, AudioTicket, String, ApiResult),
-    VisionAudioEnded(u64),
-    VisionPlaybackFailed(u64),
+    VisionDone(u64, BrowserAudioTicket, ApiResult),
+    VisionPlayback(PlaybackEvent),
+    VisionPlaybackRefresh,
     VoiceEnabled(String, ApiResult),
     VoiceHeartbeat,
     VoiceHeartbeatResult(LoopKey, ApiResult),
@@ -181,11 +181,8 @@ pub struct App {
     pub selected_activity: Option<ActivityKind>,
     pub voice_captions_open: bool,
     pub camera_id: String,
-    vision_audio: Option<web_sys::HtmlAudioElement>,
-    vision_audio_callback: Option<wasm_bindgen::closure::Closure<dyn FnMut()>>,
-    vision_request_id: Option<String>,
-    pub vision_speaking: bool,
-    pub vision_audio_ready: bool,
+    pub browser_audio: Rc<RefCell<BrowserAudio>>,
+    vision_action_seq: Option<u64>,
     pub microphone_id: String,
     pub auto_speak: bool,
     pub teacher: bool,
@@ -471,8 +468,7 @@ impl App {
         self.submission_pending.is_some()
     }
     pub fn stop_available(&self) -> bool {
-        self.vision_request_id.is_some()
-            || self.vision_speaking
+        self.browser_audio.borrow().active()
             || self.recording
             || self.record_start_pending
             || self.transcribing
@@ -518,6 +514,7 @@ impl App {
             }
             return true;
         }
+        self.reset_browser_audio();
         self.pause_voice_loop(ctx, "navigation");
         self.close_segment_speech(ctx, "navigation");
         self.pending_read = None;
@@ -721,24 +718,51 @@ impl App {
             Msg::ContinuationDone(seq, request, result)
         });
     }
+    fn cancel_vision_request(request_id: String) {
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = api(
+                "/api/omni/cancel",
+                "POST",
+                Some(json!({"request_id":request_id})),
+            )
+            .await;
+        });
+    }
+    fn stop_browser_audio(&mut self) {
+        // Revoke the shared request ticket before any async cancel is sent.
+        if let Some(request_id) = self.browser_audio.borrow_mut().stop() {
+            Self::cancel_vision_request(request_id);
+        }
+        if self.vision_action_seq.take() == Some(self.action_seq) {
+            self.busy.clear();
+        }
+    }
+    fn reset_browser_audio(&mut self) {
+        self.stop_browser_audio();
+        self.browser_audio.borrow_mut().reset();
+    }
+    /// Called by the DOM click callback, before Yew's scheduled update runs.
+    pub fn vision_play_click(&self, ctx: &Context<Self>) -> Callback<MouseEvent> {
+        let audio = self.browser_audio.clone();
+        let guard = self.guard.clone();
+        let owner = guard.borrow().capture();
+        let link = ctx.link().clone();
+        Callback::from(move |event: MouseEvent| {
+            let connected = event
+                .target()
+                .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
+                .and_then(|node| node.closest("button.play-vision-button").ok().flatten())
+                .is_some_and(|node| node.is_connected() && !node.has_attribute("disabled"));
+            if !connected || hidden() || !guard.borrow().valid(&owner) {
+                return;
+            }
+            if audio.borrow_mut().play(link.callback(Msg::VisionPlayback)) {
+                link.send_message(Msg::VisionPlaybackRefresh);
+            }
+        })
+    }
     fn invalidate_audio(&mut self) {
-        if let Some(request_id) = self.vision_request_id.take() {
-            wasm_bindgen_futures::spawn_local(async move {
-                let _ = api(
-                    "/api/omni/cancel",
-                    "POST",
-                    Some(json!({"request_id":request_id})),
-                )
-                .await;
-            });
-        }
-        if let Some(audio) = self.vision_audio.take() {
-            audio.pause().ok();
-            audio.set_src("");
-        }
-        self.vision_audio_callback = None;
-        self.vision_speaking = false;
-        self.vision_audio_ready = false;
+        self.stop_browser_audio();
         let recording = self.recording_draft.active_binding();
         // The same actions also cancel/replace the current teaching request.
         // Revoke display receipts immediately, before the server call returns.
@@ -907,6 +931,17 @@ impl App {
                 return;
             }
         }
+        if matches!(action, Action::SpeechStop)
+            && self.voice_loop.active()
+            && (self.recording || self.record_start_pending || self.transcribing)
+        {
+            // The baseline playback/stop route also discards loop recording.
+            // Keep the live capture and its heartbeat; make its result manual.
+            self.stop_browser_audio();
+            self.pending_read = None;
+            self.recording_draft.edited();
+            return;
+        }
         if matches!(
             &action,
             Action::Send
@@ -970,34 +1005,10 @@ impl App {
                 false,
             ),
             Action::Discover => ctx.link().send_message(Msg::Discover),
-            Action::PlayVision => {
-                if !self.vision_audio_ready {
-                    return;
-                }
-                let Some(audio) = self.vision_audio.as_ref() else {
-                    return;
-                };
-                match audio.play() {
-                    Ok(playing) => {
-                        self.vision_audio_ready = false;
-                        self.vision_speaking = true;
-                        self.error.clear();
-                        let seq = self.action_seq;
-                        let link = ctx.link().clone();
-                        wasm_bindgen_futures::spawn_local(async move {
-                            if wasm_bindgen_futures::JsFuture::from(playing).await.is_err() {
-                                link.send_message(Msg::VisionPlaybackFailed(seq));
-                            }
-                        });
-                    }
-                    Err(_) => {
-                        self.error = t(&self.ui_language, "语音播放被浏览器暂停，请允许播放声音。")
-                            .to_owned();
-                    }
-                }
-            }
             Action::LookAtCamera => {
-                if lid.is_empty()
+                if self.view != AppView::Voice
+                    || hidden()
+                    || lid.is_empty()
                     || self.input_disabled()
                     || self.data["teaching"]["provider"] != "qwen_omni"
                     || self.data["teaching"]["available"] != true
@@ -1006,7 +1017,7 @@ impl App {
                     return;
                 }
                 self.invalidate_audio();
-                let ticket = self.guard.borrow().capture();
+                let owner = self.guard.borrow().capture();
                 self.action_seq = self.action_seq.wrapping_add(1);
                 let seq = self.action_seq;
                 let request_id = format!(
@@ -1014,7 +1025,11 @@ impl App {
                     js_sys::Date::now() as u64,
                     (js_sys::Math::random() * u64::MAX as f64) as u64
                 );
-                self.vision_request_id = Some(request_id.clone());
+                let Some(ticket) = self.browser_audio.borrow_mut().begin(request_id, owner) else {
+                    return;
+                };
+                self.vision_action_seq = Some(seq);
+                self.refresh_after_action = None;
                 self.busy = if self.ui_language == "en" {
                     "Xiao Yu is looking"
                 } else {
@@ -1023,11 +1038,13 @@ impl App {
                 .into();
                 self.error.clear();
                 let language = self.ui_language.clone();
-                let request_payload_id = request_id.clone();
                 ctx.link().send_future(async move {
                     let result = async {
+                        if !ticket.pending() { return Err(String::new()); }
                         api("/api/audio/playback/stop", "POST", Some(json!({}))).await?;
+                        if !ticket.pending() { return Err(String::new()); }
                         let frame = api("/api/camera/frame-meta", "GET", None).await?;
+                        if !ticket.pending() { return Err(String::new()); }
                         let camera_session_id = text(&frame["camera_session_id"]);
                         let frame_id = frame["frame_id"].as_u64()
                             .ok_or_else(|| if language == "en" { "No fresh camera frame" } else { "当前没有新鲜画面" }.to_owned())?;
@@ -1042,13 +1059,13 @@ impl App {
                              "你看到了什么？告诉我一个有趣的细节。")
                         };
                         api("/api/omni/infer", "POST", Some(json!({
-                            "request_id":request_payload_id,"learner_id":lid,
+                            "request_id":ticket.request_id(),"learner_id":lid,
                             "messages":[{"role":"system","content":system},{"role":"user","content":question}],
                             "modalities":["text","audio"],"audio":{"voice":"Chelsie","format":"wav"},"max_tokens":160,
                             "include_current_frame":true,"camera_session_id":camera_session_id,"frame_id":frame_id
                         }))).await
                     }.await;
-                    Msg::VisionDone(seq, ticket, request_id, result)
+                    Msg::VisionDone(seq, ticket, result)
                 });
             }
             Action::Camera(open) => {
@@ -1283,6 +1300,7 @@ impl App {
                 );
             }
             Action::Read(tid) => {
+                self.stop_browser_audio();
                 if sid.is_empty() {
                     return;
                 }
@@ -1307,6 +1325,7 @@ impl App {
                 );
             }
             Action::SpeechStop => {
+                self.stop_browser_audio();
                 self.close_segment_speech(ctx, "user");
                 // A speech-only stop must not orphan a live microphone/ASR ticket.
                 if !self.recording && !self.record_start_pending && !self.transcribing {
@@ -1387,11 +1406,8 @@ impl Component for App {
             selected_activity: None,
             voice_captions_open: true,
             camera_id: String::new(),
-            vision_audio: None,
-            vision_audio_callback: None,
-            vision_request_id: None,
-            vision_speaking: false,
-            vision_audio_ready: false,
+            browser_audio: Rc::new(RefCell::new(BrowserAudio::default())),
+            vision_action_seq: None,
             microphone_id: String::new(),
             auto_speak: true,
             teacher: false,
@@ -1742,6 +1758,13 @@ impl Component for App {
                         let previous_recording = self.recording_draft.active_binding();
                         let owner_changed = old_owner != self.gallery_owner();
                         let sources_changed = old_learner["epoch"] != refreshed_learner["epoch"];
+                        if owner_changed
+                            || sources_changed
+                            || old_generation != self.data["session"]["generation"]
+                            || self.data["session"]["status"] == "finished"
+                        {
+                            self.reset_browser_audio();
+                        }
                         let stale_capture = self.recording_draft.observe(
                             &sid,
                             &self.gallery_owner(),
@@ -1979,6 +2002,7 @@ impl Component for App {
             }
             Msg::PageVisibility(page_hidden) => {
                 if page_hidden {
+                    self.stop_browser_audio();
                     self.pending_read = None;
                     self.pause_voice_loop(ctx, "hidden");
                     self.close_segment_speech(ctx, "hidden");
@@ -2059,86 +2083,60 @@ impl Component for App {
                 self.inventory.set_module(&id, checked);
                 self.report_notice.clear();
             }
-            Msg::VisionDone(seq, ticket, request_id, result) => {
-                if seq != self.action_seq || self.vision_request_id.as_deref() != Some(&request_id)
-                {
+            Msg::VisionDone(seq, ticket, result) => {
+                if !self.browser_audio.borrow().is_pending(&ticket) {
                     return false;
                 }
-                self.vision_request_id = None;
-                self.busy.clear();
-                if !self.guard.borrow().valid(&ticket) {
-                    return false;
+                if self.vision_action_seq == Some(seq) {
+                    self.vision_action_seq = None;
+                    if self.action_seq == seq {
+                        self.busy.clear();
+                    }
+                }
+                if !self.guard.borrow().valid(ticket.owner())
+                    || self.view != AppView::Voice
+                    || hidden()
+                {
+                    self.stop_browser_audio();
+                    return true;
                 }
                 match result {
                     Ok(value) => {
-                        let audio_data = value["choices"][0]["message"]["audio"]["data"].as_str();
-                        if let Some(data) = audio_data {
-                            match web_sys::HtmlAudioElement::new_with_src(&format!(
-                                "data:audio/wav;base64,{data}"
-                            )) {
-                                Ok(audio) => {
-                                    let link = ctx.link().clone();
-                                    let callback =
-                                        wasm_bindgen::closure::Closure::<dyn FnMut()>::new(
-                                            move || {
-                                                link.send_message(Msg::VisionAudioEnded(seq));
-                                            },
-                                        );
-                                    audio.set_onended(Some(callback.as_ref().unchecked_ref()));
-                                    audio.set_onerror(Some(callback.as_ref().unchecked_ref()));
-                                    self.vision_audio_callback = Some(callback);
-                                    let playing = audio.play();
-                                    self.vision_audio = Some(audio);
-                                    match playing {
-                                        Ok(playing) => {
-                                            self.vision_speaking = true;
-                                            let link = ctx.link().clone();
-                                            wasm_bindgen_futures::spawn_local(async move {
-                                                if wasm_bindgen_futures::JsFuture::from(playing)
-                                                    .await
-                                                    .is_err()
-                                                {
-                                                    link.send_message(Msg::VisionPlaybackFailed(
-                                                        seq,
-                                                    ));
-                                                }
-                                            });
-                                        }
-                                        Err(_) => {
-                                            self.vision_audio_ready = true;
-                                        }
-                                    }
-                                }
-                                Err(_) => {
-                                    self.error =
-                                        t(&self.ui_language, "语音结果无法播放，请再试一次。")
-                                            .to_owned()
-                                }
+                        if value["request_id"] != ticket.request_id() {
+                            Self::cancel_vision_request(ticket.request_id().to_owned());
+                            self.browser_audio.borrow_mut().fail_request(&ticket);
+                            self.error = if self.ui_language == "en" {
+                                "The audio response did not match this request. Please try again."
+                            } else {
+                                "声音结果与本次请求不匹配，请重试。"
                             }
+                            .into();
+                            return true;
+                        }
+                        if let Some(data) = value["choices"][0]["message"]["audio"]["data"].as_str()
+                        {
+                            self.browser_audio.borrow_mut().load(&ticket, data);
+                            self.browser_audio
+                                .borrow_mut()
+                                .play(ctx.link().callback(Msg::VisionPlayback));
                         } else {
+                            self.browser_audio.borrow_mut().fail_request(&ticket);
                             self.error = t(&self.ui_language, "小宇这次没有说出答案，请再试一次。")
                                 .to_owned();
                         }
                     }
-                    Err(error) => self.error = error,
+                    Err(error) => {
+                        // A transport timeout does not prove inference exited.
+                        Self::cancel_vision_request(ticket.request_id().to_owned());
+                        self.browser_audio.borrow_mut().fail_request(&ticket);
+                        self.error = error;
+                    }
                 }
             }
-            Msg::VisionAudioEnded(seq) => {
-                if seq != self.action_seq {
-                    return false;
-                }
-                self.vision_audio = None;
-                self.vision_audio_callback = None;
-                self.vision_speaking = false;
-                self.vision_audio_ready = false;
+            Msg::VisionPlayback(event) => {
+                return self.browser_audio.borrow_mut().observe(event);
             }
-            Msg::VisionPlaybackFailed(seq) => {
-                if seq != self.action_seq {
-                    return false;
-                }
-                self.vision_speaking = false;
-                self.vision_audio_ready = self.vision_audio.is_some();
-            }
+            Msg::VisionPlaybackRefresh => self.error.clear(),
             Msg::FormDone(seq, ticket, label, payload, result) => {
                 if seq == self.action_seq {
                     self.refresh_after_action = Some(self.state_seq + 1);
@@ -2487,6 +2485,7 @@ impl Component for App {
                 {
                     return false;
                 }
+                self.stop_browser_audio();
                 let automatic_payload = if automatic {
                     let Some(payload) = self.voice_loop.start_payload() else {
                         return false;
@@ -2906,6 +2905,9 @@ impl Component for App {
         }
         // WholeTutorDisplay owns display evidence for the actual mounted body.
         // Parent rendering alone must never acknowledge unmounted/hidden turns.
+    }
+    fn destroy(&mut self, _: &Context<Self>) {
+        self.stop_browser_audio();
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         self.render_app(ctx)

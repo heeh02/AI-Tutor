@@ -164,13 +164,13 @@ function serverFixture() {
 
 // Chromium's debugging pipe is available only to this child process. All DOM
 // operations below run in the original app document, with its own page lifecycle.
-function launch(profile) {
+function launch(profile, extraArgs = []) {
   const args = [
     "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run",
     "--no-default-browser-check", "--window-size=960,740",
   ];
   if (process.env.CHROME_HEADLESS === "1") args.push("--headless=new");
-  const child = spawn(chrome, [...args, "about:blank"], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  const child = spawn(chrome, [...args, ...extraArgs, "about:blank"], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   const pending = new Map();
   let id = 0, buffer = "", errors = "", closed;
   child.stderr.on("data", chunk => { errors = (errors + chunk).slice(-1200); });
@@ -514,7 +514,11 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(error instanceof WaitEnv ? "WAIT_ENV" : "FAIL", error.message, JSON.stringify(checks));
-  process.exitCode = error instanceof WaitEnv ? 2 : 1;
-});
+export { launch, until, WaitEnv };
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => {
+    console.error(error instanceof WaitEnv ? "WAIT_ENV" : "FAIL", error.message, JSON.stringify(checks));
+    process.exitCode = error instanceof WaitEnv ? 2 : 1;
+  });
+}

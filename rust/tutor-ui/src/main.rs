@@ -5,6 +5,7 @@ mod activity_history_state;
 mod activity_summary;
 mod api;
 mod app;
+mod browser_audio;
 mod camera;
 mod companion_activity;
 mod comparison_memory;

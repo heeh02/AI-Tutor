@@ -2,6 +2,7 @@ use crate::{
     activity_history::{ActivityHistory, ContinuationSource},
     activity_summary::{pending_needs_confirmation, ActivitySummary},
     app::{Action, App, Field, Msg},
+    browser_audio::AudioPhase,
     camera::CameraPreview,
     confirm_forget::ConfirmForget,
     conversation_history::ConversationHistory,
@@ -354,7 +355,7 @@ impl App {
             && self.data["teaching"]["available"] == true
             && self.data["camera"]["state"] == "running";
         let mut companion_audio = self.data["audio"].clone();
-        if self.vision_speaking {
+        if self.browser_audio.borrow().phase() == AudioPhase::Playing {
             companion_audio["state"] = json!("speaking");
         }
         let transcript = self
@@ -373,7 +374,7 @@ impl App {
                 None
             }
         });
-        let status = if self.vision_speaking {
+        let status = if self.browser_audio.borrow().phase() == AudioPhase::Playing {
             if en {
                 "Xiao Yu is speaking…"
             } else {
@@ -444,19 +445,79 @@ impl App {
                     None => html!{<p>{self.render_whole_reply(ctx, turn)}</p>},
                 }}
             </div></details>}});
+        let audio_status = match self.browser_audio.borrow().phase() {
+            AudioPhase::Idle | AudioPhase::Playing => "",
+            AudioPhase::Requesting => {
+                if en {
+                    "Xiao Yu is looking at this picture…"
+                } else {
+                    "小宇正在看这张图片…"
+                }
+            }
+            AudioPhase::Ready => {
+                if en {
+                    "The answer is ready. Tap to hear it."
+                } else {
+                    "回答已准备好，点击听回答。"
+                }
+            }
+            AudioPhase::Starting => {
+                if en {
+                    "Starting the answer…"
+                } else {
+                    "正在开始播放回答…"
+                }
+            }
+            AudioPhase::AutoplayBlocked => {
+                if en {
+                    "Tap Hear the answer to allow sound."
+                } else {
+                    "请点击“听回答”以允许播放声音。"
+                }
+            }
+            AudioPhase::Completed => {
+                if en {
+                    "The answer finished playing."
+                } else {
+                    "这段回答已播放完毕。"
+                }
+            }
+            AudioPhase::Interrupted => {
+                if en {
+                    "This answer was stopped."
+                } else {
+                    "已停止这段回答。"
+                }
+            }
+            AudioPhase::DecodeError => {
+                if en {
+                    "The sound could not be played. Please try again."
+                } else {
+                    "声音无法播放，请重试。"
+                }
+            }
+            AudioPhase::RequestFailed => {
+                if en {
+                    "The answer could not be loaded. Please try again."
+                } else {
+                    "未能取得回答，请重试。"
+                }
+            }
+        };
         let controls = if transcript.is_some() || submission.is_some() {
             self.render_recording_review(ctx)
         } else {
-            html! {<><div class="voice-controls">{self.render_ptt_button(ctx)}{if self.vision_audio_ready{html!{<button class="secondary look-button play-vision-button" disabled={!self.busy.is_empty()} onclick={click(ctx,Action::PlayVision)}>{icon("volume")}{if en{"Hear the answer"}else{"听回答"}}</button>}}else if can_look{html!{<button class="secondary look-button" disabled={self.input_disabled()||!self.busy.is_empty()||self.recording||self.transcribing} title={if en{"Send only the current camera picture to Xiao Yu, once"}else{"只把当前这一张画面发给小宇看一次"}} aria-label={if en{"Show this picture to Xiao Yu. Sends one current camera picture."}else{"看看这个。只发送当前一张摄像头画面。"}} onclick={click(ctx,Action::LookAtCamera)}>{icon("camera")}{if en{"Look at this"}else{"看看这个"}}</button>}}else{Html::default()}}<button class="stop-button" disabled={!self.stop_available()} title={t(&self.ui_language,"停止生成和播报")} onclick={click(ctx,Action::Stop)}>{icon("stop")}{t(&self.ui_language,"停止")}</button></div>
+            html! {<><div class="voice-controls">{self.render_ptt_button(ctx)}{if matches!(self.browser_audio.borrow().phase(), AudioPhase::Ready | AudioPhase::AutoplayBlocked){html!{<button class="secondary look-button play-vision-button" disabled={!self.busy.is_empty()} onclick={self.vision_play_click(ctx)}>{icon("volume")}{if en{"Hear the answer"}else{"听回答"}}</button>}}else if can_look{html!{<button class="secondary look-button" disabled={self.input_disabled()||!self.busy.is_empty()||self.recording||self.transcribing} title={if en{"Send only the current camera picture to Xiao Yu, once"}else{"只把当前这一张画面发给小宇看一次"}} aria-label={if en{"Show this picture to Xiao Yu. Sends one current camera picture."}else{"看看这个。只发送当前一张摄像头画面。"}} onclick={click(ctx,Action::LookAtCamera)}>{icon("camera")}{if en{"Look at this"}else{"看看这个"}}</button>}}else{Html::default()}}<button class="stop-button" disabled={!self.stop_available()} title={t(&self.ui_language,"停止生成和播报")} onclick={click(ctx,Action::Stop)}>{icon("stop")}{t(&self.ui_language,"停止")}</button></div>
                 <details class="voice-draft" open={!self.input.is_empty()||self.recording||self.record_start_pending||self.transcribing}><summary>{icon("study")}{draft_label}{icon("chevron")}</summary><div class="voice-draft-body"><textarea ref={self.composer_input.clone()} aria-label={t(&self.ui_language,"给小宇的问题或新发现")} placeholder={if en{"Type a question or idea…"}else{"输入问题或想法…"}} value={self.input.clone()} disabled={self.draft_edit_disabled()} maxlength="4000" oninput={textarea(ctx,Field::Input)} onkeydown={keydown}/><div><button class="primary" disabled={self.input_disabled()||self.sending_request()||!self.busy.is_empty()||self.input.trim().is_empty()} onclick={click(ctx,Action::Send)}>{icon("send")}{t(&self.ui_language,"发送")}</button>{if !self.input.is_empty(){html!{<button class="text-button" onclick={ctx.link().callback(|_|Msg::ClearInputDraft)}>{if en{"Clear"}else{"清空"}}</button>}}else{Html::default()}}</div></div></details>
                 <details class="voice-live-caption" open={self.recording}><summary>{if en{"Live transcription"}else{"实时转写"}}</summary><LiveTranscript recording={self.caption_ticket()} ui_language={self.ui_language.clone()} automatic={self.voice_loop.active()} on_status={ctx.link().callback(|(ticket,result)|Msg::VoiceAudioStatus(ticket,result))}/></details>
             </>}
         };
-        html! {<section class="voice-companion" aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
+        html! {<section class="voice-companion" data-vision-audio={self.browser_audio.borrow().phase().as_str()} aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
             <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a></div>
             <div class="home-robot-scene voice-robot-scene has-room"><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}/></div>
             {self.selected_activity.map(|kind| html!{<p class="voice-activity-label" data-activity-kind={kind.id()}>{kind.metadata().title(en)}</p>}).unwrap_or_default()}
             <p class="voice-status" role="status">{status}</p>
+            {if !audio_status.is_empty() { html!{<p class="voice-audio-status" role="status">{audio_status}</p>} } else {Html::default()}}
             <label class="voice-auto-speak"><input type="checkbox" checked={self.auto_speak} onchange={ctx.link().callback(|_| Msg::ToggleSpeak)}/>{if en {"Read replies aloud"} else {"自动朗读回复"}}</label>
             {controls}
             {latest_reply.unwrap_or_default()}
