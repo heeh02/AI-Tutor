@@ -1,0 +1,353 @@
+{
+  "contract_version": "companion_motion_c1_v1",
+  "status": "proposal_pending_pm_freeze",
+  "register": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer_instance_id": "mount-a",
+    "rig": {
+      "rig_id": "xiaoyu_lite",
+      "rig_version": "wave_stay_v1",
+      "named_actions": [
+        "wave"
+      ]
+    }
+  },
+  "legacy_plan": {
+    "request_id": "legacy-a",
+    "learner_id": "learner-a",
+    "instruction": "轻轻挥手",
+    "allow_remote_fallback": false
+  },
+  "plan": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "request_id": "wave-a",
+    "learner_id": "learner-a",
+    "instruction": "原地轻轻挥手，1200毫秒",
+    "allow_remote_fallback": false
+  },
+  "model_candidate": {
+    "protocol_version": 1,
+    "plan_id": "wave-a",
+    "duration_ms": 1200,
+    "action": "wave",
+    "root_motion": {
+      "kind": "stay"
+    },
+    "keyframes": []
+  },
+  "observe": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "observation_seq": 1,
+    "position": [
+      0,
+      0,
+      0.5
+    ],
+    "yaw_deg": 0
+  },
+  "claim": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "request_id": "wave-a"
+  },
+  "started": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "execution_id": "execution-from-claim",
+    "receipt_seq": 1,
+    "status": "started"
+  },
+  "completed": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "execution_id": "execution-from-claim",
+    "receipt_seq": 2,
+    "status": "completed"
+  },
+  "interrupted": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "execution_id": "execution-from-claim",
+    "receipt_seq": 2,
+    "status": "interrupted",
+    "reason": "hidden"
+  },
+  "cancel": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "request_id": "wave-a",
+    "reason": "explicit_cancel"
+  },
+  "status_query": {
+    "contract_version": "companion_motion_c1_v1",
+    "expected_identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-a",
+      "learner_epoch": 0,
+      "session_id": "session-a",
+      "generation": 0
+    },
+    "renderer": {
+      "renderer_instance_id": "mount-a",
+      "execution_epoch": 1,
+      "rig_version": "wave_stay_v1"
+    },
+    "request_id": "wave-a"
+  },
+  "scenarios": [
+    {
+      "name": "success",
+      "steps": [
+        "register",
+        "observe",
+        "plan",
+        "claim",
+        "started",
+        "completed"
+      ],
+      "expected": "One execution ID; completed is last accepted browser report; Store unchanged."
+    },
+    {
+      "name": "preemption",
+      "steps": [
+        "register",
+        "observe",
+        "plan",
+        "claim",
+        "started",
+        "cancel",
+        "completed"
+      ],
+      "expected": "Revoked/unconfirmed; late completion rejected. Local stop is B responsibility."
+    },
+    {
+      "name": "duplicate_delivery",
+      "steps": [
+        "register",
+        "observe",
+        "plan",
+        "claim",
+        "claim",
+        "started",
+        "started",
+        "completed",
+        "completed"
+      ],
+      "expected": "Same execution ID and fixed deadline, exact receipt retries idempotent."
+    },
+    {
+      "name": "old_mount",
+      "steps": [
+        "register mount-a",
+        "plan",
+        "register mount-b",
+        "claim with mount-a"
+      ],
+      "expected": "Old mount cannot claim or re-register over mount-b."
+    },
+    {
+      "name": "late_receipt",
+      "steps": [
+        "claim",
+        "started",
+        "lease expires",
+        "completed"
+      ],
+      "expected": "expired_unconfirmed, no late completed acceptance."
+    },
+    {
+      "name": "lost_receipt",
+      "steps": [
+        "claim",
+        "started",
+        "lease expires",
+        "status_query"
+      ],
+      "expected": "expired_unconfirmed; no completion or local-stop inference."
+    }
+  ],
+  "negative_requests": [
+    {
+      "name": "claim_cannot_replace_saved_plan",
+      "request": {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "namespace": "simulator",
+          "learner_id": "learner-a",
+          "learner_epoch": 0,
+          "session_id": "session-a",
+          "generation": 0
+        },
+        "renderer": {
+          "renderer_instance_id": "mount-a",
+          "execution_epoch": 1,
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "wave-a",
+        "plan": {
+          "protocol_version": 1,
+          "plan_id": "wave-a",
+          "duration_ms": 1200,
+          "action": "wave",
+          "root_motion": {
+            "kind": "stay"
+          },
+          "keyframes": []
+        }
+      }
+    },
+    {
+      "name": "partial_identity_envelope",
+      "request": {
+        "request_id": "wave-a",
+        "learner_id": "learner-a",
+        "instruction": "wave",
+        "expected_identity": {
+          "namespace": "simulator",
+          "learner_id": "learner-a",
+          "learner_epoch": 0,
+          "session_id": "session-a",
+          "generation": 0
+        }
+      }
+    },
+    {
+      "name": "moving_root_candidate",
+      "model_candidate": {
+        "protocol_version": 1,
+        "plan_id": "wave-a",
+        "duration_ms": 1200,
+        "action": "wave",
+        "root_motion": {
+          "kind": "walk_to",
+          "target": [
+            0,
+            0
+          ]
+        },
+        "keyframes": []
+      }
+    },
+    {
+      "name": "keyframe_candidate",
+      "model_candidate": {
+        "protocol_version": 1,
+        "plan_id": "wave-a",
+        "duration_ms": 1200,
+        "action": null,
+        "root_motion": {
+          "kind": "stay"
+        },
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "joints": {
+              "neck": {
+                "yaw": 0
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "unsupported_action_candidate",
+      "model_candidate": {
+        "protocol_version": 1,
+        "plan_id": "wave-a",
+        "duration_ms": 1200,
+        "action": "nod",
+        "root_motion": {
+          "kind": "stay"
+        },
+        "keyframes": []
+      }
+    }
+  ]
+}
