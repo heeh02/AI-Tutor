@@ -1,4 +1,7 @@
 //! Read-only camera companion. Demo poses never enter a hardware command path.
+#[path = "robot_companion_bridge.rs"]
+pub mod bridge;
+
 use crate::api::{api, ApiResult};
 use crate::view::icon;
 use gloo_timers::callback::Interval;
@@ -13,6 +16,14 @@ pub struct Props {
     pub audio: Value,
     pub ui_language: String,
     pub generating: bool,
+    /// Current five-part companion identity supplied by Home/Voice.
+    #[prop_or_default]
+    pub motion_identity: Option<Value>,
+    /// An edge issued after receiving the current binding. Never replay it on mount.
+    #[prop_or_default]
+    pub motion_command: Option<Value>,
+    #[prop_or_default]
+    pub on_motion_event: Callback<Value>,
 }
 
 pub enum Msg {
@@ -23,6 +34,7 @@ pub enum Msg {
     ResetView,
     Greet,
     ToggleCharacter,
+    MotionBindingChanged(String),
 }
 
 pub struct RobotCompanion {
@@ -35,6 +47,7 @@ pub struct RobotCompanion {
     demo_tilt: f64,
     character: String,
     node: NodeRef,
+    motion: bridge::MotionBridge,
     _timer: Interval,
 }
 
@@ -99,6 +112,43 @@ fn degrees(value: f64) -> String {
     }
 }
 
+fn mood(props: &Props) -> &'static str {
+    if props.audio["recording"] == true {
+        "listening"
+    } else if matches!(props.audio["state"].as_str(), Some("speaking" | "playing")) {
+        "speaking"
+    } else if matches!(props.audio["state"].as_str(), Some("synthesizing" | "preparing"))
+        || props.generating
+    {
+        "thinking"
+    } else {
+        "idle"
+    }
+}
+
+impl RobotCompanion {
+    fn refresh_motion(&mut self, ctx: &Context<Self>, reason: &str) {
+        let props = ctx.props();
+        if let Some(identity) = props.motion_identity.as_ref() {
+            let blocked = if !visible() {
+                Some("hidden")
+            } else if self.character != "robot" {
+                Some("character_changed")
+            } else if mood(props) != "idle" {
+                Some("voice")
+            } else {
+                None
+            };
+            // The document's hidden flag can change before the element handles visibilitychange.
+            // Stop synchronously so a genuine interruption can reach the original callback.
+            if let Some(reason) = blocked {
+                self.motion.invalidate(reason, &props.on_motion_event);
+            }
+            self.motion.refresh(blocked.is_none().then_some(identity), reason, &props.on_motion_event);
+        }
+    }
+}
+
 impl Component for RobotCompanion {
     type Message = Msg;
     type Properties = Props;
@@ -119,10 +169,22 @@ impl Component for RobotCompanion {
             demo_tilt: 0.0,
             character,
             node: NodeRef::default(),
+            motion: bridge::MotionBridge::default(),
             _timer: Interval::new(200, move || link.send_message(Msg::Tick)),
         }
     }
     fn changed(&mut self, ctx: &Context<Self>, old: &Props) -> bool {
+        let props = ctx.props();
+        if props.motion_identity != old.motion_identity {
+            self.motion.invalidate("profile_changed", &old.on_motion_event);
+        } else if mood(props) != "idle" && mood(old) == "idle" {
+            self.motion.invalidate("voice", &props.on_motion_event);
+        }
+        if props.motion_command != old.motion_command {
+            if let Some(command) = props.motion_command.as_ref() {
+                self.motion.command(command, now(), &props.on_motion_event);
+            }
+        }
         if ctx.props().camera["camera_session_id"] != old.camera["camera_session_id"]
             || ctx.props().camera["state"] != old.camera["state"]
         {
@@ -133,9 +195,23 @@ impl Component for RobotCompanion {
         }
         true
     }
+    fn rendered(&mut self, ctx: &Context<Self>, _first: bool) {
+        let props = ctx.props();
+        let host = props.motion_identity.as_ref().and_then(|_| self.node.cast());
+        self.motion.attach(
+            host,
+            ctx.link().callback(Msg::MotionBindingChanged),
+            &props.on_motion_event,
+        );
+        self.refresh_motion(ctx, "binding_changed");
+    }
+    fn destroy(&mut self, ctx: &Context<Self>) {
+        self.motion.invalidate("unmounted", &ctx.props().on_motion_event);
+    }
     fn update(&mut self, ctx: &Context<Self>, msg: Msg) -> bool {
         match msg {
             Msg::Tick => {
+                self.motion.expire(now());
                 if !visible() {
                     return false;
                 }
@@ -201,6 +277,7 @@ impl Component for RobotCompanion {
                 false
             }
             Msg::ToggleCharacter => {
+                self.motion.invalidate("character_changed", &ctx.props().on_motion_event);
                 self.character = if self.character == "robot" { "whale".into() } else { "robot".into() };
                 if let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten()) {
                     let _ = storage.set_item("ai-tutor-companion-character", &self.character);
@@ -215,6 +292,10 @@ impl Component for RobotCompanion {
                         }
                     }
                 }
+                false
+            }
+            Msg::MotionBindingChanged(reason) => {
+                self.refresh_motion(ctx, &reason);
                 false
             }
         }
@@ -320,18 +401,7 @@ impl Component for RobotCompanion {
                 "连接摄像头，让伙伴同步真实转动"
             }
         };
-        let audio = &ctx.props().audio;
-        let mood = if audio["recording"] == true {
-            "listening"
-        } else if matches!(audio["state"].as_str(), Some("speaking" | "playing")) {
-            "speaking"
-        } else if matches!(audio["state"].as_str(), Some("synthesizing" | "preparing"))
-            || ctx.props().generating
-        {
-            "thinking"
-        } else {
-            "idle"
-        };
+        let mood = mood(ctx.props());
         html! {
             <div class={classes!("robot-companion",self.demo.then_some("is-demo"),live.then_some("is-live"))} data-pose-source={if self.demo {"demo"} else if live {"controller_readback"} else {"unknown"}}>
                 <style>{include_str!("../../../frontend/robot-companion.css")}</style>

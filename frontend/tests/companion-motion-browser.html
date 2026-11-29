@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pro B renderer fixture</title>
+  <style>
+    body { margin: 0; background: #eef3f6; color: #27465e; font: 15px system-ui, sans-serif; }
+    main { max-width: 900px; margin: 24px auto; padding: 20px; }
+    h1 { font-size: 22px; }
+    ai-tutor-robot { display: block; width: 800px; height: 580px; border-radius: 24px; }
+    p { max-width: 760px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>1,200 ms Xiao Yu wave — renderer fixture</h1>
+    <p>Dedicated synthetic test page. It uses the production renderer with a synthetic
+      adapter. It does not call the Rust production API or a model.</p>
+    <ai-tutor-robot lang="en" character="robot"></ai-tutor-robot>
+  </main>
+  <script type="module" src="./companion-motion-browser-fixture.js"></script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 // No browser, server, camera or GPU is started. Actual Three.js scene objects are
 // used with an event/RAF harness and a renderer sink for lifecycle transitions.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
@@ -76,6 +77,8 @@ function flushFrame(timestamp = 100) {
 
 await import('../robot-companion.js');
 const Robot = registered.get('ai-tutor-robot');
+const waveFixture = JSON.parse(readFileSync(new URL('./fixtures/b-renderer-wave-v1.json', import.meta.url), 'utf8'));
+const degrees = radians => radians * 180 / Math.PI;
 
 class RendererSink {
   constructor() {
@@ -428,6 +431,399 @@ function location(robot) {
   const { x, z, yaw, waypoint } = robot.getPoseSnapshot().roaming;
   return { x, z, yaw, waypoint };
 }
+
+function motionHarness(t) {
+  const clock = { now: waveFixture.now_ms };
+  const requests = [];
+  t.mock.method(performance, 'now', () => clock.now);
+  t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(String(url));
+    return new Response(null, { status: 404 });
+  });
+  return { clock, requests };
+}
+
+function registerMotion(robot) {
+  const mount = robot.getMotionBinding();
+  assert.equal(mount.identity, null);
+  assert.equal(mount.rig_version, 'xiaoyu_wave_v1');
+  const binding = { ...mount, identity: { ...waveFixture.binding.identity } };
+  assert.equal(robot.bindMotion(binding).status, 'bound');
+  return binding;
+}
+
+function visibleRobot(room = true) {
+  const robot = createSceneRobot(room);
+  assert.equal(robot.getMotionBinding(), null, 'wait for an actual intersection observation');
+  robot._intersectionObserver.callback([{ isIntersecting: true }]);
+  return robot;
+}
+
+function grantFor(binding, id = waveFixture.authorization.request_id) {
+  const grant = structuredClone(waveFixture.authorization);
+  return { ...grant, ...binding, request_id: id, execution_id: id + '.execution',
+    deadline_ms: performance.now() + 5000, plan: { ...grant.plan, plan_id: id } };
+}
+
+function drawnJoints(robot) {
+  const { root, _arms, _elbows, _wrists } = robot._characters.robot;
+  return {
+    shoulder: degrees(_arms[1].rotation.z), elbow: degrees(_elbows[1].rotation.z), wrist: degrees(_wrists[1].rotation.z),
+    root: [root.position.x, root.position.y, root.position.z, root.rotation.y],
+  };
+}
+
+function near(value, expected, tolerance = 1e-6) {
+  assert.ok(Math.abs(value - expected) < tolerance, `${value} vs ${expected} (tolerance ${tolerance})`);
+}
+
+test('the 1200 ms wave draws the same speed-bounded shoulder, elbow, wrist and fixed root at 12 and 60 Hz', t => {
+  const { clock, requests } = motionHarness(t);
+  for (const hz of [12, 60]) {
+    const robot = visibleRobot();
+    const binding = registerMotion(robot);
+    pose(robot, live('A', 29, 11));
+    pose(robot, unknown('A')); // keep the hardware pose while the route walks
+    advanceFrames(clock, 110);
+    assert.equal(robot._roaming.activity, 'walking');
+    const start = clock.now;
+    const grant = grantFor(binding);
+    // Take over a real, non-neutral arm from its last visible scene pose.
+    robot._arms[1].rotation.z = 12 * Math.PI / 180;
+    robot._elbows[1].rotation.z = 6 * Math.PI / 180;
+    robot._wrists[1].rotation.z = -7 * Math.PI / 180;
+    const initial = drawnJoints(robot);
+    const head = [robot._yawPivot.rotation.y, robot._pitchPivot.rotation.x];
+    const samples = new Map();
+    const receipts = [];
+    let previous = { time: 0, ...initial };
+    t.mock.method(robot._renderer, 'render', () => {
+      const sample = { time: clock.now - start, ...drawnJoints(robot) };
+      assert.deepEqual(sample.root, initial.root);
+      assert.deepEqual([robot._contactShadow.position.x, robot._contactShadow.position.z], [initial.root[0], initial.root[2]]);
+      assert.deepEqual([robot._yawPivot.rotation.y, robot._pitchPivot.rotation.x], head);
+      for (const joint of ['shoulder', 'elbow', 'wrist']) {
+        assert.ok(Math.abs(sample[joint] - previous[joint]) <= 120 * (sample.time - previous.time) / 1000 + 1e-6);
+      }
+      samples.set(Math.round(sample.time), sample);
+      previous = sample;
+    });
+    robot.addEventListener('motion-receipt', event => {
+      receipts.push({ ...event.detail, renderedAt: previous.time, renderedShoulder: previous.shoulder });
+    });
+    assert.equal(robot.executeMotion(grant).status, 'accepted');
+    assert.equal(robot.executeMotion(structuredClone(grant)).status, 'duplicate');
+    assert.equal(receipts.length, 0);
+    assert.deepEqual(drawnJoints(robot), initial);
+    const drawAt = ms => { clock.now = start + ms; flushFrame(clock.now); };
+    for (let i = 1; i * 1000 / hz < 1200; i++) {
+      drawAt(i * 1000 / hz);
+      if (i * 1000 / hz === 500) assert.equal(robot.executeMotion(grant).status, 'duplicate');
+    }
+    assert.deepEqual(receipts.map(r => r.status), ['started']);
+    drawAt(1200);
+    assert.equal(robot.executeMotion(grant).status, 'duplicate');
+    assert.deepEqual(receipts.map(r => [r.status, r.receipt_seq]), [['started', 1], ['completed', 2]]);
+    assert.ok(receipts[0].renderedShoulder > initial.shoulder);
+    assert.equal(receipts[1].renderedAt, 1200);
+    assert.equal(receipts[1].elapsed_ms, 1200);
+    for (const receipt of receipts) {
+      assert.equal(receipt.execution_id, grant.execution_id);
+      assert.equal(receipt.renderer_instance_id, binding.renderer_instance_id);
+      assert.equal(receipt.execution_epoch, binding.execution_epoch);
+      assert.deepEqual(receipt.identity, binding.identity);
+      assert.equal(receipt.source, 'browser_renderer');
+    }
+    for (const [time, shoulder, elbow, wrist] of [
+      [250, 29.836735, 24.332200, -0.556668], [500, 47.989634, 42.989346, 1.397114],
+      [750, 46.110787, 41.058309, -17.863961], [1000, 25.755102, 20.137188, -10.897114],
+      [1200, 12, 6, -7],
+    ]) {
+      const sample = samples.get(time);
+      assert.ok(sample, `missing real draw at ${time} ms, ${hz} Hz`);
+      near(sample.shoulder, shoulder);
+      near(sample.elbow, elbow);
+      near(sample.wrist, wrist);
+    }
+    assert.equal(robot.getMotionSnapshot().active, null);
+    assert.equal(robot.getMotionSnapshot().owners.root, 'roaming');
+    robot.disconnectedCallback();
+  }
+  assert.deepEqual(requests, ['/assets/whale-child.glb', '/assets/whale-child.glb']);
+});
+
+test('only the bound current Xiao Yu rig can admit a feasible authorized wave/stay', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(false);
+  const current = robot.getMotionBinding();
+  assert.equal(robot.bindMotion(current).status, 'rejected', 'the renderer cannot supply a learner identity');
+  const binding = registerMotion(robot);
+  const receipts = [];
+  robot.addEventListener('motion-receipt', event => receipts.push(event.detail));
+  for (const patch of [
+    { renderer_instance_id: 'old-page' }, { rig_version: 'lite_motion_v1' },
+    { execution_epoch: binding.execution_epoch + 1 },
+    { identity: { ...binding.identity, generation: binding.identity.generation + 1 } },
+  ]) assert.equal(robot.bindMotion({ ...binding, ...patch }).status, 'rejected');
+  let id = 0;
+  for (const alter of [
+    g => { g.status = 'planned_only'; }, g => { g.renderer_instance_id = 'other-mount'; },
+    g => { g.rig_version = 'lite_motion_v1'; }, g => { g.execution_epoch--; },
+    g => { g.identity = { ...g.identity, session_id: 'other-session' }; },
+    g => { g.deadline_ms = clock.now - 1; }, g => { g.deadline_ms = clock.now + 1199; },
+    g => { g.plan.keyframes.push({ at_ms: 50 }); },
+    g => { g.plan.root_motion = { kind: 'walk_to', target: [1, 0] }; },
+    g => { g.plan.root_motion.target = { x: 1, z: 0 }; }, g => { g.plan.action = 'jump'; },
+  ]) {
+    const grant = grantFor(binding, 'negative-' + ++id);
+    alter(grant);
+    assert.equal(robot.executeMotion(grant).status, 'rejected');
+    assert.equal(robot.getMotionSnapshot().active, null);
+  }
+  const unreachable = grantFor(binding, 'unreachable');
+  robot._arms[1].rotation.z = -1.2;
+  assert.equal(robot.executeMotion(unreachable).reason, 'unreachable_pose');
+  assert.equal(robot._arms[1].rotation.z, -1.2);
+  robot._arms[1].rotation.z = 0;
+  assert.equal(robot.executeMotion(unreachable).status, 'rejected');
+  robot.setAttribute('character', 'whale');
+  assert.equal(robot.getMotionBinding(), null);
+  assert.equal(robot.executeMotion(grantFor(binding)).status, 'rejected');
+  robot.setAttribute('character', 'robot');
+  const mountedAgain = registerMotion(robot);
+  assert.notEqual(mountedAgain.renderer_instance_id, binding.renderer_instance_id);
+  assert.equal(robot.executeMotion(grantFor(binding)).status, 'rejected');
+  robot._renderer.domElement.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }));
+  assert.equal(robot.getPoseSnapshot().gesture, 'hello');
+  advanceFrames(clock, 50, 100);
+  assert.equal(robot.getPoseSnapshot().gesture, 'rest');
+  assert.deepEqual(receipts, [], 'the offline greeting produces no server execution receipts');
+});
+
+test('on a strictly periodic 12 Hz display the terminal receipt waits for the first frame after 1200 ms', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(false);
+  const grant = grantFor(registerMotion(robot));
+  const start = clock.now;
+  const receipts = [];
+  const initial = drawnJoints(robot);
+  robot.addEventListener('motion-receipt', e => receipts.push([e.detail.status, e.detail.elapsed_ms, clock.now - start]));
+  assert.equal(robot.executeMotion(grant).status, 'accepted');
+  for (let i = 1; i <= 14; i++) { clock.now = start + i * 1000 / 12; flushFrame(clock.now); }
+  assert.equal(receipts.length, 1);
+  clock.now = start + 1250;
+  flushFrame(clock.now);
+  assert.deepEqual(receipts[1], ['completed', 1200, 1250]);
+  assert.deepEqual(drawnJoints(robot), initial);
+});
+
+function hidden(value) { document.hidden = value; document.dispatchEvent(new Event('visibilitychange')); }
+function reduced(value) { media.matches = value; media.dispatchEvent(new Event('change')); }
+function intersect(robot, value) { robot._intersectionObserver.callback([{ isIntersecting: value }]); }
+
+for (const [name, reason, interrupt, restore] of [
+  ['listening', 'preempted_voice', r => r.setAttribute('mood', 'listening'), r => r.setAttribute('mood', 'idle')],
+  ['speaking', 'preempted_voice', r => r.setAttribute('mood', 'speaking'), r => r.setAttribute('mood', 'idle')],
+  ['hidden page', 'hidden', () => hidden(true), () => hidden(false)],
+  ['offscreen element', 'offscreen', r => intersect(r, false), r => intersect(r, true)],
+  ['reduced motion', 'reduced_motion', () => reduced(true), () => reduced(false)],
+  ['character switch', 'character_changed', r => r.setAttribute('character', 'whale'), r => r.setAttribute('character', 'robot')],
+  ['WebGL loss', 'context_lost', r => r._renderer.domElement.dispatchEvent(new Event('webglcontextlost', { cancelable: true })),
+   r => r._renderer.domElement.dispatchEvent(new Event('webglcontextrestored'))],
+  ['unmount', 'unmounted', r => r.disconnectedCallback(), r => { r.connectedCallback(); intersect(r, true); }],
+  ['explicit cancel', 'explicit_cancel', r => r.cancelMotion(), () => {}],
+  ['profile change', 'profile_changed', r => r.invalidateMotion('profile_changed'), () => {}],
+]) {
+  test(name + ' retires the old grant immediately and recovery uses the latest device pose', t => {
+    const { clock, requests } = motionHarness(t);
+    const robot = visibleRobot();
+    const binding = registerMotion(robot);
+    const grant = grantFor(binding);
+    const receipts = [];
+    const events = [];
+    robot.addEventListener('motion-receipt', e => { receipts.push(e.detail); events.push(e.detail.status); });
+    robot.addEventListener('motion-binding-change', () => events.push('binding'));
+    assert.equal(robot.executeMotion(grant).status, 'accepted');
+    advanceFrames(clock, 4, 100);
+    const shoulder = robot._arms[1];
+    const wrist = robot._wrists[1];
+    const before = [shoulder.rotation.z, wrist.rotation.z];
+    assert.ok(degrees(before[0]) > 30);
+    interrupt(robot);
+    assert.deepEqual(events, ['started', 'interrupted', 'binding']);
+    assert.deepEqual([shoulder.rotation.z, wrist.rotation.z], before, 'no snap at interruption');
+    assert.deepEqual(receipts.map(r => [r.status, r.receipt_seq, r.reason]),
+      [['started', 1, null], ['interrupted', 2, reason]]);
+    assert.deepEqual(receipts[1].identity, binding.identity);
+    assert.equal(receipts[1].renderer_instance_id, binding.renderer_instance_id);
+    assert.equal(receipts[1].execution_epoch, binding.execution_epoch);
+    assert.equal(receipts[1].elapsed_ms, 400);
+    assert.equal(robot.getMotionSnapshot().active, null);
+    assert.equal(robot.executeMotion(grant).status, 'rejected');
+    pose(robot, live('new-camera', -17, 18));
+    restore(robot);
+    const restored = robot.getMotionBinding();
+    assert.equal(restored.identity, null);
+    assert.ok(restored.execution_epoch > binding.execution_epoch);
+    if (name === 'unmount' || name === 'character switch') assert.notEqual(restored.renderer_instance_id, binding.renderer_instance_id);
+    assert.deepEqual(angles(robot), { yaw_deg: 17, pitch_deg: 18 });
+    near(degrees(robot._yawPivot.rotation.y), 17);
+    near(degrees(robot._pitchPivot.rotation.x), -18);
+    assert.equal(robot.bindMotion(binding).status, 'rejected');
+    registerMotion(robot);
+    assert.equal(robot.executeMotion(grant).status, 'rejected', 'old grant is rejected even within its original lease');
+    let previous = drawnJoints(robot);
+    for (let i = 0; i < 90; i++) {
+      advanceFrames(clock, 1, 1000 / 30);
+      const next = drawnJoints(robot);
+      if (robot._waveRig.recovering) {
+        for (const joint of ['shoulder', 'elbow', 'wrist']) assert.ok(Math.abs(next[joint] - previous[joint]) <= 120 / 30 + 1e-6);
+      }
+      previous = next;
+    }
+    assert.ok(previous.shoulder < 10);
+    assert.ok(Math.abs(previous.wrist) < 1);
+    assert.equal(receipts.length, 2);
+    assert.ok(requests.every(url => url === '/assets/whale-child.glb'));
+  });
+}
+
+test('fresh synthetic attention owns only the expression pivot while the wave owns root and arm', t => {
+  const { clock, requests } = motionHarness(t);
+  const robot = visibleRobot();
+  const binding = registerMotion(robot);
+  pose(robot, live('camera', 27, 14));
+  const cue = {
+    renderer_instance_id: binding.renderer_instance_id, execution_epoch: binding.execution_epoch,
+    space: 'virtual_neck_degrees_right_up', source_space: 'normalized_image_unmirrored',
+    transform_version: 'image_band_to_lite_neck_v1', yaw_deg: 20, pitch_deg: 12,
+    remaining_ms_at_snapshot: 250, observed_at_ms: clock.now,
+  };
+  for (const patch of [
+    { space: 'windows_native_pan_tilt_degrees' }, { source_space: 'normalized_image_mirrored' },
+    { yaw_deg: 21 }, { pitch_deg: Infinity }, { observed_at_ms: clock.now + 1 },
+    { observed_at_ms: clock.now - 250 }, { remaining_ms_at_snapshot: 10000 },
+    { renderer_instance_id: 'old-mount' }, { execution_epoch: binding.execution_epoch - 1 },
+  ]) assert.equal(robot.setAttentionCue({ ...cue, ...patch }), false);
+  assert.equal(robot.executeMotion(grantFor(binding)).status, 'accepted');
+  assert.equal(robot.setAttentionCue(cue), true);
+  assert.equal(robot.setAttentionCue({ ...cue, remaining_ms_at_snapshot: 400 }), false);
+  advanceFrames(clock, 2, 80);
+  assert.deepEqual(robot.getMotionSnapshot().owners, { root: 'explicit_user', right_arm: 'explicit_user', expression_head: 'camera_attention' });
+  assert.ok(robot._expressionPivot.rotation.y > 0.1 && robot._expressionPivot.rotation.x < -0.05);
+  near(degrees(robot._yawPivot.rotation.y), -27);
+  near(degrees(robot._pitchPivot.rotation.x), -14);
+  pose(robot, live('camera', -8, 21));
+  assert.equal(robot.setAttentionCue(cue), true);
+  advanceFrames(clock, 2, 60);
+  assert.equal(robot.getMotionSnapshot().owners.expression_head, 'idle');
+  assert.equal(robot.setAttentionCue(cue), false, 'an original sample cannot renew an expired cue');
+  assert.equal(robot.setAttentionCue({ ...cue, remaining_ms_at_snapshot: 400 }), false);
+  const latest = { ...cue, observed_at_ms: clock.now };
+  assert.equal(robot.setAttentionCue(latest), true);
+  robot.setAttribute('mood', 'speaking');
+  assert.equal(robot.getMotionSnapshot().owners.expression_head, 'voice');
+  assert.equal(robot.setAttentionCue(latest), false);
+  near(degrees(robot._yawPivot.rotation.y), 8);
+  near(degrees(robot._pitchPivot.rotation.x), -21);
+  assert.deepEqual(requests, ['/assets/whale-child.glb']);
+});
+
+test('a render failure on the final scene frame cannot report completion', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot();
+  const grant = grantFor(registerMotion(robot));
+  const receipts = [];
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+  assert.equal(robot.executeMotion(grant).status, 'accepted');
+  advanceFrames(clock, 11, 100);
+  const lastDraw = drawnJoints(robot);
+  t.mock.method(robot._renderer, 'render', () => { throw new Error('synthetic lost context'); });
+  advanceFrames(clock, 1, 100);
+  assert.deepEqual(receipts.map(r => r.status), ['started', 'interrupted']);
+  assert.equal(receipts[1].reason, 'renderer_error');
+  assert.equal(receipts[1].elapsed_ms, 1100);
+  assert.equal(robot.getMotionBinding(), null);
+  assert.equal(robot.getMotionSnapshot().active, null);
+  assert.deepEqual(drawnJoints(robot), lastDraw);
+});
+
+test('irregular render intervals bound actual angle changes at the edge of the reachable pose range', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot();
+  const start = clock.now;
+  const grant = grantFor(registerMotion(robot));
+  robot._arms[1].rotation.z = -4.9 * Math.PI / 180;
+  let previous = { at: start, ...drawnJoints(robot) };
+  let draws = 0;
+  t.mock.method(robot._renderer, 'render', () => {
+    const current = drawnJoints(robot);
+    const max = (clock.now - previous.at) * 120 / 1000;
+    for (const joint of ['shoulder', 'elbow', 'wrist']) assert.ok(Math.abs(current[joint] - previous[joint]) <= max + 1e-6);
+    previous = { at: clock.now, ...current };
+    draws++;
+  });
+  const receipts = [];
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail.status));
+  assert.equal(robot.executeMotion(grant).status, 'accepted');
+  for (let offset = 17; offset <= 1224; offset += 17) {
+    clock.now = start + offset;
+    flushFrame(clock.now);
+  }
+  assert.ok(draws >= 70);
+  assert.deepEqual(receipts, ['started', 'completed']);
+});
+
+test('sustained stop, privacy and profile barriers share joint ownership until explicitly released', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot();
+  const binding = registerMotion(robot);
+  const grant = grantFor(binding);
+  const receipts = [];
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+  assert.equal(robot.executeMotion(grant).status, 'accepted');
+  advanceFrames(clock, 4, 100);
+  const before = drawnJoints(robot);
+  assert.equal(robot.setMotionBarrier('privacy', true), true);
+  assert.equal(robot.setMotionBarrier('profile', true), true);
+  assert.equal(robot.getMotionSnapshot().owners.right_arm, 'privacy');
+  robot.setMotionBarrier('stop', true);
+  assert.equal(robot.getMotionSnapshot().owners.root, 'stop');
+  robot.greet();
+  assert.equal(robot.getPoseSnapshot().gesture, 'rest');
+  advanceFrames(clock, 5, 100);
+  assert.deepEqual(drawnJoints(robot), before);
+  assert.equal(frames.size, 0);
+  pose(robot, live('camera', 30, 15));
+  near(degrees(robot._yawPivot.rotation.y), -30);
+  near(degrees(robot._pitchPivot.rotation.x), -15);
+  robot.setMotionBarrier('stop', false);
+  robot.setMotionBarrier('privacy', false);
+  assert.equal(robot.getMotionSnapshot().owners.root, 'profile');
+  assert.equal(robot.getMotionBinding(), null);
+  assert.equal(robot.executeMotion(grant).status, 'rejected');
+  robot.setMotionBarrier('profile', false);
+  assert.ok(robot.getMotionBinding().execution_epoch > binding.execution_epoch);
+  registerMotion(robot);
+  assert.equal(robot.executeMotion(grant).status, 'rejected');
+  assert.deepEqual(receipts.map(r => [r.status, r.reason]), [['started', null], ['interrupted', 'privacy']]);
+});
+
+test('touching a viewport edge with zero visible area cannot register or revive an old mount', t => {
+  motionHarness(t);
+  const robot = createSceneRobot();
+  const observer = robot._intersectionObserver;
+  observer.callback([{ isIntersecting: true, intersectionRatio: 0, intersectionRect: { width: 0, height: 10 } }]);
+  assert.equal(robot.getMotionBinding(), null);
+  intersect(robot, true);
+  const binding = registerMotion(robot);
+  robot.disconnectedCallback();
+  robot.connectedCallback();
+  observer.callback([{ isIntersecting: true, intersectionRatio: 1 }]);
+  assert.equal(robot.getMotionBinding(), null, 'observer from disposed mount cannot unblock the replacement');
+  intersect(robot, true);
+  assert.notEqual(robot.getMotionBinding().renderer_instance_id, binding.renderer_instance_id);
+});
 
 test('room robot walks with alternating boot meshes and a following contact shadow', t => {
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));

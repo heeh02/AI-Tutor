@@ -18,16 +18,32 @@
  * Drag/arrow keys change only the viewer camera. Double-click/Home reset it.
  * Tap/Enter or greet() plays a local wave without changing the head's hardware
  * alignment. Moods reflect recording, generation and playback, not audio volume.
- * Public methods: resetView(), greet(), getPoseSnapshot(). Events: ready, error.
+ * Authorized motion uses getMotionBinding(), bindMotion(), executeMotion(),
+ * cancelMotion(), invalidateMotion() and getMotionSnapshot(). setMotionBarrier()
+ * holds stop/privacy/profile ownership until released. Lifecycle changes
+ * emit motion-binding-change; actual execution emits motion-receipt.
  */
 import * as THREE from './vendor/three/three.module.min.js';
 import { applyRoomCamera } from './scene-camera.js';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 import { CompanionRoaming } from './companion-roaming.js';
+import { MotionExecutionController } from './companion-motion-controller.js';
+import { XiaoYuWaveRig, XIAOYU_WAVE_RIG } from './companion-wave-rig.js';
 
 const DEG = Math.PI / 180;
 const SOURCES = new Set(['feedback', 'commanded', 'demo']);
 const MOODS = new Set(['idle', 'listening', 'thinking', 'speaking']);
+const MOTION_JOINTS = ['root', 'right_arm', 'expression_head'];
+const ROOT = ['root'];
+const EXPRESSION = ['expression_head'];
+const BARRIERS = ['stop', 'privacy', 'profile'];
+const rejectedMotion = reason => ({ ok: false, status: 'rejected', reason });
+
+function newRendererInstance() {
+  // getRandomValues is available even on a local HTTP origin without randomUUID.
+  const words = globalThis.crypto?.getRandomValues?.(new Uint32Array(4));
+  return words ? 'renderer-' + Array.from(words, n => n.toString(16).padStart(8, '0')).join('') : null;
+}
 const A11Y_COPY = Object.freeze({
   zh: {
     label: '奶白色 3D 机器人学习伙伴',
@@ -155,6 +171,23 @@ class AiTutorRobot extends HTMLElement {
     this._character = 'robot';
     this._importedMorphs = null;
     this._roaming = null;
+    this._roamingRequested = false;
+    this._rendererInstanceId = null;
+    this._executionEpoch = 0;
+    this._motionBlock = 'unmounted';
+    this._intersectionKnown = false;
+    this._retiringMotion = false;
+    this._motionBarriers = new Set();
+    this._waveRig = null;
+    this._attentionCue = null;
+    this._lastAttentionAt = -1;
+    this._motion = new MotionExecutionController({
+      clock: () => performance.now(),
+      onReceipt: receipt => {
+        if (receipt.status !== 'started') this._waveRig?.release(receipt.execution_id);
+        this.dispatchEvent(new CustomEvent('motion-receipt', { detail: receipt, bubbles: true, composed: true }));
+      },
+    });
     this._view = { ...DEFAULT_VIEW };
     this._visible = true;
     this._frame = 0;
@@ -168,7 +201,7 @@ class AiTutorRobot extends HTMLElement {
     this._gaze = { x: 0, y: 0 };
     this._gazeTarget = { x: 0, y: 0 };
     this._disposed = true;
-    this._contextLost = false;
+    this._renderBlock = null;
     this._boundTick = timestamp => this._tick(timestamp);
   }
 
@@ -176,7 +209,9 @@ class AiTutorRobot extends HTMLElement {
     if (!this._disposed) return;
     this._disposed = false;
     this._visible = true;
-    this._contextLost = false;
+    this._renderBlock = null;
+    this._intersectionKnown = false;
+    this._rendererInstanceId = newRendererInstance();
     this._motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     this._reducedMotion = this._motionQuery.matches;
     this._listen(this._motionQuery, 'change', () => {
@@ -187,6 +222,7 @@ class AiTutorRobot extends HTMLElement {
         this._gazeTarget = { x: 0, y: 0 };
         this.dataset.gesture = 'rest';
       }
+      this._refreshMotionAvailability(this._reducedMotion ? 'reduced_motion' : 'motion_enabled');
       this._animateDetails(this._elapsed);
       this._requestFrame();
     });
@@ -200,11 +236,17 @@ class AiTutorRobot extends HTMLElement {
       this._bindInteraction();
       this._resizeObserver = new ResizeObserver(() => this._resize());
       this._resizeObserver.observe(this);
-      this._intersectionObserver = new IntersectionObserver(entries => {
-        this._visible = entries[0]?.isIntersecting ?? true;
+      const observer = new IntersectionObserver(entries => {
+        if (this._intersectionObserver !== observer || !entries.length) return;
+        this._intersectionKnown = true;
+        const entry = entries[entries.length - 1];
+        this._visible = entry.isIntersecting && (entry.intersectionRatio === undefined || entry.intersectionRatio > 0)
+          && (!entry.intersectionRect || (entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0));
         this._updateVisibility();
-      }, { threshold: 0 });
-      this._intersectionObserver.observe(this);
+      }, { threshold: [0, 0.000001] });
+      this._intersectionObserver = observer;
+      observer.observe(this);
+      this._refreshMotionAvailability('mounted', true);
       this._resize();
       this._animateDetails(0);
       if (!document.hidden) this._renderer.render(this._scene, this._camera);
@@ -220,7 +262,10 @@ class AiTutorRobot extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._disposed) return;
     this._disposed = true;
+    this._rendererInstanceId = null;
+    this._refreshMotionAvailability('unmounted', true);
     this._whaleRequest?.abort();
     this._whaleRequest = null;
     cancelAnimationFrame(this._frame);
@@ -252,11 +297,159 @@ class AiTutorRobot extends HTMLElement {
   }
 
   greet() {
-    if (this._disposed || this._contextLost || this._reducedMotion || document.hidden || !this._visible) return;
+    if (this._disposed || this._renderBlock || this._reducedMotion || document.hidden || !this._visible
+        || this._mood !== 'idle' || this._motionBarriers.size) return;
     this._gesture = { name: 'hello', started: this._elapsed, duration: 4 };
+    this._refreshMotionAvailability('local_greet');
     this.dataset.gesture = 'hello';
     this._updateRoaming(0);
     this._requestFrame();
+  }
+
+  _motionBlockReason() {
+    if (this._disposed || !this._renderer || !this._rendererInstanceId) return 'unmounted';
+    const barrier = BARRIERS.find(source => this._motionBarriers.has(source));
+    if (barrier) return barrier;
+    if (this._renderBlock) return this._renderBlock;
+    if (document.hidden) return 'hidden';
+    if (!this._visible) return 'offscreen';
+    if (!this._intersectionKnown) return 'visibility_pending';
+    if (this._reducedMotion) return 'reduced_motion';
+    if (this._character !== 'robot' || !this._waveRig) return 'unsupported_rig';
+    if (this._mood !== 'idle') return 'voice';
+    if (this._gesture) return 'local_greet';
+    return null;
+  }
+
+  _refreshMotionAvailability(reason, forceRetire = false) {
+    const block = this._motionBlockReason();
+    const changed = block !== this._motionBlock;
+    const retire = forceRetire || (!this._motionBlock && Boolean(block));
+    this._motionBlock = block;
+    if (retire) {
+      this._retiringMotion = true;
+      this._executionEpoch++;
+      // A source preemption reports the old grant before the new registration
+      // is exposed. Visibility and mount barriers retain their specific reason.
+      if (block === 'voice') this._motion.setSource('voice', true, MOTION_JOINTS);
+      if (block === 'local_greet') this._motion.setSource('explicit_user', true, MOTION_JOINTS);
+      this._motion.invalidate(reason);
+      this._clearAttention();
+      this._lastAttentionAt = -1;
+      this._retiringMotion = false;
+    }
+    const stopped = this._disposed || Boolean(this._renderBlock) || document.hidden || !this._visible || this._reducedMotion;
+    for (const source of BARRIERS) {
+      this._motion.setSource(source, this._motionBarriers.has(source) || (source === 'stop' && stopped), MOTION_JOINTS);
+    }
+    this._motion.setSource('voice', this._mood !== 'idle', MOTION_JOINTS);
+    this._motion.setSource('explicit_user', Boolean(this._gesture), MOTION_JOINTS);
+    if (retire || changed) {
+      this.dispatchEvent(new CustomEvent('motion-binding-change', { bubbles: true, composed: true,
+        detail: { reason, binding: this.getMotionBinding() } }));
+    }
+  }
+
+  getMotionBinding() {
+    if (this._retiringMotion || this._motionBlockReason()) return null;
+    return { identity: this._motion.snapshot().binding?.identity ?? null,
+      renderer_instance_id: this._rendererInstanceId, execution_epoch: this._executionEpoch, rig_version: XIAOYU_WAVE_RIG };
+  }
+
+  bindMotion(binding) {
+    const current = this.getMotionBinding();
+    if (!current) return rejectedMotion(this._motionBlockReason() ?? 'unavailable');
+    if (binding?.renderer_instance_id !== current.renderer_instance_id
+        || binding.execution_epoch !== current.execution_epoch || binding.rig_version !== current.rig_version) {
+      return rejectedMotion('binding_mismatch');
+    }
+    return this._motion.bind(binding);
+  }
+
+  executeMotion(grant) {
+    const block = this._motionBlockReason();
+    if (block || this._retiringMotion) return rejectedMotion(block ?? 'unavailable');
+    let pose;
+    const now = performance.now();
+    const result = this._motion.admit(grant, now, () => {
+      pose = this._waveRig.prepare(grant.plan.duration_ms);
+      return Boolean(pose);
+    });
+    if (result.status === 'accepted') {
+      this._waveRig.start(grant.execution_id, pose, now);
+      this._roaming?.holdAt(pose.x, pose.z, pose.yaw);
+      this._updateRoaming(0);
+      this._requestFrame();
+    }
+    return result;
+  }
+
+  cancelMotion(reason = 'explicit_cancel') {
+    return this.invalidateMotion(reason);
+  }
+
+  invalidateMotion(reason = 'profile_changed') {
+    if (this._disposed || this._retiringMotion) return false;
+    const wasBound = Boolean(this._motion.snapshot().binding);
+    this._gesture = null;
+    this.dataset.gesture = 'rest';
+    this._refreshMotionAvailability(reason, true);
+    this._requestFrame();
+    return wasBound;
+  }
+
+  setMotionBarrier(source, active) {
+    if (!BARRIERS.includes(source) || typeof active !== 'boolean') return false;
+    if (this._motionBarriers.has(source) === active) return true;
+    this._lastFrame = 0;
+    if (active) {
+      this._motionBarriers.add(source);
+      this._gesture = null;
+      this.dataset.gesture = 'rest';
+    } else this._motionBarriers.delete(source);
+    this._refreshMotionAvailability(active ? (source === 'profile' ? 'profile_changed' : source) : 'barrier_released');
+    this._requestFrame();
+    return true;
+  }
+
+  getMotionSnapshot() {
+    return { ...this._motion.snapshot(), mount: this.getMotionBinding(),
+      unavailable_reason: this._motionBlockReason(),
+      rig: this._character === 'robot' ? this._waveRig?.snapshot() ?? null : null };
+  }
+
+  // Synthetic local cue for the existing world projection, anchored to the
+  // observation's local monotonic time. Re-delivery cannot extend its life.
+  setAttentionCue(cue) {
+    const now = performance.now();
+    const mount = this.getMotionBinding();
+    if (!mount || cue?.renderer_instance_id !== mount.renderer_instance_id || cue.execution_epoch !== mount.execution_epoch
+        || cue.space !== 'virtual_neck_degrees_right_up' || cue.source_space !== 'normalized_image_unmirrored'
+        || cue.transform_version !== 'image_band_to_lite_neck_v1'
+        || !Number.isFinite(cue.yaw_deg) || Math.abs(cue.yaw_deg) > 20
+        || !Number.isFinite(cue.pitch_deg) || Math.abs(cue.pitch_deg) > 12
+        || !Number.isFinite(cue.observed_at_ms) || cue.observed_at_ms < 0 || cue.observed_at_ms > now
+        || !Number.isFinite(cue.remaining_ms_at_snapshot) || cue.remaining_ms_at_snapshot <= 0
+        || cue.remaining_ms_at_snapshot > 400 || now >= cue.observed_at_ms + cue.remaining_ms_at_snapshot
+        || cue.observed_at_ms < this._lastAttentionAt) return false;
+    const expires = cue.observed_at_ms + cue.remaining_ms_at_snapshot;
+    const yaw = cue.yaw_deg * DEG;
+    const pitch = -cue.pitch_deg * DEG;
+    if (cue.observed_at_ms === this._lastAttentionAt) {
+      return this._attentionCue?.expires === expires && this._attentionCue.yaw === yaw && this._attentionCue.pitch === pitch
+        && this._motion.owns('camera_attention', 'expression_head');
+    }
+    this._motion.setSource('camera_attention', true, EXPRESSION);
+    if (!this._motion.owns('camera_attention', 'expression_head')) { this._clearAttention(); return false; }
+    this._attentionCue = { yaw, pitch, expires };
+    this._lastAttentionAt = cue.observed_at_ms;
+    this._requestFrame();
+    return true;
+  }
+
+  _clearAttention() {
+    this._attentionCue = null;
+    this._motion.setSource('camera_attention', false, EXPRESSION);
   }
 
   getPoseSnapshot() {
@@ -347,6 +540,11 @@ class AiTutorRobot extends HTMLElement {
   _readMood(value) {
     const next = MOODS.has(value) ? value : 'idle';
     this._mood = next;
+    if (next !== 'idle') {
+      this._gesture = null;
+      this.dataset.gesture = 'rest';
+    }
+    this._refreshMotionAvailability(next === 'idle' ? 'voice_idle' : 'voice');
     this.dataset.mood = next;
     if (this._eyeMaterial) {
       this._eyeMaterial.color.setHex(this._mood === 'thinking' ? PALETTE.violet : PALETTE.eye);
@@ -620,6 +818,7 @@ class AiTutorRobot extends HTMLElement {
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
 
     const robotCharacter = this._characterRefs(robot, feet);
+    this._waveRig = new XiaoYuWaveRig(robotCharacter);
     const whaleCharacter = this._buildWhaleCharacter();
     this._characters = { robot: robotCharacter, whale: whaleCharacter };
     this._roaming = inRoom ? new CompanionRoaming() : null;
@@ -662,12 +861,19 @@ class AiTutorRobot extends HTMLElement {
   }
 
   _setCharacter(character) {
+    const changed = this._character !== character;
     this._character = character;
     this.dataset.character = character;
     if (!this._characters) return;
     for (const [name, refs] of Object.entries(this._characters)) refs.root.visible = name === character;
     const { root, ...refs } = this._characters[character];
     Object.assign(this, refs);
+    if (changed && this._rendererInstanceId) {
+      this._rendererInstanceId = newRendererInstance();
+      this._gesture = null;
+      this.dataset.gesture = 'rest';
+      this._refreshMotionAvailability('character_changed', true);
+    }
     this._applyHeadPose();
     this._readLanguage();
     this._readMood(this.getAttribute('mood'));
@@ -1063,7 +1269,7 @@ class AiTutorRobot extends HTMLElement {
     });
     this._listen(canvas, 'webglcontextlost', event => {
       event.preventDefault();
-      this._contextLost = true;
+      this._renderBlock = 'context_lost';
       this._updateVisibility();
       this._showError('webgl-context-lost', new Error('The graphics context was lost.'));
     });
@@ -1072,7 +1278,9 @@ class AiTutorRobot extends HTMLElement {
         this._environment?.dispose();
         this._environment = makeEnvironment(this._renderer);
         this._scene.environment = this._environment.texture;
-        this._contextLost = false;
+        this._renderBlock = null;
+        this._applyHeadPose();
+        this._refreshMotionAvailability('context_restored');
         this._fallback.hidden = true;
         this.dataset.renderState = 'ready';
         this._requestFrame();
@@ -1126,33 +1334,42 @@ class AiTutorRobot extends HTMLElement {
   }
 
   _updateVisibility() {
-    if (document.hidden || !this._visible || this._contextLost) {
+    if (document.hidden || !this._visible || this._renderBlock) {
       this._gesture = null;
       this.dataset.gesture = 'rest';
       this._pointer = null;
       this._viewInteractionUntil = 0;
       this._gazeTarget = { x: 0, y: 0 };
       this._renderer?.domElement.classList.remove('dragging');
+      this._refreshMotionAvailability(this._renderBlock ?? (document.hidden ? 'hidden' : 'offscreen'));
       this._updateRoaming(0);
       cancelAnimationFrame(this._frame);
       this._frame = 0;
       this._lastFrame = 0;
-    } else this._requestFrame();
+    } else {
+      this._refreshMotionAvailability('visible');
+      this._requestFrame();
+    }
   }
 
   _requestFrame() {
-    if (this._disposed || this._contextLost || !this._renderer || this._frame || document.hidden || !this._visible) return;
+    if (this._disposed || this._renderBlock || !this._renderer || this._frame || document.hidden || !this._visible) return;
     this._frame = requestAnimationFrame(this._boundTick);
   }
 
   _updateRoaming(delta) {
-    if (!this._roaming) return;
     const robotVisible = this._character === 'robot';
-    const allowed = robotVisible && !this._disposed && !document.hidden && this._visible
-      && !this._contextLost && !this._reducedMotion && this._mood === 'idle'
-      && !this._gesture && !this._pointer && this._elapsed >= this._viewInteractionUntil && !this._followingPose;
+    // Viewer controls and fresh readback pause the optional route. Neither
+    // claims a virtual arm nor acquires either hardware readback axis.
+    const requested = Boolean(this._roaming) && robotVisible && !this._pointer
+      && this._elapsed >= this._viewInteractionUntil && !this._followingPose;
+    if (this._roamingRequested !== requested) {
+      this._motion.setSource('roaming', requested, ROOT);
+      this._roamingRequested = requested;
+    }
     const route = this._roaming;
-    route.update(delta, allowed);
+    if (!route) return;
+    route.update(delta, this._motion.owns('roaming', 'root'));
     const { root, _feet: feet } = this._characters.robot;
     root.position.x = route.x;
     root.position.z = route.z;
@@ -1172,6 +1389,11 @@ class AiTutorRobot extends HTMLElement {
 
   _animateDetails(elapsed) {
     if (!this._eyes) return;
+    if (this._motionBarriers.size) {
+      this._lastAnimationElapsed = elapsed;
+      this._updateRoaming(0);
+      return;
+    }
     const active = !this._reducedMotion;
     const ease = active ? 0.16 : 1;
     const animationDelta = THREE.MathUtils.clamp(elapsed - this._lastAnimationElapsed, 0, 0.1);
@@ -1188,6 +1410,7 @@ class AiTutorRobot extends HTMLElement {
       if (progress >= 1) {
         this._gesture = null;
         this.dataset.gesture = 'rest';
+        this._refreshMotionAvailability('local_greet_ended');
       } else {
         wave = THREE.MathUtils.smoothstep(progress, 0, 0.16)
           * (1 - THREE.MathUtils.smoothstep(progress, 0.78, 1));
@@ -1263,16 +1486,21 @@ class AiTutorRobot extends HTMLElement {
       this._bodyMotion.rotation.y = THREE.MathUtils.lerp(this._bodyMotion.rotation.y, bodyYaw, jointEase);
     }
     if (this._expressionPivot) {
+      if (this._attentionCue && performance.now() >= this._attentionCue.expires) this._clearAttention();
+      const cue = this._motion.owns('camera_attention', 'expression_head') ? this._attentionCue : null;
       const idleTilt = active && this._mood === 'idle' ? Math.sin(elapsed * 0.62) * 0.005 : 0;
       const tilt = idleTilt + (thinking ? 0.055 : 0) - (listening ? 0.008 : 0)
         + (active ? Math.sin(gestureAge * 5) * wave * 0.018 : 0);
       this._expressionPivot.rotation.z = THREE.MathUtils.lerp(this._expressionPivot.rotation.z, tilt, jointEase);
+      this._expressionPivot.rotation.y = THREE.MathUtils.lerp(this._expressionPivot.rotation.y, cue?.yaw ?? 0, jointEase);
       this._expressionPivot.rotation.x = THREE.MathUtils.lerp(this._expressionPivot.rotation.x,
-        (listening ? -0.024 : thinking ? 0.018 : 0)
-          + (active && speaking ? Math.sin(elapsed * 2.2) * 0.008 : 0) - wave * 0.01, jointEase);
+        cue?.pitch ?? ((listening ? -0.024 : thinking ? 0.018 : 0)
+          + (active && speaking ? Math.sin(elapsed * 2.2) * 0.008 : 0) - wave * 0.01), jointEase);
     }
     this._arms?.forEach((arm, index) => {
       const side = arm.userData.side;
+      const rig = this._character === 'robot' && side > 0 ? this._waveRig : null;
+      if (rig?.motion) return;
       let x = active ? Math.sin(elapsed * 1.45 + side * 0.7) * 0.006 : 0;
       let z = side * 0.09 + (active ? Math.sin(elapsed * 1.45 + side * 0.5) * 0.005 : 0);
       let elbowX = -0.035;
@@ -1327,6 +1555,10 @@ class AiTutorRobot extends HTMLElement {
         z += side * wave * 0.025;
         elbowX -= wave * 0.04;
       }
+      if (rig?.recovering) {
+        rig.recover(x, z, elbowX, elbowZ, wristX, wristZ, active ? animationDelta : 0);
+        return;
+      }
       arm.rotation.x = THREE.MathUtils.lerp(arm.rotation.x, x, jointEase);
       arm.rotation.z = THREE.MathUtils.lerp(arm.rotation.z, z, jointEase);
       const elbow = this._elbows[index];
@@ -1338,6 +1570,7 @@ class AiTutorRobot extends HTMLElement {
     });
     this._fingers?.forEach(finger => {
       const side = finger.userData.side;
+      if (side > 0 && this._character === 'robot' && this._waveRig?.motion) return;
       const index = finger.userData.index;
       let curl = listening && side > 0 ? 0.12 : thinking && side < 0 ? 0.22 : speaking ? -0.025 : 0;
       if (wave > 0 && side > 0) {
@@ -1347,6 +1580,7 @@ class AiTutorRobot extends HTMLElement {
     });
     this._thumbs?.forEach(thumb => {
       const side = thumb.parent?.userData.side ?? 1;
+      if (side > 0 && this._character === 'robot' && this._waveRig?.motion) return;
       const target = side * 0.45 - (wave > 0 && side > 0 ? 0.2 * wave : listening ? side * 0.05 : 0);
       thumb.rotation.z = THREE.MathUtils.lerp(thumb.rotation.z, target, jointEase);
     });
@@ -1371,19 +1605,40 @@ class AiTutorRobot extends HTMLElement {
 
   _tick(timestamp) {
     this._frame = 0;
-    if (this._disposed || this._contextLost || !this._renderer || document.hidden || !this._visible) return;
+    if (this._disposed || !this._renderer) return;
+    if (this._renderBlock || document.hidden || !this._visible) { this._updateVisibility(); return; }
     // Idle animation uses fewer frames; interaction and speech stay responsive.
     const delta = this._lastFrame ? Math.min((timestamp - this._lastFrame) / 1000, 0.1) : 0;
     const engaged = this._roaming?.activity === 'walking' || this._roaming?.activity === 'turning'
       || this._mood !== 'idle' || this._gesture || this._pointer
       || this._gazeTarget.x !== 0 || this._gazeTarget.y !== 0;
-    const frameInterval = 1 / (engaged ? 24 : 12);
-    if (this._lastFrame && delta < frameInterval && !this._reducedMotion) { this._requestFrame(); return; }
+    const executing = Boolean(this._waveRig?.motion);
+    const frameInterval = 1 / (executing || this._waveRig?.recovering ? 60 : engaged ? 24 : 12);
+    if (this._lastFrame && delta + 1e-7 < frameInterval && !this._reducedMotion) { this._requestFrame(); return; }
     this._lastFrame = timestamp;
     this._elapsed += delta;
+    const now = performance.now();
+    const frame = executing ? this._motion.advance(now) : null;
     this._animateDetails(this._elapsed);
-    this._renderer.render(this._scene, this._camera);
-    if (!this._reducedMotion) this._requestFrame();
+    const rig = this._waveRig;
+    const applied = frame && rig?.apply(frame, now);
+    if (frame && !applied) this._motion.cancel('rig_unavailable');
+    const renderer = this._renderer;
+    try {
+      renderer.render(this._scene, this._camera);
+      if (applied && renderer.getContext?.()?.isContextLost?.()) {
+        this._renderBlock = 'context_lost';
+        this._updateVisibility();
+        return;
+      }
+    } catch (error) {
+      this._renderBlock = 'renderer_error';
+      this._updateVisibility();
+      this._showError('webgl-render-failed', error);
+      return;
+    }
+    if (applied && !this._motionBlockReason() && rig.presented(frame, now)) this._motion.presented(performance.now());
+    if (!this._reducedMotion && !this._motionBarriers.size) this._requestFrame();
   }
 
   _showError(code, error) {
@@ -1435,8 +1690,11 @@ class AiTutorRobot extends HTMLElement {
     this._antennaMaterial = null;
     this._cheekMaterial = null;
     this._characters = null;
+    this._waveRig = null;
     this._importedMorphs = null;
     this._roaming = null;
+    this._roamingRequested = false;
+    this._motion.setSource('roaming', false, ROOT);
     this._contactShadow = null;
     this._elapsed = 0;
     this._blinkAt = 2.7;
