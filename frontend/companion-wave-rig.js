@@ -30,12 +30,19 @@ export function visibleBranch(scene, ...nodes) {
   return true;
 }
 
+export function bodyBranch(refs) {
+  const path = [refs.root?.parent, refs.root];
+  const model = refs._bodyMotion?.parent;
+  if (model !== refs.root) path.push(model);
+  return [...path, refs._bodyMotion];
+}
+
 export function armPart(refs, side) {
   const i = refs._arms.findIndex(arm => arm.userData.side === side);
   const shoulder = refs._arms[i], elbow = refs._elbows[i], wrist = refs._wrists[i];
-  const scene = refs.root?.parent;
+  const path = bodyBranch(refs);
   return {
-    attached: () => visibleBranch(scene, refs.root, refs._bodyMotion, shoulder, elbow, wrist),
+    attached: () => visibleBranch(...path, shoulder, elbow, wrist),
     // Axis names are semantic degrees. The sign converts to/from a local Euler
     // component. elbow_roll is an internal gesture axis, never a keyframe input.
     axes: { lift: [shoulder, 'z', side], swing: [shoulder, 'x', 1], twist: [shoulder, 'y', side],

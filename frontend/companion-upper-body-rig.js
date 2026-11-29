@@ -1,7 +1,10 @@
-import { DEG, POSE_EPSILON, armPart, visibleBranch, XiaoYuWaveRig } from './companion-wave-rig.js';
+import { DEG, POSE_EPSILON, armPart, bodyBranch, visibleBranch, XiaoYuWaveRig } from './companion-wave-rig.js';
 import { MAX_AXIS_DEGREES_PER_SECOND, XIAOYU_UPPER_BODY_V2, motionCapabilities, ownedMotionJoints } from './companion-motion-plan.js';
 
 const MAX_SPEED = MAX_AXIS_DEGREES_PER_SECOND * DEG;
+const SIDES = ['left', 'right'];
+const GUARD_AXES = ['lift', 'swing', 'twist', 'bend', 'pitch', 'yaw', 'elbow_roll'];
+const ROOT_AXES = 6;
 const ARM_REST = { lift: 0.09 / DEG, swing: 0, twist: 0, bend: 0.035 / DEG, elbow_roll: 0, pitch: 0, yaw: 0 };
 const PRESETS = {
   rest: { left_arm: ARM_REST, right_arm: ARM_REST, expression_head: { pitch: 0, yaw: 0, roll: 0 } },
@@ -18,7 +21,8 @@ function presetTracks(pose, plan) {
     // Positive local X pitches the forward-facing expression down. Both
     // endpoints equal the actual captured angle, including a preceding cue.
     const amplitude = 12 * DEG;
-    if (pitch.start + amplitude > 25 * DEG || pitch.start < -25 * DEG) return false;
+    if (pitch.start + amplitude > 25 * DEG || pitch.start < -25 * DEG
+        || amplitude * Math.PI > MAX_SPEED * plan.duration_ms / 1000) return false;
     pitch.sample = frame => frame.finishing ? pitch.start : pitch.start + amplitude * Math.sin(Math.PI * frame.progress) ** 2;
     return true;
   }
@@ -100,11 +104,73 @@ export class XiaoYuUpperBodyRig extends XiaoYuWaveRig {
     super(refs);
     this.parts.left_arm = armPart(refs, -1);
     const head = refs._expressionPivot;
-    const scene = refs.root?.parent;
+    const path = bodyBranch(refs);
     this.parts.expression_head = {
-      attached: () => visibleBranch(scene, refs.root, refs._bodyMotion, refs._yawPivot, refs._pitchPivot, head),
+      attached: () => visibleBranch(...path, refs._yawPivot, refs._pitchPivot, head),
       axes: { pitch: [head, 'x', 1], yaw: [head, 'y', 1], roll: [head, 'z', 1] },
     };
+    this.drawnArms = {};
+    for (const side of SIDES) {
+      const part = this.parts[side + '_arm'];
+      const axes = GUARD_AXES.map(axis => part.axes[axis]);
+      // These two unadvertised Euler components also affect what the arm
+      // looks like. Keep them fixed without exposing them on the wire.
+      axes.push([part.axes.bend[0], 'y', 1], [part.axes.pitch[0], 'y', 1]);
+      const size = ROOT_AXES + axes.length;
+      this.drawnArms[side] = { part, axes,
+        values: new Float64Array(size), pending: new Float64Array(size), visible: false, pendingVisible: false };
+    }
+  }
+
+  _readArm(arm, values) {
+    const root = this.root;
+    values[0] = root.position.x;
+    values[1] = root.position.y;
+    values[2] = root.position.z;
+    values[3] = root.rotation.y;
+    values[4] = root.rotation.x;
+    values[5] = root.rotation.z;
+    for (let i = 0; i < arm.axes.length; i++) {
+      const [node, component, sign] = arm.axes[i];
+      values[ROOT_AXES + i] = sign * node.rotation[component];
+    }
+  }
+
+  beforePresentation() {
+    for (const side of SIDES) {
+      const arm = this.drawnArms[side];
+      arm.pendingVisible = arm.part.attached();
+      if (arm.pendingVisible) this._readArm(arm, arm.pending);
+    }
+  }
+
+  // Keep only successful draws with stable pivots across the renderer call.
+  // A nested scene callback may have changed a pivot after it was submitted.
+  rememberPresentation() {
+    for (const side of SIDES) {
+      const arm = this.drawnArms[side];
+      arm.visible = arm.pendingVisible && arm.part.attached();
+      if (arm.visible) {
+        this._readArm(arm, arm.values);
+        arm.visible = arm.values.every((value, i) => value === arm.pending[i]);
+      }
+    }
+  }
+
+  sampleGuardPose(side, frozen) {
+    const arm = this.drawnArms[side];
+    if (!arm?.visible || !arm.part.attached()) return null;
+    const values = new Float64Array(arm.values.length);
+    this._readArm(arm, values);
+    // Both the actual graph and the last rendered sample must still equal the
+    // reserved root and arm, including local Euler axes outside the protocol.
+    if (!values.every((v, i) => Number.isFinite(v) && v === arm.values[i] && (!frozen || v === frozen.values[i]))) return null;
+    const [lift, swing, twist, bend, pitch, yaw] = values.subarray(ROOT_AXES).map(v => v / DEG);
+    return { values, x: values[0], z: values[2], yaw: values[3], joints: {
+      ['shoulder_' + side]: { owner: 'motion', axes: { lift, swing, twist } },
+      ['elbow_' + side]: { owner: 'motion', axes: { bend } },
+      ['wrist_' + side]: { owner: 'motion', axes: { pitch, yaw } },
+    } };
   }
 
   supportsProfile(version) {

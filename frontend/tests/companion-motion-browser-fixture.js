@@ -1,5 +1,7 @@
 import '../robot-companion.js';
 import { CompanionExecutionBridge } from '../companion-execution-bridge.js';
+import { normalizeBinding } from '../companion-motion-controller.js';
+import { POSE_GUARD_VERSION } from '../companion-pose-guard.js';
 
 const robot = document.querySelector('ai-tutor-robot');
 const [wave, upper] = await Promise.all(['b-renderer-wave-v1.json', 'b-renderer-upper-body-v2.json'].map(async file => {
@@ -10,6 +12,8 @@ const [wave, upper] = await Promise.all(['b-renderer-wave-v1.json', 'b-renderer-
 const identity = { ...wave.binding.identity };
 const plans = { wave: wave.authorization.plan };
 for (const plan of upper.plans) plans[plan.action ?? plan.plan_id.replace('synthetic-', '')] = plan;
+const guardedSides = { 'guarded-left-keyframes': 'left', 'guarded-right-keyframes': 'right' };
+for (const [key, side] of Object.entries(guardedSides)) plans[key] = plans[side + '-keyframes'];
 // Put the real right arm well away from rest before measuring convergence.
 plans['prime-rest'] = { ...plans['right-keyframes'], duration_ms: 800, keyframes: [
   { at_ms: 500, joints: { shoulder_right: { lift: 45 }, elbow_right: { bend: 35 } } },
@@ -35,6 +39,64 @@ function scenePose() {
 const receipts = [], events = [], grants = [], records = new Map(), selections = new Map();
 const terminalWaiters = new Map();
 let pauseNextClaim = false, pausedClaim = null, pendingResult = null, sampling = false;
+let observationSeq = 0, pendingHold = null;
+
+function newTrace(key, binding, plan) {
+  const guarded = Object.hasOwn(guardedSides, key) || key === 'pending-pose-expiry';
+  const grant = { bridge_version: 'b_renderer_v1', status: 'authorized', ...binding, request_id: plan.plan_id,
+    execution_id: 'exec-' + crypto.randomUUID(), deadline_ms: performance.now() + (guarded ? plan.duration_ms + 2000 : 20000),
+    source: 'explicit_user', plan };
+  const entry = { key, grant, before: scenePose(), samples: [], local: [], delivered: [] };
+  grants.push(structuredClone(grant));
+  records.set(grant.execution_id, entry);
+  return entry;
+}
+
+function holdReadback() {
+  const { active, owners } = robot.getMotionSnapshot();
+  return { at_ms: performance.now(), rendered_at_ms: robot._lastRenderEnd, active, owners, scene: scenePose() };
+}
+
+function reservePose(entry, side) {
+  const { grant } = entry;
+  entry.guard = { side, scope: 'real_renderer_reservation_synthetic_producer', held_draws: [] };
+  const result = robot.reserveMotionPose({ guard_version: POSE_GUARD_VERSION, binding: normalizeBinding(grant),
+    request_id: grant.request_id, plan: grant.plan });
+  if (!result.ok) {
+    entry.guard.reserve_rejection = result;
+    throw new Error('Renderer rejected pose reservation: ' + result.reason);
+  }
+  entry.guard.reservation = result.reservation;
+  entry.guard.held = holdReadback();
+}
+
+// Synthetic producer proof built from the actual reserved angles on this page.
+// No server observation, authorization response or receipt is being simulated
+// as evidence of a live C1 service.
+function confirmPose(entry) {
+  const { grant, guard } = entry, { reservation, side } = guard;
+  const start_angles = {};
+  for (const frame of grant.plan.keyframes) {
+    for (const [joint, targets] of Object.entries(frame.joints)) {
+      const angles = start_angles[joint] ??= {};
+      for (const axis of Object.keys(targets)) angles[axis] = reservation.joint_pose.joints[joint].axes[axis];
+    }
+  }
+  const sent = performance.now(), age = sent - reservation.captured_at_ms;
+  const remaining = Math.max(0, Math.floor(reservation.expires_at_ms - sent));
+  const proof = { source: 'browser_renderer_report', side, observation_seq: ++observationSeq,
+    ownership_epoch: reservation.joint_pose.ownership_epoch, sample_age_ms: Math.floor(age),
+    required_joints: Object.keys(start_angles).sort(), start_angles,
+    first_frame_ms: grant.plan.keyframes[0].at_ms, start_window_remaining_ms: remaining };
+  guard.proof = proof;
+  guard.start_deadline_ms = Math.min(reservation.expires_at_ms, sent + remaining);
+  const confirmed = robot.confirmMotionPose({ guard_version: POSE_GUARD_VERSION, binding: reservation.binding,
+    request_id: grant.request_id, reservation_id: reservation.reservation_id, execution_id: grant.execution_id,
+    start_deadline_ms: guard.start_deadline_ms, pose_binding: proof });
+  guard.confirmed = confirmed;
+  if (!confirmed.ok) throw new Error('Renderer rejected synthetic proof: ' + confirmed.reason);
+}
+
 const bridge = new CompanionExecutionBridge({ robot,
   // Fixture-only transport. These placeholders are never used by a product route.
   contract: { version: 'synthetic-browser-adapter-only', commit_sha: '0'.repeat(40) },
@@ -49,12 +111,12 @@ const bridge = new CompanionExecutionBridge({ robot,
     claim: async request => {
       const { key, plan } = selections.get(request.request_id);
       selections.delete(request.request_id);
-      const grant = { bridge_version: 'b_renderer_v1', status: 'authorized',
-        identity: request.identity, renderer_instance_id: request.renderer_instance_id, execution_epoch: request.execution_epoch,
-        rig_version: request.rig_version, request_id: request.request_id, execution_id: 'exec-' + crypto.randomUUID(),
-        deadline_ms: performance.now() + 20000, source: 'explicit_user', plan };
-      grants.push(structuredClone(grant));
-      records.set(grant.execution_id, { key, grant: structuredClone(grant), before: scenePose(), samples: [], local: [], delivered: [] });
+      const entry = newTrace(key, normalizeBinding(request), plan);
+      const { grant } = entry;
+      if (Object.hasOwn(guardedSides, key)) {
+        reservePose(entry, guardedSides[key]);
+        confirmPose(entry);
+      }
       if (pauseNextClaim) {
         pauseNextClaim = false;
         // Simulates a transport that finishes after AbortSignal has fired.
@@ -78,12 +140,22 @@ const bridge = new CompanionExecutionBridge({ robot,
 
 robot.addEventListener('motion-receipt', event => {
   const entry = records.get(event.detail.execution_id);
-  if (entry) entry.local.push({ receipt: structuredClone(event.detail), scene: scenePose(), at_ms: performance.now() });
+  if (entry) entry.local.push({ receipt: structuredClone(event.detail), scene: scenePose(),
+    at_ms: performance.now(), rendered_at_ms: robot._lastRenderEnd });
   sampling = event.detail.status === 'started';
 });
 // Sample actual scene nodes after presentation, without replacing RAF, WebGL,
 // IntersectionObserver or any production renderer/lifecycle method.
 function sample() {
+  if (pendingHold) {
+    const hold = pendingHold.guard, reading = holdReadback();
+    if (reading.owners.root !== 'explicit_user' || reading.owners[hold.side + '_arm'] !== 'explicit_user') {
+      hold.released = reading;
+      pendingHold = null;
+    } else if (reading.rendered_at_ms !== (hold.held_draws.at(-1) ?? hold.held).rendered_at_ms) {
+      hold.held_draws.push(reading);
+    }
+  }
   if (sampling) {
     const active = robot.getMotionSnapshot().active;
     const entry = active && records.get(active.execution_id);
@@ -127,6 +199,16 @@ const harness = window.rendererHarness = {
     bridge: bridge.snapshot(), receipts: structuredClone(receipts) }),
   selectProfile: profile => robot.setMotionProfile(profile),
   replay: id => robot.executeMotion(records.get(id).grant),
+  reserveUnsealed: () => {
+    const bound = bridge.bind(identity);
+    if (!bound.ok) throw new Error('Cannot bind pending-pose fixture: ' + bound.reason);
+    const plan = { ...structuredClone(plans['left-keyframes']), plan_id: 'unsealed-' + crypto.randomUUID() };
+    const entry = newTrace('pending-pose-expiry', bound.binding, plan);
+    reservePose(entry, 'left');
+    pendingHold = entry;
+    return entry.grant.execution_id;
+  },
+  holdReleased: id => Boolean(records.get(id)?.guard?.released),
   startRestFromRaisedArm: async () => {
     const prime = await start('prime-rest');
     if (!prime.ok) return prime;

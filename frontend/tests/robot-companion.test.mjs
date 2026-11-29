@@ -6,6 +6,8 @@ import { afterEach, test } from 'node:test';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../vendor/three/GLTFLoader.js';
 import { CompanionRoaming } from '../companion-roaming.js';
+import { CompanionC1Transport } from '../companion-c1-transport.js';
+import { CompanionExecutionBridge } from '../companion-execution-bridge.js';
 
 class TestNode extends EventTarget {
   constructor() {
@@ -79,6 +81,7 @@ await import('../robot-companion.js');
 const Robot = registered.get('ai-tutor-robot');
 const waveFixture = JSON.parse(readFileSync(new URL('./fixtures/b-renderer-wave-v1.json', import.meta.url), 'utf8'));
 const upperFixture = JSON.parse(readFileSync(new URL('./fixtures/b-renderer-upper-body-v2.json', import.meta.url), 'utf8'));
+const c1v2 = JSON.parse(readFileSync(new URL('./fixtures/b-c1-proposal-upper-v2.json', import.meta.url), 'utf8'));
 const degrees = radians => radians * 180 / Math.PI;
 const radians = degrees => degrees * Math.PI / 180;
 
@@ -834,6 +837,12 @@ test('room robot walks with alternating boot meshes and a following contact shad
   const boots = robot._characters.robot._feet;
   assert.equal(boots.length, 2);
   assert.ok(boots.every(boot => boot.children.length === 6));
+  const groundRoot = robot._characters.robot.root;
+  const scaledModel = robot._bodyMotion.parent;
+  assert.equal(scaledModel.parent, groundRoot);
+  assert.equal(groundRoot.position.y, 0);
+  near(scaledModel.scale.y, 1.32);
+  near(scaledModel.localToWorld(new THREE.Vector3(0, 0.055, 0)).y, 0.055);
   let leftRaised = false;
   let rightRaised = false;
   for (let i = 0; i < 140; i++) {
@@ -1672,3 +1681,407 @@ test('a wholly missed out-and-back interrupts, while an actually rendered consta
   advanceFrames(clock, 12, 100);
   assert.deepEqual(receipts, ['started', 'completed']);
 });
+
+function poseRequest(binding, side, id) {
+  const plan = { ...structuredClone(c1v2.arms[side].plan), plan_id: id };
+  return { guard_version: 'b_pose_guard_v1', binding, request_id: id, plan };
+}
+
+function wireStart(side, jointPose, seq = 1) {
+  const proof = structuredClone(c1v2.arms[side].pose_binding);
+  proof.observation_seq = seq;
+  proof.ownership_epoch = jointPose.ownership_epoch;
+  for (const [joint, axes] of Object.entries(proof.start_angles)) {
+    for (const axis of Object.keys(axes)) axes[axis] = jointPose.joints[joint].axes[axis];
+  }
+  return proof;
+}
+
+function reserve(robot, request) {
+  const result = robot.reserveMotionPose(request);
+  assert.equal(result.ok, true, result.reason);
+  return result.reservation;
+}
+
+function sealFor(side, reservation, grant, seq = 1) {
+  const { guard_version, binding, request_id, reservation_id, expires_at_ms, joint_pose } = reservation;
+  return { guard_version, binding, request_id, reservation_id, execution_id: grant.execution_id,
+    start_deadline_ms: expires_at_ms, pose_binding: wireStart(side, joint_pose, seq) };
+}
+
+function releaseInput(reservation, reason = 'explicit_cancel') {
+  const { guard_version, binding, request_id, reservation_id } = reservation;
+  return { guard_version, binding, request_id, reservation_id, reason };
+}
+
+for (const [side, sign] of [['left', -1], ['right', 1]]) {
+  test('pose guard freezes the rendered ' + side + ' arm and root while the other arm and device readback stay live', t => {
+    const { clock, requests } = motionHarness(t);
+    const robot = visibleRobot(), binding = upperBinding(robot), receipts = [];
+    advanceFrames(clock, 110, 50);
+    assert.equal(robot.getPoseSnapshot().roaming.activity, 'walking');
+    const request = poseRequest(binding, side, 'guard-' + side);
+    const arm = rawArm(robot, sign), other = rawArm(robot, -sign), root = bodyRoot(robot);
+    robot.addEventListener('motion-receipt', event => receipts.push(event.detail));
+    const capture = reserve(robot, request);
+    const { ownership_epoch: epoch, joints } = capture.joint_pose;
+    assert.ok(Number.isSafeInteger(epoch) && epoch > 0);
+    assert.deepEqual(Object.keys(joints).sort(), ['elbow_' + side, 'shoulder_' + side, 'wrist_' + side]);
+    assert.ok(Object.values(joints).every(joint => joint.owner === 'motion'));
+    near(joints['shoulder_' + side].axes.lift, sign * arm[0]);
+    near(joints['shoulder_' + side].axes.swing, arm[1]);
+    near(joints['shoulder_' + side].axes.twist, sign * arm[2]);
+    near(joints['elbow_' + side].axes.bend, -arm[3]);
+    near(joints['wrist_' + side].axes.pitch, arm[4]);
+    near(joints['wrist_' + side].axes.yaw, sign * arm[5]);
+    const gate = robot.getMotionSnapshot();
+    assert.equal(gate.active, null);
+    assert.equal(gate.owners.root, 'explicit_user');
+    assert.equal(gate.owners[side + '_arm'], 'explicit_user');
+    assert.equal(gate.owners[(side === 'left' ? 'right' : 'left') + '_arm'], 'idle');
+    intersect(robot, true);
+    advanceFrames(clock, 2, 90);
+    assert.deepEqual(reserve(robot, request), capture);
+    assert.deepEqual(rawArm(robot, sign), arm);
+    assert.deepEqual(bodyRoot(robot), root);
+    assert.notDeepEqual(rawArm(robot, -sign), other);
+    pose(robot, live('guard-camera', 15, 9));
+    assert.deepEqual(angles(robot), { yaw_deg: -15, pitch_deg: 9 });
+    assert.deepEqual(receipts, []);
+    const grant = upperGrant(binding, request.plan), seal = sealFor(side, capture, grant);
+    assert.equal(robot.executeMotion(grant).ok, false, 'reservation alone cannot execute');
+    assert.equal(robot.confirmMotionPose(seal).ok, true);
+    assert.equal(robot.executeMotion({ ...grant, execution_id: 'foreign-execution' }).ok, false);
+    assert.equal(robot.executeMotion({ ...grant, source: 'ai' }).ok, false);
+    const changed = structuredClone(grant);
+    changed.plan.keyframes[0].joints['shoulder_' + side].lift++;
+    assert.equal(robot.executeMotion(changed).ok, false);
+    assert.equal(robot.executeMotion(grant).status, 'accepted');
+    assert.equal(robot.executeMotion(grant).status, 'duplicate');
+    assert.deepEqual(receipts, []);
+    advanceFrames(clock, 1, 30);
+    assert.deepEqual(receipts.map(r => r.status), ['started']);
+    let remaining = request.plan.duration_ms - 30;
+    while (remaining > 0) {
+      const ms = Math.min(100, remaining);
+      advanceFrames(clock, 1, ms);
+      remaining -= ms;
+    }
+    assert.deepEqual(receipts.map(r => [r.status, r.receipt_seq, r.execution_id]),
+      [['started', 1, grant.execution_id], ['completed', 2, grant.execution_id]]);
+    assert.equal(robot.executeMotion(grant).status, 'duplicate');
+    assert.deepEqual(angles(robot), { yaw_deg: -15, pitch_deg: 9 });
+    assert.ok(requests.every(url => url === '/assets/whale-child.glb'));
+  });
+}
+
+test('pose guard timer releases without a RAF, retains tombstones and ignores an old timer or release after recapture', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(), binding = upperBinding(robot);
+  const timers = new Map();
+  t.mock.method(globalThis, 'setTimeout', (fire, delay) => {
+    const id = {};
+    timers.set(id, { fire, delay });
+    return id;
+  });
+  t.mock.method(globalThis, 'clearTimeout', id => timers.delete(id));
+  const left = poseRequest(binding, 'left', 'timer-one');
+  const hold = reserve(robot, left), [timer] = timers.values();
+  assert.equal(timer.delay, 250);
+  clock.now += 120;
+  assert.strictEqual(reserve(robot, left), hold);
+  assert.deepEqual([...timers.values()], [timer]);
+  const other = poseRequest(binding, 'right', 'concurrent-before-timeout');
+  assert.equal(robot.reserveMotionPose(other).ok, false);
+  clock.now += 130;
+  timer.fire();
+  assert.equal(robot.getMotionSnapshot().owners.left_arm, 'idle');
+  assert.equal(robot.executeMotion(upperGrant(binding, left.plan)).ok, false);
+  assert.equal(robot.executeMotion(upperGrant(binding, other.plan)).ok, false);
+  advanceFrames(clock, 1, 20);
+  const right = poseRequest(binding, 'right', 'timer-two');
+  const next = reserve(robot, right);
+  assert.ok(next.joint_pose.ownership_epoch > hold.joint_pose.ownership_epoch);
+  const grant = upperGrant(binding, right.plan), seal = sealFor('right', next, grant);
+  seal.start_deadline_ms = clock.now + 80;
+  assert.equal(robot.confirmMotionPose(seal).ok, true);
+  assert.equal([...timers.values()].at(-1).delay, 80);
+  assert.equal(robot.confirmMotionPose({ ...seal, start_deadline_ms: clock.now + 200 }).ok, true);
+  assert.equal([...timers.values()].at(-1).delay, 80);
+  timer.fire();
+  assert.equal(robot.releaseMotionPose(releaseInput(hold)).ok, true);
+  assert.equal(robot.getMotionSnapshot().owners.right_arm, 'explicit_user');
+  assert.equal(robot.releaseMotionPose(releaseInput(next)).ok, true);
+  assert.equal(robot.getMotionSnapshot().owners.right_arm, 'idle');
+  assert.equal(robot.executeMotion(grant).ok, false);
+});
+
+test('pose guard invalidates pending captures immediately on all renderer lifecycle barriers', t => {
+  motionHarness(t);
+  const cases = [
+    [r => r.cancelMotion(), () => {}],
+    [r => r.setAttribute('mood', 'listening'), r => r.setAttribute('mood', 'idle')],
+    [() => hidden(true), () => hidden(false)],
+    [r => intersect(r, false), r => intersect(r, true)],
+    [() => reduced(true), () => reduced(false)],
+    [r => r.setMotionProfile('xiaoyu_wave_v1'), r => r.setMotionProfile(upperProfile)],
+    [r => r.setAttribute('character', 'whale'), r => r.setAttribute('character', 'robot')],
+    [r => r.disconnectedCallback(), r => { r.connectedCallback(); intersect(r, true); }],
+    [r => r._renderer.domElement.dispatchEvent(new Event('webglcontextlost', { cancelable: true })),
+     r => r._renderer.domElement.dispatchEvent(new Event('webglcontextrestored'))],
+    [r => {
+      r._renderer.getContext = () => ({ isContextLost: () => true });
+      assert.equal(r.reserveMotionPose(null).reason, 'context_lost');
+    }, r => {
+      delete r._renderer.getContext;
+      r._renderer.domElement.dispatchEvent(new Event('webglcontextrestored'));
+    }],
+  ];
+  for (const [interrupt, restore] of cases) {
+    const robot = visibleRobot(), binding = upperBinding(robot), receipts = [];
+    const request = poseRequest(binding, 'left', 'retired');
+    const capture = reserve(robot, request), grant = upperGrant(binding, request.plan);
+    robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+    interrupt(robot);
+    assert.notEqual(robot.getMotionSnapshot().owners.left_arm, 'explicit_user');
+    restore(robot);
+    assert.ok(robot.getMotionBinding().execution_epoch > binding.execution_epoch);
+    registerMotion(robot, upperProfile);
+    assert.equal(robot.confirmMotionPose(sealFor('left', capture, grant)).ok, false);
+    assert.equal(robot.executeMotion(grant).ok, false);
+    assert.equal(robot.releaseMotionPose(releaseInput(capture)).ok, false);
+    assert.deepEqual(receipts, []);
+    robot.disconnectedCallback();
+  }
+});
+
+test('pose guard rejects unpresented, drifted or busy joints and cannot be bypassed by an ordinary grant', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(), binding = upperBinding(robot), arm = robot._arms[0];
+  let request = poseRequest(binding, 'left', 'undrawn');
+  arm.rotation.x += 0.01;
+  assert.equal(robot.reserveMotionPose(request).ok, false);
+  assert.equal(robot.executeMotion(upperGrant(binding, request.plan)).ok, false);
+  advanceFrames(clock, 1, 100);
+  request = poseRequest(binding, 'left', 'old-presentation');
+  clock.now += 250;
+  assert.equal(robot.reserveMotionPose(request).ok, false);
+  assert.equal(robot.executeMotion(upperGrant(binding, request.plan)).ok, false);
+  advanceFrames(clock, 1, 100);
+  for (const stage of ['before-confirm', 'before-execute', 'before-first-frame']) {
+    request = poseRequest(binding, 'left', stage);
+    const held = reserve(robot, request), grant = upperGrant(binding, request.plan);
+    const seal = sealFor('left', held, grant, held.joint_pose.ownership_epoch);
+    const events = [];
+    robot.addEventListener('motion-receipt', e => events.push(e.detail), { once: true });
+    if (stage !== 'before-confirm') assert.equal(robot.confirmMotionPose(seal).ok, true);
+    if (stage === 'before-first-frame') assert.equal(robot.executeMotion(grant).status, 'accepted');
+    // Even an untargeted axis of the reserved chain belongs to the captured arm.
+    if (stage === 'before-execute') robot._characters.robot.root.position.y += 0.02;
+    else robot._wrists[0].rotation.z += 0.01;
+    if (stage === 'before-confirm') assert.equal(robot.confirmMotionPose(seal).ok, false);
+    if (stage === 'before-execute') assert.equal(robot.executeMotion(grant).ok, false);
+    advanceFrames(clock, 1, 100);
+    if (stage === 'before-first-frame') {
+      assert.deepEqual(events.map(r => [r.status, r.reason, r.receipt_seq]), [['interrupted', 'pose_guard_invalidated', 1]]);
+    }
+    assert.equal(robot.getMotionSnapshot().owners.left_arm, 'idle');
+    assert.equal(robot.executeMotion(grant).ok, false);
+  }
+  const nod = upperGrant(binding, upperFixture.plans.find(p => p.action === 'nod'));
+  assert.equal(robot.executeMotion(nod).status, 'accepted');
+  request = poseRequest(binding, 'left', 'busy-root');
+  assert.equal(robot.reserveMotionPose(request).ok, false);
+  advanceFrames(clock, 12, 100);
+  assert.equal(robot.executeMotion(upperGrant(binding, request.plan)).ok, false);
+});
+
+test('pose guard checks time after confirming real joints and only retires the matching owner on reentry', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(), binding = upperBinding(robot), rig = robot._motionRig;
+  const sample = rig.sampleGuardPose.bind(rig);
+  let onSample = null;
+  t.mock.method(rig, 'sampleGuardPose', (...args) => {
+    const actual = sample(...args);
+    const callback = onSample;
+    onSample = null;
+    return callback ? callback(actual) : actual;
+  });
+  for (const mode of ['slow-confirm', 'replaced-confirm']) {
+    const request = poseRequest(binding, 'left', mode);
+    const held = reserve(robot, request), grant = upperGrant(binding, request.plan);
+    const seal = sealFor('left', held, grant, held.joint_pose.ownership_epoch);
+    let replacement;
+    onSample = actual => {
+      if (mode === 'slow-confirm') { clock.now += 250; return actual; }
+      assert.equal(robot.releaseMotionPose(releaseInput(held)).ok, true);
+      replacement = reserve(robot, poseRequest(binding, 'right', 'new-owner'));
+      return null;
+    };
+    const result = robot.confirmMotionPose(seal);
+    assert.equal(result.reason, mode === 'slow-confirm' ? 'pose_start_expired' : 'pose_guard_invalidated');
+    assert.equal(robot.executeMotion(grant).ok, false);
+    if (replacement) {
+      assert.equal(robot.getMotionSnapshot().owners.right_arm, 'explicit_user');
+      assert.equal(robot.releaseMotionPose(releaseInput(replacement)).ok, true);
+    }
+    advanceFrames(clock, 1, 100);
+  }
+});
+
+test('pose guard measures the positive render return and interrupts a late first draw without a started receipt', t => {
+  const { clock } = motionHarness(t);
+  for (const mode of ['late-render', 'mutated-render', 'voice-before-start', 'release-before-start']) {
+    const robot = visibleRobot(), binding = upperBinding(robot), receipts = [];
+    const request = poseRequest(binding, 'left', mode);
+    const held = reserve(robot, request), grant = upperGrant(binding, request.plan);
+    const seal = sealFor('left', held, grant);
+    seal.start_deadline_ms = clock.now + 80;
+    assert.equal(robot.confirmMotionPose(seal).ok, true);
+    robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+    assert.equal(robot.executeMotion(grant).status, 'accepted');
+    flushFrame(clock.now);
+    assert.deepEqual(receipts, []);
+    if (mode === 'late-render') {
+      t.mock.method(robot._renderer, 'render', () => { clock.now += 55; });
+      advanceFrames(clock, 1, 25);
+    } else if (mode === 'mutated-render') {
+      t.mock.method(robot._renderer, 'render', () => { robot._wrists[0].rotation.y += 0.1; });
+      advanceFrames(clock, 1, 25);
+    } else if (mode === 'voice-before-start') robot.setAttribute('mood', 'speaking');
+    else robot.releaseMotionPose(releaseInput(held, 'started'));
+    const reason = mode === 'late-render' ? 'pose_start_expired'
+      : mode === 'voice-before-start' ? 'preempted_voice' : 'pose_guard_invalidated';
+    assert.deepEqual(receipts.map(r => [r.status, r.reason, r.receipt_seq, r.elapsed_ms]),
+      [['interrupted', reason, 1, 0]]);
+    advanceFrames(clock, 2, 100);
+    assert.equal(robot.getMotionSnapshot().active, null);
+    assert.equal(receipts.length, 1);
+    robot.disconnectedCallback();
+  }
+});
+
+test('short upper-body named actions admit only trajectories reachable at the advertised axis speed', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(), binding = upperBinding(robot);
+  const nod = upperFixture.plans.find(p => p.action === 'nod');
+  for (const [duration, expected] of [[100, 'rejected'], [314, 'rejected'], [315, 'accepted']]) {
+    const grant = upperGrant(binding, { ...nod, plan_id: 'nod-' + duration, duration_ms: duration });
+    assert.equal(robot.executeMotion(grant).status, expected);
+  }
+  advanceFrames(clock, 7, 50);
+  assert.equal(robot.getMotionSnapshot().active, null);
+});
+
+// Only the A wire replies and WebGL draw sink are synthetic. Reservation,
+// observation, claim, scene ownership and both receipt deliveries use their
+// production JavaScript entry points.
+for (const example of [...Object.values(c1v2.arms), ...c1v2.named_plans.map(plan => ({ plan }))]) {
+  const side = example.pose_binding?.side;
+  test('C1 v2 actual robot and coordinator deliver the ' + example.plan.plan_id + ' trajectory and receipts', async t => {
+    const { clock, requests } = motionHarness(t);
+    const robot = visibleRobot(), plan = example.plan, id = plan.plan_id;
+    assert.equal(robot.setMotionProfile(upperProfile), true);
+    const events = [], receipts = [], ops = [], posted = [];
+    robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+    const contract = { version: c1v2.register.contract_version, commit_sha: c1v2.producer_commit };
+    const { identity, renderer } = c1v2.register_response;
+    const scope = { contract_version: contract.version, identity, renderer };
+    const flags = { virtual_only: true, actuator_execution: false };
+    const execution = 'motion-' + renderer.execution_epoch + '-' + id;
+    let observed, proof;
+    const root = bodyRoot(robot), sign = side === 'left' ? -1 : 1;
+    const startArm = rawArm(robot, sign);
+    const transport = new CompanionC1Transport({ robot, contract, clock: () => clock.now,
+      wireId: () => renderer.renderer_instance_id,
+      send(op, body) {
+        ops.push(op);
+        const ok = response => ({ status: 200, body: response });
+        if (op === 'register') {
+          assert.deepEqual(body, c1v2.register);
+          return ok(c1v2.register_response);
+        }
+        if (op === 'plan') return ok({ request_id: id, identity, rig_version: 'lite_motion_v1', plan,
+          execution: { ...scope, ...flags, request_id: id, status: 'candidate_ready', executed: false,
+            candidate_remaining_ms: 10000 } });
+        if (op === 'observe') {
+          assert.deepEqual(body.position, root.slice(0, 3));
+          const state = robot.getMotionSnapshot();
+          assert.equal(state.active, null);
+          if (side) {
+            assert.equal(state.owners.root, 'explicit_user');
+            assert.equal(state.owners[side + '_arm'], 'explicit_user');
+            near(body.joint_pose.joints['shoulder_' + side].axes.lift, startArm[0] * sign);
+            near(body.joint_pose.joints['elbow_' + side].axes.bend, -startArm[3]);
+            near(body.joint_pose.joints['wrist_' + side].axes.pitch, startArm[4]);
+            proof = wireStart(side, body.joint_pose, body.observation_seq);
+          } else assert.equal(body.joint_pose, undefined);
+          observed = structuredClone(body);
+          return ok({ ...scope, replay: false, observation: { source: 'browser_renderer_report',
+            coordinate_space: 'virtual_scene_root', renderer, observation_seq: body.observation_seq,
+            position: body.position, yaw_deg: body.yaw_deg, age_ms: 0, fresh: true,
+            ...(side ? { joint_pose: body.joint_pose } : {}) } });
+        }
+        if (op === 'claim') {
+          assert.equal(body.request_id, id);
+          assert.equal(body.plan, undefined);
+          if (side) {
+            advanceFrames(clock, 1, 50);
+            assert.deepEqual(rawArm(robot, sign), startArm);
+            assert.deepEqual(bodyRoot(robot), root);
+            assert.equal(robot.getMotionSnapshot().active, null);
+          }
+          assert.deepEqual(receipts, []);
+          return ok({ ...scope, ...flags, request_id: id, execution_id: execution,
+            status: 'authorized', reason: null, source: 'server_authorization', action: plan.action,
+            duration_ms: plan.duration_ms, receipt_seq: 0, last_receipt: null, replay: false,
+            lease_remaining_ms: plan.duration_ms + 2000, plan, ...(side ? { pose_binding: proof } : {}) });
+        }
+        if (op === 'receipt') {
+          posted.push(structuredClone(body));
+          return ok({ ...scope, ...flags, request_id: id, execution_id: execution, status: body.status,
+            source: 'browser_renderer_report', reason: null, action: plan.action, duration_ms: plan.duration_ms,
+            lease_remaining_ms: 2000, receipt_seq: body.receipt_seq, replay: false,
+            ...(side ? { pose_binding: { ...proof, start_window_remaining_ms: 0 } } : {}),
+            last_receipt: { source: 'browser_renderer_report', status: body.status, reason: null,
+              receipt_seq: body.receipt_seq, age_ms: 0, fresh: true } });
+        }
+        if (op === 'cancel') return ok({ ...scope, ...flags, request_id: id, reason: body.reason,
+          executed: false, status: 'retired', renderer_retired: false, planning_cancelled: false });
+        throw new Error('Unexpected C1 operation ' + op);
+      } });
+    const bridge = new CompanionExecutionBridge({ robot, transport, contract, clock: () => clock.now,
+      requestId: () => id, onEvent: event => events.push(event) });
+    t.after(() => bridge.dispose());
+    assert.equal(bridge.bind(identity).ok, true);
+    const accepted = await bridge.requestMotion({ action: plan.action, instruction: '执行测试动作' });
+    assert.equal(accepted.ok, true, JSON.stringify({ accepted, ops, events }));
+    assert.equal(observed.observation_seq, 1);
+    assert.deepEqual(ops, ['register', 'plan', 'observe', 'claim']);
+    assert.deepEqual(receipts, []);
+    const elapsed = [];
+    t.mock.method(robot._renderer, 'render', () => elapsed.push({ arm: rawArm(robot, sign), root: bodyRoot(robot),
+      beforeReceiptCount: receipts.length }));
+    for (let ms = 0; ms < plan.duration_ms; ms += 25) {
+      advanceFrames(clock, 1, Math.min(25, plan.duration_ms - ms));
+      if (!ms) await bridge.flushReceipts();
+    }
+    await bridge.flushReceipts();
+    assert.equal(elapsed[0].beforeReceiptCount, 0);
+    assert.equal(elapsed.at(-1).beforeReceiptCount, 1);
+    assert.ok(elapsed.every(frame => frame.root.every((value, i) => value === root[i])));
+    if (side) {
+      const final = elapsed.at(-1).arm;
+      const target = side === 'left' ? 20 : 6;
+      near(final[0] * sign, target);
+      assert.notDeepEqual(final, startArm);
+    }
+    assert.deepEqual(receipts.map(r => [r.status, r.receipt_seq, r.execution_id]),
+      [['started', 1, execution], ['completed', 2, execution]]);
+    assert.deepEqual(posted.map(r => [r.status, r.receipt_seq, r.execution_id]),
+      [['started', 1, execution], ['completed', 2, execution]]);
+    assert.deepEqual(events.filter(e => e.kind === 'receipt_delivery').map(e => e.status),
+      ['acknowledged', 'acknowledged']);
+    assert.ok(requests.every(url => url === '/assets/whale-child.glb'));
+  });
+}

@@ -21,21 +21,24 @@
  * Authorized motion uses getMotionBinding(), bindMotion(), executeMotion(),
  * cancelMotion(), invalidateMotion() and getMotionSnapshot(). setMotionBarrier()
  * holds stop/privacy/profile ownership until released. getMotionCapabilities()
- * describes the selected rig and setMotionProfile() retires the old binding. Lifecycle changes
- * emit motion-binding-change; actual execution emits motion-receipt.
+ * describes the selected rig and setMotionProfile() retires the old binding.
+ * reserveMotionPose(), confirmMotionPose() and releaseMotionPose() guard a measured
+ * single-arm start. Lifecycle changes emit motion-binding-change; execution emits motion-receipt.
  */
 import * as THREE from './vendor/three/three.module.min.js';
 import { applyRoomCamera } from './scene-camera.js';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 import { CompanionRoaming } from './companion-roaming.js';
 import { MotionExecutionController } from './companion-motion-controller.js';
-import { MOTION_JOINTS, XIAOYU_WAVE_V1, motionCapabilities } from './companion-motion-plan.js';
+import { MOTION_JOINTS, XIAOYU_UPPER_BODY_V2, XIAOYU_WAVE_V1, motionCapabilities, ownedMotionJoints } from './companion-motion-plan.js';
+import { MotionPoseGuard } from './companion-pose-guard.js';
 import { XiaoYuUpperBodyRig } from './companion-upper-body-rig.js';
 
 const DEG = Math.PI / 180;
 const SOURCES = new Set(['feedback', 'commanded', 'demo']);
 const MOODS = new Set(['idle', 'listening', 'thinking', 'speaking']);
 const ROOT = ['root'];
+const MAX_POSE_SAMPLE_AGE_MS = 250;
 const EXPRESSION = ['expression_head'];
 const BARRIERS = ['stop', 'privacy', 'profile'];
 const rejectedMotion = reason => ({ ok: false, status: 'rejected', reason });
@@ -183,11 +186,19 @@ class AiTutorRobot extends HTMLElement {
     this._motionProfile = XIAOYU_WAVE_V1;
     this._attentionCue = null;
     this._lastAttentionAt = -1;
+    this._poseHold = null;
+    this._ownershipEpoch = 0;
+    this._drawing = false;
+    this._poseGuard = new MotionPoseGuard({ clock: () => performance.now(),
+      onRelease: (info, reason, started) => this._releaseHeldPose(info, reason, started) });
     this._motion = new MotionExecutionController({
       clock: () => performance.now(),
       onReceipt: receipt => {
         try {
-          if (receipt.status !== 'started') this._motionRig?.release(receipt.execution_id);
+          if (receipt.status !== 'started') {
+            this._motionRig?.release(receipt.execution_id);
+            if (this._poseHold?.executionId === receipt.execution_id) this._poseGuard.interrupt('pose_guard_invalidated');
+          }
         } finally {
           this.dispatchEvent(new CustomEvent('motion-receipt', { detail: receipt, bubbles: true, composed: true }));
         }
@@ -256,8 +267,10 @@ class AiTutorRobot extends HTMLElement {
       this._resize();
       this._animateDetails(0);
       if (!document.hidden) {
+        this._motionRig?.beforePresentation();
         this._renderer.render(this._scene, this._camera);
         this._lastRenderEnd = performance.now();
+        this._motionRig?.rememberPresentation();
       }
       this._fallback.hidden = true;
       this.dataset.renderState = 'ready';
@@ -343,6 +356,7 @@ class AiTutorRobot extends HTMLElement {
       if (block === 'voice') this._motion.setSource('voice', true, MOTION_JOINTS);
       if (block === 'local_greet') this._motion.setSource('explicit_user', true, MOTION_JOINTS);
       this._motion.invalidate(reason);
+      this._poseGuard.invalidate(reason);
       this._clearAttention();
       this._lastAttentionAt = -1;
       this._retiringMotion = false;
@@ -352,7 +366,7 @@ class AiTutorRobot extends HTMLElement {
       this._motion.setSource(source, this._motionBarriers.has(source) || (source === 'stop' && stopped), MOTION_JOINTS);
     }
     this._motion.setSource('voice', this._mood !== 'idle', MOTION_JOINTS);
-    this._motion.setSource('explicit_user', Boolean(this._gesture), MOTION_JOINTS);
+    this._syncExplicitSource();
     if (retire || changed) {
       this.dispatchEvent(new CustomEvent('motion-binding-change', { bubbles: true, composed: true,
         detail: { reason, binding: this.getMotionBinding() } }));
@@ -386,17 +400,134 @@ class AiTutorRobot extends HTMLElement {
         || binding.execution_epoch !== current.execution_epoch || binding.rig_version !== current.rig_version) {
       return rejectedMotion('binding_mismatch');
     }
-    return this._motion.bind(binding);
+    const result = this._motion.bind(binding);
+    if (result.ok && !this._poseGuard.bind(this._motion.snapshot().binding)) return rejectedMotion('stale_binding');
+    return result;
   }
 
-  executeMotion(grant) {
+  _syncExplicitSource() {
+    const hold = this._poseHold;
+    this._motion.setSource('explicit_user', Boolean(this._gesture || hold?.provisional),
+      this._gesture ? MOTION_JOINTS : hold?.joints);
+  }
+
+  _releaseHeldPose(info, reason, started) {
+    const hold = this._poseHold;
+    if (!hold || hold.id !== info.reservation_id) return;
+    this._poseHold = null;
+    clearTimeout(hold.timer);
+    if (hold.provisional) this._syncExplicitSource();
+    if (!started && hold.executionId && this._motion.snapshot().active?.execution_id === hold.executionId) {
+      this._motion.cancel(reason === 'pose_start_expired' ? reason : 'pose_guard_invalidated');
+    }
+  }
+
+  _armPoseTimer() {
+    const hold = this._poseHold, current = this._poseGuard.current();
+    if (!hold || hold.id !== current?.reservation_id || hold.timerDeadline === current.deadline_ms) return;
+    clearTimeout(hold.timer);
+    hold.timerDeadline = current.deadline_ms;
+    const timer = setTimeout(() => {
+      if (this._poseHold !== hold || hold.timer !== timer) return;
+      hold.timerDeadline = null;
+      this._poseGuard.expire();
+      this._armPoseTimer(); // A host timer can wake before its fractional deadline.
+    }, Math.max(1, Math.ceil(current.deadline_ms - performance.now())));
+    hold.timer = timer;
+  }
+
+  _readHeldPose(id) {
+    const hold = this._poseHold;
+    if (!hold || hold.id !== id || !hold.joints.every(joint => this._motion.owns('explicit_user', joint))
+        || (!hold.provisional && this._motion.snapshot().active?.execution_id !== hold.executionId)) return null;
+    const pose = this._motionRig?.sampleGuardPose(hold.side, hold.anchor);
+    return pose && { ownership_epoch: hold.epoch, joints: pose.joints };
+  }
+
+  _checkMotionAvailability() {
+    if (!this._disposed && !this._renderBlock && this._renderer?.getContext?.()?.isContextLost?.()) {
+      this._renderBlock = 'context_lost';
+      this._updateVisibility();
+    }
     const block = this._motionBlockReason();
-    if (block === 'unsupported_rig' && !this._motionBlock) this._refreshMotionAvailability('rig_unavailable');
-    if (block || this._retiringMotion) return rejectedMotion(block ?? 'unavailable');
+    if (block && !this._motionBlock && !this._retiringMotion) {
+      this._refreshMotionAvailability(block === 'unsupported_rig' ? 'rig_unavailable' : block);
+    }
+    return block ?? (this._retiringMotion ? 'unavailable' : null);
+  }
+
+  _verifyHeldReservation(result, id) {
+    if (!result.ok) return result;
+    const hold = this._poseHold;
+    if (hold?.id !== id) return rejectedMotion('pose_guard_invalidated');
+    const matches = !this._drawing && this._readHeldPose(id);
+    if (this._poseHold !== hold) return rejectedMotion('pose_guard_invalidated');
+    const now = performance.now();
+    const deadline = this._poseGuard.current()?.deadline_ms;
+    if (this._poseGuard.expire(now)) return rejectedMotion(now >= deadline ? 'pose_start_expired' : 'pose_guard_invalidated');
+    if (!matches) {
+      this._poseGuard.interrupt('pose_guard_invalidated');
+      return rejectedMotion('pose_guard_invalidated');
+    }
+    this._armPoseTimer();
+    return result;
+  }
+
+  reserveMotionPose(input) {
+    const block = this._checkMotionAvailability();
+    if (block) return rejectedMotion(block);
+    const result = this._poseGuard.reserve(input, (plan, id) => {
+      const joints = ownedMotionJoints(plan);
+      const side = joints.includes('left_arm') ? 'left' : 'right';
+      const state = this._motion.snapshot();
+      const age = this._lastRenderEnd === null ? Infinity : performance.now() - this._lastRenderEnd;
+      if (this._drawing || this._poseHold || state.active || !Number.isFinite(age) || age < 0 || age >= MAX_POSE_SAMPLE_AGE_MS
+          || joints.some(joint => !['idle', 'roaming'].includes(state.owners[joint]))) return null;
+      const anchor = this._motionRig.sampleGuardPose(side);
+      if (!anchor) return null;
+      this._poseHold = { id, side, part: side + '_arm', joints, anchor, epoch: ++this._ownershipEpoch,
+        provisional: true, executionId: null, timer: null, timerDeadline: null };
+      this._syncExplicitSource();
+      this._roaming?.holdAt(anchor.x, anchor.z, anchor.yaw);
+      this._updateRoaming(0);
+      return this._readHeldPose(id);
+    });
+    return this._verifyHeldReservation(result, result.reservation?.reservation_id);
+  }
+
+  confirmMotionPose(input) {
+    const block = this._checkMotionAvailability();
+    if (block) return rejectedMotion(block);
+    const result = this._poseGuard.confirm(input);
+    return this._verifyHeldReservation(result, input?.reservation_id);
+  }
+
+  releaseMotionPose(input) { return this._poseGuard.release(input); }
+
+  executeMotion(grant) {
+    const block = this._checkMotionAvailability();
+    if (block) return rejectedMotion(block);
+    let transfer = null;
+    if (this._motionProfile === XIAOYU_UPPER_BODY_V2) {
+      const guard = this._poseGuard.begin(grant, (_plan, id) => !this._drawing && this._readHeldPose(id));
+      if (!guard.ok) return guard;
+      if (guard.status === 'guarded') {
+        transfer = this._poseHold;
+        transfer.provisional = false;
+        transfer.executionId = grant.execution_id;
+        // No user callbacks run between dropping this provisional arbiter
+        // claim and the controller's synchronous admission of its sealed grant.
+        this._syncExplicitSource();
+      }
+    }
     let pose;
     const now = performance.now();
     const result = this._motion.admit(grant, now, plan => {
       pose = this._motionRig.prepare(plan);
+      if (transfer) {
+        this._poseGuard.expire();
+        if (transfer !== this._poseHold || !this._motionRig.sampleGuardPose(transfer.side, transfer.anchor)) return false;
+      }
       return Boolean(pose);
     });
     if (result.status === 'accepted') {
@@ -404,6 +535,8 @@ class AiTutorRobot extends HTMLElement {
       this._roaming?.holdAt(pose.x, pose.z, pose.yaw);
       this._updateRoaming(0);
       this._requestFrame();
+    } else if (transfer && this._poseHold === transfer) {
+      this._poseGuard.interrupt('pose_guard_invalidated');
     }
     return result;
   }
@@ -651,12 +784,16 @@ class AiTutorRobot extends HTMLElement {
     const coral = roundedMaterial(PALETTE.coral, { roughness: 0.38, clearcoat: 0.48 });
     const dark = roundedMaterial(PALETTE.dark, { roughness: 0.2, clearcoat: 0.95, metalness: 0.12 });
     const robot = new THREE.Group();
+    const motionRoot = inRoom ? new THREE.Group() : robot;
     if (inRoom) {
       const scale = 1.32;
+      // Keep the mesh's scaled boot soles on the room floor. Its presentation
+      // offset belongs below the ground-space root used by roaming and C1.
+      motionRoot.add(robot);
       robot.scale.setScalar(scale);
       robot.position.y = 0.055 * (1 - scale);
     }
-    this._scene.add(robot);
+    this._scene.add(motionRoot);
 
     // Group each boot and ankle independently from the breathing torso.
     const feet = [];
@@ -841,7 +978,7 @@ class AiTutorRobot extends HTMLElement {
     addMesh(head, new THREE.TubeGeometry(reflection, 24, 0.012, 6, false),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
 
-    const robotCharacter = this._characterRefs(robot, feet);
+    const robotCharacter = this._characterRefs(motionRoot, feet);
     this._motionRig = new XiaoYuUpperBodyRig(robotCharacter);
     const whaleCharacter = this._buildWhaleCharacter();
     this._characters = { robot: robotCharacter, whale: whaleCharacter };
@@ -1512,6 +1649,10 @@ class AiTutorRobot extends HTMLElement {
     }
     if (this._attentionCue && performance.now() >= this._attentionCue.expires) this._clearAttention();
     const rig = this._character === 'robot' ? this._motionRig : null;
+    const controlledArm = side => {
+      const part = side < 0 ? 'left_arm' : 'right_arm';
+      return rig?.ownsPart(part) || this._poseHold?.part === part;
+    };
     if (this._expressionPivot && !rig?.ownsPart('expression_head')) {
       const cue = this._motion.owns('camera_attention', 'expression_head') ? this._attentionCue : null;
       const idleTilt = active && this._mood === 'idle' ? Math.sin(elapsed * 0.62) * 0.005 : 0;
@@ -1530,7 +1671,7 @@ class AiTutorRobot extends HTMLElement {
     this._arms?.forEach((arm, index) => {
       const side = arm.userData.side;
       const part = side < 0 ? 'left_arm' : 'right_arm';
-      if (rig?.ownsPart(part)) return;
+      if (controlledArm(side)) return;
       let x = active ? Math.sin(elapsed * 1.45 + side * 0.7) * 0.006 : 0;
       let z = side * 0.09 + (active ? Math.sin(elapsed * 1.45 + side * 0.5) * 0.005 : 0);
       let elbowX = -0.035;
@@ -1601,7 +1742,7 @@ class AiTutorRobot extends HTMLElement {
     });
     this._fingers?.forEach(finger => {
       const side = finger.userData.side;
-      if (rig?.ownsPart(side < 0 ? 'left_arm' : 'right_arm')) return;
+      if (controlledArm(side)) return;
       const index = finger.userData.index;
       let curl = listening && side > 0 ? 0.12 : thinking && side < 0 ? 0.22 : speaking ? -0.025 : 0;
       if (wave > 0 && side > 0) {
@@ -1611,7 +1752,7 @@ class AiTutorRobot extends HTMLElement {
     });
     this._thumbs?.forEach(thumb => {
       const side = thumb.parent?.userData.side ?? 1;
-      if (rig?.ownsPart(side < 0 ? 'left_arm' : 'right_arm')) return;
+      if (controlledArm(side)) return;
       const target = side * 0.45 - (wave > 0 && side > 0 ? 0.2 * wave : listening ? side * 0.05 : 0);
       thumb.rotation.z = THREE.MathUtils.lerp(thumb.rotation.z, target, jointEase);
     });
@@ -1654,10 +1795,16 @@ class AiTutorRobot extends HTMLElement {
       if (!supported && !this._motionBlock) this._refreshMotionAvailability('rig_unavailable');
       else if (supported && this._motionBlock === 'unsupported_rig') this._refreshMotionAvailability('rig_available');
     }
+    if (this._poseHold) {
+      this._poseGuard.expire(now);
+      const hold = this._poseHold;
+      if (hold && !this._readHeldPose(hold.id) && this._poseHold === hold) this._poseGuard.interrupt('pose_guard_invalidated');
+    }
     const frame = executing ? this._motion.advance(now) : null;
     const rig = this._motionRig;
     const renderer = this._renderer;
     try {
+      this._drawing = true;
       const secondsSinceRender = this._lastRenderEnd === null ? 0 : Math.max(0, now - this._lastRenderEnd) / 1000;
       this._animateDetails(this._elapsed, secondsSinceRender);
       const applied = frame && rig?.apply(frame, now, secondsSinceRender);
@@ -1665,26 +1812,35 @@ class AiTutorRobot extends HTMLElement {
         if (!this.getMotionCapabilities()) this._refreshMotionAvailability('rig_unavailable');
         else this._motion.cancel('rig_unavailable');
       }
+      rig?.beforePresentation();
       renderer.render(this._scene, this._camera);
       const confirmedAt = performance.now();
+      this._drawing = false;
       if (renderer !== this._renderer || this._disposed) return;
-      if (applied && renderer.getContext?.()?.isContextLost?.()) {
+      if (renderer.getContext?.()?.isContextLost?.()) {
         this._renderBlock = 'context_lost';
         this._updateVisibility();
         return;
       }
       this._lastRenderEnd = confirmedAt;
+      rig?.rememberPresentation();
       if (applied) {
         const block = this._motionBlockReason();
-        if (block === 'unsupported_rig') this._refreshMotionAvailability('rig_unavailable');
-        else if (!block && rig.presented(frame, confirmedAt)) {
+        const hold = this._poseHold;
+        if (block) this._refreshMotionAvailability(block === 'unsupported_rig' ? 'rig_unavailable' : block);
+        else if (hold?.executionId === frame.execution_id && !rig.sampleGuardPose(hold.side)) {
+          if (this._poseHold === hold) this._poseGuard.interrupt('pose_guard_invalidated');
+        } else if (rig.presented(frame, confirmedAt)) {
           // A short out-and-back can lie entirely between draws. A rendered
           // constant hold is valid, but it cannot stand in for a requested motion.
           if (frame.finishing && rig.missedMovement) this._motion.cancel('frame_gap');
-          else this._motion.presented(confirmedAt);
+          else if (this._poseHold?.executionId !== frame.execution_id || !frame.elapsed_ms
+              || this._poseGuard.started(frame.execution_id, confirmedAt).ok) this._motion.presented(confirmedAt);
         }
       }
+      if (this._poseHold) this._poseGuard.expire(confirmedAt);
     } catch (error) {
+      this._drawing = false;
       if (renderer !== this._renderer || this._disposed) return;
       this._renderBlock = 'renderer_error';
       this._updateVisibility();

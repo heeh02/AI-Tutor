@@ -16,11 +16,12 @@ const evidenceDir = resolve(process.env.B_RENDERER_EVIDENCE_DIR ?? 'target/b-ren
 const runId = new Date().toISOString().replaceAll(':', '-') + '-' + process.pid;
 const runPath = resolve(evidenceDir, runId);
 const upperProfile = 'xiaoyu_upper_body_v2';
-const actions = ['wave', 'v2-wave', 'rest', 'nod', 'listen', 'think', 'left-keyframes', 'right-keyframes'];
+const actions = ['wave', 'v2-wave', 'rest', 'nod', 'listen', 'think', 'left-keyframes', 'right-keyframes',
+  'guarded-left-keyframes', 'guarded-right-keyframes'];
 const barriers = ['voice', 'offscreen', 'hidden-tab', 'reduced-motion', 'character', 'profile', 'remount', 'webgl-context-loss'];
 const report = { run_id: runId, scope: 'Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter',
   node: process.version, browser: null, webgl: null, status: 'NOT_RUN', started_at: new Date().toISOString(),
-  cases: [...actions, ...barriers, 'late-claim'].map(name => ({ name, status: 'NOT_RUN', screenshots: [] })) };
+  cases: [...actions, ...barriers, 'late-claim', 'pending-pose-expiry'].map(name => ({ name, status: 'NOT_RUN', screenshots: [] })) };
 const unavailable = message => Object.assign(new Error(message), { category: 'ENV_REQUIRED' });
 const errorText = error => String(error?.stack ?? error);
 
@@ -53,6 +54,8 @@ function fileServer() {
 
 const waitForRig = page => page.waitForFunction(() => Boolean(window.rendererHarness?.robot.getMotionBinding()), null, { timeout: 15000 });
 const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const waitForRecentDraw = page => page.waitForFunction(() => Number.isFinite(rendererHarness.robot._lastRenderEnd)
+  && performance.now() - rendererHarness.robot._lastRenderEnd < 100);
 const closeTo = (actual, target, tolerance = 1e-6) => assert.ok(Math.abs(actual - target) <= tolerance, actual + ' vs ' + target);
 
 async function screenshot(page, entry, suffix) {
@@ -121,6 +124,67 @@ function checkMovement(key, trace) {
   }
 }
 
+function checkReservation(trace, side) {
+  const { reservation, held } = trace.guard;
+  assert.equal(trace.guard.scope, 'real_renderer_reservation_synthetic_producer');
+  assert.equal(trace.guard.side, side);
+  assert.equal(reservation.guard_version, 'b_pose_guard_v1');
+  assert.equal(reservation.request_id, trace.grant.request_id);
+  for (const field of ['identity', 'renderer_instance_id', 'execution_epoch', 'rig_version']) {
+    assert.deepEqual(reservation.binding[field], trace.grant[field]);
+  }
+  assert.ok(reservation.expires_at_ms > reservation.captured_at_ms
+    && reservation.expires_at_ms - reservation.captured_at_ms <= 250);
+  assert.equal(held.active, null);
+  assert.equal(held.owners.root, 'explicit_user');
+  assert.equal(held.owners[side + '_arm'], 'explicit_user');
+  assert.notEqual(held.owners[(side === 'left' ? 'right' : 'left') + '_arm'], 'explicit_user');
+  assert.notEqual(held.owners.expression_head, 'explicit_user');
+  assert.deepEqual(held.scene.root, trace.before.root);
+  assert.deepEqual(held.scene[side], trace.before[side]);
+  const { joints, ownership_epoch } = reservation.joint_pose;
+  assert.ok(Number.isSafeInteger(ownership_epoch) && ownership_epoch > 0);
+  const arm = trace.before[side], sign = side === 'left' ? -1 : 1;
+  const measured = {
+    ['shoulder_' + side]: { lift: sign * arm.shoulder_z, swing: arm.shoulder_x, twist: sign * arm.shoulder_y },
+    ['elbow_' + side]: { bend: -arm.elbow_x },
+    ['wrist_' + side]: { pitch: arm.wrist_x, yaw: sign * arm.wrist_z },
+  };
+  assert.deepEqual(Object.keys(joints).sort(), Object.keys(measured).sort());
+  for (const [joint, axes] of Object.entries(measured)) {
+    assert.equal(joints[joint].owner, 'motion');
+    assert.deepEqual(Object.keys(joints[joint].axes).sort(), Object.keys(axes).sort());
+    for (const [axis, degrees] of Object.entries(axes)) closeTo(joints[joint].axes[axis], degrees);
+  }
+}
+
+function checkGuardedStart(trace, side) {
+  checkReservation(trace, side);
+  const { guard } = trace, { reservation, proof } = guard;
+  assert.equal(guard.confirmed.ok, true);
+  const expectedAngles = {};
+  for (const frame of trace.grant.plan.keyframes) {
+    for (const [joint, axes] of Object.entries(frame.joints)) {
+      const expected = expectedAngles[joint] ??= {};
+      for (const axis of Object.keys(axes)) expected[axis] = reservation.joint_pose.joints[joint].axes[axis];
+    }
+  }
+  assert.deepEqual(proof.start_angles, expectedAngles);
+  assert.deepEqual(proof.required_joints, Object.keys(expectedAngles).sort());
+  assert.equal(proof.first_frame_ms, trace.grant.plan.keyframes[0].at_ms);
+  assert.equal(proof.ownership_epoch, reservation.joint_pose.ownership_epoch);
+  assert.equal(proof.side, side);
+  assert.equal(proof.source, 'browser_renderer_report');
+  assert.ok(Number.isSafeInteger(proof.observation_seq) && proof.observation_seq > 0);
+  assert.ok(proof.sample_age_ms >= 0 && proof.start_window_remaining_ms > 0
+    && proof.sample_age_ms + proof.start_window_remaining_ms <= 250);
+  assert.ok(guard.start_deadline_ms <= reservation.expires_at_ms);
+  const first = trace.local[0];
+  assert.equal(first.receipt.status, 'started');
+  assert.ok(Number.isFinite(first.rendered_at_ms) && first.rendered_at_ms >= reservation.captured_at_ms
+    && first.rendered_at_ms < guard.start_deadline_ms, 'first positive draw must finish inside its original start window');
+}
+
 async function request(page, key) {
   const result = await page.evaluate(k => k === 'rest'
     ? rendererHarness.startRestFromRaisedArm() : rendererHarness.start(k), key);
@@ -136,6 +200,7 @@ async function completedCase(page, entry) {
     await page.waitForFunction(() => Math.abs(rendererHarness.scenePose().root.x) > 0.02
       && rendererHarness.robot.getPoseSnapshot().roaming?.moving, null, { timeout: 25000 });
   } else await page.selectOption('#profile', upperProfile);
+  if (key.startsWith('guarded-')) await waitForRecentDraw(page);
   const id = await request(page, key);
   await page.waitForFunction(id => rendererHarness.elapsed(id) >= 360 || rendererHarness.terminal(id), id);
   const midway = await page.evaluate(id => ({ elapsed_ms: rendererHarness.elapsed(id), active: rendererHarness.robot.getMotionSnapshot().active }), id);
@@ -146,7 +211,8 @@ async function completedCase(page, entry) {
   await page.waitForFunction(id => rendererHarness.terminal(id), id);
   const trace = await page.evaluate(id => rendererHarness.trace(id), id);
   assert.equal(trace.grant.rig_version, entry.name === 'wave' ? 'xiaoyu_wave_v1' : upperProfile);
-  checkMovement(key, trace);
+  checkMovement(key.replace(/^guarded-/, ''), trace);
+  if (key.startsWith('guarded-')) checkGuardedStart(trace, key === 'guarded-left-keyframes' ? 'left' : 'right');
   assert.equal((await page.evaluate(id => rendererHarness.replay(id), id)).status, 'duplicate');
   if (key === 'rest') {
     const prime = (await page.evaluate(() => rendererHarness.traces())).find(r => r.key === 'prime-rest');
@@ -251,6 +317,48 @@ async function lateClaimCase(page, entry) {
   assert.equal(await page.evaluate(() => rendererHarness.robot.getMotionSnapshot().active), null);
 }
 
+async function pendingPoseExpiryCase(page, entry) {
+  await page.selectOption('#profile', upperProfile);
+  await waitForRecentDraw(page);
+  const id = await page.evaluate(() => rendererHarness.reserveUnsealed());
+  // The page reads the real arbiter on RAF. Its production timer/frame path
+  // releases custody; the fixture does not confirm, cancel or expire it.
+  await page.waitForFunction(id => rendererHarness.holdReleased(id), id, { timeout: 5000 });
+  const trace = await page.evaluate(id => rendererHarness.trace(id), id);
+  checkReservation(trace, 'left');
+  const { reservation, held_draws, released } = trace.guard;
+  assert.equal(trace.guard.confirmed, undefined);
+  assert.ok(held_draws.some(s => s.rendered_at_ms > reservation.captured_at_ms),
+    'requires a genuine later draw while the root and arm were reserved');
+  for (const reading of held_draws) {
+    assert.equal(reading.active, null);
+    assert.equal(reading.owners.root, 'explicit_user');
+    assert.equal(reading.owners.left_arm, 'explicit_user');
+    assert.deepEqual(reading.scene.root, trace.before.root);
+    assert.deepEqual(reading.scene.left, trace.before.left);
+  }
+  assert.ok(released.at_ms >= reservation.expires_at_ms);
+  assert.notEqual(released.owners.root, 'explicit_user');
+  assert.notEqual(released.owners.left_arm, 'explicit_user');
+  assert.equal(released.active, null);
+  entry.late_unsealed_grant = await page.evaluate(id => rendererHarness.replay(id), id);
+  assert.equal(entry.late_unsealed_grant.ok, false);
+  assert.equal(entry.late_unsealed_grant.reason, 'pose_start_expired');
+  await waitForRecentDraw(page);
+  const freshId = await request(page, 'guarded-left-keyframes');
+  await page.waitForFunction(id => rendererHarness.terminal(id), freshId);
+  const fresh = await page.evaluate(id => rendererHarness.trace(id), freshId);
+  assert.notEqual(fresh.grant.request_id, trace.grant.request_id);
+  assert.deepEqual(fresh.guard.reservation.binding, reservation.binding);
+  assert.ok(fresh.guard.reservation.joint_pose.ownership_epoch > reservation.joint_pose.ownership_epoch);
+  checkMovement('left-keyframes', fresh);
+  checkGuardedStart(fresh, 'left');
+  const old = await page.evaluate(id => rendererHarness.trace(id), id);
+  assert.deepEqual(old.local, []);
+  assert.deepEqual(old.delivered, []);
+  await screenshot(page, entry, 'fresh-request-completed');
+}
+
 let server, browser, context;
 await mkdir(runPath, { recursive: true });
 try {
@@ -298,6 +406,7 @@ try {
       });
       if (actions.includes(entry.name)) await completedCase(page, entry);
       else if (barriers.includes(entry.name)) await interruptedCase(page, entry);
+      else if (entry.name === 'pending-pose-expiry') await pendingPoseExpiryCase(page, entry);
       else await lateClaimCase(page, entry);
       assert.deepEqual(entry.page_errors, []);
       assert.deepEqual(entry.api_requests, [], 'virtual execution must not send PTZ or other product API requests');
