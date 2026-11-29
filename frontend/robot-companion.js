@@ -23,6 +23,7 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { applyRoomCamera } from './scene-camera.js';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
+import { CompanionRoaming } from './companion-roaming.js';
 
 const DEG = Math.PI / 180;
 const SOURCES = new Set(['feedback', 'commanded', 'demo']);
@@ -152,6 +153,8 @@ class AiTutorRobot extends HTMLElement {
     this._mood = 'idle';
     this._character = 'robot';
     this._importedMorphs = null;
+    this._roaming = new CompanionRoaming();
+    this._roamingMoving = false;
     this._view = { ...DEFAULT_VIEW };
     this._visible = true;
     this._frame = 0;
@@ -256,6 +259,7 @@ class AiTutorRobot extends HTMLElement {
         x: this._pitchPivot?.rotation.x ?? -this._headDegrees.pitch * DEG, order: 'yaw-then-local-pitch' },
       view: { azimuth_deg: this._view.azimuth / DEG, elevation_deg: this._view.elevation / DEG },
       mood: this._mood, character: this._character, gesture: this._gesture?.name ?? 'rest',
+      roaming: this._roaming?.snapshot() ?? null,
       gaze: { ...this._gaze }, renderer: this.dataset.renderState ?? 'pending',
     };
   }

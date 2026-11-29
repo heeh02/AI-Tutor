@@ -529,6 +529,48 @@ pub(super) fn new_client() -> Result<Client> {
         .map_err(|_| anyhow!("http_client_failed"))
 }
 
+fn structured_content(value: &Value) -> Result<String> {
+    ensure!(value["model"] == MODEL, "structured_model_mismatch");
+    let choices = value["choices"].as_array().ok_or_else(|| anyhow!("structured_choices"))?;
+    ensure!(choices.len() == 1 && choices[0]["finish_reason"] == "stop", "structured_incomplete");
+    let content = choices[0]["message"]["content"].as_str().unwrap_or("").trim();
+    ensure!(!content.is_empty() && content.len() <= 64 * 1024, "structured_content");
+    Ok(content.to_owned())
+}
+
+/// One non-streaming, non-retrying structured request for the companion router.
+pub(super) async fn complete_structured(
+    client: &Client,
+    system: &str,
+    user: &str,
+    mut cancel: watch::Receiver<bool>,
+) -> Result<String> {
+    let request = client.post(ENDPOINT)
+        .header(AUTHORIZATION, authorization_header()?)
+        .json(&json!({"model":MODEL,"messages":[{"role":"system","content":system},
+            {"role":"user","content":user}],"stream":false,"max_tokens":2048,
+            "thinking":{"type":"disabled"}}))
+        .build()
+        .map_err(|_| anyhow!("structured_request_build"))?;
+    let response = tokio::select! {
+        biased;
+        _ = cancel.changed() => bail!("foreground_cancelled"),
+        _ = tokio::time::sleep(Duration::from_secs(90)) => bail!("structured_deadline"),
+        result = client.execute(request) => result.map_err(|_| anyhow!("structured_transport"))?,
+    };
+    ensure!(response.status().is_success(), "structured_http_status");
+    ensure!(response.content_length().is_none_or(|length| length <= 1024 * 1024), "structured_response_too_large");
+    let bytes = tokio::select! {
+        biased;
+        _ = cancel.changed() => bail!("foreground_cancelled"),
+        _ = tokio::time::sleep(Duration::from_secs(90)) => bail!("structured_deadline"),
+        result = response.bytes() => result.map_err(|_| anyhow!("structured_response"))?,
+    };
+    ensure!(bytes.len() <= 1024 * 1024, "structured_response_too_large");
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| anyhow!("structured_response_json"))?;
+    structured_content(&value)
+}
+
 fn http_request(client: &Client, system: &str, user: &str, arm: &str) -> Result<reqwest::Request> {
     client
         .post(ENDPOINT)
@@ -1387,6 +1429,22 @@ fn production_test_wire(texts: &[&str], bad_final: bool) -> (Value, Vec<u8>, Str
     wire.extend(format!("data: {}\n\n",json!({"model":MODEL,"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7,"completion_tokens_details":{"reasoning_tokens":1}}})).as_bytes());
     wire.extend(b"data: [DONE]\n\n");
     (request, wire, joined)
+}
+
+#[cfg(test)]
+#[test]
+fn structured_response_requires_one_complete_answer_from_the_selected_model() {
+    let value = json!({"model":MODEL,"choices":[{"finish_reason":"stop","message":{"content":"{\"ok\":true}"}}]});
+    assert_eq!(structured_content(&value).unwrap(), "{\"ok\":true}");
+    let mut wrong = value.clone();
+    wrong["model"] = json!("another-model");
+    assert!(structured_content(&wrong).is_err());
+    wrong = value.clone();
+    wrong["choices"][0]["finish_reason"] = json!("length");
+    assert!(structured_content(&wrong).is_err());
+    wrong = value;
+    wrong["choices"][0]["message"]["content"] = json!("");
+    assert!(structured_content(&wrong).is_err());
 }
 
 #[cfg(test)]

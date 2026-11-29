@@ -59,7 +59,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
     let qwen_tts_installed = root
         .join("models/speech/Qwen3-TTS-12Hz-0.6B-CustomVoice/config.json")
         .is_file();
-    let models = vec![
+    let mut models = vec![
         model(
             "kimi",
             &["tutor_turn", "memory_consolidation"],
@@ -84,7 +84,12 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
         ),
         model(
             "qwen_omni",
-            &["tutor_turn", "vision_description", "speech_recognition", "speech_synthesis"],
+            &[
+                "tutor_turn",
+                "vision_description",
+                "speech_recognition",
+                "speech_synthesis",
+            ],
             "local",
             &["text", "image", "audio"],
             &["text", "audio"],
@@ -153,6 +158,11 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "managed_runtime_readiness",
         ),
     ];
+    for entry in &mut models {
+        if matches!(entry["id"].as_str(), Some("qwen_omni" | "deepseek_flash")) {
+            entry["motion_planning"] = json!("keyframes");
+        }
+    }
     json!({
         "protocol_version":1,
         "models":models,
@@ -213,7 +223,7 @@ mod tests {
         assert_eq!(omni["weights_installed"], false);
         assert_eq!(omni["selected"], true);
         assert_eq!(omni["ready"], false);
-        assert_eq!(omni["motion_planning"], "not_connected");
+        assert_eq!(omni["motion_planning"], "keyframes");
         assert_eq!(value["actuator_execution"], false);
         assert_eq!(value["renderers"][1]["implemented"], false);
     }

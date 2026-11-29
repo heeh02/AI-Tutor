@@ -1274,6 +1274,14 @@ impl KimiProvider {
         }
         Ok(())
     }
+
+    pub async fn cancel_owner(&self, owner: &str) -> Result<()> {
+        let calls = self.calls.lock().unwrap();
+        for call in calls.values().filter(|call| call.owner == owner) {
+            let _ = call.cancel.send(true);
+        }
+        Ok(())
+    }
     #[cfg(test)]
     pub(crate) fn active_foreground_for_diagnostic(&self, rid: &str, owner: &str) -> bool {
         self.calls

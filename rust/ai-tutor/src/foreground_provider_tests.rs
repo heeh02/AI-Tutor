@@ -105,6 +105,21 @@ async fn invalid_selection_blocks_foreground_before_any_registration() -> Result
 }
 
 #[tokio::test]
+async fn profile_invalidation_cancels_only_calls_owned_by_that_learner() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let provider = KimiProvider::new(dir.path())?;
+    let (_first, _, mut first_cancel) = provider.register_call("first", "learner-a", false)?;
+    let (_other, _, other_cancel) = provider.register_call("other", "learner-b", false)?;
+    provider.cancel_owner("learner-a").await?;
+    tokio::time::timeout(Duration::from_secs(1), first_cancel.changed()).await??;
+    assert!(*first_cancel.borrow());
+    assert!(!*other_cancel.borrow());
+    provider.cancel_owner("missing").await?;
+    assert!(!*other_cancel.borrow());
+    Ok(())
+}
+
+#[tokio::test]
 async fn selected_flash_preempts_background_without_a_second_gate() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let (provider, mut transport) = fake(dir.path())?;

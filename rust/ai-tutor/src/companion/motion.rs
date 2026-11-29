@@ -55,6 +55,10 @@ struct Keyframe {
 pub struct ValidatedMotionPlan(MotionPlan);
 
 impl MotionPlan {
+    pub fn belongs_to(&self, request_id: &str) -> bool {
+        self.plan_id == request_id
+    }
+
     pub fn validate(self, capability: MotionCapability) -> Result<ValidatedMotionPlan> {
         ensure!(
             capability != MotionCapability::None,
