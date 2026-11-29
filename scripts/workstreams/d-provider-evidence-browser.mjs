@@ -230,6 +230,9 @@ async function replay(browser, f, url) {
   if (enabled) {
     await values("deepseek_flash", { Adapter: "Registered", Selected: "Not selected", Assets: "Not applicable", Runtime: "Not observed", Inference: "Not observed" });
   } else await checkNoRows();
+  const reads = () => f.trace.requests.filter(req => req.path === "/api/state").length;
+  const afterRendering = reads();
+  await until(() => reads() >= afterRendering + 2, "normal state polling after the last diagnostic render");
   assert.deepEqual(f.trace.requests.filter(req => req.method !== "GET"), [], "writes while reading diagnostics");
   assert.deepEqual(f.trace.requests.filter(req => !readEndpoints.includes(req.path)), [], "separate diagnostics, model, action or hardware probe");
 }
@@ -240,7 +243,8 @@ async function main() {
     throw new Error("Use [--legacy|--enabled] [--preflight] [built UI directory].");
   }
   const missing = [];
-  for (const name of ["index.html", "assets/tutor_ui.js", "assets/tutor_ui_bg.wasm", "assets/layout.css"]) {
+  for (const name of ["index.html", "assets/bootstrap.js", "assets/tutor_ui.js", "assets/tutor_ui_bg.wasm",
+    "assets/style.css", "assets/parent-center.css", "assets/layout.css"]) {
     try { await access(join(dist, name)); } catch { missing.push(name); }
   }
   const version = spawnSync(chrome, ["--version"], { encoding: "utf8", timeout: 4000 });
