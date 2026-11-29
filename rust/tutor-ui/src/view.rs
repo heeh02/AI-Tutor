@@ -449,7 +449,7 @@ impl App {
         };
         html! {<section class="voice-companion" aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
             <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a></div>
-            <div class="home-robot-scene voice-robot-scene"><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}/></div>
+            <div class="home-robot-scene voice-robot-scene has-room"><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}/></div>
             <p class="voice-status" role="status">{status}</p>
             {controls}
             {latest_reply.unwrap_or_default()}

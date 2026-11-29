@@ -24,7 +24,8 @@ pub(super) fn project(store: &Store, session: &Value) -> Result<Value> {
     let learner_id = s(session, "learner_id");
     let learner = store.learner(learner_id)?;
     let child_name = bounded_text(&learner, "name", CHILD_NAME_MAX_CHARS);
-    let activity_title = bounded_text(&session["state"], "goal", ACTIVITY_TITLE_MAX_CHARS);
+    let has_activity =
+        !bounded_text(&session["state"], "goal", ACTIVITY_TITLE_MAX_CHARS).is_empty();
     let activity_finished = s(session, "status") == "finished";
     let recent_child_words = store
         .rows(
@@ -41,15 +42,13 @@ pub(super) fn project(store: &Store, session: &Value) -> Result<Value> {
         )?
         .and_then(|row| row["count"].as_u64())
         .unwrap_or(0);
-    let has_records = activity_finished
-        || !activity_title.is_empty()
-        || !recent_child_words.is_empty()
-        || memory_count > 0;
+    let has_records =
+        activity_finished || has_activity || !recent_child_words.is_empty() || memory_count > 0;
 
     Ok(json!({
         "schema_version": 1,
         "child_name": child_name,
-        "activity_title": activity_title,
+        "activity_title": if has_activity { "陪伴时光" } else { "" },
         "activity_finished": activity_finished,
         "recent_child_words": recent_child_words,
         "memory_count": memory_count,

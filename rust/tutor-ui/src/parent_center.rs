@@ -1,4 +1,7 @@
-use crate::view::{icon, SelectControl};
+use crate::{
+    companion_activity::ACTIVITIES,
+    view::{icon, SelectControl},
+};
 use serde_json::Value;
 use yew::prelude::*;
 
@@ -65,12 +68,30 @@ fn empty_message(language: &str, zh: &'static str, en: &'static str) -> Html {
 }
 
 fn render_activity(digest: &ParentDigest, language: &str) -> Html {
+    let activity = digest.recent_child_words.first().and_then(|word| {
+        ACTIVITIES.iter().find(|activity| {
+            activity.prompt_zh == word.as_str() || activity.prompt_en == word.as_str()
+        })
+    });
+    let title = activity
+        .map(|activity| {
+            if language == "en" {
+                activity.title_en
+            } else {
+                activity.title_zh
+            }
+        })
+        .unwrap_or(if language == "en" {
+            "Companion time"
+        } else {
+            "陪伴时光"
+        });
     html! {<section class="parent-record-card parent-activity-card" aria-labelledby="parent-activity-title">
         <div class="parent-section-label"><span>{icon("book")}</span><h3 id="parent-activity-title">{if language == "en" { "A recent companion moment" } else { "最近陪伴片段" }}</h3></div>
         {if digest.activity_title.is_empty() {
             empty_message(language, "暂时没有可展示的活动。", "No activity is available to show yet.")
         } else {html!{<>
-            <h4>{&digest.activity_title}</h4>
+            <h4>{title}</h4>
             {digest.recent_child_words.first().map(|word| html!{<blockquote class="parent-highlight-quote"><small>{if language == "en" { "In your child's own words" } else { "孩子最近说" }}</small><p>{word}</p></blockquote>})}
             <span class={classes!("parent-activity-state", digest.activity_finished.then_some("finished"))}>
                 {if digest.activity_finished {if language == "en" { "Finished" } else { "已结束" }} else {if language == "en" { "In progress" } else { "进行中" }}}

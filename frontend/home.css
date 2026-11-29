@@ -104,11 +104,11 @@
 .has-teacher .connection,
 .has-teacher .home-profile-badge { display: none; }
 
-.home-room-layer { position: absolute; top: 64px; right: 0; bottom: 44px; left: 0; z-index: 0; display: block; width: 100%; height: auto; min-height: 0; overflow: hidden; border-radius: 28px; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom,transparent,#000 12%,#000 84%,transparent); mask-image: linear-gradient(to bottom,transparent,#000 12%,#000 84%,transparent); }
+.home-room-layer { position: absolute; top: -40px; bottom: -66px; left: 50%; z-index: 0; display: block; width: min(1180px,100vw); height: auto; min-height: 0; overflow: hidden; border-radius: 44px; pointer-events: none; transform: translateX(-50%); -webkit-mask-image: linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 9%,#000 87%,transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 9%,#000 87%,transparent); mask-composite: intersect; }
 .home-room-layer ai-tutor-room { --ai-tutor-room-opacity: .92; }
 .home-robot-scene.has-room::before { display: none; }
 .home-robot-scene .robot-topline { justify-content: center; gap: 10px; margin: 0 auto; }
-@media(max-width:760px) { .home-room-layer { top: 96px; bottom: 44px; } }
+@media(max-width:760px) { .home-room-layer { top: -28px; bottom: -54px; border-radius: 32px; -webkit-mask-image: linear-gradient(to bottom,transparent,#000 8%,#000 86%,transparent); mask-image: linear-gradient(to bottom,transparent,#000 8%,#000 86%,transparent); } }
 .home-robot-scene.has-room .robot-canvas-wrap::after { display: none; }
 
 .ambient-scene {

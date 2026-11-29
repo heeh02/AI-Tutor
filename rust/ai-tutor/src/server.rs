@@ -2114,7 +2114,7 @@ mod tests {
                 &[],
             )?;
             let mut state = session["state"].clone();
-            state["goal"] = json!("一起搭一座稳稳的桥");
+            state["goal"] = json!("让模拟小车在墙前停下并亮绿灯");
             store.checkpoint(&sid, &state)?;
             (sid, other_sid)
         };
@@ -2140,7 +2140,8 @@ mod tests {
             .collect()
         );
         assert_eq!(digest["child_name"], "小林");
-        assert_eq!(digest["activity_title"], "一起搭一座稳稳的桥");
+        assert_eq!(digest["activity_title"], "陪伴时光");
+        assert!(!digest.to_string().contains("模拟小车"));
         assert_eq!(digest["recent_child_words"], json!(["我想搭一座桥。"]));
         assert_eq!(digest["memory_count"], 0);
         assert_eq!(digest["activity_finished"], false);

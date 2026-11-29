@@ -287,12 +287,12 @@ class AiTutorRoom extends HTMLElement {
   _buildArchitecture() {
     const wall = this._standard(0xeee8dc, { roughness: 0.96 });
     const trim = this._standard(0xe4dac8, { roughness: 0.9 });
-    const backWall = this._box(this._scene, 13, 5.8, 0.16, wall, 0, 2.9, -4);
+    const backWall = this._box(this._scene, 24, 7.2, 0.16, wall, 0, 3.6, -4);
     backWall.castShadow = false;
-    const sideWall = this._box(this._scene, 0.16, 5.8, 6.2, wall, -6.42, 2.9, -0.95);
+    const sideWall = this._box(this._scene, 0.16, 7.2, 12, wall, -11.92, 3.6, 1.9);
     sideWall.castShadow = false;
-    this._box(this._scene, 12.85, 0.18, 0.13, trim, 0, 0.09, -3.86, 0.025);
-    this._box(this._scene, 0.13, 0.18, 6, trim, -6.29, 0.09, -0.9, 0.025);
+    this._box(this._scene, 23.85, 0.18, 0.13, trim, 0, 0.09, -3.86, 0.025);
+    this._box(this._scene, 0.13, 0.18, 11.8, trim, -11.79, 0.09, 1.9, 0.025);
 
     const wood = this._canvasTexture(512, 512, (context, width, height) => {
       context.fillStyle = '#c7a77e';
@@ -328,7 +328,7 @@ class AiTutorRoom extends HTMLElement {
     }, true);
     wood.repeat.set(2.8, 2.1);
     const floorMaterial = this._standard(0xffffff, { map: wood, roughness: 0.79 });
-    const floor = this._mesh(this._scene, new THREE.PlaneGeometry(14, 10), floorMaterial, 0, -0.015, 0.7);
+    const floor = this._mesh(this._scene, new THREE.PlaneGeometry(30, 22), floorMaterial, 0, -0.015, 4.7);
     floor.rotation.x = -Math.PI / 2;
     floor.castShadow = false;
 
