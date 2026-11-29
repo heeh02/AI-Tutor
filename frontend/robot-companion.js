@@ -1061,6 +1061,10 @@ class AiTutorRobot extends HTMLElement {
         elbowZ = THREE.MathUtils.lerp(elbowZ, -0.42, wave);
         wristX = THREE.MathUtils.lerp(wristX, -0.12, wave);
         wristZ = Math.sin(gestureAge * 8.5) * wave * 0.42;
+        if (this._character === 'whale') {
+          x = THREE.MathUtils.lerp(x, -0.46, wave);
+          elbowX = THREE.MathUtils.lerp(elbowX, -0.3, wave);
+        }
       } else if (wave > 0) {
         z += side * wave * 0.025;
         elbowX -= wave * 0.04;
@@ -1089,8 +1093,15 @@ class AiTutorRobot extends HTMLElement {
       thumb.rotation.z = THREE.MathUtils.lerp(thumb.rotation.z, target, jointEase);
     });
     if (this._antenna) {
-      this._antenna.rotation.z = active
-        ? Math.sin(elapsed * 1.55) * 0.015 + Math.sin(gestureAge * 10) * wave * 0.07 : 0;
+      if (this._character === 'whale') {
+        this._antenna.rotation.y = active ? Math.sin(elapsed * 1.18) * 0.12 : 0;
+        this._antenna.rotation.z = active
+          ? Math.sin(elapsed * 1.45) * 0.075 + Math.sin(gestureAge * 7) * wave * 0.1 : 0;
+      } else {
+        this._antenna.rotation.y = 0;
+        this._antenna.rotation.z = active
+          ? Math.sin(elapsed * 1.55) * 0.015 + Math.sin(gestureAge * 10) * wave * 0.07 : 0;
+      }
     }
     this._torso.scale.y = 1 + (active ? Math.sin(elapsed * 1.45) * 0.002 : 0);
     const pulse = active
