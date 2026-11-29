@@ -3,6 +3,9 @@
 use super::*;
 use crate::store::ActivityStartIntent;
 
+#[path = "activity_evidence.rs"]
+mod evidence;
+
 #[derive(serde::Deserialize)]
 pub(super) struct CatalogQuery {
     before: Option<i64>,

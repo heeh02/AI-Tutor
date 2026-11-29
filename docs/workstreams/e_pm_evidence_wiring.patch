@@ -1,0 +1,72 @@
+--- a/rust/ai-tutor/src/server.rs
++++ b/rust/ai-tutor/src/server.rs
+@@ -855,6 +855,9 @@
+     Ok(result)
+ }
+ fn api_error(error: anyhow::Error) -> Response {
++    if let Some(conflict) = Store::selective_forget_repreview(&error) {
++        return (StatusCode::CONFLICT, axum::Json(conflict.clone())).into_response();
++    }
+     (
+         StatusCode::BAD_REQUEST,
+         axum::Json(json!({"detail":error.to_string()})),
+@@ -1015,6 +1018,24 @@
+         Err(e) => api_error(e),
+     }
+ }
++#[derive(serde::Deserialize)]
++#[serde(deny_unknown_fields)]
++struct ForgetPreviewV1 {
++    identity: crate::store::AnswerIdentity,
++    mode: String,
++    target_id: String,
++}
++
++#[derive(serde::Deserialize)]
++#[serde(deny_unknown_fields)]
++struct ForgetCommitV1 {
++    identity: crate::store::AnswerIdentity,
++    mode: String,
++    target_id: String,
++    learner_epoch: i64,
++    preview_digest: String,
++}
++
+ async fn dispatch(
+     app: Arc<Workstation>,
+     method: &Method,
+@@ -1023,6 +1044,23 @@
+ ) -> Result<Value> {
+     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
+     match (method.as_str(), parts.as_slice()) {
++        ("POST", ["api", "learning", "questions"]) => {
++            let intent = serde_json::from_value::<crate::store::QuestionIntent>(data.clone())?;
++            app.record_learning_question(&intent).await
++        }
++        ("POST", ["api", "learning", "answers"]) => {
++            let intent = serde_json::from_value::<crate::store::AnswerIntent>(data.clone())?;
++            app.record_learner_answer(&intent).await
++        }
++        ("POST", ["api", "learning", "forget", "preview"]) => {
++            let intent = serde_json::from_value::<ForgetPreviewV1>(data.clone())?;
++            app.preview_selective_forget(&intent.identity, &intent.mode, &intent.target_id).await
++        }
++        ("POST", ["api", "learning", "forget", "commit"]) => {
++            let intent = serde_json::from_value::<ForgetCommitV1>(data.clone())?;
++            app.commit_selective_forget(&intent.identity, &intent.mode, &intent.target_id,
++                intent.learner_epoch, &intent.preview_digest).await
++        }
+         ("POST", ["api", "companion", "motion", "plan"]) => {
+             app.plan_companion_motion(data).await
+         }
+@@ -1588,8 +1626,8 @@
+         }
+         ("DELETE", ["api", "learners", lid, "data"])
+         | ("DELETE", ["api", "learners", lid, "memories"]) => forget(&app, lid, None, None).await,
+-        ("DELETE", ["api", "learners", lid, "memories", mid]) => {
+-            forget(&app, lid, Some(mid), None).await
++        ("DELETE", ["api", "learners", _, "memories", _]) => {
++            bail!("单项遗忘需要先查看影响范围，再使用确认操作")
+         }
+         ("PATCH", ["api", "learners", lid, "memories", mid]) => {
+             allowed_keys(data, &["content"])?;

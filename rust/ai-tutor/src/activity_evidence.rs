@@ -1,0 +1,205 @@
+//! Workstation actions for explicit learner evidence and a confirmed forgetting preview.
+use super::*;
+use crate::store::{AnswerIdentity, AnswerIntent, QuestionIntent};
+use serde::Deserialize;
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+struct AffectedTurn {
+    session_id: String,
+    request_id: String,
+    generation: i64,
+    turn_id: String,
+    role: String,
+}
+
+#[derive(Deserialize)]
+struct AffectedStream {
+    session_id: String,
+    request_id: String,
+    generation: i64,
+}
+
+#[derive(Deserialize)]
+struct ConfirmedImpact {
+    affected_turns: Vec<AffectedTurn>,
+    tutor_streams: Vec<AffectedStream>,
+}
+
+impl Workstation {
+    // Caller holds control. Checking both DB identity and the operation in one
+    // write transaction also closes the race with another Store connection.
+    fn with_selected_evidence_store<T>(
+        &self,
+        identity: &AnswerIdentity,
+        action: impl FnOnce(&Store) -> Result<T>,
+    ) -> Result<T> {
+        ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
+        ensure!(
+            self.current
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|(ns, sid)| {
+                    ns == &identity.namespace && sid == &identity.session_id
+                }),
+            "当前学习者或活动已切换"
+        );
+        let stores = self.stores.lock().unwrap();
+        let store = stores
+            .get(&identity.namespace)
+            .ok_or_else(|| anyhow!("活动空间无效"))?;
+        store.tx(|| {
+            let session = store.session(&identity.session_id)?;
+            ensure!(
+                session["learner_id"] == identity.learner_id
+                    && session["activity_id"] == identity.activity_id
+                    && session["generation"] == identity.generation
+                    && store.learner(&identity.learner_id)?["epoch"] == identity.learner_epoch,
+                "活动、档案或代次已变化"
+            );
+            action(store)
+        })
+    }
+
+    pub(crate) async fn record_learning_question(&self, intent: &QuestionIntent) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        let result = self.with_selected_evidence_store(&intent.identity, |store| {
+            store.record_learning_question(intent)
+        })?;
+        self.notify("state.changed");
+        Ok(result)
+    }
+
+    pub(crate) async fn record_learner_answer(&self, intent: &AnswerIntent) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        let result = self.with_selected_evidence_store(&intent.identity, |store| {
+            store.record_learner_answer(intent)
+        })?;
+        self.notify("state.changed");
+        Ok(result)
+    }
+
+    pub(crate) async fn preview_selective_forget(
+        &self,
+        identity: &AnswerIdentity,
+        mode: &str,
+        target_id: &str,
+    ) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        self.with_selected_evidence_store(identity, |store| {
+            store.preview_selective_forget(&identity.learner_id, mode, target_id)
+        })
+    }
+
+    pub(crate) async fn commit_selective_forget(
+        &self,
+        identity: &AnswerIdentity,
+        mode: &str,
+        target_id: &str,
+        expected_epoch: i64,
+        preview_digest: &str,
+    ) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        let (mut result, impact) = self.with_selected_evidence_store(identity, |store| {
+            let result = store.commit_selective_forget(
+                &identity.learner_id,
+                mode,
+                target_id,
+                expected_epoch,
+                preview_digest,
+            )?;
+            // Decode before the outer commit so a code/Store contract mismatch
+            // cannot leave a committed operation reported as a failed write.
+            let impact = serde_json::from_value::<ConfirmedImpact>(result["impact"].clone())?;
+            Ok((result, impact))
+        })?;
+        result["runtime_cleanup"] = self.retire_forgotten_work(identity, &impact).await;
+        self.notify("memory.updated");
+        self.notify("state.changed");
+        Ok(result)
+    }
+
+    // Store has already removed the affected rows and invalidated the recorded
+    // generations. Target live handles only. A running task owns its final drain.
+    async fn retire_forgotten_work(
+        &self,
+        identity: &AnswerIdentity,
+        impact: &ConfirmedImpact,
+    ) -> Value {
+        let sid = &identity.session_id;
+        let mut requests = BTreeSet::new();
+        let mut turns = BTreeSet::new();
+        let mut playback_turns = BTreeSet::new();
+        for turn in impact
+            .affected_turns
+            .iter()
+            .filter(|turn| &turn.session_id == sid)
+        {
+            requests.insert((turn.request_id.clone(), turn.generation));
+            turns.insert(turn.turn_id.clone());
+            if turn.role == "assistant" {
+                playback_turns.insert(turn.turn_id.clone());
+            }
+        }
+        let streams: BTreeSet<_> = impact
+            .tutor_streams
+            .iter()
+            .filter(|stream| &stream.session_id == sid)
+            .map(|stream| (stream.request_id.clone(), stream.generation))
+            .collect();
+        requests.extend(streams.iter().cloned());
+        let mut removed = BTreeSet::new();
+        self.pending.lock().unwrap().retain(|turn_id, pending| {
+            let matches = &pending.sid == sid
+                && (turns.contains(turn_id)
+                    || requests.contains(&(
+                        s(&pending.reply, "request_id").to_owned(),
+                        pending.generation,
+                    )));
+            if matches {
+                removed.insert(turn_id.clone());
+            }
+            !matches
+        });
+        let mut signals = BTreeSet::new();
+        {
+            let running = self.running.lock().unwrap();
+            for (rid, _) in &requests {
+                if let Some(run) = running.get(rid).filter(|run| &run.sid == sid) {
+                    if !run.cancellation.send_replace(true) {
+                        self.bump_metric("cancelled");
+                    }
+                    signals.insert(rid.clone());
+                }
+            }
+        }
+        let before = self.audio.speech_epoch();
+        for (rid, generation) in &streams {
+            self.preempt_segment_speech(sid, rid, *generation);
+        }
+        for (rid, generation) in &requests {
+            self.pause_voice_loop_reply(sid, rid, *generation, "evidence_withdrawn");
+        }
+        let after = self.audio.speech_epoch();
+        let mut provider_requests = BTreeSet::new();
+        let mut provider_errors = BTreeSet::new();
+        for rid in &signals {
+            if self.provider.cancel(rid).await.is_ok() {
+                provider_requests.insert(rid);
+            } else {
+                provider_errors.insert(rid);
+            }
+        }
+        // The speech owner privately holds manual playback and stream handles.
+        // Report the exact remaining owner checks without stopping other audio.
+        json!({"pending_turn_ids_removed":removed,"running_request_ids_signalled":signals,
+            "provider_cancel_requested":provider_requests,"provider_cancel_errors":provider_errors,
+            "segment_preemption_requested":streams,"speech_epoch_before":before,"speech_epoch_after":after,
+            "speech_owner_checks":{"manual_turn_ids":playback_turns,"stream_requests":streams}})
+    }
+}
+
+#[cfg(test)]
+#[path = "activity_evidence_tests.rs"]
+mod tests;
