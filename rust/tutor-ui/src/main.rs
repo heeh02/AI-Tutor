@@ -35,6 +35,7 @@ mod recording_draft;
 mod recording_review;
 mod robot_companion;
 mod speech_intent;
+mod tutor_display;
 mod tutor_stream;
 mod tutor_stream_state;
 mod view;

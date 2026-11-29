@@ -2,6 +2,8 @@
 use crate::model::{AudioTicket, restore_failed_input};
 use serde_json::{Value, json};
 
+pub const MAX_DRAFT_CHARS: usize = 4000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordingTicket {
     pub session_id: String,
@@ -52,7 +54,7 @@ pub enum ReviewKind {
 }
 #[derive(Debug, PartialEq)]
 pub enum FinalText {
-    Fill(String),
+    AutoSubmit(String),
     Held,
     Stale,
 }
@@ -62,6 +64,7 @@ pub struct RecordingDraft {
     revision: u64,
     owner_revision: u64,
     session: String,
+    learner: String,
     generation: u64,
     language: String,
     start: Option<RecordingStart>,
@@ -76,13 +79,20 @@ impl RecordingDraft {
     /// State can observe our own cancel/bump before the start ACK. Only that
     /// ACK identifies the new recording; a higher generation alone cannot
     /// cancel an as-yet-unbound start.
-    pub fn observe(&mut self, session: &str, generation: u64, language: &str) -> bool {
-        if self.session != session {
+    pub fn observe(
+        &mut self,
+        session: &str,
+        learner: &str,
+        generation: u64,
+        language: &str,
+    ) -> bool {
+        if self.session != session || self.learner != learner {
             let active = self.start.is_some();
             *self = Self {
                 revision: self.revision.wrapping_add(1),
                 owner_revision: self.owner_revision.wrapping_add(1),
                 session: session.into(),
+                learner: learner.into(),
                 generation,
                 language: language.into(),
                 ..Self::default()
@@ -161,14 +171,24 @@ impl RecordingDraft {
         binding: &RecordingTicket,
         text: String,
         current: &str,
+        continuous_ready: bool,
     ) -> FinalText {
         if !self.matches(intent, binding) {
             return FinalText::Stale;
         }
         let start = self.start.take().unwrap();
         self.binding = None;
-        if start.was_empty && start.revision == self.revision && current.is_empty() {
-            FinalText::Fill(text)
+        // Only a validated speech-end event in the explicit voice loop can
+        // grant this permission. Manual recordings always stay in review.
+        if continuous_ready
+            && start.was_empty
+            && start.revision == self.revision
+            && current.is_empty()
+            && self.uncertain_submission.is_none()
+            && !text.trim().is_empty()
+            && text.chars().count() <= MAX_DRAFT_CHARS
+        {
+            FinalText::AutoSubmit(text)
         } else {
             self.transcript = Some(text);
             FinalText::Held
@@ -201,6 +221,21 @@ impl RecordingDraft {
             ReviewKind::Submission => self.uncertain_submission.as_deref(),
         }
     }
+    pub fn edit_transcript(&mut self, text: String) -> bool {
+        let Some(transcript) = self.transcript.as_mut() else {
+            return false;
+        };
+        *transcript = text;
+        true
+    }
+    /// Consume the reviewed text for one explicit send. A separate draft
+    /// requires its own keep/replace/append choice first.
+    pub fn confirm_transcript(&mut self, current: &str) -> Result<Option<String>, ()> {
+        if !current.is_empty() || self.uncertain_submission.is_some() {
+            return Ok(None);
+        }
+        self.adopt(ReviewKind::Transcript, false, current)
+    }
     pub fn has_reviews(&self) -> bool {
         self.transcript.is_some() || self.uncertain_submission.is_some()
     }
@@ -223,12 +258,15 @@ impl RecordingDraft {
         let Some(text) = self.review(kind) else {
             return Ok(None);
         };
+        if text.trim().is_empty() {
+            return Ok(None);
+        }
         let value = if append && !current.is_empty() {
             format!("{current}\n{text}")
         } else {
             text.to_owned()
         };
-        if value.chars().count() > 4000 {
+        if value.chars().count() > MAX_DRAFT_CHARS {
             return Err(());
         }
         self.dismiss(kind);
@@ -255,29 +293,94 @@ mod tests {
     }
     fn draft(current: &str) -> RecordingDraft {
         let mut state = RecordingDraft::default();
-        state.observe("A", 4, "zh");
+        state.observe("A", "learner-a", 4, "zh");
         assert!(state.begin(intent(1), current));
         assert!(state.bind(&intent(1), binding(5, 10)));
         state
     }
     #[test]
-    fn final_fills_only_an_untouched_initially_empty_composer() {
-        let mut existing = draft("原有草稿");
+    fn manual_final_in_an_empty_composer_is_editable_and_confirmed_only_once() {
+        let mut state = draft("");
+        let binding = binding(5, 10);
+        let corrected = "让小鲸鱼去找月亮";
         assert_eq!(
-            existing.finish(&intent(1), &binding(5, 10), "识别结果".into(), "原有草稿"),
+            state.finish(&intent(1), &binding, "让小金鱼去找月亮".into(), "", false),
             FinalText::Held
         );
+        assert!(!state.begin(intent(2), ""));
+        assert!(state.edit_transcript(corrected.into()));
+        assert_eq!(
+            state.finish(&intent(1), &binding, "迟到的原转写".into(), "", false),
+            FinalText::Stale
+        );
+        assert_eq!(state.review(ReviewKind::Transcript), Some(corrected));
+        assert_eq!(state.confirm_transcript(""), Ok(Some(corrected.into())));
+        assert_eq!(state.confirm_transcript(""), Ok(None));
+        assert!(!state.edit_transcript("迟到的编辑".into()));
+    }
+    #[test]
+    fn typed_drafts_survive_recording_edits_and_require_a_choice() {
+        let cases: [(&str, &[&str]); 3] = [
+            ("原有草稿", &[]),
+            ("", &["录音时写的字"]),
+            ("原有草稿", &["", "清空后又写的字"]),
+        ];
+        for (original, edits) in cases {
+            let mut state = draft(original);
+            let mut current = original.to_owned();
+            for &edit in edits {
+                state.edited();
+                current = edit.to_owned();
+            }
+            assert_eq!(
+                state.finish(&intent(1), &binding(5, 10), "转写".into(), &current, false),
+                FinalText::Held
+            );
+            assert!(state.edit_transcript("改好的转写".into()));
+            assert_eq!(state.confirm_transcript(&current), Ok(None));
+            assert_eq!(state.review(ReviewKind::Transcript), Some("改好的转写"));
+            assert_eq!(
+                state.adopt(ReviewKind::Transcript, true, &current),
+                Ok(Some(format!("{current}\n改好的转写")))
+            );
+            assert_eq!(state.confirm_transcript(""), Ok(None));
+        }
+    }
+    #[test]
+    fn keeping_or_replacing_a_draft_completes_review_without_submitting_it() {
+        let current = "手写草稿";
+        let mut kept = draft(current);
+        kept.finish(&intent(1), &binding(5, 10), "转写".into(), current, false);
+        kept.dismiss(ReviewKind::Transcript);
+        assert_eq!(kept.adopt(ReviewKind::Transcript, false, current), Ok(None));
+        assert!(kept.begin(intent(2), current)); // Re-record with the same handwritten text.
+        assert_eq!(
+            kept.finish(&intent(1), &binding(5, 10), "旧转写".into(), current, false),
+            FinalText::Stale
+        );
+
+        let mut replaced = draft(current);
+        replaced.finish(&intent(1), &binding(5, 10), "转写".into(), current, false);
+        assert_eq!(
+            replaced.adopt(ReviewKind::Transcript, false, current),
+            Ok(Some("转写".into()))
+        );
+        assert_eq!(replaced.confirm_transcript(""), Ok(None));
+    }
+    #[test]
+    fn continuous_speech_end_returns_only_an_unchanged_final_for_auto_submission() {
         let mut state = draft("");
         assert_eq!(
-            state.finish(&intent(1), &binding(5, 10), "识别结果".into(), ""),
-            FinalText::Fill("识别结果".into())
+            state.finish(&intent(1), &binding(5, 10), "识别结果".into(), "", true),
+            FinalText::AutoSubmit("识别结果".into())
         );
+        assert!(!state.has_reviews());
         for original in ["已有草稿", ""] {
             let mut state = draft(original);
             state.edited();
             state.edited(); // Edited, then cleared again.
             assert_eq!(
-                state.finish(&intent(1), &binding(5, 10), "识别结果".into(), ""),
+                state.finish(&intent(1), &binding(5, 10), "识别结果".into(), "", true),
                 FinalText::Held
             );
             assert_eq!(state.review(ReviewKind::Transcript), Some("识别结果"));
@@ -286,30 +389,30 @@ mod tests {
     #[test]
     fn own_generation_poll_before_start_ack_does_not_revoke_the_recording() {
         let mut state = RecordingDraft::default();
-        state.observe("A", 4, "zh");
+        state.observe("A", "learner-a", 4, "zh");
         state.begin(intent(1), "");
-        assert!(!state.observe("A", 5, "zh"));
+        assert!(!state.observe("A", "learner-a", 5, "zh"));
         assert!(state.bind(&intent(1), binding(5, 10)));
-        assert!(!state.observe("A", 4, "zh")); // Late pre-start state cannot roll back the ACK.
+        assert!(!state.observe("A", "learner-a", 4, "zh")); // Late pre-start state cannot roll back the ACK.
         assert_eq!(state.expected_generation("A", 4), 5);
         assert!(state.matches(&intent(1), &binding(5, 10)));
     }
     #[test]
     fn later_generation_language_or_owner_rejects_old_ack_and_final() {
         let mut state = RecordingDraft::default();
-        state.observe("A", 4, "zh");
+        state.observe("A", "learner-a", 4, "zh");
         state.begin(intent(1), "");
-        state.observe("A", 6, "en");
+        state.observe("A", "learner-a", 6, "en");
         assert!(!state.bind(&intent(1), binding(5, 10)));
         let mut state = draft("");
-        assert!(state.observe("A", 6, "en"));
+        assert!(state.observe("A", "learner-a", 6, "en"));
         assert_eq!(
-            state.finish(&intent(1), &binding(5, 10), "迟到".into(), ""),
+            state.finish(&intent(1), &binding(5, 10), "迟到".into(), "", false),
             FinalText::Stale
         );
         let mut state = draft("");
-        assert!(state.observe("B", 5, "zh"));
-        state.observe("A", 5, "zh");
+        assert!(state.observe("B", "learner-b", 5, "zh"));
+        state.observe("A", "learner-a", 5, "zh");
         assert!(!state.bind(&intent(1), binding(5, 10)));
     }
     #[test]
@@ -319,7 +422,11 @@ mod tests {
         assert!(state.begin(intent(2), ""));
         assert!(state.bind(&intent(2), binding(6, 11)));
         assert_eq!(
-            state.finish(&intent(1), &binding(5, 10), "旧结果".into(), ""),
+            state.finish(&intent(1), &binding(5, 10), "旧结果".into(), "", false),
+            FinalText::Stale
+        );
+        assert_eq!(
+            state.finish(&intent(2), &binding(6, 10), "错误录音代次".into(), "", true),
             FinalText::Stale
         );
         assert!(state.matches(&intent(2), &binding(6, 11)));
@@ -334,7 +441,13 @@ mod tests {
     #[test]
     fn transcript_and_uncertain_submission_have_independent_review_slots() {
         let mut state = draft("已有草稿");
-        state.finish(&intent(1), &binding(5, 10), "转写".into(), "已有草稿");
+        state.finish(
+            &intent(1),
+            &binding(5, 10),
+            "转写".into(),
+            "已有草稿",
+            false,
+        );
         let submitted = state.submitted("发送原文".into());
         state.edited();
         let mut current = "新编辑".to_owned();
@@ -342,6 +455,8 @@ mod tests {
         assert_eq!(current, "新编辑");
         assert_eq!(state.review(ReviewKind::Transcript), Some("转写"));
         assert_eq!(state.review(ReviewKind::Submission), Some("发送原文"));
+        assert_eq!(state.confirm_transcript(""), Ok(None));
+        assert_eq!(state.review(ReviewKind::Transcript), Some("转写"));
         assert!(!state.begin(intent(2), &current));
         assert_eq!(
             state.adopt(ReviewKind::Transcript, true, &current),
@@ -362,18 +477,30 @@ mod tests {
         state.failed_submission(submitted, &mut current);
         assert!(current.is_empty());
         assert_eq!(state.review(ReviewKind::Submission), Some("原提交"));
-        state.observe("another", 0, "en");
+        state.observe("another", "other-learner", 0, "en");
         assert!(!state.has_reviews());
     }
     #[test]
     fn adoption_never_truncates_an_existing_draft_to_fit_the_message_limit() {
         let mut state = draft("x");
-        state.finish(&intent(1), &binding(5, 10), "转写".into(), "x");
+        state.finish(&intent(1), &binding(5, 10), "转写".into(), "x", false);
         assert_eq!(
             state.adopt(ReviewKind::Transcript, true, &"x".repeat(4000)),
             Err(())
         );
         assert_eq!(state.review(ReviewKind::Transcript), Some("转写"));
+        state.edit_transcript("鲸".repeat(MAX_DRAFT_CHARS + 1));
+        assert_eq!(state.confirm_transcript(""), Err(()));
+        state.edit_transcript("  ".into());
+        assert_eq!(state.confirm_transcript(""), Ok(None));
+        assert_eq!(
+            state.adopt(ReviewKind::Transcript, false, "原有草稿"),
+            Ok(None)
+        );
+        assert_eq!(state.review(ReviewKind::Transcript), Some("  "));
+        let at_limit = "鲸".repeat(MAX_DRAFT_CHARS);
+        state.edit_transcript(at_limit.clone());
+        assert_eq!(state.confirm_transcript(""), Ok(Some(at_limit)));
     }
     #[test]
     fn language_aliases_remain_exact_in_every_bound_request() {
@@ -388,10 +515,10 @@ mod tests {
     #[test]
     fn cancelling_before_start_ack_keeps_the_close_intent_after_visibility_returns() {
         let mut state = RecordingDraft::default();
-        state.observe("A", 4, "zh");
+        state.observe("A", "learner-a", 4, "zh");
         state.begin(intent(1), "");
         state.cancel_recording();
-        state.observe("A", 5, "zh");
+        state.observe("A", "learner-a", 5, "zh");
         assert!(!state.bind(&intent(1), binding(5, 10)));
         assert!(state.active_binding().is_none());
         assert!(state.begin(intent(2), ""));
@@ -401,7 +528,7 @@ mod tests {
     #[test]
     fn even_an_untouched_restored_submission_requires_explicit_review_before_resending() {
         let mut state = RecordingDraft::default();
-        state.observe("A", 4, "zh");
+        state.observe("A", "learner-a", 4, "zh");
         let submitted = state.submitted("发送原文".into());
         let mut current = String::new();
         state.failed_submission(submitted, &mut current);
@@ -417,7 +544,7 @@ mod tests {
     #[test]
     fn send_then_stop_then_transport_error_preserves_new_edits_and_submitted_text() {
         let mut state = RecordingDraft::default();
-        state.observe("A", 4, "zh");
+        state.observe("A", "learner-a", 4, "zh");
         let mut audio = crate::model::IntentGuard::default();
         audio.set_session("A");
         let original_audio = audio.capture();
@@ -434,13 +561,35 @@ mod tests {
     #[test]
     fn late_send_error_cannot_return_text_after_leaving_and_reentering_the_same_session() {
         let mut state = RecordingDraft::default();
-        state.observe("A", 4, "zh");
+        state.observe("A", "learner-a", 4, "zh");
         let submitted = state.submitted("旧会话原文".into());
-        state.observe("B", 0, "en");
-        state.observe("A", 5, "zh");
+        state.observe("B", "learner-b", 0, "en");
+        state.observe("A", "learner-a", 5, "zh");
         let mut current = "当前草稿".to_owned();
         assert!(!state.failed_submission(submitted, &mut current));
         assert_eq!(current, "当前草稿");
         assert!(!state.has_reviews());
+    }
+    #[test]
+    fn a_learner_change_under_the_same_session_key_retires_pending_text_and_capture() {
+        let mut state = draft("");
+        assert!(state.observe("A", "learner-b", 5, "zh"));
+        assert_eq!(
+            state.finish(&intent(1), &binding(5, 10), "旧转写".into(), "", false),
+            FinalText::Stale
+        );
+
+        let mut state = draft("");
+        state.finish(&intent(1), &binding(5, 10), "旧转写".into(), "", false);
+        let submitted = state.submitted("待核对".into());
+        let mut current = String::new();
+        assert!(state.failed_submission(submitted.clone(), &mut current));
+        state.observe("A", "learner-b", 5, "zh");
+        assert!(!state.has_reviews());
+        state.observe("A", "learner-a", 5, "zh");
+        current.clear();
+        assert!(!state.failed_submission(submitted, &mut current));
+        assert!(current.is_empty());
+        assert_eq!(state.confirm_transcript(""), Ok(None));
     }
 }

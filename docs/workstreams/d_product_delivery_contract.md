@@ -11,66 +11,81 @@ the baseline HTTP contracts until E and PM publish an agreed contract commit.
 
 D owns the Yew activity, manual recording and display paths. The parent owns
 `app.rs`, `view.rs`, `main.rs`, `api.rs`, `model.rs`, `parent_center.rs` and the
-confirmation styles. The three delegated areas are:
+confirmation styles. D also owns `scripts/workstreams/d-product-delivery-browser.mjs`
+(the synthetic browser fixture; it is not a shared release/build script). The three delegated areas are:
 
 | Area | Exclusive files |
 | --- | --- |
 | Activity selection | `rust/tutor-ui/src/{home,companion_activity}.rs`, `frontend/activity-gallery.css` |
 | Manual confirmation | `rust/tutor-ui/src/{recording_draft,recording_review}.rs` |
-| Display opportunity | `rust/tutor-ui/src/{tutor_stream,tutor_stream_state,tutor_display}.rs`; any new shared display helper is registered here |
+| Display opportunity | `rust/tutor-ui/src/{tutor_stream,tutor_stream_state,tutor_display}.rs`; the new `tutor_display.rs` also supplies the shared display gate used by `tutor_stream.rs` |
 
 Store, context and activity semantics belong to E; HTTP routes and shared
 fixtures belong to PM. This branch does not edit those files. Cargo manifests,
 lockfiles and release asset/build scripts belong to F. The motion component and
 bridge belong to B.
 
-## C2 proposal for E/PM: a separate activity selection transaction
+## C2 compatibility review: use E's proposal after the PM freeze
 
-`activity_id` remains a unique activity instance. `activity_kind` is a stable
-domain, initially `story`, `curiosity`, `play`, `feelings`, and the existing
-`modular_rover` domain if E confirms it. Unknown historical kinds stay unknown;
-neither the UI nor the migration infers them from titles or children's words.
+D reviewed E's `docs/workstreams/e_c2_activity_contract_v1.md` at
+`41f455fd884dc86cc85b340d51aac641bf9da8dc`. D accepts E's proposed start
+transaction and replay boundaries. This supersedes D's initial `/api/sessions`
+extension sketch in commit `a89853cfcf99dc9ed448f59cb3d8d4ae1644804d`.
+E's proposal is **not yet a PM-frozen production interface**.
 
-Proposed new selection request, for PM/E review:
+`activity_id` remains a unique instance. E's proposed selectable kinds are
+`conversation`, `story`, `curiosity`, `play`, `feelings`, `modular_rover`;
+unknown historical kinds remain `unknown`. D's four existing cards use the
+corresponding stable story/curiosity/play/feelings IDs. Neither side infers
+identity from a translated title, application guidance or a child's words.
+
+Proposed request from E (all fields required, unknown fields rejected):
 
 ```http
-POST /api/sessions
+POST /api/activities/start
 ```
 
 ```json
 {
+  "namespace": "simulator",
   "learner_id": "synthetic-child",
-  "resume": false,
-  "activity_kind": "story",
-  "expected_identity": {
-    "namespace": "simulator",
-    "learner_id": "synthetic-child",
-    "learner_epoch": 0,
-    "session_id": "session-before-selection",
-    "generation": 4
-  }
+  "learner_epoch": 0,
+  "expected_current_session_id": "session-before-selection",
+  "expected_generation": 4,
+  "client_submission_id": "start-story-synthetic-1",
+  "activity_kind": "story"
 }
 ```
 
-Proposed success projection:
+Proposed successful response:
 
 ```json
 {
-  "session_id": "session-story-1",
+  "namespace": "simulator",
   "learner_id": "synthetic-child",
+  "learner_epoch": 0,
+  "session_id": "session-story-1",
   "activity_id": "activity-story-1",
   "activity_kind": "story",
-  "generation": 0
+  "client_submission_id": "start-story-synthetic-1",
+  "replayed": false,
+  "session": {"session_id":"session-story-1","activity_kind":"story"}
 }
 ```
+
+E's retained start receipt permits an exact retry of the same intent while its
+result remains current. D must retain that intent on an unknown start result;
+it must not manufacture a new nonce or silently reselect an old result. This
+start-transaction replay is separate from teaching submissions, for which an
+unknown response still requires checking and must not cause automatic resend.
 
 A second independent story receives a different session/activity ID and no
 implicit continuation permission. The existing explicit continuation transaction
 remains responsible for continuation authority. E derives activity guidance from
 the kind in application context, separately from child-authored input.
 
-After synthetic transcription and explicit confirmation, use the existing turn
-submission shape (the exact nonce is generated once for this attempt):
+After synthetic transcription and explicit confirmation, the baseline teaching
+submission shape remains:
 
 ```http
 POST /api/sessions/session-story-1/turns
@@ -86,30 +101,34 @@ POST /api/sessions/session-story-1/turns
 ```
 
 The activity template is never inserted into `text`. Neither selecting nor
-previewing a card submits a teaching turn. Lost submission responses are held for
-review; D does not automatically replay a possibly successful submission.
+previewing a card submits a teaching turn. New HTTP fields for typed versus
+confirmed-ASR provenance require a separate PM/D/E freeze; E's Store primitive
+alone does not make the existing turn route accept them.
 
 Negative and legacy cases for the eventual PM-owned fixture:
 
 | Input | Required outcome |
 | --- | --- |
-| Same learner, old expected session/generation after an activity switch | Reject before replacing the session or calling the model |
-| Different namespace or learner epoch | Reject; no source or draft crosses profiles |
-| Unknown `activity_kind`, translated title, or a complete prompt in that field | Reject without text-based inference |
-| `{ "learner_id": "synthetic-child", "resume": true }` from a legacy client | Preserve the existing resume behavior; retain any explicit stored kind |
-| Legacy activity with no kind | Readable as unknown; preserve original activity ID and source versions |
-| New story without explicit continuation | No recall permission for the preceding story solely because both kinds match |
+| Example above with `expected_current_session_id: "retired-session"` after a switch | Reject before cancellation, model calls or writes |
+| Different namespace, learner or epoch | Reject; do not transplant sources or drafts |
+| `activity_kind: "互动故事"`, `"unknown"`, empty or a full prompt | Reject without inference |
+| Same start nonce with a changed kind/identity | Conflict; no second activity |
+| Exact retry after the result has been replaced, finished or deleted | Reject; never revive it |
+| Legacy `POST /api/sessions` with `{ "learner_id": "synthetic-child", "resume": true }` | Existing resume behavior; retain authoritative stored kind if present |
+| Historical activity without authoritative kind | Readable as unknown; original instance IDs and source versions preserved |
+| New story without explicit continuation | No recall authority for the preceding story solely because kinds match |
 
-Compatibility: the baseline session route strictly accepts only `learner_id`
-and `resume`; turn submission also rejects unknown fields. D must not send the
-proposed fields to that route. Until E/PM freeze and implement the transaction,
-the card's stable kind is local UI intent, and the backend continues using its
-existing current activity. The UI does not claim it has created a typed story
-instance. The full HTTP → Store → context story flow is `WAIT_DEP (E, PM)`.
+The baseline session route strictly accepts only `learner_id` and `resume`, and
+turn submission rejects unknown fields. This branch therefore sends no new C2
+fields. The card's stable kind is local UI intent; the backend continues using
+its existing current activity. The UI does not claim it has created a typed
+story instance. The full HTTP → Store → context story flow is
+`WAIT_DEP (E, PM freeze/routes; then D enables the frozen start adapter)`.
 
-PM should publish the concrete schema, errors, capability/version discovery,
-transaction behavior and fixture commit before D enables this request. E's
-chosen schema takes precedence over this draft.
+PM should freeze E's request/response, strict errors, version discovery and
+recording provenance together. D's start integration then replaces only the
+local `Msg::ChooseActivity` branch, preserving both draft slots through the
+validated transition and confirming the response's full source identity.
 
 ## C3: existing wire, stricter evidence on the client
 

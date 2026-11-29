@@ -1,7 +1,4 @@
-use crate::{
-    companion_activity::ACTIVITIES,
-    view::{icon, SelectControl},
-};
+use crate::view::{icon, SelectControl};
 use serde_json::Value;
 use yew::prelude::*;
 
@@ -33,6 +30,10 @@ struct ParentDigest {
 }
 
 impl ParentDigest {
+    fn has_activity_record(&self) -> bool {
+        !self.activity_title.is_empty() || !self.recent_child_words.is_empty()
+    }
+
     fn from_value(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
         if object.get("schema_version")?.as_u64()? != 1 {
@@ -75,33 +76,21 @@ fn empty_message(language: &str, zh: &'static str, en: &'static str) -> Html {
     html! {<p class="parent-empty-note">{if language == "en" { en } else { zh }}</p>}
 }
 
-fn activity_title(words: &[String], language: &str) -> &'static str {
-    words
-        .iter()
-        .find_map(|word| {
-            ACTIVITIES.iter().find(|activity| {
-                activity.prompt_zh == word.as_str() || activity.prompt_en == word.as_str()
-            })
-        })
-        .map(|activity| {
-            if language == "en" {
-                activity.title_en
-            } else {
-                activity.title_zh
-            }
-        })
-        .unwrap_or(if language == "en" {
-            "Companion time"
-        } else {
-            "陪伴时光"
-        })
+fn activity_title<'a>(digest: &'a ParentDigest, language: &str) -> &'a str {
+    if !digest.activity_title.is_empty() && digest.activity_title != "陪伴时光" {
+        &digest.activity_title
+    } else if language == "en" {
+        "Companion time"
+    } else {
+        "陪伴时光"
+    }
 }
 
 fn render_activity(digest: &ParentDigest, language: &str) -> Html {
-    let title = activity_title(&digest.recent_child_words, language);
+    let title = activity_title(digest, language);
     html! {<section class="parent-record-card parent-activity-card" aria-labelledby="parent-activity-title">
         <div class="parent-section-label"><span>{icon("book")}</span><h3 id="parent-activity-title">{if language == "en" { "A recent companion moment" } else { "最近陪伴片段" }}</h3></div>
-        {if digest.activity_title.is_empty() {
+        {if !digest.has_activity_record() {
             empty_message(language, "暂时没有可展示的活动。", "No activity is available to show yet.")
         } else {html!{<>
             <h4>{title}</h4>
@@ -213,20 +202,45 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
     </section>}
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn activity_titles_use_only_an_exact_recent_prompt() {
-        let story = ACTIVITIES[0].prompt_zh.to_owned();
-        assert_eq!(activity_title(&[story], "zh"), "互动故事");
+    fn activity_title_uses_the_digest_without_guessing_from_child_words() {
+        let mut digest = ParentDigest::from_value(&serde_json::json!({
+            "schema_version": 1, "child_name": "Synthetic child",
+            "activity_title": "A different recorded activity", "activity_finished": false,
+            "recent_child_words": [crate::companion_activity::ACTIVITIES[0].prompt_en],
+            "companion_preferences": [], "has_records": true
+        }))
+        .unwrap();
         assert_eq!(
-            activity_title(&["我想走木头桥。".into(), ACTIVITIES[0].prompt_en.into()], "en"),
-            "Interactive stories"
+            activity_title(&digest, "en"),
+            "A different recorded activity"
         );
-        assert_eq!(activity_title(&["今天我想编一个故事。".into()], "zh"), "陪伴时光");
-        assert_eq!(activity_title(&[], "en"), "Companion time");
+        assert_eq!(
+            activity_title(&digest, "zh"),
+            "A different recorded activity"
+        );
+        digest.activity_title.clear();
+        assert_eq!(activity_title(&digest, "zh"), "陪伴时光");
+        assert_eq!(activity_title(&digest, "en"), "Companion time");
+    }
+
+    #[test]
+    fn one_confirmed_child_utterance_is_displayable_without_a_legacy_goal_title() {
+        let digest = ParentDigest::from_value(&serde_json::json!({
+            "schema_version": 1, "child_name": "Synthetic child", "activity_title": "",
+            "activity_finished": false, "recent_child_words": ["让小鲸鱼去找月亮"],
+            "companion_preferences": [], "has_records": true
+        }))
+        .unwrap();
+        assert!(digest.has_activity_record());
+        assert_eq!(activity_title(&digest, "zh"), "陪伴时光");
+        assert_eq!(
+            digest.recent_child_words.first().map(String::as_str),
+            Some("让小鲸鱼去找月亮")
+        );
     }
 }

@@ -4,16 +4,18 @@ use crate::{
         activity_transition_calls, api, calls, continue_activity, ActivityTransition, ApiResult,
         Call, ContinueResult,
     },
+    companion_activity::ActivityKind,
     comparison_state::{ComparisonGuard, ComparisonOwner},
     i18n::t,
     model::{
-        list, recoverable_input, retry_unshown_turns, text, AudioTicket, ChatViewport, IntentGuard,
-        ModuleDraft, RequestVersion,
+        list, local_activity_owner, recoverable_input, retry_unshown_turns, session_learner, text,
+        AudioTicket, ChatViewport, DeliveryRequests, IntentGuard, ModuleDraft, RequestVersion,
     },
     navigation::{AppView, RouteListener},
     preview_browser::{hidden, VisibilityListener},
     recording_draft::{FinalText, RecordingDraft, RecordingTicket, ReviewKind, SubmittedDraft},
     speech_intent::{SpeechIntent, SpeechKey},
+    tutor_display::{WholeDisplayOpportunity, WholeReplyKey},
     voice_loop::{
         Device as LoopDevice, LoopKey, Owner as LoopOwner, Phase as LoopPhase, VoiceLoop,
     },
@@ -101,7 +103,11 @@ pub enum Msg {
     FocusComposer,
     FocusVoice,
     ConfirmTranscript,
-    ChooseActivity(String),
+    ChooseActivity(String, ActivityKind),
+    EditTranscript(String),
+    RerecordTranscript,
+    VoiceCaptions(bool),
+    WholeVisible(String, WholeDisplayOpportunity),
     Module(String, bool),
     FormDone(u64, AudioTicket, String, Option<Value>, ApiResult),
     Action(Action),
@@ -141,7 +147,16 @@ pub enum Msg {
     AdoptRecordingText(ReviewKind, bool),
     DismissRecordingText(ReviewKind),
     ClearInputDraft,
-    Delivered(AudioTicket, String, u64, u64, String, ApiResult),
+    Delivered(
+        u64,
+        AudioTicket,
+        String,
+        String,
+        u64,
+        u64,
+        String,
+        Option<ApiResult>,
+    ),
     StreamProgress(String, String),
     StreamComplete(String),
     StreamSync(String, String),
@@ -163,6 +178,8 @@ pub struct App {
     pub error: String,
     pub busy: String,
     pub input: String,
+    pub selected_activity: Option<ActivityKind>,
+    pub voice_captions_open: bool,
     pub camera_id: String,
     vision_audio: Option<web_sys::HtmlAudioElement>,
     vision_audio_callback: Option<wasm_bindgen::closure::Closure<dyn FnMut()>>,
@@ -228,7 +245,7 @@ pub struct App {
     state_timer: Option<Timeout>,
     record_timer: Option<Timeout>,
     shown: VecDeque<String>,
-    delivery_pending: HashSet<String>,
+    delivery_pending: DeliveryRequests,
     delivery_attempts: HashMap<String, u8>,
     delivery_retry_blocked: HashSet<String>,
     pending_read: Option<(AudioTicket, u64, String)>,
@@ -338,6 +355,7 @@ impl App {
         }
         self.recording_draft.observe(
             &binding.session_id,
+            &self.gallery_owner(),
             binding.session_generation,
             &binding.language,
         );
@@ -414,17 +432,21 @@ impl App {
         text(&self.data["session"]["session_id"])
     }
     pub fn learner(&self) -> Value {
-        let id = &self.data["session"]["learner_id"];
-        list(&self.data["learners"])
-            .into_iter()
-            .find(|l| &l["learner_id"] == id)
-            .unwrap_or(Value::Null)
+        session_learner(&self.data)
     }
     pub fn simulator(&self) -> bool {
-        self.learner()["namespace"] == "simulator"
+        self.data["session"]["namespace"] == "simulator"
+            || (self.data["session"]["namespace"].is_null()
+                && self.learner()["namespace"] == "simulator")
     }
     pub fn has_session(&self) -> bool {
         !self.session_id().is_empty()
+    }
+    pub fn gallery_owner(&self) -> String {
+        local_activity_owner(&self.data)
+    }
+    pub fn display_owner(&self) -> String {
+        json!([self.gallery_owner(), self.learner()["epoch"]]).to_string()
     }
     pub fn comparison_owner(&self) -> ComparisonOwner {
         ComparisonOwner {
@@ -503,6 +525,13 @@ impl App {
         self.view = next;
         self.scroll_to_top = true;
         if next == AppView::Voice {
+            // Voice always presents the current reply, independently of an
+            // earlier conversation-history view.
+            self.chat_viewport.set_history(false);
+            self.chat_viewport.show_latest();
+            self.history_before = None;
+            self.history_scroll = None;
+            self.historical_activity = None;
             self.focus_request = Some(FocusTarget::VoiceButton);
         }
         if update_history {
@@ -515,7 +544,8 @@ impl App {
     }
 
     pub fn stream_ack_enabled(&self) -> bool {
-        matches!(self.view, AppView::Conversation | AppView::Voice)
+        self.delete_target.is_none()
+            && matches!(self.view, AppView::Conversation | AppView::Voice)
             && SpeechKey::from_head(&self.session_id(), &self.data["session"]["tutor_stream"])
                 .is_none_or(|key| self.speech_intent.allows_ack(&key))
     }
@@ -566,6 +596,8 @@ impl App {
     pub fn stream_display_enabled(&self) -> bool {
         let head = &self.data["session"]["tutor_stream"];
         matches!(self.view, AppView::Conversation | AppView::Voice)
+            && (self.view != AppView::Voice || self.voice_captions_open)
+            && self.delete_target.is_none()
             && self.chat_viewport.stream_following()
             && !self.comparison_saving()
             && !self.activity_transition_pending()
@@ -575,13 +607,17 @@ impl App {
                 .is_some_and(|request| self.stream_blocked_request.as_deref() != Some(request))
     }
     fn automatic_speech_enabled(&self) -> bool {
-        matches!(self.view, AppView::Conversation | AppView::Voice)
+        !hidden()
+            && !self.activity_transition_pending()
+            && !self.chat_viewport.history_open()
+            && matches!(self.view, AppView::Conversation | AppView::Voice)
             && self.auto_speak
             && !self.comparison_saving()
             && self.data["tutor_delivery"]["automatic_speech"] != false
     }
     fn autoplay_completed_stream(&mut self, ctx: &Context<Self>, previous_sid: &str) {
         if self.view != AppView::Voice
+            || hidden()
             || !self.auto_speak
             || self.comparison_saving()
             || self.activity_transition_pending()
@@ -638,11 +674,31 @@ impl App {
             &mut self.delivery_retry_blocked,
         );
     }
-    pub fn input_disabled(&self) -> bool {
+    pub fn whole_display_enabled(&self) -> bool {
+        matches!(self.view, AppView::Conversation | AppView::Voice)
+            && (self.view != AppView::Voice || self.voice_captions_open)
+            && self.delete_target.is_none()
+            && !hidden()
+            && !self.chat_viewport.history_open()
+            && !self.comparison_saving()
+            && !self.activity_transition_pending()
+            && self.busy.is_empty()
+            && !self.sending_request()
+    }
+    pub fn whole_delivery_requestable(&self, tid: &str) -> bool {
+        !self.shown.iter().any(|shown| shown == tid)
+            && !self.delivery_pending.contains(tid)
+            && !self.delivery_retry_blocked.contains(tid)
+            && self.delivery_attempts.get(tid).copied().unwrap_or(0) < 2
+    }
+    pub fn draft_edit_disabled(&self) -> bool {
         !self.has_session()
             || self.data["session"]["status"] == "finished"
             || self.activity_transition_pending()
             || self.comparison_saving()
+    }
+    pub fn input_disabled(&self) -> bool {
+        self.draft_edit_disabled()
             || (!self.voice_loop.active()
                 && (self.recording || self.record_start_pending || self.transcribing))
     }
@@ -935,7 +991,8 @@ impl App {
                         });
                     }
                     Err(_) => {
-                        self.error = t(&self.ui_language, "语音播放被浏览器暂停，请允许播放声音。").to_owned();
+                        self.error = t(&self.ui_language, "语音播放被浏览器暂停，请允许播放声音。")
+                            .to_owned();
                     }
                 }
             }
@@ -1053,10 +1110,7 @@ impl App {
                 if self.input_disabled()
                     || self.sending_request()
                     || self.input.trim().is_empty()
-                    || self
-                        .recording_draft
-                        .review(ReviewKind::Submission)
-                        .is_some()
+                    || self.recording_draft.has_reviews()
                 {
                     return;
                 }
@@ -1330,6 +1384,8 @@ impl Component for App {
             error: String::new(),
             busy: String::new(),
             input: String::new(),
+            selected_activity: None,
+            voice_captions_open: true,
             camera_id: String::new(),
             vision_audio: None,
             vision_audio_callback: None,
@@ -1395,7 +1451,7 @@ impl Component for App {
             state_timer: None,
             record_timer: None,
             shown: VecDeque::new(),
-            delivery_pending: HashSet::new(),
+            delivery_pending: DeliveryRequests::default(),
             delivery_attempts: HashMap::new(),
             delivery_retry_blocked: HashSet::new(),
             pending_read: None,
@@ -1630,6 +1686,7 @@ impl Component for App {
                                 self.refresh_after_action = None;
                             }
                         }
+                        let old_owner = self.gallery_owner();
                         self.data = data;
                         let refreshed_learner = self.learner();
                         if old_learner["learner_id"] == refreshed_learner["learner_id"]
@@ -1662,10 +1719,12 @@ impl Component for App {
                         self.delivery_retry_blocked.clear();
                         let current_turns: HashSet<String> = list(&self.data["session"]["turns"])
                             .iter()
+                            .filter(|turn| turn["generation"] == self.data["session"]["generation"])
                             .map(|turn| text(&turn["turn_id"]))
                             .collect();
                         self.delivery_attempts
                             .retain(|id, _| current_turns.contains(id));
+                        self.delivery_pending.retain(&current_turns);
                         self.online = true;
                         let sid = self.session_id();
                         self.guard.borrow_mut().set_session(&sid);
@@ -1681,7 +1740,24 @@ impl Component for App {
                             self.pause_voice_loop(ctx, "owner_changed");
                         }
                         let previous_recording = self.recording_draft.active_binding();
-                        if self.recording_draft.observe(&sid, generation, &language) {
+                        let owner_changed = old_owner != self.gallery_owner();
+                        let sources_changed = old_learner["epoch"] != refreshed_learner["epoch"];
+                        let stale_capture = self.recording_draft.observe(
+                            &sid,
+                            &self.gallery_owner(),
+                            generation,
+                            &language,
+                        );
+                        if sources_changed {
+                            // Source revisions revoke active work, while accepted
+                            // child-owned text survives normal preference updates.
+                            self.guard.borrow_mut().invalidate();
+                            self.pending_read = None;
+                            self.delivery_pending.clear();
+                            self.delivery_attempts.clear();
+                            self.delivery_retry_blocked.clear();
+                        }
+                        if stale_capture || sources_changed {
                             self.guard.borrow_mut().invalidate();
                             self.clear_recording();
                             if let Some(binding) = previous_recording {
@@ -1690,7 +1766,14 @@ impl Component for App {
                         }
                         self.inventory
                             .sync(&sid, &self.data["session"]["state"]["modules"]);
-                        if sid != old_sid {
+                        if sid != old_sid || owner_changed {
+                            self.selected_activity = None;
+                            self.shown.clear();
+                            self.delivery_pending.clear();
+                            self.delivery_attempts.clear();
+                            self.delivery_retry_blocked.clear();
+                            self.guard.borrow_mut().invalidate();
+                            self.pending_read = None;
                             self.barge_in_requested = false;
                             self.comparison_guard = None;
                             self.comparison_refresh_after = None;
@@ -1896,6 +1979,7 @@ impl Component for App {
             }
             Msg::PageVisibility(page_hidden) => {
                 if page_hidden {
+                    self.pending_read = None;
                     self.pause_voice_loop(ctx, "hidden");
                     self.close_segment_speech(ctx, "hidden");
                     if self.recording || self.transcribing || self.record_start_pending {
@@ -1953,17 +2037,22 @@ impl Component for App {
             Msg::FocusVoice => {
                 self.navigate(ctx, AppView::Voice, true);
             }
-            Msg::ChooseActivity(prompt) => {
+            Msg::ChooseActivity(owner, kind) => {
+                if self.view != AppView::Activities || owner != self.gallery_owner() {
+                    return false;
+                }
                 if self.input_disabled() {
-                    self.error = t(&self.ui_language, "当前活动尚未准备好，请稍后再试。").to_owned();
+                    self.error =
+                        t(&self.ui_language, "当前活动尚未准备好，请稍后再试。").to_owned();
                     return true;
                 }
-                if !self.busy.is_empty() || !self.input.trim().is_empty() {
-                    self.error = t(&self.ui_language, "请先发送或清空当前草稿，再开始活动。").to_owned();
-                    return true;
+                if !self.busy.is_empty() {
+                    return false;
                 }
                 self.pause_voice_loop(ctx, "edited");
-                self.set_input(prompt);
+                // Keep application guidance separate from both child-owned text slots.
+                // C2 selection HTTP is enabled only after the E/PM contract freeze.
+                self.selected_activity = Some(kind);
                 self.navigate(ctx, AppView::Voice, true);
             }
             Msg::Module(id, checked) => {
@@ -2009,7 +2098,9 @@ impl Component for App {
                                                     .await
                                                     .is_err()
                                                 {
-                                                    link.send_message(Msg::VisionPlaybackFailed(seq));
+                                                    link.send_message(Msg::VisionPlaybackFailed(
+                                                        seq,
+                                                    ));
                                                 }
                                             });
                                         }
@@ -2047,7 +2138,6 @@ impl Component for App {
                 }
                 self.vision_speaking = false;
                 self.vision_audio_ready = self.vision_audio.is_some();
-
             }
             Msg::FormDone(seq, ticket, label, payload, result) => {
                 if seq == self.action_seq {
@@ -2200,9 +2290,33 @@ impl Component for App {
                 }
             }
             Msg::ClearError => self.error.clear(),
+            Msg::EditTranscript(text) => {
+                if self.input_disabled() || !self.busy.is_empty() {
+                    return false;
+                }
+                self.pause_voice_loop(ctx, "edited");
+                return self.recording_draft.edit_transcript(text);
+            }
+            Msg::RerecordTranscript => {
+                if self.input_disabled() || !self.busy.is_empty() {
+                    return false;
+                }
+                self.recording_draft.dismiss(ReviewKind::Transcript);
+                self.focus_request = Some(FocusTarget::VoiceButton);
+            }
+            Msg::VoiceCaptions(open) => {
+                if self.voice_captions_open == open {
+                    return false;
+                }
+                self.voice_captions_open = open;
+                if open {
+                    self.retry_current_display();
+                }
+            }
             Msg::ConfirmTranscript => {
                 self.pause_voice_loop(ctx, "edited");
-                if self.input_disabled()
+                if self.sending_request()
+                    || self.input_disabled()
                     || !self.busy.is_empty()
                     || self
                         .recording_draft
@@ -2211,10 +2325,7 @@ impl Component for App {
                 {
                     return false;
                 }
-                match self
-                    .recording_draft
-                    .adopt(ReviewKind::Transcript, false, &self.input)
-                {
+                match self.recording_draft.confirm_transcript(&self.input) {
                     Ok(Some(text)) => {
                         self.set_input(text);
                         self.perform(ctx, Action::Send);
@@ -2564,20 +2675,20 @@ impl Component for App {
                         } else if let Some(text) =
                             value["text"].as_str().filter(|v| !v.trim().is_empty())
                         {
+                            let continuous_ready = self.voice_loop.final_ready(&binding);
                             let final_text = self.recording_draft.finish(
                                 &ticket,
                                 &binding,
                                 text.into(),
                                 &self.input,
+                                continuous_ready,
                             );
                             self.record_ticket = None;
-                            if let FinalText::Fill(text) = final_text {
+                            if let FinalText::AutoSubmit(text) = final_text {
                                 self.set_input(text);
-                                if self.voice_loop.final_ready(&binding) {
-                                    self.perform(ctx, Action::VoiceSend);
-                                    if self.voice_loop.phase != LoopPhase::Submitting {
-                                        self.pause_voice_loop(ctx, "submission_blocked");
-                                    }
+                                self.perform(ctx, Action::VoiceSend);
+                                if self.voice_loop.phase != LoopPhase::Submitting {
+                                    self.pause_voice_loop(ctx, "submission_blocked");
                                 }
                             } else {
                                 self.pause_voice_loop(ctx, "edited");
@@ -2600,19 +2711,89 @@ impl Component for App {
                     self.pause_voice_loop(ctx, "transcript_unavailable");
                 }
             }
-            Msg::Delivered(ticket, sid, generation, display_revision, tid, result) => {
-                self.delivery_pending.remove(&tid);
+            Msg::WholeVisible(owner, opportunity) => {
+                let key = opportunity.binding.clone();
+                if owner != self.display_owner()
+                    || !self.whole_display_enabled()
+                    || !self.whole_delivery_requestable(&key.turn)
+                    || !opportunity.still_visible()
+                    || !list(&self.data["session"]["turns"]).iter().any(|turn| {
+                        WholeReplyKey::from_turn(&self.data["session"], turn).as_ref() == Some(&key)
+                    })
+                {
+                    return false;
+                }
+                let Some(sequence) = self.delivery_pending.begin(&key.turn) else {
+                    return false;
+                };
+                *self.delivery_attempts.entry(key.turn.clone()).or_default() += 1;
+                let ticket = self.guard.borrow().capture();
+                let guard = self.guard.clone();
+                let display_revision = self.chat_viewport.display_revision();
+                ctx.link().send_future(async move {
+                    // A queued UI message is not a receipt. Recheck the precise
+                    // body and component lifetime in the tick that sends HTTP.
+                    let can_send = guard.borrow().valid(&ticket) && opportunity.still_visible();
+                    let result = if can_send {
+                        Some(
+                            api(
+                                &format!("/api/sessions/{}/delivery", key.session),
+                                "POST",
+                                Some(json!({"turn_id":key.turn,"status":"shown"})),
+                            )
+                            .await,
+                        )
+                    } else {
+                        None
+                    };
+                    Msg::Delivered(
+                        sequence,
+                        ticket,
+                        owner,
+                        key.session,
+                        key.generation,
+                        display_revision,
+                        key.turn,
+                        result,
+                    )
+                });
+            }
+            Msg::Delivered(
+                sequence,
+                ticket,
+                owner,
+                sid,
+                generation,
+                display_revision,
+                tid,
+                result,
+            ) => {
+                if !self.delivery_pending.complete(&tid, sequence) {
+                    return false;
+                }
+                // An old profile's response cannot release another profile's slot.
+                if owner != self.display_owner()
+                    || sid != self.session_id()
+                    || self.data["session"]["generation"].as_u64() != Some(generation)
+                {
+                    return false;
+                }
                 match result {
-                    Ok(_) => {
+                    None => {
+                        // No transport was attempted; a later genuine display
+                        // opportunity may use the same bounded retry budget.
+                        if let Some(attempts) = self.delivery_attempts.get_mut(&tid) {
+                            *attempts = attempts.saturating_sub(1);
+                        }
+                    }
+                    Some(Ok(_)) => {
                         self.shown.push_back(tid.clone());
                         while self.shown.len() > 256 {
                             self.shown.pop_front();
                         }
-                        if self.automatic_speech_enabled()
+                        if self.guard.borrow().valid(&ticket)
+                            && self.automatic_speech_enabled()
                             && self.chat_viewport.automatic_read_current(display_revision)
-                            && self.guard.borrow().valid(&ticket)
-                            && sid == self.session_id()
-                            && self.data["session"]["generation"].as_u64() == Some(generation)
                         {
                             if self.busy.is_empty() {
                                 self.perform(ctx, Action::Read(tid));
@@ -2621,11 +2802,9 @@ impl Component for App {
                             }
                         }
                     }
-                    Err(error) => {
-                        self.delivery_retry_blocked.insert(tid.clone());
-                        if self.guard.borrow().valid(&ticket) {
-                            self.error = error;
-                        }
+                    Some(Err(error)) => {
+                        self.delivery_retry_blocked.insert(tid);
+                        self.error = error;
                     }
                 }
             }
@@ -2649,7 +2828,7 @@ impl Component for App {
         }
         true
     }
-    fn rendered(&mut self, ctx: &Context<Self>, _first: bool) {
+    fn rendered(&mut self, _ctx: &Context<Self>, _first: bool) {
         if let Some(document) = web_sys::window().and_then(|window| window.document()) {
             if let Some(root) = document.document_element() {
                 let _ = root.set_attribute(
@@ -2720,42 +2899,13 @@ impl Component for App {
                 conversation.set_scroll_top(top);
             }
         }
-        let sid = self.session_id();
-        let generation = self.data["session"]["generation"].as_u64().unwrap_or(0);
-        let turns = list(&self.data["session"]["turns"]);
         if self.chat_viewport.take_scroll_request() {
             if let Some(conversation) = self.conversation.cast::<web_sys::HtmlElement>() {
                 conversation.set_scroll_top(conversation.scroll_height());
             }
         }
-        for turn in turns {
-            let tid = text(&turn["turn_id"]);
-            if turn["role"] != "assistant"
-                || crate::tutor_stream_state::is_stream_turn(&turn)
-                || turn["status"] != "generated"
-                || text(&turn["content"]).is_empty()
-                || self.shown.contains(&tid)
-                || self.delivery_pending.contains(&tid)
-                || self.delivery_retry_blocked.contains(&tid)
-                || self.delivery_attempts.get(&tid).copied().unwrap_or(0) >= 2
-            {
-                continue;
-            }
-            self.delivery_pending.insert(tid.clone());
-            *self.delivery_attempts.entry(tid.clone()).or_default() += 1;
-            let ticket = self.guard.borrow().capture();
-            let sid = sid.clone();
-            let display_revision = self.chat_viewport.display_revision();
-            ctx.link().send_future(async move {
-                let result = api(
-                    &format!("/api/sessions/{sid}/delivery"),
-                    "POST",
-                    Some(json!({"turn_id":tid,"status":"shown"})),
-                )
-                .await;
-                Msg::Delivered(ticket, sid, generation, display_revision, tid, result)
-            });
-        }
+        // WholeTutorDisplay owns display evidence for the actual mounted body.
+        // Parent rendering alone must never acknowledge unmounted/hidden turns.
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         self.render_app(ctx)

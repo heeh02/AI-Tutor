@@ -1,4 +1,8 @@
-use crate::{companion_activity::ACTIVITIES, robot_companion::RobotCompanion, view::icon};
+use crate::{
+    companion_activity::{ActivityKind, ACTIVITIES},
+    robot_companion::RobotCompanion,
+    view::icon,
+};
 use serde_json::Value;
 use yew::prelude::*;
 
@@ -44,73 +48,147 @@ pub struct ActivityGalleryProps {
     pub ui_language: String,
     pub disabled: bool,
     pub has_draft: bool,
-    pub selected: Option<&'static str>,
-    pub on_select: Callback<String>,
+    pub selected: Option<ActivityKind>,
+    pub on_select: Callback<ActivityKind>,
 }
 
-#[function_component(ActivityGallery)]
-pub fn activity_gallery(props: &ActivityGalleryProps) -> Html {
-    let en = props.ui_language == "en";
-    let active_id = use_state(|| props.selected.unwrap_or(ACTIVITIES[0].id));
-    let activity = ACTIVITIES
-        .iter()
-        .find(|activity| activity.id == *active_id)
-        .unwrap_or(&ACTIVITIES[0]);
-    let prompt = activity.prompt(en).to_owned();
-    let start_disabled = props.disabled || props.has_draft;
-    let on_start = props.on_select.clone();
-    let title = if en {
-        activity.title_en
-    } else {
-        activity.title_zh
-    };
-    let description = if en {
-        activity.description_en
-    } else {
-        activity.description_zh
-    };
-    html! {
-        <section class="activity-gallery activity-page" id="activity-gallery" aria-labelledby="activity-gallery-title">
-            <header class="activity-page-heading">
-                <h1 id="activity-gallery-title">{if en {"Activities"} else {"活动"}}</h1>
-            </header>
-            {if props.has_draft {html!{<p class="activity-draft-note" role="status">{if en {"Send or clear your current draft before choosing an activity."} else {"当前有未发送的草稿，请先发送或清空，再选择活动。"}}</p>}} else {Html::default()}}
-            <div class="activity-page-grid" role="group" aria-label={if en {"Choose an activity to preview"} else {"选择一个活动查看引导语"}}>
-                {for ACTIVITIES.iter().map(|activity| {
-                    let selected = *active_id == activity.id;
-                    let title = if en { activity.title_en } else { activity.title_zh };
-                    let description = if en { activity.description_en } else { activity.description_zh };
-                    let choose = {
-                        let active_id = active_id.clone();
-                        Callback::from(move |_| active_id.set(activity.id))
-                    };
-                    html! {
-                        <button key={activity.id} type="button" class={classes!("activity-card",selected.then_some("selected"),(activity.id=="story").then_some("featured"))} data-activity={activity.id} aria-pressed={selected.to_string()} aria-controls="activity-preview" onclick={choose}>
-                            <span class={classes!("activity-icon",format!("activity-{}",activity.id))}>{icon(activity.icon)}</span>
-                            <span class="activity-copy"><strong>{title}</strong><small>{description}</small></span>
-                            <span class="activity-choice-status">{if selected {html!{<>{icon("check")}{if en {"Selected"} else {"已选择"}}</>}} else {html!{<>{if en {"Preview"} else {"查看"}}{icon("arrow")}</>}}}</span>
-                        </button>
-                    }
-                })}
-            </div>
-            <section class="activity-preview" id="activity-preview" aria-labelledby="activity-preview-title">
-                <span class={classes!("activity-preview-icon",format!("activity-{}",activity.id))}>{icon(activity.icon)}</span>
-                <div class="activity-preview-copy" aria-live="polite">
-                    <small>{if en {"Selected activity"} else {"当前选择"}}</small>
-                    <h2 id="activity-preview-title">{title}</h2>
-                    <p class="activity-prompt">{description}</p>
-                    <details class="activity-prompt-details"><summary>{if en {"View prompt"} else {"查看引导语"}}</summary><p>{prompt.clone()}</p></details>
-                </div>
-                <a class="primary activity-start" href="#/voice" aria-disabled={start_disabled.to_string()} tabindex={if start_disabled {"-1"} else {"0"}}
-                    onclick={on_start.reform(move |event: MouseEvent| {
-                        if start_disabled {
-                            event.prevent_default();
+pub enum GalleryMessage {
+    Preview(ActivityKind),
+    Start,
+}
+
+pub struct ActivityGallery {
+    preview: ActivityKind,
+}
+
+impl ActivityGallery {
+    fn new(selected: Option<ActivityKind>) -> Self {
+        Self {
+            preview: selected.unwrap_or(ActivityKind::Story),
+        }
+    }
+
+    fn choose(&mut self, props: &ActivityGalleryProps, message: GalleryMessage) -> bool {
+        match message {
+            GalleryMessage::Preview(kind) => {
+                let changed = self.preview != kind;
+                self.preview = kind;
+                changed
+            }
+            GalleryMessage::Start => {
+                if !props.disabled {
+                    props.on_select.emit(self.preview);
+                }
+                false
+            }
+        }
+    }
+}
+
+impl Component for ActivityGallery {
+    type Properties = ActivityGalleryProps;
+    type Message = GalleryMessage;
+
+    fn create(ctx: &Context<Self>) -> Self {
+        Self::new(ctx.props().selected)
+    }
+
+    fn update(&mut self, ctx: &Context<Self>, message: Self::Message) -> bool {
+        self.choose(ctx.props(), message)
+    }
+
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let props = ctx.props();
+        let en = props.ui_language == "en";
+        let preview = self.preview.metadata();
+        html! {
+            <section class="activity-gallery activity-page" id="activity-gallery" aria-labelledby="activity-gallery-title">
+                <header class="activity-page-heading">
+                    <h1 id="activity-gallery-title">{if en {"Activities"} else {"活动"}}</h1>
+                </header>
+                {if props.has_draft {html!{<p class="activity-draft-note" role="status">{if en {"You can keep editing your draft on the voice page."} else {"开始活动后，可以在语音页继续编辑你的草稿。"}}</p>}} else {Html::default()}}
+                <div class="activity-page-grid" role="group" aria-label={if en {"Choose an activity to preview"} else {"选择一个活动查看预览"}}>
+                    {for ACTIVITIES.iter().map(|activity| {
+                        let kind = activity.kind;
+                        let id = kind.id();
+                        let selected = self.preview == kind;
+                        let choose = ctx.link().callback(move |_| GalleryMessage::Preview(kind));
+                        html! {
+                            <button key={id} type="button" class={classes!("activity-card",selected.then_some("selected"),(kind == ActivityKind::Story).then_some("featured"))} data-activity={id} aria-pressed={selected.to_string()} aria-controls="activity-preview" onclick={choose}>
+                                <span class={classes!("activity-icon",format!("activity-{id}"))}>{icon(activity.icon)}</span>
+                                <span class="activity-copy"><strong>{activity.title(en)}</strong><small>{activity.description(en)}</small></span>
+                                <span class="activity-choice-status">{if selected {html!{<>{icon("check")}{if en {"Previewing"} else {"预览中"}}</>}} else {html!{<>{if en {"Preview"} else {"查看"}}{icon("arrow")}</>}}}</span>
+                            </button>
                         }
-                        prompt.clone()
-                    })}>
-                    {if en {"Start activity"} else {"开始活动"}}{icon("arrow")}
-                </a>
+                    })}
+                </div>
+                <section class="activity-preview" id="activity-preview" aria-labelledby="activity-preview-title">
+                    <span class={classes!("activity-preview-icon",format!("activity-{}", self.preview.id()))}>{icon(preview.icon)}</span>
+                    <div class="activity-preview-copy" aria-live="polite">
+                        <small>{if en {"Activity preview"} else {"活动预览"}}</small>
+                        <h2 id="activity-preview-title">{preview.title(en)}</h2>
+                        <p class="activity-prompt">{preview.description(en)}</p>
+                        <details class="activity-prompt-details"><summary>{if en {"How the tutor will guide you"} else {"小宇会怎样陪你"}}</summary><p>{preview.prompt(en)}</p></details>
+                    </div>
+                    <button class="primary activity-start" type="button" disabled={props.disabled} onclick={ctx.link().callback(|_| GalleryMessage::Start)}>
+                        {if en {"Start activity"} else {"开始活动"}}{icon("arrow")}
+                    </button>
+                </section>
             </section>
-        </section>
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn preview_is_local_and_start_keeps_its_kind_across_language_and_draft_changes() {
+        let starts = Rc::new(RefCell::new(Vec::new()));
+        let received = Rc::clone(&starts);
+        let mut props = ActivityGalleryProps {
+            selected: Some(ActivityKind::Play),
+            ui_language: "zh".into(),
+            has_draft: false,
+            disabled: false,
+            on_select: Callback::from(move |kind| received.borrow_mut().push(kind)),
+        };
+        let mut gallery = ActivityGallery::new(props.selected);
+        assert_eq!(gallery.preview, ActivityKind::Play);
+        assert!(gallery.choose(&props, GalleryMessage::Preview(ActivityKind::Story)));
+        assert!(starts.borrow().is_empty());
+
+        props.ui_language = "en".into();
+        props.has_draft = true;
+        assert_eq!(
+            gallery.preview.metadata().title(true),
+            "Interactive stories"
+        );
+        gallery.choose(&props, GalleryMessage::Start);
+        assert_eq!(*starts.borrow(), [ActivityKind::Story]);
+    }
+
+    #[test]
+    fn unavailable_start_emits_nothing_and_does_not_lose_the_preview() {
+        let starts = Rc::new(RefCell::new(Vec::new()));
+        let received = Rc::clone(&starts);
+        let mut props = ActivityGalleryProps {
+            selected: None,
+            ui_language: "en".into(),
+            has_draft: true,
+            disabled: true,
+            on_select: Callback::from(move |kind| received.borrow_mut().push(kind)),
+        };
+        let mut gallery = ActivityGallery::new(props.selected);
+        assert_eq!(gallery.preview, ActivityKind::Story);
+        gallery.choose(&props, GalleryMessage::Preview(ActivityKind::Feelings));
+        gallery.choose(&props, GalleryMessage::Start);
+        assert!(starts.borrow().is_empty());
+
+        props.disabled = false;
+        gallery.choose(&props, GalleryMessage::Start);
+        assert_eq!(*starts.borrow(), [ActivityKind::Feelings]);
     }
 }
