@@ -200,7 +200,7 @@ impl AudioService {
         let processing_policy = capture_processing::ProcessingPolicy::load(&root);
         let render_reference = render_reference::RenderReference::new(processing_policy.enabled());
         let info = Arc::new(Mutex::new(
-            json!({"state":"idle","recording":false,"asr_ready":root.join("models/ggml-base.bin").exists(),"asr_provider":"whisper-rs / whisper.cpp / multilingual base / CPU","asr_local":true,"tts_provider":"Windows SAPI / Rust COM","tts_local":true,"voices":[],"error":null,"asr_ms":null,"speech_ms":null,"max_record_seconds":20,"raw_audio_saved":false}),
+            json!({"state":"idle","recording":false,"asr_ready":root.join("models/ggml-base.bin").exists(),"asr_provider":"whisper-rs / whisper.cpp / multilingual base / CPU","asr_local":true,"tts_provider":if cfg!(windows) { "Windows SAPI / Rust COM" } else { "unavailable" },"sapi_available":false,"tts_local":true,"voices":[],"error":null,"asr_ms":null,"speech_ms":null,"max_record_seconds":20,"raw_audio_saved":false}),
         ));
         {
             let mut state = info.lock().unwrap();

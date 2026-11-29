@@ -1,6 +1,8 @@
 //! Loopback-only Rust application coordination, generation isolation and API.
 #[path = "activity_history.rs"]
 mod activity_history;
+#[path = "companion_motion.rs"]
+mod companion_motion;
 #[cfg(all(test, windows))]
 #[path = "background_acp_diagnostic.rs"]
 mod background_acp_diagnostic;
@@ -287,16 +289,14 @@ impl Workstation {
         self.cancel_turn().await
     }
     async fn cancel_turn(&self) -> Result<()> {
+        let current = self.current.lock().unwrap().clone();
+        if let Some((namespace, sid)) = &current {
+            self.provider.cancel_motion_for_session(namespace, sid);
+        }
         self.cancel_queued_memory_review();
         self.memory_worker.preempt();
         let _ = self.stop_playback_locked_reason("superseded").await;
-        let current = self.current.lock().unwrap().clone();
         if let Some((namespace, sid)) = current {
-            let learner_id = {
-                let stores = self.stores.lock().unwrap();
-                s(&stores[&namespace].session(&sid)?, "learner_id").to_owned()
-            };
-            self.provider.cancel_owner(&learner_id).await?;
             self.stores.lock().unwrap()[&namespace].bump(&sid, "idle")?;
             let cancelled: Vec<_> = {
                 let running = self.running.lock().unwrap();
@@ -702,6 +702,11 @@ impl Workstation {
     }
     pub async fn begin_shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
+        // Stop registered planners before any async cleanup/control wait. The
+        // second pass below closes the admission race under the control lock.
+        if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
+            self.provider.cancel_motion_for_session(namespace, sid);
+        }
         self.cancel_queued_memory_review();
         self.memory_worker.preempt();
         // Motion, playback and capture invalidation precede teaching locks and
@@ -714,6 +719,12 @@ impl Workstation {
         self.local_memory.preempt();
         let _ = self.final_asr.preempt(&self.audio);
         self.pause_voice_loop(None, "shutdown");
+        {
+            let _guard = self.control.lock().await;
+            if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
+                self.provider.cancel_motion_for_session(namespace, sid);
+            }
+        }
         self.ptz.stop_and_wait().await;
         {
             let _guard = self.control.lock().await;
@@ -1013,45 +1024,10 @@ async fn dispatch(
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
     match (method.as_str(), parts.as_slice()) {
         ("POST", ["api", "companion", "motion", "plan"]) => {
-            allowed_keys(data, &["request_id", "learner_id", "instruction"])?;
-            let instruction = text(data, "instruction", 1, 300)?.trim().to_owned();
-            let mut request_id = s(data, "request_id").to_owned();
-            if request_id.is_empty() {
-                request_id = uid("motion");
-            }
-            ensure!(request_id.len() <= 96 && request_id.bytes().all(|byte|
-                byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte)), "动作请求编号无效");
-            let current = app.current.lock().unwrap().clone().ok_or_else(|| anyhow!("请先选择当前学习活动"))?;
-            let learner_id = s(data, "learner_id").to_owned();
-            let (identity, preferences) = {
-                let stores = app.stores.lock().unwrap();
-                let session = stores[&current.0].session(&current.1)?;
-                ensure!(s(&session, "status") != "finished", "当前活动已经结束");
-                ensure!(learner_id == s(&session, "learner_id"), "动作请求只能使用当前学习者档案");
-                let learner = stores[&current.0].learner(&learner_id)?;
-                let preferences = stores[&current.0].memories(&learner_id)?.into_iter()
-                    .filter(|memory| memory["status"] == "active" && memory["kind"] == "help_preference"
-                        && memory["scope"] == "cross_session_explicit")
-                    .take(3)
-                    .map(|memory| json!({"content":s(&memory,"content")}))
-                    .collect::<Vec<_>>();
-                let identity = crate::companion::CompanionIdentity::from_session(&current.0, &session, &learner)?;
-                (identity, preferences)
-            };
-            let world = crate::companion::world_snapshot(Some(&identity), &app.camera.status(), "lite");
-            let snapshot = crate::companion::CompanionContextSnapshot::new(&identity, "motion_plan",
-                json!({"world":world,"companion_preferences":preferences}))?;
-            let mut response = app.provider.plan_motion(&request_id, &instruction, &snapshot).await?;
-            response["identity"] = identity.as_value();
-            response["execution"] = json!({"virtual_only":true,"actuator_execution":false});
-            Ok(response)
+            app.plan_companion_motion(data).await
         }
         ("POST", ["api", "companion", "motion", "cancel"]) => {
-            allowed_keys(data, &["request_id"])?;
-            let id = s(data, "request_id");
-            ensure!(!id.is_empty() && id.len() <= 96, "动作请求编号无效");
-            app.provider.cancel(id).await?;
-            Ok(json!({"cancelled":true,"request_id":id}))
+            app.cancel_companion_motion(data).await
         }
         ("POST", ["api", "omni", "infer"]) => {
             allowed_keys(
@@ -1102,16 +1078,18 @@ async fn dispatch(
             Ok(response)
         }
         ("POST", ["api", "omni", "cancel"]) => {
-            let id = s(&data, "request_id");
-            ensure!(!id.is_empty(), "缺少多模态请求编号");
-            app.provider.cancel(&id).await?;
-            Ok(json!({"cancelled":true,"request_id":id}))
+            allowed_keys(data, &["request_id"])?;
+            let id = text(data, "request_id", 1, 96)?;
+            let cancelled = app.provider.cancel_omni(id);
+            Ok(json!({"cancelled":cancelled,"request_id":id}))
         }
         ("GET", ["api", "companion", "capabilities"]) => {
+            let _guard = app.control.lock().await;
             let state = app.state()?;
             Ok(state["companion"]["capabilities"].clone())
         }
         ("GET", ["api", "companion", "world"]) => {
+            let _guard = app.control.lock().await;
             let state = app.state()?;
             Ok(state["companion"]["world"].clone())
         }
@@ -1572,6 +1550,7 @@ async fn dispatch(
             // the request, and never repeat that write for a lost-response retry.
             let response = app.stores.lock().unwrap()[&ns].save_help_preference(lid, sid, data)?;
             if response["replayed"] != true {
+                app.provider.cancel_motion_for_session(&ns, sid);
                 app.memory_worker.preempt();
                 *app.last_input.lock().unwrap() = Instant::now();
                 app.notify("memory.updated");

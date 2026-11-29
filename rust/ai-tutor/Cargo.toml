@@ -34,12 +34,15 @@ tower-http = { version = "0.6", features = ["fs", "limit"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 webbrowser = "1"
 whisper-rs = { version = "=0.16.0", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Ole", "Win32_Media_Speech", "Win32_Media_Audio", "Win32_System_Threading", "Win32_Media_Audio_Endpoints", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_Devices_FunctionDiscovery", "Win32_Media_DirectShow"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading", "Win32_System_JobObjects"] }
 windows-core = "=0.61.2"
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 
 [[bin]]
 name = "lexical-challenge-adapter"

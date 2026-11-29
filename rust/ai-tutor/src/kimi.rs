@@ -600,8 +600,15 @@ struct RuntimeState {
     audit: Value,
     metrics: Value,
 }
+enum CallScope {
+    Other,
+    OmniInference,
+    Motion(crate::companion::CompanionIdentity),
+}
+
 struct Call {
     owner: String,
+    scope: CallScope,
     cancel: watch::Sender<bool>,
     background: bool,
 }
@@ -623,11 +630,20 @@ pub struct KimiProvider {
 }
 struct CallGuard<'a> {
     provider: &'a KimiProvider,
-    id: String,
+    id: Option<String>,
 }
+
+impl CallGuard<'_> {
+    fn retire(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.provider.calls.lock().unwrap().remove(&id);
+        }
+    }
+}
+
 impl Drop for CallGuard<'_> {
     fn drop(&mut self) {
-        self.provider.calls.lock().unwrap().remove(&self.id);
+        self.retire();
     }
 }
 struct OwnedRun {
@@ -1023,6 +1039,20 @@ impl KimiProvider {
         Option<SemaphorePermit<'_>>,
         watch::Receiver<bool>,
     )> {
+        self.register_scoped_call(rid, owner, background, CallScope::Other)
+    }
+
+    fn register_scoped_call(
+        &self,
+        rid: &str,
+        owner: &str,
+        background: bool,
+        scope: CallScope,
+    ) -> Result<(
+        CallGuard<'_>,
+        Option<SemaphorePermit<'_>>,
+        watch::Receiver<bool>,
+    )> {
         let (cancel, receiver) = watch::channel(false);
         let mut calls = self.calls.lock().unwrap();
         ensure!(
@@ -1049,6 +1079,7 @@ impl KimiProvider {
             rid.to_owned(),
             Call {
                 owner: owner.to_owned(),
+                scope,
                 cancel,
                 background,
             },
@@ -1056,7 +1087,7 @@ impl KimiProvider {
         Ok((
             CallGuard {
                 provider: self,
-                id: rid.to_owned(),
+                id: Some(rid.to_owned()),
             },
             permit,
             receiver,
@@ -1275,6 +1306,40 @@ impl KimiProvider {
         Ok(())
     }
 
+    fn cancel_scoped(&self, rid: &str, matches: impl FnOnce(&CallScope) -> bool) -> bool {
+        let calls = self.calls.lock().unwrap();
+        if let Some(call) = calls.get(rid).filter(|call| matches(&call.scope)) {
+            call.cancel.send_replace(true);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn cancel_motion(
+        &self,
+        rid: &str,
+        identity: &crate::companion::CompanionIdentity,
+    ) -> bool {
+        self.cancel_scoped(
+            rid,
+            |scope| matches!(scope, CallScope::Motion(active) if active == identity),
+        )
+    }
+
+    pub(crate) fn cancel_omni(&self, rid: &str) -> bool {
+        self.cancel_scoped(rid, |scope| matches!(scope, CallScope::OmniInference))
+    }
+
+    pub(crate) fn cancel_motion_for_session(&self, namespace: &str, sid: &str) {
+        let calls = self.calls.lock().unwrap();
+        for call in calls.values().filter(|call| {
+            matches!(&call.scope,
+            CallScope::Motion(identity) if identity.belongs_to_session(namespace, sid))
+        }) {
+            call.cancel.send_replace(true);
+        }
+    }
+
     pub async fn cancel_owner(&self, owner: &str) -> Result<()> {
         let calls = self.calls.lock().unwrap();
         for call in calls.values().filter(|call| call.owner == owner) {
@@ -1291,17 +1356,7 @@ impl KimiProvider {
             .is_some_and(|call| !call.background && call.owner == owner && !*call.cancel.borrow())
     }
     pub async fn cleanup_owned(&self, lid: &str) -> Result<()> {
-        let ids: Vec<_> = self
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(_, call)| call.owner == lid)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in ids {
-            self.cancel(&id).await?;
-        }
+        self.cancel_owner(lid).await?;
         for _ in 0..40 {
             if !self
                 .calls

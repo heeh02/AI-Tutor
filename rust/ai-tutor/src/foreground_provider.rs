@@ -2,6 +2,8 @@
 use super::*;
 use serde::Deserialize;
 use std::sync::Arc;
+#[path = "motion_routing.rs"]
+mod motion_routing;
 #[path = "omni.rs"]
 mod omni;
 
@@ -73,6 +75,8 @@ pub(crate) struct ForegroundRuntime {
     #[cfg(windows)]
     client: Option<reqwest::Client>,
     omni: Option<Arc<omni::OmniRuntime>>,
+    #[cfg(test)]
+    motion_transport: Option<mpsc::Sender<motion_routing::ScriptedMotionRequest>>,
 }
 impl ForegroundRuntime {
     pub(crate) fn kimi() -> Self {
@@ -84,6 +88,8 @@ impl ForegroundRuntime {
             #[cfg(windows)]
             client: None,
             omni: None,
+            #[cfg(test)]
+            motion_transport: None,
         }
     }
     fn load(root: &Path) -> Self {
@@ -231,7 +237,8 @@ impl KimiProvider {
             .as_ref()
             .ok_or_else(|| anyhow!("omni_not_ready"))?
             .clone();
-        let (_call, _, mut cancellation) = self.register_call(&request_id, &learner_id, false)?;
+        let (_call, _, mut cancellation) =
+            self.register_scoped_call(&request_id, &learner_id, false, CallScope::OmniInference)?;
         let _permit = tokio::select! {
             biased;
             _ = cancellation.changed() => bail!("foreground_cancelled"),
@@ -243,61 +250,6 @@ impl KimiProvider {
             result = service.infer(payload) => result,
         }
     }
-    pub async fn plan_motion(
-        &self,
-        request_id: &str,
-        instruction: &str,
-        snapshot: &crate::companion::CompanionContextSnapshot,
-    ) -> Result<Value> {
-        ensure!(snapshot.task() == "motion_plan", "motion_context_task");
-        let learner_id = snapshot.identity().as_value()["learner_id"].as_str().unwrap_or("").to_owned();
-        ensure!(!learner_id.is_empty(), "motion_identity_required");
-        ensure!(matches!(self.foreground.selected, Selection::Omni | Selection::FlashOff | Selection::FlashLow),
-            "motion_provider_not_configured");
-        let (_call, _, mut cancellation) = self.register_call(request_id, &learner_id, false)?;
-        let _permit = tokio::select! {
-            biased;
-            _ = cancellation.changed() => bail!("foreground_cancelled"),
-            permit = self.gate.acquire() => permit?,
-        };
-        let system = crate::companion::motion_system_prompt();
-        let user = crate::companion::motion_user_prompt(snapshot, request_id, instruction);
-        let mut omni_cancellation = cancellation.clone();
-        let flash_cancellation = cancellation.clone();
-        let omni = async {
-            let service = self.foreground.omni.as_ref().ok_or_else(|| anyhow!("omni_not_ready"))?.clone();
-            self.foreground.ensure_ready()?;
-            let response = tokio::select! {
-                biased;
-                _ = omni_cancellation.changed() => bail!("foreground_cancelled"),
-                result = service.infer(json!({"messages":[{"role":"system","content":system},
-                    {"role":"user","content":user}],"modalities":["text"],"max_tokens":2048})) => result?,
-            };
-            let content = response["choices"][0]["message"]["content"].as_str()
-                .ok_or_else(|| anyhow!("omni_motion_content"))?;
-            crate::companion::parse_motion_response(content, request_id, snapshot)
-        };
-        let flash = async {
-            let client = match &self.foreground.client {
-                Some(client) => client.clone(),
-                None => deepseek_client::new_client()?,
-            };
-            let content = deepseek_client::complete_structured(&client, system, &user, flash_cancellation).await?;
-            crate::companion::parse_motion_response(&content, request_id, snapshot)
-        };
-        let (plan, provider, fallback_from) = if self.foreground.selected == Selection::Omni {
-            match omni.await {
-                Ok(plan) => (plan, "qwen_omni", Value::Null),
-                Err(_) if *cancellation.borrow() => bail!("foreground_cancelled"),
-                Err(_) => (flash.await?, "deepseek_flash", json!("qwen_omni")),
-            }
-        } else {
-            (flash.await?, "deepseek_flash", Value::Null)
-        };
-        Ok(json!({"plan":plan.into_value()?,"provider":provider,"fallback_from":fallback_from,
-            "context_snapshot_id":snapshot.id(),"request_id":request_id}))
-    }
-
     pub(crate) async fn generate_flash_whole(&self, request: &Value) -> Result<Value> {
         let generation = request["generation"]
             .as_u64()

@@ -42,6 +42,8 @@
 | `GET /api/state` | 完整工作台状态：档案、当前会话、教学提供方、音频、语义检索、指标和有界错误列表；`companion` 包含共享能力与世界投影 |
 | `GET /api/companion/capabilities` | 只读模型/语音/表现层能力目录；区分适配器注册、权重安装、当前选择和真实就绪，未实现的仿真与 DSH 明确为 false |
 | `GET /api/companion/world` | 当前身份、图像目标方向和新鲜设备读回；不含原始媒体，不虚构三维位置，虚拟姿态未共享时对应字段为 null |
+| `POST /api/companion/motion/plan` | `{"request_id":"唯一编号","learner_id":"当前档案","instruction":"轻轻挥手","allow_remote_fallback":false}`；只生成已校验候选，默认不允许 Omni 转远程，响应绑定当前身份/规划世界/骨骼版本，`execution.status=planned_only` |
+| `POST /api/companion/motion/cancel` | `{"request_id":"..."}`；只取消同一完整身份下登记的动作请求，`cancelled:false` 表示不存在匹配登记；不控制设备 |
 | `POST /api/learners` | `{"name":"匿名名","namespace":"simulator","language":"zh","help_style":"guided"}`；`namespace` 为 `real` 或 `simulator` |
 | `POST /api/sessions` | `{"learner_id":"...","resume":true}`；只在这里切换当前档案/恢复活动 |
 | `GET /api/learners/{lid}/sessions` | 活动目录；界面另用续做接口，不能通过查看历史改变当前活动 |
@@ -77,6 +79,8 @@
 4. `auto_speak:false` 只控制自动朗读，不影响文本生成。默认交接验证使用纯文字，避免意外发声。
 5. `tutor-delivery.json` 与教学提供方策略在启动时固定。界面读取状态，不在请求之间改写配置。
 6. 教师建议不是执行完成，模拟来源不是硬件验证。界面不能添加 `shell`、`actuator`、电机执行或硬件可信升级字段。
+
+动作规划当前还没有渲染器执行入口。返回的 `world_revision` 只是后端规划投影指纹，不是实际虚拟姿态或执行许可；前端接线前还需绑定调用方预期会话/代次与页面生命周期。请求和取消的精确约束、回退预算与未验范围见 [最新续接记录](COMPANION_PROGRESS_20261130.md)。
 
 ## 5. 状态与后端诊断
 

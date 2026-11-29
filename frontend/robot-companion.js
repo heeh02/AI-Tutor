@@ -148,19 +148,20 @@ class AiTutorRobot extends HTMLElement {
       source: 'unknown', connected: false, fresh: false, revision: null };
     this._incoming = { ...this._pose };
     this._lastLivePose = null;
+    this._followingPose = false;
     this._cameraSessionId = null;
     this._headDegrees = { yaw: 0, pitch: 0 };
     this._mood = 'idle';
     this._character = 'robot';
     this._importedMorphs = null;
-    this._roaming = new CompanionRoaming();
-    this._roamingMoving = false;
+    this._roaming = null;
     this._view = { ...DEFAULT_VIEW };
     this._visible = true;
     this._frame = 0;
     this._listeners = [];
     this._lastFrame = 0;
     this._elapsed = 0;
+    this._viewInteractionUntil = 0;
     this._lastAnimationElapsed = 0;
     this._blinkAt = 2.7;
     this._gesture = null;
@@ -174,11 +175,13 @@ class AiTutorRobot extends HTMLElement {
   connectedCallback() {
     if (!this._disposed) return;
     this._disposed = false;
+    this._visible = true;
     this._contextLost = false;
     this._motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     this._reducedMotion = this._motionQuery.matches;
     this._listen(this._motionQuery, 'change', () => {
       this._reducedMotion = this._motionQuery.matches;
+      this._lastFrame = 0;
       if (this._reducedMotion) {
         this._gesture = null;
         this._gazeTarget = { x: 0, y: 0 };
@@ -204,7 +207,7 @@ class AiTutorRobot extends HTMLElement {
       this._intersectionObserver.observe(this);
       this._resize();
       this._animateDetails(0);
-      this._renderer.render(this._scene, this._camera);
+      if (!document.hidden) this._renderer.render(this._scene, this._camera);
       this._fallback.hidden = true;
       this.dataset.renderState = 'ready';
       this.dispatchEvent(new CustomEvent('ready', { bubbles: true, composed: true,
@@ -218,6 +221,8 @@ class AiTutorRobot extends HTMLElement {
 
   disconnectedCallback() {
     this._disposed = true;
+    this._whaleRequest?.abort();
+    this._whaleRequest = null;
     cancelAnimationFrame(this._frame);
     this._frame = 0;
     this._resizeObserver?.disconnect();
@@ -239,15 +244,18 @@ class AiTutorRobot extends HTMLElement {
 
   resetView() {
     this._view = { ...DEFAULT_VIEW };
+    this._viewInteractionUntil = this._elapsed + 1.2;
+    this._updateRoaming(0);
     this._gazeTarget = { x: 0, y: 0 };
     this._updateCamera();
     this._requestFrame();
   }
 
   greet() {
-    if (this._disposed || this._contextLost || this._reducedMotion) return;
+    if (this._disposed || this._contextLost || this._reducedMotion || document.hidden || !this._visible) return;
     this._gesture = { name: 'hello', started: this._elapsed, duration: 4 };
     this.dataset.gesture = 'hello';
+    this._updateRoaming(0);
     this._requestFrame();
   }
 
@@ -259,7 +267,7 @@ class AiTutorRobot extends HTMLElement {
         x: this._pitchPivot?.rotation.x ?? -this._headDegrees.pitch * DEG, order: 'yaw-then-local-pitch' },
       view: { azimuth_deg: this._view.azimuth / DEG, elevation_deg: this._view.elevation / DEG },
       mood: this._mood, character: this._character, gesture: this._gesture?.name ?? 'rest',
-      roaming: this._roaming?.snapshot() ?? null,
+      roaming: this._character === 'robot' ? this._roaming?.snapshot() ?? null : null,
       gaze: { ...this._gaze }, renderer: this.dataset.renderState ?? 'pending',
     };
   }
@@ -297,7 +305,9 @@ class AiTutorRobot extends HTMLElement {
       && (pose.tilt_sign === undefined || pose.tilt_sign === 1 || pose.tilt_sign === -1);
     this.dataset.poseSource = String(pose.source ?? 'unknown');
     this.dataset.poseHeld = String(!valid);
+    this._followingPose = valid;
     if (!valid) return;
+    this._updateRoaming(0);
     this._acceptPose(pose);
     if (pose.source !== 'demo') this._lastLivePose = { ...this._pose };
   }
@@ -342,8 +352,8 @@ class AiTutorRobot extends HTMLElement {
       this._eyeMaterial.color.setHex(this._mood === 'thinking' ? PALETTE.violet : PALETTE.eye);
       this._chestMaterial.color.setHex(this._mood === 'speaking' ? PALETTE.coral : PALETTE.lavender);
       this._chestMaterial.emissive.copy(this._chestMaterial.color);
-      this._animateDetails(this._elapsed);
     }
+    this._animateDetails(this._elapsed);
     this._requestFrame();
   }
 
@@ -365,13 +375,13 @@ class AiTutorRobot extends HTMLElement {
     this._updateFallbackLanguage();
   }
 
-  _buildScene() {
+  _buildScene(renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })) {
     this._scene = new THREE.Scene();
     const inRoom = Boolean(this.closest('.home-robot-scene.has-room'));
     this._camera = inRoom
       ? new THREE.PerspectiveCamera(36, 1, 0.1, 60)
       : new THREE.OrthographicCamera(-2.5, 2.5, 2.2, -2.2, 0.1, 30);
-    this._renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+    this._renderer = renderer;
     this._renderer.setClearColor(0x000000, 0);
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -426,16 +436,20 @@ class AiTutorRobot extends HTMLElement {
     }
     this._scene.add(robot);
 
-    // Layered soles stay planted; only the torso and its child joints breathe.
+    // Group each boot and ankle independently from the breathing torso.
+    const feet = [];
     for (const side of [-1, 1]) {
-      const x = side * 0.34;
-      addMesh(robot, roundedBox(0.53, 0.16, 0.74, 0.16, 0.045), lavender, x, 0.135, 0.12);
-      addMesh(robot, roundedBox(0.48, 0.25, 0.65, 0.15, 0.06), shell, x, 0.25, 0.11);
-      addMesh(robot, roundedBox(0.4, 0.115, 0.19, 0.075, 0.025), lavender, x, 0.245, 0.395);
-      addMesh(robot, roundedBox(0.38, 0.14, 0.12, 0.055, 0.025), joint, x, 0.19, -0.245);
-      addMesh(robot, new THREE.CylinderGeometry(0.13, 0.145, 0.27, 32), joint, side * 0.32, 0.475, 0);
-      addMesh(robot, new THREE.TorusGeometry(0.137, 0.022, 10, 32), lavender,
-        side * 0.32, 0.38, 0).rotation.x = Math.PI / 2;
+      const foot = new THREE.Group();
+      robot.add(foot);
+      feet.push(foot);
+      foot.position.x = side * 0.34;
+      addMesh(foot, roundedBox(0.53, 0.16, 0.74, 0.16, 0.045), lavender, 0, 0.135, 0.12);
+      addMesh(foot, roundedBox(0.48, 0.25, 0.65, 0.15, 0.06), shell, 0, 0.25, 0.11);
+      addMesh(foot, roundedBox(0.4, 0.115, 0.19, 0.075, 0.025), lavender, 0, 0.245, 0.395);
+      addMesh(foot, roundedBox(0.38, 0.14, 0.12, 0.055, 0.025), joint, 0, 0.19, -0.245);
+      addMesh(foot, new THREE.CylinderGeometry(0.13, 0.145, 0.27, 32), joint, side * -0.02, 0.475, 0);
+      addMesh(foot, new THREE.TorusGeometry(0.137, 0.022, 10, 32), lavender,
+        side * -0.02, 0.38, 0).rotation.x = Math.PI / 2;
     }
     this._bodyMotion = new THREE.Group();
     robot.add(this._bodyMotion);
@@ -605,10 +619,11 @@ class AiTutorRobot extends HTMLElement {
     addMesh(head, new THREE.TubeGeometry(reflection, 24, 0.012, 6, false),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
 
-    const robotCharacter = this._characterRefs(robot);
+    const robotCharacter = this._characterRefs(robot, feet);
     const whaleCharacter = this._buildWhaleCharacter();
     this._characters = { robot: robotCharacter, whale: whaleCharacter };
-    this._loadWhaleCharacter(whaleCharacter);
+    this._roaming = inRoom ? new CompanionRoaming() : null;
+    this._loadWhaleCharacter();
 
     // Real shadow receiver plus a soft ambient contact shadow, on a transparent stage.
     const floor = addMesh(this._scene, new THREE.PlaneGeometry(30, 30),
@@ -622,14 +637,14 @@ class AiTutorRobot extends HTMLElement {
     shadow.rotation.x = -Math.PI / 2;
     shadow.castShadow = false;
     shadow.receiveShadow = false;
+    this._contactShadow = shadow;
     this._setCharacter(this._character);
-    this._applyHeadPose();
     this._updateCamera();
   }
 
-  _characterRefs(root) {
+  _characterRefs(root, feet = null) {
     return {
-      root, _bodyMotion: this._bodyMotion, _torso: this._torso,
+      root, _feet: feet, _bodyMotion: this._bodyMotion, _torso: this._torso,
       _arms: this._arms, _elbows: this._elbows, _wrists: this._wrists,
       _fingers: this._fingers, _thumbs: this._thumbs,
       _yawPivot: this._yawPivot, _pitchPivot: this._pitchPivot,
@@ -653,6 +668,7 @@ class AiTutorRobot extends HTMLElement {
     for (const [name, refs] of Object.entries(this._characters)) refs.root.visible = name === character;
     const { root, ...refs } = this._characters[character];
     Object.assign(this, refs);
+    this._applyHeadPose();
     this._readLanguage();
     this._readMood(this.getAttribute('mood'));
     this._requestFrame();
@@ -790,11 +806,13 @@ class AiTutorRobot extends HTMLElement {
     return this._characterRefs(root);
   }
 
-  _disposeObject(root) {
+  _disposeObject(root, textures = new Set()) {
     const geometries = new Set();
     const materials = new Set();
-    const textures = new Set();
+    const skeletons = new Set();
     root.traverse(object => {
+      object.shadow?.dispose();
+      if (object.skeleton) skeletons.add(object.skeleton);
       if (object.geometry) geometries.add(object.geometry);
       if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
     });
@@ -802,75 +820,125 @@ class AiTutorRobot extends HTMLElement {
       for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
       material.dispose();
     }
-    for (const texture of textures) texture.dispose();
+    // GLTFLoader may decode embedded images as ImageBitmap, whose native
+    // pixels are owned independently of the Three.js texture/GPU allocation.
+    const bitmaps = new Set();
+    for (const texture of textures) {
+      if (texture.image?.close) bitmaps.add(texture.image);
+      texture.dispose();
+    }
+    for (const bitmap of bitmaps) bitmap.close();
+    for (const skeleton of skeletons) skeleton.dispose();
     for (const geometry of geometries) geometry.dispose();
   }
 
-  _loadWhaleCharacter(fallback) {
-    const fullTexture = new THREE.TextureLoader().load('/assets/whale-full.png');
-    const lipsTexture = new THREE.TextureLoader().load('/assets/whale-lips.png');
-    for (const texture of [fullTexture, lipsTexture]) {
+  async _loadWhaleCharacter() {
+    // A remount can start another request for the same URL while the previous
+    // GLB is still decoding. Each mount owns its fetches and decoded objects.
+    const request = new AbortController();
+    this._whaleRequest = request;
+    let model;
+    try {
+      const response = await fetch('/assets/whale-child.glb', { signal: request.signal });
+      if (!response.ok) throw new Error(`Whale GLB returned HTTP ${response.status}`);
+      const bytes = await response.arrayBuffer();
+      if (request.signal.aborted) return;
+      const gltf = await new GLTFLoader().parseAsync(bytes, '/assets/');
+      model = gltf.scene;
+      if (request.signal.aborted) return;
+      this._installWhaleCharacter(model, request.signal);
+      model = null; // The current scene now owns the imported meshes.
+    } catch (error) {
+      if (!request.signal.aborted) this._whaleAssetError(error);
+    } finally {
+      if (model) this._disposeObject(model);
+    }
+  }
+
+  _whaleAssetError(error) {
+    this.dispatchEvent(new CustomEvent('error', {
+      bubbles: true, composed: true,
+      detail: { code: 'companion-asset-unavailable', fatal: false, message: error instanceof Error ? error.message : String(error) },
+    }));
+  }
+
+  async _loadWhaleTexture(url, materials, signal) {
+    // Fetch with the same per-mount cancellation as the GLB. Decode through
+    // Three's regular image loader so the pinned textures keep their UV layout.
+    let blobUrl;
+    try {
+      const response = await fetch(url, { signal });
+      if (!response.ok) throw new Error(`Whale texture returned HTTP ${response.status}`);
+      const blob = await response.blob();
+      if (signal.aborted) return;
+      blobUrl = URL.createObjectURL(blob);
+      const texture = await new THREE.TextureLoader().loadAsync(blobUrl);
+      if (signal.aborted) {
+        texture.dispose();
+        return;
+      }
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false;
       texture.anisotropy = 4;
-    }
-    new GLTFLoader().load('/assets/whale-child.glb', gltf => {
-      if (this._disposed) {
-        this._disposeObject(gltf.scene);
-        return;
+      for (const material of materials) {
+        // The GLB may already own an embedded base-colour map.
+        if (material.map) this._replacedWhaleTextures.add(material.map);
+        material.map = texture;
+        material.needsUpdate = true;
       }
-      const root = new THREE.Group();
-      const body = new THREE.Group();
-      root.add(body);
-      const model = gltf.scene;
-      const bounds = new THREE.Box3().setFromObject(model);
-      const size = bounds.getSize(new THREE.Vector3());
-      const center = bounds.getCenter(new THREE.Vector3());
-      const scale = (this._camera.isPerspectiveCamera ? 3.35 : 2.75) / size.y;
-      model.scale.setScalar(scale);
-      model.position.set(-center.x * scale, 0.055 - bounds.min.y * scale, -center.z * scale);
-      body.add(model);
-      const morphs = [];
-      model.traverse(object => {
-        if (object.isMesh) {
-          object.castShadow = true;
-          object.receiveShadow = true;
-          const material = object.material;
-          if (material?.name === 'GLTF_MAT_C02_Skin_Full') {
-            material.map = fullTexture;
-            material.needsUpdate = true;
-          } else if (material?.name === 'GLTF_MAT_C02_Projected_Lips') {
-            material.map = lipsTexture;
-            material.needsUpdate = true;
-          }
-          if (object.morphTargetDictionary && object.morphTargetInfluences) morphs.push(object);
-        }
-      });
-      const refs = {
-        root, _bodyMotion: body, _torso: null,
-        _arms: [], _elbows: [], _wrists: [], _fingers: [], _thumbs: [],
-        _yawPivot: null, _pitchPivot: null, _expressionPivot: null,
-        _eyes: [], _pupils: [], _brows: [], _smile: null, _mouthOpen: null,
-        _cheekMaterial: null, _eyeMaterial: null, _chestMaterial: null,
-        _antenna: null, _antennaMaterial: null, _importedMorphs: morphs,
-      };
-      this._characters.whale = refs;
-      this._scene.add(root);
-      fallback.root.visible = false;
-      this._scene.remove(fallback.root);
-      this._disposeObject(fallback.root);
-      if (this._character === 'whale') this._setCharacter('whale');
-      else root.visible = false;
-      this.dispatchEvent(new CustomEvent('characterready', {
-        bubbles: true, composed: true, detail: { character: 'whale', source: 'local-glb', morphMeshes: morphs.length },
-      }));
       this._requestFrame();
-    }, undefined, error => {
-      this.dispatchEvent(new CustomEvent('error', {
-        bubbles: true, composed: true,
-        detail: { code: 'companion-asset-unavailable', fatal: false, message: error instanceof Error ? error.message : String(error) },
-      }));
+    } catch (error) {
+      if (!signal.aborted) this._whaleAssetError(error);
+    } finally {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    }
+  }
+
+  _installWhaleCharacter(model, signal) {
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const scale = (this._camera.isPerspectiveCamera ? 3.35 : 2.75) / size.y;
+    model.scale.setScalar(scale);
+    model.position.set(-center.x * scale, 0.055 - bounds.min.y * scale, -center.z * scale);
+    body.add(model);
+    const morphs = [];
+    const full = new Set();
+    const lips = new Set();
+    model.traverse(object => {
+      if (!object.isMesh) return;
+      object.castShadow = true;
+      object.receiveShadow = true;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (material?.name === 'GLTF_MAT_C02_Skin_Full') full.add(material);
+        if (material?.name === 'GLTF_MAT_C02_Projected_Lips') lips.add(material);
+      }
+      if (object.morphTargetDictionary && object.morphTargetInfluences) morphs.push(object);
     });
+    const fallback = this._characters.whale;
+    this._characters.whale = {
+      root, _feet: null, _bodyMotion: body, _torso: null,
+      _arms: [], _elbows: [], _wrists: [], _fingers: [], _thumbs: [],
+      _yawPivot: null, _pitchPivot: null, _expressionPivot: null,
+      _eyes: [], _pupils: [], _brows: [], _smile: null, _mouthOpen: null,
+      _cheekMaterial: null, _eyeMaterial: null, _chestMaterial: null,
+      _antenna: null, _antennaMaterial: null, _importedMorphs: morphs,
+    };
+    this._scene.add(root);
+    this._scene.remove(fallback.root);
+    this._disposeObject(fallback.root);
+    if (this._character === 'whale') this._setCharacter('whale');
+    else root.visible = false;
+    this._replacedWhaleTextures = new Set();
+    if (full.size) this._loadWhaleTexture('/assets/whale-full.png', full, signal);
+    if (lips.size) this._loadWhaleTexture('/assets/whale-lips.png', lips, signal);
+    this.dispatchEvent(new CustomEvent('characterready', {
+      bubbles: true, composed: true, detail: { character: 'whale', source: 'local-glb', morphMeshes: morphs.length },
+    }));
+    this._requestFrame();
   }
 
   _animateImportedCharacter(elapsed, wave, delta) {
@@ -942,8 +1010,11 @@ class AiTutorRobot extends HTMLElement {
         startX: event.clientX, startY: event.clientY, startedAt: performance.now(), moved: false };
       canvas.setPointerCapture(event.pointerId);
       canvas.classList.add('dragging');
+      this._updateRoaming(0);
     });
     this._listen(canvas, 'pointermove', event => {
+      this._viewInteractionUntil = this._elapsed + 1.2;
+      this._updateRoaming(0);
       const bounds = canvas.getBoundingClientRect();
       if (!this._reducedMotion && bounds.width > 0 && bounds.height > 0) {
         this._gazeTarget = {
@@ -973,6 +1044,7 @@ class AiTutorRobot extends HTMLElement {
     this._listen(canvas, 'pointercancel', cancelDrag);
     this._listen(canvas, 'lostpointercapture', cancelDrag);
     this._listen(canvas, 'pointerleave', () => {
+      this._viewInteractionUntil = 0;
       if (!this._pointer) { this._gazeTarget = { x: 0, y: 0 }; this._requestFrame(); }
     });
     this._listen(canvas, 'dblclick', () => this.resetView());
@@ -982,6 +1054,8 @@ class AiTutorRobot extends HTMLElement {
       const direction = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06] }[event.key];
       if (!direction) return;
       event.preventDefault();
+      this._viewInteractionUntil = this._elapsed + 1.2;
+      this._updateRoaming(0);
       this._view.azimuth = THREE.MathUtils.clamp(this._view.azimuth + direction[0], -1.2, 1.2);
       this._view.elevation = THREE.MathUtils.clamp(this._view.elevation + direction[1], -0.06, 0.52);
       this._updateCamera();
@@ -990,8 +1064,7 @@ class AiTutorRobot extends HTMLElement {
     this._listen(canvas, 'webglcontextlost', event => {
       event.preventDefault();
       this._contextLost = true;
-      cancelAnimationFrame(this._frame);
-      this._frame = 0;
+      this._updateVisibility();
       this._showError('webgl-context-lost', new Error('The graphics context was lost.'));
     });
     this._listen(canvas, 'webglcontextrestored', () => {
@@ -1053,7 +1126,14 @@ class AiTutorRobot extends HTMLElement {
   }
 
   _updateVisibility() {
-    if (document.hidden || !this._visible) {
+    if (document.hidden || !this._visible || this._contextLost) {
+      this._gesture = null;
+      this.dataset.gesture = 'rest';
+      this._pointer = null;
+      this._viewInteractionUntil = 0;
+      this._gazeTarget = { x: 0, y: 0 };
+      this._renderer?.domElement.classList.remove('dragging');
+      this._updateRoaming(0);
       cancelAnimationFrame(this._frame);
       this._frame = 0;
       this._lastFrame = 0;
@@ -1063,6 +1143,31 @@ class AiTutorRobot extends HTMLElement {
   _requestFrame() {
     if (this._disposed || this._contextLost || !this._renderer || this._frame || document.hidden || !this._visible) return;
     this._frame = requestAnimationFrame(this._boundTick);
+  }
+
+  _updateRoaming(delta) {
+    if (!this._roaming) return;
+    const robotVisible = this._character === 'robot';
+    const allowed = robotVisible && !this._disposed && !document.hidden && this._visible
+      && !this._contextLost && !this._reducedMotion && this._mood === 'idle'
+      && !this._gesture && !this._pointer && this._elapsed >= this._viewInteractionUntil && !this._followingPose;
+    const route = this._roaming;
+    route.update(delta, allowed);
+    const { root, _feet: feet } = this._characters.robot;
+    root.position.x = route.x;
+    root.position.z = route.z;
+    root.rotation.y = route.yaw;
+    const step = route.activity === 'walking' ? Math.sin(route.phase) : 0;
+    for (let i = 0; i < feet.length; i++) {
+      const swing = i === 0 ? step : -step;
+      feet[i].position.z = swing * 0.075;
+      feet[i].position.y = Math.max(0, swing) * 0.055;
+    }
+    if (this._contactShadow) {
+      this._contactShadow.position.x = robotVisible ? route.x : 0;
+      this._contactShadow.position.z = robotVisible ? route.z : 0;
+      this._contactShadow.rotation.z = robotVisible ? route.yaw : 0;
+    }
   }
 
   _animateDetails(elapsed) {
@@ -1088,6 +1193,7 @@ class AiTutorRobot extends HTMLElement {
           * (1 - THREE.MathUtils.smoothstep(progress, 0.78, 1));
       }
     }
+    this._updateRoaming(animationDelta);
     let blink = 1;
     if (active && elapsed > this._blinkAt) {
       const since = elapsed - this._blinkAt;
@@ -1268,7 +1374,8 @@ class AiTutorRobot extends HTMLElement {
     if (this._disposed || this._contextLost || !this._renderer || document.hidden || !this._visible) return;
     // Idle animation uses fewer frames; interaction and speech stay responsive.
     const delta = this._lastFrame ? Math.min((timestamp - this._lastFrame) / 1000, 0.1) : 0;
-    const engaged = this._mood !== 'idle' || this._gesture || this._pointer
+    const engaged = this._roaming?.activity === 'walking' || this._roaming?.activity === 'turning'
+      || this._mood !== 'idle' || this._gesture || this._pointer
       || this._gazeTarget.x !== 0 || this._gazeTarget.y !== 0;
     const frameInterval = 1 / (engaged ? 24 : 12);
     if (this._lastFrame && delta < frameInterval && !this._reducedMotion) { this._requestFrame(); return; }
@@ -1288,20 +1395,8 @@ class AiTutorRobot extends HTMLElement {
   }
 
   _disposeScene() {
-    const materials = new Set();
-    const textures = new Set();
-    const geometries = new Set();
-    this._scene?.traverse(object => {
-      if (object.geometry) geometries.add(object.geometry);
-      if (object.material) for (const mat of Array.isArray(object.material) ? object.material : [object.material]) materials.add(mat);
-      object.shadow?.dispose();
-    });
-    for (const mat of materials) {
-      for (const value of Object.values(mat)) if (value?.isTexture) textures.add(value);
-      mat.dispose();
-    }
-    for (const texture of textures) texture.dispose();
-    for (const geometry of geometries) geometry.dispose();
+    if (this._scene) this._disposeObject(this._scene, this._replacedWhaleTextures ?? new Set());
+    this._replacedWhaleTextures = null;
     this._environment?.dispose();
     if (this._renderer) {
       this._renderer.dispose();
@@ -1315,6 +1410,7 @@ class AiTutorRobot extends HTMLElement {
     this._pitchPivot = null;
     this._expressionPivot = null;
     this._bodyMotion = null;
+    this._feet = null;
     this._arms = null;
     this._elbows = null;
     this._wrists = null;
@@ -1340,6 +1436,11 @@ class AiTutorRobot extends HTMLElement {
     this._cheekMaterial = null;
     this._characters = null;
     this._importedMorphs = null;
+    this._roaming = null;
+    this._contactShadow = null;
+    this._elapsed = 0;
+    this._blinkAt = 2.7;
+    this._viewInteractionUntil = 0;
     this._pointer = null;
     this._lastFrame = 0;
     this._lastAnimationElapsed = 0;
