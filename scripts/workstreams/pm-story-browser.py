@@ -1,7 +1,9 @@
 """Playwright client for the Rust story/delivery/selective-forget integration test."""
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -126,9 +128,49 @@ def forget_story_summary(page, posts):
     assert receipt["preview_digest"] == second.value.json()["preview_digest"]
     assert receipt["impact"] == second.value.json()["impact"]
     assert sum(path == commit for path, _ in posts) == 1
-    expect(dialog).to_contain_text("Confirmed impact")
+    if receipt.get("schema_version") == 2:
+        committed_body, = [body for path, body in posts if path == commit]
+        assert committed_body["schema_version"] == 2
+        assert receipt["status"] == "committed" and receipt["replayed"] is False
+        assert receipt["confirmation_id"] == committed_body["confirmation_id"]
+        assert receipt["identity"] == committed_body["identity"]
+        # A durable v2 acknowledgement uses the recovered confirmation view;
+        # the graph has already been compared with the approved preview above.
+        expect(dialog.locator("[data-forget-phase]")).to_have_attribute(
+            "data-forget-phase", re.compile(r"^(applied|recovered)$"))
+        expect(dialog.locator("[data-forget-phase]")).to_have_text(re.compile(
+            r"^The service (?:confirmed this action was completed|verified that this confirmation was applied)\.$"))
+    else:
+        expect(dialog).to_contain_text("Confirmed impact")
     dialog.get_by_role("button", name="Close", exact=True).click()
     expect(row).to_have_count(0)
+
+
+def submitted_answer_fact(page, response):
+    """A v2 write returns a durable receipt; read its exact live answer separately."""
+    assert response.ok
+    body = response.request.post_data_json
+    receipt = response.json()
+    if body.get("schema_version") is None:
+        return receipt
+    assert body["schema_version"] == receipt["schema_version"] == 2
+    canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    assert receipt["payload_digest"] == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    assert receipt["status"] == "accepted" and receipt["replayed"] is False
+    assert receipt["kind"] == "answer" and receipt["teaching"] == {"state": "not_requested"}
+    assert receipt["client_submission_id"] == body["client_submission_id"]
+    assert receipt["original_generation"] == receipt["generation"] == body["identity"]["generation"]
+    current = page.request.post(urljoin(page.url, "/api/learning/questions/current"),
+                                data={"identity": body["identity"]})
+    assert current.ok
+    fact, = [answer for answer in current.json()["attempts"]
+             if answer["event_id"] == receipt["event_id"]]
+    assert fact["event_version"] == receipt["event_version"]
+    assert fact["turn_id"] == receipt["turn_id"]
+    assert fact["answer_text"] == body["text"]
+    assert all(fact["question"][key] == body["question"][key]
+               for key in ("event_id", "event_version"))
+    return fact
 
 
 def ask_and_revise(page):
@@ -148,7 +190,7 @@ def ask_and_revise(page):
         practice.locator("textarea").fill(words)
         with page.expect_response(responses_for("/api/learning/answers")) as answer:
             practice.get_by_role("button", name=label, exact=True).click()
-        persisted = answer.value.json()
+        persisted = submitted_answer_fact(page, answer.value)
         assert answer.value.ok and persisted["answer_text"] == words
         assert persisted["revision_kind"] == revision and persisted["assessment"] == "ungraded"
         assert persisted["support_level"] == "unknown" and persisted["hint"] is None

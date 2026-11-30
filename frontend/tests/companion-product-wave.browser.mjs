@@ -135,7 +135,8 @@ async function exerciseApp() {
     assert.ok(states.some(([state, , available]) => state === 'warming' && !available));
     assert.equal(report.readiness.state, 'ready');
   }
-  const live = view.locator('[data-motion-phase] [role=status]');
+  // The lease countdown has its own live status after a completed action.
+  const live = view.locator('[data-motion-phase] > p[role=status]:not([data-motion-lease-wait])');
   assert.equal(await live.count(), 1, 'App must mount its live region before a gesture');
   assert.equal(requests.filter(item => item.path.endsWith('/motion/plan')).length, 0);
 

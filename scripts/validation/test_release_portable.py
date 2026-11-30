@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from release_artifacts import ArtifactError
 import release_portable as portable
 from release_assertions import checked_locations, code_locations, harness_result
-from release_contract_checks import CASES
+from release_contract_checks import CASES, D12
 
 
 class PortableResults(unittest.TestCase):
@@ -64,6 +64,9 @@ class PortableResults(unittest.TestCase):
                     ('FAIL', 'PRODUCT_ASSERTION', 1, 'FAIL'),
                     ('NOT_RUN', 'ENV_REQUIRED', 2, 'WAIT_ENV'),
                     ('NOT_RUN', 'EXECUTOR_ERROR', 3, 'ERROR')]:
+                def scenario(root, case, directory):
+                    return {'scenario': D12[case], 'passed': True}
+
                 def call(argv, label):
                     self.assertEqual(argv[argv.index('--ui-manifest-sha256')+1], 'a'*64)
                     observation = {}
@@ -71,17 +74,37 @@ class PortableResults(unittest.TestCase):
                         observation['targets'] = [{'package':package, 'target':target, 'artifact_sha256':'a'*64,
                             'tests':{name: ('FAILED' if status == 'FAIL' and i == 0 else 'ok') for i,name in enumerate(names)}}
                             for (package,target),names in CASES[label].items()]
+                    if label in D12 and status == 'PASS':
+                        observation['browser_scenario'] = scenario(None, label, None)
                     Path(argv[argv.index('--report')+1]).write_text(json.dumps({
                         'case_id': label, 'status': status, 'reason': reason, 'observation':observation}))
                     return code, ''
                 session = SimpleNamespace(root=Path(directory), output=Path(directory), call=call)
-                with patch.object(portable, 'browser_inputs', return_value={'ui_manifest_sha256': 'a'*64}):
+                with patch.object(portable, 'browser_inputs', return_value={'ui_manifest_sha256': 'a'*64}), \
+                        patch('release_contract_checks.d12_evidence', side_effect=scenario):
                     result = portable.run_mode(session, 'browser', {}, Path(directory), 'chromium')
                 self.assertEqual(result['status'], expected)
                 self.assertEqual([row['case_id'] for row in result['cases']],
-                                 ['ab.m1.wave_stay', 'ab.scene_activity', 'de.m1.story'])
+                                 ['ab.m1.wave_stay', 'ab.scene_activity', 'de.m1.story',
+                                  'de.question_voice', 'de.turn_recovery', 'de.forget'])
                 self.assertEqual(result['cases'][0]['exit_code'], code)
                 self.assertEqual(result['cases'][0]['probe_status'], status)
+
+    def test_browser_groups_reject_a_replaced_native_test_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def call(argv, case):
+                pin = ('a' if case == 'ab.m1.wave_stay' else 'b')*64
+                observation = {'targets': [
+                    {'package': package, 'target': target, 'artifact_sha256': pin, 'tests': dict.fromkeys(names, 'ok')}
+                    for (package,target),names in CASES[case].items()]}
+                Path(argv[argv.index('--report')+1]).write_text(json.dumps({
+                    'case_id':case, 'status':'PASS', 'reason':None, 'observation':observation}))
+                return 0, ''
+            session = SimpleNamespace(root=root, output=root, call=call)
+            with patch.object(portable, 'browser_inputs', return_value={'ui_manifest_sha256':'a'*64}):
+                with self.assertRaisesRegex(ArtifactError, 'different native test executables'):
+                    portable.run_mode(session,'browser',{},root,'chromium')
 
     def test_browser_rejects_an_old_ui_before_running_product_checks(self):
         with tempfile.TemporaryDirectory() as directory:

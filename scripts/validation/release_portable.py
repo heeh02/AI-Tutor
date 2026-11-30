@@ -455,7 +455,8 @@ def run_mode(session, mode, pre, ui, browser):
         raise FileNotFoundError('browser gate needs --ui and a working --chromium')
     inputs = browser_inputs(session.root, ui, browser)
     rows = []
-    from release_contract_checks import BROWSER, CASES
+    from release_contract_checks import BROWSER, BROWSER_SUBSTITUTIONS, CASES, D12, d12_directory, d12_evidence
+    harness_pins = {}
     for case in BROWSER:
         report = session.output/(case+'.json')
         argv = [sys.executable, '-B', 'scripts/validation/release_contract_checks.py', '--root', str(session.root),
@@ -468,25 +469,33 @@ def run_mode(session, mode, pre, ui, browser):
                   ('NOT_RUN', 'ENV_REQUIRED', 2): 'WAIT_ENV', ('NOT_RUN', 'EXECUTOR_ERROR', 3): 'ERROR'}
         require(value['case_id'] == case and observed in states, 'browser receipt disagrees with command')
         test_results = []
+        scenario = None
         if observed[0] in ('PASS', 'FAIL'):
             for target in value.get('observation', {}).get('targets', []):
                 declared = CASES[case].get((target.get('package'), target.get('target')))
                 outcomes = target.get('tests', {})
                 require(declared and set(outcomes) == set(declared) and set(outcomes.values()) <= {'ok', 'FAILED'},
                         'browser named outcomes differ from the registered tests')
-                require(re.fullmatch('[a-f0-9]{64}', target.get('artifact_sha256', '')), 'invalid browser test artifact digest')
+                pin = target.get('artifact_sha256', '')
+                require(re.fullmatch('[a-f0-9]{64}', pin), 'invalid browser test artifact digest')
+                key = (target['package'], target['target'])
+                require(harness_pins.setdefault(key, pin) == pin, 'browser cases used different native test executables')
                 test_results.append({'package': target['package'], 'target': target['target'],
                                      'artifact_sha256': target['artifact_sha256'], 'tests': outcomes})
+            named_failure = any('FAILED' in target['tests'].values() for target in test_results)
+            if case in D12 and not named_failure:
+                scenario = d12_evidence(session.root, case, d12_directory(report))
+                require(value.get('observation', {}).get('browser_scenario') == scenario,
+                        'browser or Core scenario evidence changed')
             require(len(test_results) == len(CASES[case])
-                    and any('FAILED' in r['tests'].values() for r in test_results) == (observed[0] == 'FAIL'),
+                    and (named_failure or (scenario is not None and not scenario['passed'])) == (observed[0] == 'FAIL'),
                     'browser status lacks complete named assertions')
         rows.append({'case_id': case, 'status': states[observed], 'probe_status': value['status'],
                      'reason': value.get('reason'), 'exit_code': code, 'report_sha256': digest,
-                     'execution_layer': value.get('execution_layer'), 'test_results': test_results,
+                     'execution_layer': value.get('execution_layer'), 'test_results': test_results, 'browser_scenario': scenario,
                      'failure_locations': checked_locations(value.get('observation', {}).get('failure_locations', []),
                                                              getattr(session, 'source_files', ())),
-                     'substitution': ('no model; real Core, Yew and WebGL scene actions' if case == 'ab.scene_activity'
-                                      else 'scripted model; real Core, SQLite and browser')})
+                     'substitution': BROWSER_SUBSTITUTIONS.get(case, 'scripted model; real Core, SQLite and browser')})
     require(browser_inputs(session.root, ui, browser) == inputs, 'browser or UI changed while the product paths ran')
     return {'status': next((s for s in ('ERROR', 'FAIL', 'WAIT_ENV') if any(r['status'] == s for r in rows)), 'PASS'),
             'inputs': inputs, 'cases': rows}
@@ -551,7 +560,7 @@ def run(args):
         if 'inputs' in browser_result:
             public['results']['browser']['inputs'] = browser_result['inputs']
             public['results']['browser']['cases'] = [{k: r[k] for k in
-                ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256', 'test_results', 'failure_locations')} for r in browser_result['cases']]
+                ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256', 'test_results', 'failure_locations', 'browser_scenario', 'substitution')} for r in browser_result['cases']]
         public['environment_excluded_tests'] = [{k: r[k] for k in ('source', 'test', 'status', 'owner', 'group')} for r in data.get('prerequisites', {}).get('exclusions', [])]
         public['logs'] = [{k: r[k] for k in ('log', 'log_sha256', 'log_bytes', 'exit_code')} for r in session.commands]
         for recorded, original in zip(public['logs'], session.commands):

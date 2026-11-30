@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -59,7 +60,15 @@ CASES = {
             "stale_preview_other_owners_and_failed_confirmation_cannot_change_evidence"],
     },
 }
-BROWSER = ("ab.m1.wave_stay", "ab.scene_activity", "de.m1.story")
+D12 = {"de.question_voice": "question-voice", "de.turn_recovery": "turn-recovery", "de.forget": "forget"}
+BROWSER_SUBSTITUTIONS = {
+    'ab.scene_activity': 'no model; real Core, Yew and WebGL scene actions',
+    'de.question_voice': 'synthetic PCM and ASR; real Core, SQLite and browser',
+    'de.forget': 'no model; real Core, SQLite and browser',
+}
+D12_TEST = "server::integration_contract_tests::d12_browser_tests::d12_product_browser"
+CASES.update({case: {LIB: [D12_TEST]} for case in D12})
+BROWSER = ("ab.m1.wave_stay", "ab.scene_activity", "de.m1.story", *D12)
 
 
 def require(condition, message):
@@ -142,17 +151,53 @@ def build(root, cargo, package, target, log, compiler_records=None):
     return artifact
 
 
+def d12_directory(report):
+    return report.parent/(report.stem+'-browser-evidence')
+
+
+def d12_evidence(root, case, directory):
+    scenario = D12[case]
+    browser, browser_pin = read_json(directory/'browser.json')
+    core, core_pin = read_json(directory/'rust.json')
+    driver = runpy.run_path(str(root/'scripts/workstreams/d12-product-browser.py'))
+    status = driver['verify_result'](scenario, browser, core)
+    if scenario == 'question-voice':
+        receipt = browser.get('question_voice_recovery', {})
+        verified = (receipt.get('replayed') is True and receipt.get('answer_writes') == 1
+                    and receipt.get('status_reads', 0) >= 1 and browser.get('answers') == 1
+                    and browser.get('ordinary_turns') == 0 and browser.get('teaching_streams') == 0
+                    and browser.get('discarded_old_recording') is True)
+    elif scenario == 'turn-recovery':
+        verified = (browser.get('durable_receipt_readback') == 'PASS' and browser.get('status_reads', 0) >= 1
+                    and browser.get('real_forwarded_posts') == 1 and browser.get('automatic_resubmissions') == 0
+                    and browser.get('after_reload') == 'accepted')
+    else:
+        verified = (browser.get('durable_readback') == 'PASS' and browser.get('confirmation_status_reads') == 1
+                    and browser.get('original_target_missing_before_reload') is True
+                    and browser.get('extra_previews_after_reload') == 0 and browser.get('automatically_repeated_commits') == 0)
+    return {'scenario': scenario, 'browser_status': status, 'passed': status == 'PASS' and verified,
+            'browser_sha256': browser_pin, 'core_sha256': core_pin,
+            'teaching_model_requests': core['teaching_model_requests'], 'capture_opens': core['capture_opens'],
+            'asr_finals': core['asr_finals']}
+
+
 def browser_environment(args, checkout, bound):
     ui = Path(args.ui).absolute()
     env = dict(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium,
                AI_TUTOR_TEST_PYTHON=sys.executable, AI_TUTOR_TEST_WEB_DIST=str(ui))
     if getattr(args, 'case', None) == 'ab.scene_activity':
         env['B_SCENE_PRODUCT_CASES'] = 'direct,moved,detour,blocked,stop'
+    if getattr(args, 'case', None) in D12:
+        directory = d12_directory(Path(args.report).absolute())
+        require(not os.path.lexists(directory), 'Use a fresh D12 browser evidence directory')
+        env.update(D12_CASE=D12[args.case], D12_OUTPUT=str(directory))
     expected = getattr(args, 'ui_manifest_sha256', None)
     if bound:
         frozen = os.environ.get('AI_TUTOR_ACCEPTANCE_UI_MANIFEST_SHA256')
         require(frozen and expected in (None, frozen), 'Browser UI pin disagrees with the central freeze')
         expected = frozen
+    if getattr(args, 'case', None) in D12:
+        require(expected is not None, 'D12 release scenarios require an independent UI manifest pin')
     if expected is not None:
         build, digest = read_json(ui/BUILD_MANIFEST, expected)
         validate_ui_build(build)
@@ -202,7 +247,11 @@ def run(args):
                     require(hash_file(Path(args.ui)/BUILD_MANIFEST) == ui_pin, 'Browser UI manifest changed during execution')
                     result['observation']['ui_manifest_sha256'] = ui_pin
                 result["observation"]["targets"].append({"package": package, "target": target, "artifact_sha256": pin, "tests": rows})
-                if failed:
+                d12 = None
+                if args.case in D12 and not failed:
+                    d12 = d12_evidence(root, args.case, Path(browser_env['D12_OUTPUT']))
+                    result['observation']['browser_scenario'] = d12
+                if failed or (d12 is not None and not d12['passed']):
                     failed_test_output = (test_output_start, log.tell())
                     result.update(status="FAIL", reason="PRODUCT_ASSERTION")
                     code = 1

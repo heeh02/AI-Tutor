@@ -38,10 +38,11 @@ def verify_dist(root, dist):
     if not (dist / release.BUILD_MANIFEST).is_file():
         raise MissingEnvironment(f"Missing compiled distribution at {dist}. Build with python frontend/build.py --output {dist}")
     manifest, digest = release.read_json(dist / release.BUILD_MANIFEST)
-    release.check_version(manifest, release.BUILD_MANIFEST)
-    release.check_names(release.BUILD_MANIFEST, ("schema_version","git","wasm_bindgen_version","files"), manifest)
-    if manifest["wasm_bindgen_version"] != release.BINDGEN_VERSION:
-        raise ValueError("Wrong wasm-bindgen version in distribution")
+    release.validate_ui_build(manifest)
+    if manifest['schema_version'] == 2:
+        from release_source import capture_snapshot
+        if manifest['source_inputs'] != capture_snapshot(root, require_clean=manifest['build_mode'] == 'release'):
+            raise ValueError('Distribution source inputs differ from the current checkout')
     candidate_git = release.validate_git(manifest["git"])
     if candidate_git != release.checkout_git(root):
         raise ValueError(f"Distribution provenance differs from the checkout: {candidate_git}")

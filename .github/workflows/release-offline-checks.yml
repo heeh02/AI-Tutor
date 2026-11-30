@@ -93,7 +93,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config
           rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
           rustup default 1.100.1
-          python -m pip install cmake==4.4.5 libclang==18.1.1 playwright==1.62.0
+          python3 -m pip install cmake==4.4.5 libclang==18.1.1 playwright==1.62.0 cryptography==50.0.2
+          python3 -B -m unittest discover -s scripts/omni-service -p test_managed_owner.py
           python -c 'import clang, pathlib, os; p=pathlib.Path(clang.__file__).parent/"native"; pathlib.Path(os.environ["GITHUB_ENV"]).open("a").write("LIBCLANG_PATH="+str(p)+"\n")'
       - uses: actions/cache@v4
         with:

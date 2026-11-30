@@ -15,6 +15,37 @@ from release_artifacts import ArtifactError
 
 
 class NamedChecks(unittest.TestCase):
+    def test_d12_positive_receipts_require_both_json_records_and_durable_recovery(self):
+        root = Path(__file__).resolve().parents[2]
+        examples = {
+            'de.question_voice': {'question_voice_recovery': {'replayed':True,'answer_writes':1,'status_reads':1},
+                                  'answers':1,'ordinary_turns':0,'teaching_streams':0,'discarded_old_recording':True},
+            'de.turn_recovery': {'durable_receipt_readback':'PASS','status_reads':1,'real_forwarded_posts':1,
+                                 'automatic_resubmissions':0,'after_reload':'accepted'},
+            'de.forget': {'durable_readback':'PASS','confirmation_status_reads':1,'original_target_missing_before_reload':True,
+                          'extra_previews_after_reload':0,'automatically_repeated_commits':0},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for case, observed in examples.items():
+                scenario = checks.D12[case]
+                captures = 2 if scenario == 'question-voice' else 0
+                native = {'case':scenario,'teaching_model_requests':int(scenario=='turn-recovery'),
+                          'motion_model_requests':0, 'capture_opens':captures,'capture_stops':captures,
+                          'asr_requests':captures,'asr_finals':captures}
+                browser = {'case':scenario,'status':'PASS',**observed}
+                (directory/'rust.json').write_text(json.dumps(native))
+                p = directory/'browser.json'
+                p.write_text(json.dumps(browser))
+                with self.subTest(case=case):
+                    self.assertTrue(checks.d12_evidence(root,case,directory)['passed'])
+                    p.write_text(json.dumps({'case':scenario,'status':'PASS'}))
+                    self.assertFalse(checks.d12_evidence(root,case,directory)['passed'])
+                    p.write_text(json.dumps(browser))
+                    (directory/'rust.json').write_text(json.dumps({**native,'asr_finals':captures+1}))
+                    with self.assertRaises(ValueError):
+                        checks.d12_evidence(root,case,directory)
+
     def test_browser_checks_pass_the_verified_source_and_manifest_to_the_driver(self):
         with tempfile.TemporaryDirectory() as directory:
             ui = Path(directory)
