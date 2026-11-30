@@ -29,7 +29,7 @@ export async function runnerInputs(entry, other = []) {
 
 // Call on the disposable served copy. Both pins are optional for development
 // runs; only an independently supplied pair can identify a fixed UI candidate.
-export async function inspectDist(dist) {
+export async function inspectDist(dist, { includeHashes = false } = {}) {
   const bytes = await readFile(join(dist, 'build-manifest.json'));
   const manifest = JSON.parse(bytes);
   const digest = sha256(bytes);
@@ -65,7 +65,8 @@ export async function inspectDist(dist) {
     assert.equal(sha256(await readFile(join(dist, name))), hash, 'Candidate asset mismatch: ' + name);
   }
   return { mode: source ? 'pinned_dist' : 'development_dist', git: manifest.git, manifest_sha256: digest,
-    files: Object.keys(manifest.files).length, wasm_sha256: manifest.files['assets/tutor_ui_bg.wasm'] };
+    files: Object.keys(manifest.files).length, wasm_sha256: manifest.files['assets/tutor_ui_bg.wasm'],
+    ...(includeHashes ? { file_sha256: manifest.files } : {}) };
 }
 
 export function watchBrowser(page) {

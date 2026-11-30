@@ -77,7 +77,7 @@ commands.push({ id: 'tutor-ui-native', kind: 'cargo_test', command: [cargo, 'tes
   { id: 'tutor-ui-wasm', kind: 'cargo_check', command: [cargo, 'check', '--locked', '--offline', '-p', 'tutor-ui',
     '--target', 'wasm32-unknown-unknown', '--target-dir', targetDir] });
 for (const script of ['companion-motion.browser.mjs', 'companion-motion-browser-fixture.js', 'companion-c1-http.browser.mjs',
-  'companion-product-wave.browser.mjs', 'companion-v12-browser-evidence.mjs', 'companion-v12-c1-faults.mjs']) {
+  'companion-product-wave.browser.mjs', 'companion-v12-browser-evidence.mjs', 'companion-v12-c1-faults.mjs', 'companion-v12-product-reentry.mjs']) {
   commands.push({ id: 'syntax-' + script, kind: 'syntax', command: [node, '--check', 'frontend/tests/' + script] });
 }
 commands.push({ id: 'chromium-synthetic-renderer', kind: 'browser',
@@ -95,6 +95,7 @@ for (const [key, surface, input, scenario, stale] of [
   ['voice-pointer', 'voice', 'pointer', 'complete', '0'], ['home-keyboard', 'home', 'keyboard', 'complete', '0'],
   ['voice-stale', 'voice', 'keyboard', 'complete', '1'], ['reduced-motion', 'voice', 'keyboard', 'reduced-motion', '0'],
   ['activity-change', 'home', 'pointer', 'activity-change', '0'], ['record-start', 'voice', 'keyboard', 'record-start', '0'],
+  ['reenter-planning', 'home', 'keyboard', 'reenter-planning', '0'], ['reenter-claimed', 'voice', 'keyboard', 'reenter-claimed', '0'],
 ]) commands.push({ id: 'product-' + key, group: 'product', kind: 'cargo_test', env: { B_PRODUCT_WAVE_PAGE: surface,
   B_PRODUCT_WAVE_INPUT: input, B_PRODUCT_WAVE_SCENARIO: scenario, B_PRODUCT_WAVE_STALE_STATE: stale },
   command: coreTest('product_voice_wave_reaches_the_core_and_the_visible_renderer') });
@@ -172,18 +173,26 @@ for (const item of commands) {
       c.tests = testCounts(item.kind, output);
       if (c.status === 'PASS' && (!c.tests || !c.tests.pass)) { c.status = 'FAIL'; c.reason = 'NO_PASSING_TESTS_REPORTED'; }
     }
-    if (needsDist && c.status === 'PASS') {
+    if (needsDist && c.executed) {
       try {
         const dir = join(runDir, item.id);
         const runs = readdirSync(dir);
         if (runs.length !== 1) throw Error('Expected exactly one child browser report');
         c.browser_report = join(item.id, runs[0], 'report.json');
         const b = JSON.parse(readFileSync(join(runDir, c.browser_report), 'utf8'));
-        if (b.status !== 'PASS' || b.assets?.mode !== 'pinned_dist' || b.assets.git.sha !== sha
-            || b.assets.manifest_sha256 !== report.dist.manifest_sha256 || !b.webgl?.version) throw Error('Missing candidate browser evidence');
-        if (group === 'http' && (b.cases.length !== item.env.B_C1_HTTP_CASES.split(',').length
-            || !b.cases.every(scenario => scenario.status === 'PASS'))) throw Error('Incomplete C1 case set');
-      } catch (error) { c.status = 'FAIL'; c.reason = 'INVALID_CANDIDATE_BROWSER_EVIDENCE'; c.detail = error.message; }
+        c.scenarios = group === 'http' ? b.cases.map(({ name, status, reason, error }) => ({ name, status, reason, error }))
+          : [{ name: b.scenario, status: b.status, error: b.error?.split('\n')[0] }];
+        if (group === 'http' && JSON.stringify(b.cases.map(s => s.name)) !== JSON.stringify(item.env.B_C1_HTTP_CASES.split(','))) {
+          throw Error('Incorrect C1 case set');
+        }
+        if (c.status === 'PASS' && (b.status !== 'PASS' || b.assets?.mode !== 'pinned_dist' || b.assets.git.sha !== sha
+            || b.assets.manifest_sha256 !== report.dist.manifest_sha256 || !b.webgl?.version || c.scenarios.some(s => s.status !== 'PASS'))) {
+          throw Error('Missing candidate browser evidence');
+        }
+      } catch (error) {
+        c.evidence_error = error.message;
+        if (c.status === 'PASS') { c.status = 'FAIL'; c.reason = 'INVALID_CANDIDATE_BROWSER_EVIDENCE'; }
+      }
     }
     if (group === 'browser') {
       c.browser_report = 'browser/report.json';

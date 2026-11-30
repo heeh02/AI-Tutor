@@ -48,6 +48,10 @@ function fileServer() {
       }
       const content = await readFile(path);
       const hash = sha256(content);
+      if (packaged && report.assets.file_sha256['assets' + name] !== hash) {
+        report.source_changes.push({ uri, expected: report.assets.file_sha256['assets' + name], actual: hash });
+        response.writeHead(409).end(); return;
+      }
       if (report.served_sha256[uri] && report.served_sha256[uri] !== hash) report.source_changes.push(uri);
       report.served_sha256[uri] = hash;
       response.writeHead(200, { 'Content-Type': mime[extname(path)], 'Cache-Control': 'no-store' });
@@ -560,7 +564,7 @@ async function resourceCycles(page, entry) {
 let server, browser, context;
 await mkdir(runPath, { recursive: true });
 try {
-  if (sourceDist) report.assets = await inspectDist(sourceDist);
+  if (sourceDist) report.assets = await inspectDist(sourceDist, { includeHashes: true });
   else {
     assert.ok(!process.env.B_RENDERER_CANDIDATE && !process.env.B_RENDERER_UI_MANIFEST_SHA256, 'Pinned runs require AI_TUTOR_TEST_WEB_DIST');
     report.assets = { mode: 'source_modules' };

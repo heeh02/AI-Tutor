@@ -34,6 +34,10 @@ export function installFaultProbe() {
       row.core_status = reply.status;
       row.core_execution = reply.body.execution_id;
       row.core_phase = reply.body.status;
+      row.core_replay = reply.body.replay;
+      row.core_seq = reply.body.receipt_seq;
+      if (matches && ['drop-reply', 'revoke-after-start', 'one-ulp', 'delay-reply'].includes(f.mode)
+          && reply.status !== 200) throw Error('Required upstream success was not observed');
       if (matches && f.mode === 'revoke-after-start') {
         const { contract_version, expected_identity, renderer } = body;
         const cancellation = await raw('cancel', { contract_version, expected_identity, renderer,
@@ -140,7 +144,7 @@ export async function runFaultCase(page, name) {
       assert.deepEqual(outcome.before, outcome.after);
     } else {
       if (name === 'offline') await page.context().setOffline(true);
-      let result;
+      let result, delivery;
       try {
         result = await page.evaluate(arm => c1.bridge.requestMotion({ action: arm ? null : 'wave', instruction: arm ? 'left' : 'wave',
           allow_remote_fallback: false }), arm);
@@ -157,7 +161,15 @@ export async function runFaultCase(page, name) {
         }
         await page.waitForFunction(id => c1.events.some(e => e.kind === 'receipt' && e.receipt.request_id === id
           && ['completed', 'interrupted'].includes(e.receipt.status)), result.request_id);
+        await page.waitForFunction(id => c1.events.some(e => e.kind === 'receipt_delivery' && e.request_id === id && e.receipt_seq === 2),
+          result.request_id);
         await idleNetwork(page);
+        delivery = await page.evaluate(id => ({ terminal: c1.events.find(e => e.kind === 'receipt_delivery' && e.request_id === id && e.receipt_seq === 2),
+          cancel: c1.events.find(e => e.kind === 'cancel_delivery' && e.request_id === id),
+          pending: c1.bridge.snapshot().pending_receipts, owner: c1.robot.getMotionOwnerState() }), result.request_id);
+        assert.equal(delivery.terminal.execution_id, result.execution_id);
+        assert.equal(delivery.terminal.status, 'acknowledged');
+        assert.equal(delivery.pending, 0);
       } else if (['claim-503', 'offline', 'pose-delay'].includes(name)) {
         assert.equal(result.status, 'unconfirmed', JSON.stringify(result));
       } else assert.equal(result.status, 'rejected', JSON.stringify(result));
@@ -187,15 +199,22 @@ export async function runFaultCase(page, name) {
       if (name === 'register-drop' || name === 'observe-drop') {
         const retried = attempts(spec[name].op);
         assert.equal(retried.length, 2); assert.deepEqual(retried[0].body, retried[1].body);
+        assert.deepEqual(retried.map(c => [c.core_status, c.core_replay]), [[200, false], [200, true]]);
       }
-      if (name === 'claim-drop') { assert.equal(claims.length, 2); assert.ok(attempts('status').length >= 1); }
+      if (name === 'claim-drop') {
+        assert.equal(claims.length, 2); assert.ok(attempts('status').length >= 1);
+        assert.deepEqual(claims.map(c => [c.core_status, c.core_phase, c.core_replay]), [[200, 'authorized', false], [200, 'authorized', true]]);
+      }
       if (name === 'terminal-drop') {
         assert.ok(attempts('status').length >= 1);
         assert.ok(attempts('receipt').filter(c => c.body.receipt_seq === 2).length <= 2);
+        assert.equal(injected[0].core_phase, 'completed'); assert.equal(injected[0].core_seq, 2);
+        assert.equal(delivery.owner.phase, 'terminal'); assert.equal(delivery.owner.outcome, 'completed');
       }
       if (name === 'cancel-drop') {
         assert.ok(attempts('cancel').length >= 1 && attempts('cancel').length <= 2);
         assert.equal(new Set(attempts('cancel').map(c => JSON.stringify(c.body))).size, 1);
+        assert.equal(injected[0].core_status, 200); assert.equal(delivery.cancel?.status, 'sent');
       }
       if (name === 'started-revoked') {
         assert.equal(injected[0].core_revocation, 'revoked_unconfirmed');
@@ -225,9 +244,9 @@ export async function runFaultCase(page, name) {
           return { status: response.body.status, lease_remaining_ms: lease, last_receipt: response.body.last_receipt };
         }, claims[0].body);
       }
-      outcome = { result, receipts: actual, calls: calls.map(c => ({ op: c.op, injected: c.injected,
+      outcome = { result, receipts: actual, delivery, calls: calls.map(c => ({ op: c.op, injected: c.injected,
         status: c.core_status, injected_http_status: c.injected_http_status, core_phase: c.core_phase, core_revocation: c.core_revocation,
-        execution: c.core_execution, seq: c.body.receipt_seq, elapsed_ms: c.elapsed_ms })),
+        execution: c.core_execution, replay: c.core_replay, seq: c.body.receipt_seq, elapsed_ms: c.elapsed_ms })),
         ...(name === 'pose-one-ulp' ? { before: injected[0].original_angle, after: injected[0].changed_angle,
           core_lease: declinedLease } : {}) };
     }

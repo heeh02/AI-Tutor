@@ -4,6 +4,7 @@ import { cp, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './companion-webgl-fixture.mjs';
 import { inspectDist, runnerInputs, saveBrowserEvidence, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
+import { verifySuppressedClaim, verifySuppressedPlanning } from './companion-v12-product-reentry.mjs';
 
 const [origin, sourceDist, targetDist] = process.argv.slice(2);
 const surface = process.env.B_PRODUCT_WAVE_PAGE || 'voice';
@@ -12,7 +13,7 @@ const staleState = process.env.B_PRODUCT_WAVE_STALE_STATE === '1';
 const scenario = process.env.B_PRODUCT_WAVE_SCENARIO || 'complete';
 const screenDpr = Number(process.env.B_PRODUCT_WAVE_DPR || 0.65);
 assert.ok(Number.isFinite(screenDpr) && screenDpr > 0 && screenDpr <= 3);
-assert.ok(['complete', 'reduced-motion', 'record-start', 'activity-change'].includes(scenario));
+assert.ok(['complete', 'reduced-motion', 'record-start', 'activity-change', 'reenter-planning', 'reenter-claimed'].includes(scenario));
 assert.ok(scenario !== 'record-start' || surface === 'voice', 'Recording control is on the Voice page');
 assert.ok(['home', 'voice'].includes(surface));
 assert.ok(['pointer', 'keyboard'].includes(input));
@@ -24,8 +25,8 @@ const responses = [];
 const report = { status: 'FAIL', scope: 'Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply',
   surface, input, scenario, stale_state: staleState };
 const apiPath = url => new URL(url).pathname;
-try {
-  report.inputs = await runnerInputs(import.meta.url);
+async function exerciseApp() {
+  report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-product-reentry.mjs']);
   await mkdir(dirname(targetDist), { recursive: true });
   await cp(sourceDist, targetDist, { recursive: true, force: false, errorOnExist: true });
   report.assets = await inspectDist(targetDist);
@@ -128,12 +129,18 @@ try {
     document.addEventListener('click', barrier, true);
   });
   const interrupt = scenario === 'record-start' || scenario === 'activity-change';
+  const trigger = () => input === 'keyboard' ? button.press('Enter') : button.click({ timeout: 8000 });
+  if (scenario === 'reenter-planning') report.suppressed = await verifySuppressedPlanning(page, robot, trigger, requests);
+  if (scenario === 'reenter-claimed') {
+    Object.assign(report, await verifySuppressedClaim(page, robot, trigger, requests));
+    return;
+  }
   const firstResponse = page.waitForResponse(response => apiPath(response.url()) === '/api/companion/motion/receipt'
       && response.request().postDataJSON().receipt_seq === (interrupt ? 1 : 2));
   const [first] = await Promise.all([
     interrupt ? firstResponse : Promise.race([firstResponse, page.waitForFunction(() => window.waveLocal.find(r => r.status === 'interrupted'))
       .then(async handle => { throw Error('Actual renderer interrupted: ' + (await handle.jsonValue()).reason); })]),
-    input === 'keyboard' ? button.press('Enter') : button.click({ timeout: 8000 }),
+    trigger(),
   ]);
   assert.ok(first.ok(), String(first.status()));
   const record = await first.json();
@@ -181,6 +188,7 @@ try {
   assert.equal(claims.length, 1);
   assert.equal(plans[0].body.request_id, claims[0].body.request_id);
   assert.equal(claims[0].body.request_id, record.request_id);
+  if (scenario === 'reenter-planning') assert.notEqual(report.suppressed.request, record.request_id);
   report.local_receipts = await page.evaluate(() => window.waveLocal.map(r => [r.receipt_seq, r.status, r.reason]));
   assert.deepEqual(report.local_receipts.map(r => r.slice(0, 2)), [[1, 'started'], [2, interrupt ? 'interrupted' : 'completed']]);
   if (interrupt) assert.ok(reports.every(r => r.body.status !== 'completed'));
@@ -200,6 +208,13 @@ try {
     else assert.equal(readback.body.status, 'completed');
     assert.equal(readback.body.execution_id, record.execution_id);
   }
+  report.plans = plans.length; report.claims = claims.length;
+  report.receipts = reports.map(({ body }) => [body.receipt_seq, body.status]);
+  report.core = { http: readback.http, state: readback.body.status ?? readback.body.detail };
+}
+
+try {
+  await exerciseApp();
   const ids = requests.filter(r => r.path.endsWith('/renderer/register')).map(r => r.body.renderer_instance_id);
   assert.ok(ids.length > 0);
   // A single predecessor retry can carry the same id. Each successful mounted
@@ -210,12 +225,10 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(report.observed.failed_assets, []);
   for (const name of ['tutor_ui.js', 'tutor_ui_bg.wasm', 'robot-companion.js']) assert.equal(report.observed.assets['/assets/' + name], 200);
-  report.status = 'PASS'; report.plans = plans.length; report.claims = claims.length;
-  report.receipts = reports.map(({ body }) => [body.receipt_seq, body.status]);
+  report.status = 'PASS';
   report.registration_attempts = ids.length; report.registered_instances = registered.length;
-  report.core = { http: readback.http, state: readback.body.status ?? readback.body.detail };
   console.log(JSON.stringify({ browser: browser.version(), page: surface === 'voice' ? 'Home → Voice' : 'Home', input,
-    stale_state: staleState, plans: 1, claims: 1,
+    stale_state: staleState, plans: report.plans, claims: report.claims,
     receipts: report.receipts, model: 'scripted', core: report.core }));
 } catch (error) {
   report.error = String(error.stack ?? error);
@@ -227,7 +240,7 @@ try {
         button: button?.getBoundingClientRect(), robot: el?.getBoundingClientRect(), binding: el?.getMotionBinding?.(),
         controller: el?.getMotionSnapshot?.(), detail: document.querySelector('[data-motion-phase]')?.textContent,
         local: window.waveLocal?.map(r => [r.receipt_seq, r.status, r.reason, r.elapsed_ms]),
-        measured: window.observedWaveNode?.getRendererDiagnostics?.(), current: el?.getRendererDiagnostics?.() };
+        reentry: window.waveReentry, measured: window.observedWaveNode?.getRendererDiagnostics?.(), current: el?.getRendererDiagnostics?.() };
     }).catch(() => null) };
   throw error;
 } finally {

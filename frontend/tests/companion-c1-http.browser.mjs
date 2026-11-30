@@ -17,7 +17,9 @@ const happy = ['wave', 'nod', 'left', 'right'];
 const selected = process.env.B_C1_HTTP_CASES?.split(',') ?? happy;
 assert.ok(selected.length && new Set(selected).size === selected.length && selected.every(name => [...happy, ...faultCases].includes(name)),
   'Unknown or duplicate B_C1_HTTP_CASES');
-const report = { status: 'FAIL', selected, model: 'scripted', scope: 'Production Core HTTP and real renderer on a test page', cases: [] };
+const report = { status: 'FAIL', selected, model: 'scripted', scope: 'Production Core HTTP and real renderer on a test page',
+  cases: selected.map(name => ({ name, status: 'NOT_RUN' })) };
+const recordCase = (name, result) => Object.assign(report.cases.find(c => c.name === name), result);
 const sourceDist = process.env.AI_TUTOR_TEST_WEB_DIST;
 await mkdir(dirname(dist), { recursive: true });
 const shell = `<!doctype html><meta charset="utf-8"><title>C1 HTTP fixture</title>
@@ -111,6 +113,7 @@ try {
     ['companion_motion_c1_v2', 'xiaoyu_upper_body_v2', ['nod', 'left', 'right']],
   ]) {
     if (!instructions.some(instruction => selected.includes(instruction))) continue;
+    report.running = instructions.find(instruction => selected.includes(instruction));
     await page.evaluate(([v, p]) => c1.connect(v, p), [version, profile]);
     for (const instruction of instructions.filter(name => selected.includes(name))) {
       report.running = instruction;
@@ -160,7 +163,7 @@ try {
         const retry = await page.evaluate(id => c1.send('claim', c1.calls.find(c => c.op === 'claim' && c.body.request_id === id).body), id);
         assert.ok(retry.status >= 400 || retry.body.status !== 'authorized', JSON.stringify(retry));
       }
-      report.cases.push({ status: 'PASS', version, instruction, outcome, receipt_sequences: trace.reports.map(r => r[0]),
+      recordCase(instruction, { status: 'PASS', version, instruction, outcome, receipt_sequences: trace.reports.map(r => r[0]),
         observation_seq: trace.observation.body.observation_seq, measured_start: arm });
     }
     await page.evaluate(() => c1.bridge.dispose());
@@ -170,19 +173,21 @@ try {
   }
   for (const name of selected.filter(name => faultCases.includes(name))) {
     report.running = name;
-    report.cases.push({ name, ...await runFaultCase(page, name), status: 'PASS' });
+    recordCase(name, { ...await runFaultCase(page, name), status: 'PASS' });
   }
-  assert.equal(report.cases.length, selected.length);
+  delete report.running;
+  assert.ok(report.cases.every(row => row.status === 'PASS'));
   assert.deepEqual(report.network.page_errors, []);
   assert.deepEqual(report.network.failed_assets, []);
   for (const name of ['robot-companion.js', 'companion-execution-bridge.js', 'companion-c1-transport.js', 'companion-pose-guard.js']) {
     assert.equal(report.network.assets['/assets/' + name], 200, 'Required real HTTP module missing: ' + name);
   }
   report.status = 'PASS';
-  delete report.running;
   console.log(JSON.stringify({ browser: report.browser, model: report.model, cases: report.cases }));
 } catch (error) {
   report.error = String(error.stack ?? error);
+  if (report.running) recordCase(report.running, { status: 'FAIL', error: report.error.split('\n')[0] });
+  for (const c of report.cases) if (c.status === 'NOT_RUN') c.reason = report.running ? 'PREVIOUS_CASE_FAILED' : 'SETUP_FAILED';
   if (page && !page.isClosed()) report.trace = await page.evaluate(() => window.c1 ? {
     calls: c1.calls.slice(-64).map(c => [c.op, c.status, c.body.request_id, c.reply.status, c.reply.detail]),
     owner: c1.bridge?.snapshot(), events: c1.events.slice(-16).map(e => [e.kind, e.status, e.reason, e.request_id]),
