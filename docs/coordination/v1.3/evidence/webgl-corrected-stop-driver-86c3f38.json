@@ -1,0 +1,205 @@
+{
+  "kind": "bounded_synthetic_evidence_projection",
+  "original_report_sha256": "d81e2aa684d6c38ae837b4e4fb78c53f205836bdc02e6448ae45aac860ef0ec4",
+  "projection_note": "Six real WebGL checks pass. The whole probe remains NOT_RUN because this headless browser does not produce a trusted hidden-tab event. No frame, material or HTTP response was substituted.",
+  "evidence": {
+    "status": "NOT_RUN",
+    "passed": false,
+    "reason": "ENV_REQUIRED",
+    "error_code": "browser_did_not_hide_background_tab",
+    "git": {
+      "sha": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
+      "dirty": false
+    },
+    "executable_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+    "candidate_manifest_sha256": "9da419363dee8e20839b75354395c7f94785c44509ef36f5499db4cc6f7b4890",
+    "ui_manifest_sha256": "868e650ede5c6811be7d19d3ef63a9a4c9032fee77cd3ec38ab691adb5f87a84",
+    "candidate_verified": true,
+    "candidate_attributed": false,
+    "candidate_unchanged_after_run": true,
+    "checks": {
+      "desktop_webgl": {
+        "status": "PASS",
+        "viewport": [
+          1280,
+          800
+        ],
+        "draws": 84,
+        "triangles": 44962,
+        "room": {
+          "state": "ready",
+          "webgl": true,
+          "triangles": 25310
+        },
+        "canvas": {
+          "x": 50,
+          "y": 240.578125,
+          "width": 1180,
+          "height": 578
+        }
+      },
+      "footsteps_shadow": {
+        "status": "PASS",
+        "supporting_feet": {
+          "right": {
+            "feet": [
+              [
+                -0.34,
+                0.03626615695843102,
+                0.04945385039786048
+              ],
+              [
+                0.34,
+                0,
+                -0.04945385039786048
+              ]
+            ],
+            "root": [
+              -0.021598456574480562,
+              0.01564026165738248
+            ],
+            "shadow": [
+              -0.021598456574480562,
+              0.01564026165738248
+            ],
+            "frame": 94,
+            "shadow_draw_frame": 94,
+            "shadow_map_enabled": false
+          },
+          "left": {
+            "feet": [
+              [
+                -0.34,
+                0,
+                -0.027009757460397518
+              ],
+              [
+                0.34,
+                0.01980715547095818,
+                0.027009757460397518
+              ]
+            ],
+            "root": [
+              -0.10529247580059274,
+              0.0762462755797396
+            ],
+            "shadow": [
+              -0.10529247580059274,
+              0.0762462755797396
+            ],
+            "frame": 102,
+            "shadow_draw_frame": 102,
+            "shadow_map_enabled": false
+          }
+        },
+        "root_distance": 0.12333333333333335,
+        "max_shadow_error": 0.0
+      },
+      "reduced_motion": {
+        "status": "PASS",
+        "before": {
+          "x": -0.17008784552403466,
+          "z": 0.12316706055188718,
+          "yaw": -0.9440534255838497,
+          "phase": 5.6699999999999955,
+          "activity": "paused",
+          "moving": false,
+          "waypoint": 0
+        },
+        "after": {
+          "x": -0.17008784552403466,
+          "z": 0.12316706055188718,
+          "yaw": -0.9440534255838497,
+          "phase": 5.6699999999999955,
+          "activity": "paused",
+          "moving": false,
+          "waypoint": 0
+        }
+      },
+      "hidden_restore": {
+        "status": "NOT_RUN",
+        "reason": "ENV_REQUIRED",
+        "error_code": "browser_did_not_hide_background_tab"
+      },
+      "release_whale": {
+        "status": "PASS",
+        "material_texture_sha256": {
+          "full": [
+            "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274"
+          ],
+          "lips": [
+            "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a"
+          ],
+          "shown": true,
+          "imported": true
+        }
+      },
+      "character_remount": {
+        "status": "PASS",
+        "old_mount_disposed": true,
+        "reloaded_materials": {
+          "full": [
+            "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274"
+          ],
+          "lips": [
+            "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a"
+          ],
+          "shown": true,
+          "imported": true
+        },
+        "final_character": "robot"
+      },
+      "narrow_viewport": {
+        "status": "PASS",
+        "viewport": [
+          390,
+          844
+        ],
+        "canvas": {
+          "x": 0,
+          "y": 178.0625,
+          "width": 390,
+          "height": 456.953125
+        },
+        "touch_emulation": false
+      }
+    },
+    "browser": {
+      "engine": "chromium",
+      "version": "151.0.7922.34",
+      "headless": true,
+      "launcher": "chrome-headless-shell",
+      "launcher_sha256": "e11fc9ce65c96313476f7ee9844b6fb6a9220fb048693cfe9eee00acf4170a9f",
+      "webgl_preflight": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+      }
+    },
+    "playback_stops_forwarded": 2,
+    "playback_stops_accepted": 2,
+    "cleanup": {
+      "server_started": true,
+      "browser_started": true,
+      "browser_closed": true,
+      "forced_stop": false,
+      "confirmed": true,
+      "shutdown_accepted": true,
+      "server_exit_code": 0,
+      "port_check_errno": 111,
+      "port_released": true,
+      "descriptor_removed": true,
+      "fixture_removed": true
+    },
+    "missing_browser_assets": [],
+    "transport_modified": true,
+    "physical_touch": "NOT_RUN",
+    "acoustic_observation": "NOT_RUN",
+    "operator_visual_approval": "NOT_RUN",
+    "driver_revision": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
+    "driver_sha256": "3815e86d82ea1f022bd03e24361ad0eca8cfed37afb557417a1982d5fef0c9ba",
+    "check_status_counts": {
+      "PASS": 6,
+      "NOT_RUN": 1
+    }
+  }
+}

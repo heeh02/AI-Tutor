@@ -1,0 +1,4153 @@
+{
+  "environment_excluded_tests": [
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::preparation_rejects_changed_query_text_instead_of_using_an_old_vector"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen_semantic_pairs_keep_five_positive_one_negative_and_dense_then_hybrid"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::six_real_stores_import_32_plus_16_and_build_same_snapshot_scoped_context_pairs"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::only_selected_snapshot_content_and_versions_enter_teacher_context"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen36_preserves_original_labels_and_distinguishes_retrieval_misses"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::preparation_is_local_and_refuses_to_overwrite_evidence"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::valid_in_request_citations_are_not_automatically_semantic_success"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::all_twelve_actual_store_contexts_keep_real_sources_and_unmodified_question"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::citation_coverage_includes_continuation_but_never_hidden_source"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen_order_is_five_original_positive_one_negative_and_six_distinct_boundaries"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::leakage_guard_rejects_fixture_metadata_without_rejecting_natural_source_language"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/typed48_projection_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::declared_mapping_never_relabels_constraints_plans_or_temporary_requests"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/typed48_projection_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::actual_48_promotions_preserve_old_inputs_without_claiming_new_coverage_success"
+    },
+    {
+      "group": "native_face",
+      "owner": "F",
+      "source": "rust/ai-tutor/src/lib.rs",
+      "status": "WAIT_ENV",
+      "test": "vision::tests::native_face_model_contract_and_blank_inference"
+    },
+    {
+      "group": "windows_asr_manifest",
+      "owner": "C",
+      "source": "rust/ai-tutor/src/lib.rs",
+      "status": "WAIT_ENV",
+      "test": "audio::streaming_asr::ascend_asr_diagnostic::tests::paraformer_method_retains_population_scoring_and_fixed_asset_identity"
+    }
+  ],
+  "exit_code": 0,
+  "finished_at": "2026-11-30T18:37:20.740320+00:00",
+  "kind": "portable_software_gate",
+  "logs": [
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "compiler_lifecycle": {
+        "active_after_cleanup": 0,
+        "active_at_cargo_exit": 1,
+        "cargo_argv_sha256": "f8b191aafc80a834b4271ca5741b759429a5f9780e3aa472b6b34d31d21f6a8c",
+        "cargo_exit_code": 0,
+        "cargo_sha256": "2f6ad610878d6bfcb3440ec9164f4260a009527446dde776917dd5d15ce01786",
+        "cleanup": {
+          "confirmed": true,
+          "job_termination_requested": false
+        },
+        "compile_kind": "test_no_run",
+        "helper": {
+          "disposition": "compiler_helper_retired",
+          "exit_code": 17234,
+          "pid": 4872,
+          "sha256": "c344a9dba77c62d271abb0a982486cfc9ae26b1f96dda6f5ec02703ff55526e6",
+          "termination_requested": true,
+          "wait_ms": 19609
+        },
+        "invocation_id": "a89c777a6fce4d0594fba9b8b238d924",
+        "kind": "windows_compile_lifecycle",
+        "linker_sha256": "49a5df25c3182a22684375b1d62a025016deffccea247894fe5ca2c85610c6a6",
+        "reason": null,
+        "receipt_sha256": "c08097e29f887b07e0d20e7b2a25cadfad98b72ac92d1d1866eba41fe0f15281",
+        "schema_version": 1,
+        "status": "PASS"
+      },
+      "exit_code": 0,
+      "log": "commands/backend-build/machine.log",
+      "log_bytes": 464984,
+      "log_sha256": "c3292756323837fca8e5e47656165749254e62eae748e31fea7653bbccd4cf7c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-000-list/machine.log",
+      "log_bytes": 75,
+      "log_sha256": "bdf2eead130558d30bf4051abb774e104ebcf089de208705668ec326703faa4c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-000-tests/machine.log",
+      "log_bytes": 193,
+      "log_sha256": "1424bc11bc1a0f58556df783184b2393fc01a2f79cf36bc10fe1063a7575ea7a",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-001-list/machine.log",
+      "log_bytes": 417,
+      "log_sha256": "223557f4cce9dfa24f36a8ce9462aedb9f82d434e1518e1604ac90d24420a06f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-001-tests/machine.log",
+      "log_bytes": 566,
+      "log_sha256": "f36558c6ef9cd33bd0ed5cb5432b8e973854b5586099ddd7fbf9b7faa606c459",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-002-list/machine.log",
+      "log_bytes": 76,
+      "log_sha256": "aa860b8059ff8b64d444eae59a1f0083d551c55ce99ebc3d03c1bede19c73c1e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-002-tests/machine.log",
+      "log_bytes": 194,
+      "log_sha256": "08f1065bd30ae416d0d3a5e7ea909f29a93025da7975f34f4dd7969435197cc6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-003-list/machine.log",
+      "log_bytes": 459,
+      "log_sha256": "a89a327548ab260ee9f72b28f649095ac5610e89cbaa1baa943cd14d1d841e16",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-003-tests/machine.log",
+      "log_bytes": 602,
+      "log_sha256": "e271156f74951702d8d9699aea93c81384f3596a4415ee1579813bc28d8eb606",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-004-list/machine.log",
+      "log_bytes": 732,
+      "log_sha256": "3f0858c357f374a9c2bd96eb33ab7d5723817cee7a482ee14fbe1439a9fee7e1",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-004-tests/machine.log",
+      "log_bytes": 907,
+      "log_sha256": "6549730b459f93cd6696ef93456eb55b9e7a44a896f1005562e21671db797da4",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-005-list/machine.log",
+      "log_bytes": 950,
+      "log_sha256": "1bd93e1d25ed060d454fd1dfe53191f4218817d859f04fc4c46b61a521928189",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-005-tests/machine.log",
+      "log_bytes": 1131,
+      "log_sha256": "233ba0087f37ef12f866d330c825f829b24e3b00cbb2fe3513fd34d7ae464687",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-006-list/machine.log",
+      "log_bytes": 105472,
+      "log_sha256": "9750b3825df1bbb2b64b649f63981f3b266c2e4916768013ab0fac5b9e7e278f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "compiler_lifecycle": {
+        "active_after_cleanup": 0,
+        "active_at_cargo_exit": 1,
+        "cargo_argv_sha256": "7d454466144bf77900fe2324c80acc0280c3992e6fabe21be5f2ebf2c17f5866",
+        "cargo_exit_code": 0,
+        "cargo_sha256": "2f6ad610878d6bfcb3440ec9164f4260a009527446dde776917dd5d15ce01786",
+        "cleanup": {
+          "confirmed": true,
+          "job_termination_requested": false
+        },
+        "compile_kind": "build",
+        "helper": {
+          "disposition": "compiler_helper_retired",
+          "exit_code": 17234,
+          "pid": 2620,
+          "sha256": "c344a9dba77c62d271abb0a982486cfc9ae26b1f96dda6f5ec02703ff55526e6",
+          "termination_requested": true,
+          "wait_ms": 19594
+        },
+        "invocation_id": "73a86423077d48ae984d514c487fd62b",
+        "kind": "windows_compile_lifecycle",
+        "linker_sha256": "49a5df25c3182a22684375b1d62a025016deffccea247894fe5ca2c85610c6a6",
+        "reason": null,
+        "receipt_sha256": "3bcbcbeae0357cb87eb353158199a604ae36262f3d8df9ccc0811f2c9d185768",
+        "schema_version": 1,
+        "status": "PASS"
+      },
+      "exit_code": 0,
+      "log": "commands/backend-io-fixture-build/machine.log",
+      "log_bytes": 360937,
+      "log_sha256": "af931396979d2d8516c5a3a56994b0b0199531393513166c7be4a48368eb9bee",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-006-tests/machine.log",
+      "log_bytes": 115183,
+      "log_sha256": "71f83f1b55983816ab37de2f7d064b00549b6ce74eec5345f9040f798b256902",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-007-list/machine.log",
+      "log_bytes": 479,
+      "log_sha256": "0330caee93ea72f7a72384c80beeee7c76c4cd11e388aeafbdcdb00f8dda1c1a",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-007-tests/machine.log",
+      "log_bytes": 628,
+      "log_sha256": "b1840e90ac7aaecd541291a0949be05b7b9717626b3c391bd09b3ba180aad97d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-008-list/machine.log",
+      "log_bytes": 128,
+      "log_sha256": "29281bcd0c16163e7bc13a767655819d90d5c73646519b26fa5f36e74f574b22",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-008-tests/machine.log",
+      "log_bytes": 253,
+      "log_sha256": "7372019ac097a1bcbbd92b0a6c0971a4a48d8c234cb545144d0a4995a3e9cc79",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-009-list/machine.log",
+      "log_bytes": 326,
+      "log_sha256": "9182825745aba6fc74cea0f256188fc80e7dc601700cecee7be967483d82350f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-009-tests/machine.log",
+      "log_bytes": 463,
+      "log_sha256": "2a6f39e664a4050fef52296737a84c4a511faa1a16a86cddc88b7b0d205de2b2",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-010-list/machine.log",
+      "log_bytes": 147,
+      "log_sha256": "b2bffc1a59692d90c9eaf64c09c5510e803935387793cd4e7f84ffab6e8544fb",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-010-tests/machine.log",
+      "log_bytes": 272,
+      "log_sha256": "e6485e17689afe670ac31de0c368e16d244708bdd36cf42ebc8f8c4126efc886",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-011-list/machine.log",
+      "log_bytes": 506,
+      "log_sha256": "0d06f659d7efd62751e113fec6317b0638a5e400dd7653b6064ec2fe2e7d5ac0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-011-tests/machine.log",
+      "log_bytes": 655,
+      "log_sha256": "1234f0f837732c19e36010beedccac117e24a879762c2d4808c30d2ff3052a4f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-012-list/machine.log",
+      "log_bytes": 389,
+      "log_sha256": "1eb97b7887e263cab1bac4cfa16fdba4042b3881da09716c7f49ab3508f6f666",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-012-tests/machine.log",
+      "log_bytes": 532,
+      "log_sha256": "831f48cbd5819632f28bdcaa0d5e645514414b2a1bf2fb2f35eec0c4e0c4ecd7",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-013-list/machine.log",
+      "log_bytes": 593,
+      "log_sha256": "5fa49ed3a07307af2c854bc7c34efd565cd5224a5ddd4ceeb1514ac00748b769",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-013-tests/machine.log",
+      "log_bytes": 754,
+      "log_sha256": "fe6b1372c47e327434d521337b2a37524951209478774f446ebd2e779174422a",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-014-list/machine.log",
+      "log_bytes": 380,
+      "log_sha256": "3bf087e53cf88031a0dcd75c298f2c33c7befc0dc748b59fa1cb2840ee730673",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-014-tests/machine.log",
+      "log_bytes": 189,
+      "log_sha256": "19a1879b563ec1c28140684cd20130d86815f3eadd058714c88d7f70bbc4487d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-015-list/machine.log",
+      "log_bytes": 362,
+      "log_sha256": "396a4c1611f1ee3db5fbf644fedd451b0556499e3c0b1b6151917044830730fe",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-015-tests/machine.log",
+      "log_bytes": 499,
+      "log_sha256": "1e5eebe16d8d5175b6af399a462b8fc725ac640fd759b55d85f9f608e934d216",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-016-list/machine.log",
+      "log_bytes": 464,
+      "log_sha256": "463625e8603416e511cbe843b5bc6d2fad754043c14ee324fad92df5e06f268e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-016-tests/machine.log",
+      "log_bytes": 607,
+      "log_sha256": "4b1068fd1c00e33e08eff1e41d92c39363dd9ed0035b6f69e9033576e0d702a6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-017-list/machine.log",
+      "log_bytes": 433,
+      "log_sha256": "381b46e4073e8fa9d2b66163631ee28b40e01f42afa994a88bf99d3fda7c1209",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-017-tests/machine.log",
+      "log_bytes": 199,
+      "log_sha256": "170a5c511fff67c37cce633d2ca7150a156ebec523b1b65b3776518b978d6437",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-018-list/machine.log",
+      "log_bytes": 522,
+      "log_sha256": "73bc39a3040fafd1a737033c54c95d115ef179c3f2203f9b26fe7938d76e046b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-018-tests/machine.log",
+      "log_bytes": 671,
+      "log_sha256": "f56c79831673461fc315b3af04b4c7991ef758fb11782cce8adec52a4cd29a05",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-019-list/machine.log",
+      "log_bytes": 947,
+      "log_sha256": "b425a240f5e02ccc6e94d070b1fc2f17fcb3d5baedca7012154c52e8abc04e8b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-019-tests/machine.log",
+      "log_bytes": 1140,
+      "log_sha256": "348dac4f4813630a0df145c8727c4c281d8fb6b9162d5582794fdbb0f6afd41d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-020-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-020-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-021-list/machine.log",
+      "log_bytes": 828,
+      "log_sha256": "5b2d5aee3022acb331630ce910c466a2b46ee63fa6d15609a9d3933c42ddb6b0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-021-tests/machine.log",
+      "log_bytes": 1003,
+      "log_sha256": "4b533afa8f5c6bd1131fb5e5a43de848f679078cc53b52190bae1f0c6f316828",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-022-list/machine.log",
+      "log_bytes": 200,
+      "log_sha256": "60ffcd1d06ce41383ed4eb6b2fa78e530e364537eeca749bd27f938a6de85480",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-022-tests/machine.log",
+      "log_bytes": 331,
+      "log_sha256": "2387404eba73f97b74b813a7741615a546359c8e6df12442e31796069886ceba",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-023-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-023-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-024-list/machine.log",
+      "log_bytes": 1096,
+      "log_sha256": "c8cbbcce2e5d05f2ca7412ac876267d07e98e74767dbddf5e3199be1b9f55b36",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-024-tests/machine.log",
+      "log_bytes": 1307,
+      "log_sha256": "ad66b94965664c88ff3801ae52689f0dee21ebe439fc7d891a1ee4739c21f4c4",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-025-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-025-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-026-list/machine.log",
+      "log_bytes": 263,
+      "log_sha256": "0f5ca8e2eebaee01f02e13c3a2a78b2a0aecd5749d383d8bd85c8b781e650c38",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-026-tests/machine.log",
+      "log_bytes": 394,
+      "log_sha256": "ed8d2672004be47e85c972c2d77f35bebc4daa6970bb28c0913045e3bcdf2c87",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-027-list/machine.log",
+      "log_bytes": 153,
+      "log_sha256": "124b6435c06b9c4f5a6751d1250ddb90e0a851cbb53f30f8aa2d59af8ac2a8c8",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-027-tests/machine.log",
+      "log_bytes": 374,
+      "log_sha256": "6d5e8d6b943af22b39014432a918fc110ab5727e6d34c036d6de218f8f1c4b24",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-028-list/machine.log",
+      "log_bytes": 270,
+      "log_sha256": "e7d0a3bfff68a671f4649c63696cda22960d0d0e5bdd38787cc6d2d5f22c6b30",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-028-tests/machine.log",
+      "log_bytes": 401,
+      "log_sha256": "c56222e4a500395cd643431594bc6278532cf6343a866a160a481ea5ec6bfab5",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-029-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-029-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-030-list/machine.log",
+      "log_bytes": 367,
+      "log_sha256": "c8ae62e2bf74524f8a30bead2362b647dc3f2e8b4aa48dec156f4acdfa85e652",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-030-tests/machine.log",
+      "log_bytes": 510,
+      "log_sha256": "3e189c7aa987221e859733349c0b60bd07a6eb9bd8b691d316d25ac3e720ff3c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-031-list/machine.log",
+      "log_bytes": 839,
+      "log_sha256": "1e3fdf19875afe33c8595452d6c7e57861d7884edfd301c0506892928c983944",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-031-tests/machine.log",
+      "log_bytes": 1014,
+      "log_sha256": "af2203d59f5b08412f2a16e6d9f7f9ee0e632f56917862c3439d892c70be3f3b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-032-list/machine.log",
+      "log_bytes": 290,
+      "log_sha256": "9b6d925a51826cfa0068d4ffbcf665d6bac577cf36ceb8fa212739c23ee3a42e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-032-tests/machine.log",
+      "log_bytes": 427,
+      "log_sha256": "f23a182de66605b7d13c107abff2bde95dacf57c6bb36fb4ba3ed386504f83c9",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-033-list/machine.log",
+      "log_bytes": 380,
+      "log_sha256": "6e9a478c72a786b7a63c4200bfa7ff1a24c297312061b8dccd3349793e89d509",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-033-tests/machine.log",
+      "log_bytes": 523,
+      "log_sha256": "5ed02e6738a9ff22d76b89260c7a7208a45520406737c9bcedce5ca96412679c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-034-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-034-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-035-list/machine.log",
+      "log_bytes": 260,
+      "log_sha256": "1ad95b4eea3ebc8c8aa0f6f86c636a1b96d8f031b7fcf410f74d8e5d73eaa856",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-035-tests/machine.log",
+      "log_bytes": 201,
+      "log_sha256": "bd34dc4f36cb67c011e63033a88b90b3d73edf79b7aaf742820d074aaa064e1d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-036-list/machine.log",
+      "log_bytes": 370,
+      "log_sha256": "3e3d4e1f441856c853935aec1f77e5c50a3e95dcbdd860c704f503010d843afa",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-036-tests/machine.log",
+      "log_bytes": 507,
+      "log_sha256": "c3ecd977eabaaaee7d3763e935815da2e5e7d869b13aa5e21a6afb618af9aa26",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-037-list/machine.log",
+      "log_bytes": 332,
+      "log_sha256": "1fbddae6c31644e25dc5f6d1a12be73932249f09f521952e1986e9efa00d7538",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-037-tests/machine.log",
+      "log_bytes": 469,
+      "log_sha256": "3978e827bbdcd32ed7ce71cc2aa0df5065a2cb3d285c4c7886315cb39436f875",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-038-list/machine.log",
+      "log_bytes": 247,
+      "log_sha256": "f3f03600d3f033913e41304cfe13f9e7aa29633945f6e750970f64fdce95b21b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-038-tests/machine.log",
+      "log_bytes": 384,
+      "log_sha256": "290577bc1f1ad13d9fa4688781543d2539a7f1fba6b0fd8104244395bdd35e03",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-039-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-039-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-040-list/machine.log",
+      "log_bytes": 434,
+      "log_sha256": "37ac4587463bc0aabe28be77272fb92b2d212e2d34761e67836c03e819086d66",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-040-tests/machine.log",
+      "log_bytes": 589,
+      "log_sha256": "a6b62a7f080c9217d289db1b4cc6b1b9e5926b5d05a9f177b8ad12e1763b1c8d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-041-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-041-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-042-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-042-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-043-list/machine.log",
+      "log_bytes": 433,
+      "log_sha256": "0e99af91c3f34d8439d5ef91d66c17e87abfed16410bfb9d55602fc557e1530e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-043-tests/machine.log",
+      "log_bytes": 588,
+      "log_sha256": "39eee5be2f1e9ebd9bc8ba08b94a40b0acf55ede790cc863d41fd345f936d604",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-044-list/machine.log",
+      "log_bytes": 866,
+      "log_sha256": "1c101314ef45c75a671d702f55c2395e91ab226f2c97942f76e100c37fe60af0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-044-tests/machine.log",
+      "log_bytes": 1047,
+      "log_sha256": "edef30d136ca2f6b69794c2a945eaa0fcd2081eaf0984e02d2d69594a36053e1",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-045-list/machine.log",
+      "log_bytes": 1118,
+      "log_sha256": "861f627b3c3e7e6efa06a3fcbc9af7b899fc5c4b077f59a2f39aaa292fa2c5a2",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-045-tests/machine.log",
+      "log_bytes": 1317,
+      "log_sha256": "fa90baec6b3cf98bf10797bd881ecab8f96323c8b06fefaee5ded3b3167b6b0c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-046-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-046-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-047-list/machine.log",
+      "log_bytes": 1159,
+      "log_sha256": "52c4b000d53ddea4270f6688c03fc5d8e977e96afbb0c8f2ce77e6ec5e8a7532",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-047-tests/machine.log",
+      "log_bytes": 1352,
+      "log_sha256": "032d1a0ca0e0f6363135b28098f3637ad3106136b0d0f17d18879898fa1c0c48",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-048-list/machine.log",
+      "log_bytes": 864,
+      "log_sha256": "a60a11f7aa3982a77238388f67256f931d7beb3ecc5e88a58660d284de81c936",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-048-tests/machine.log",
+      "log_bytes": 1045,
+      "log_sha256": "b9ece84259907e8539db5499564b76684169a3663e58844617219e9634c2b51b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-049-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-049-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-050-list/machine.log",
+      "log_bytes": 148,
+      "log_sha256": "453cef49063210312bdc29fcd5c663668c0301badf439750979ea860f1831e42",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-050-tests/machine.log",
+      "log_bytes": 273,
+      "log_sha256": "1e661b676e597e80f246957bdc9834107dc04e87623629ee06d681b497296a8c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-051-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-051-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-052-list/machine.log",
+      "log_bytes": 719,
+      "log_sha256": "554e955b873424ba2cb73447288b8c3c7954d2e29164a215e5fe81b7f33db02d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-052-tests/machine.log",
+      "log_bytes": 880,
+      "log_sha256": "28df598e1118502ee6a51bc292605e641d5b9b94a9238baf234f0c63cab38bad",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-053-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-053-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-054-list/machine.log",
+      "log_bytes": 304,
+      "log_sha256": "516832dd0cffac7a97033a55ff199ee46f6dbbc75fcd0629098796c8538fc1b3",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-054-tests/machine.log",
+      "log_bytes": 441,
+      "log_sha256": "a21969f1250e0653a77bdb3121d57fd5dddaca9118e4d47e954326b462c5a368",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-055-list/machine.log",
+      "log_bytes": 538,
+      "log_sha256": "b0e3387e9d4c641c3e2484cd3c7e6b8bba77aca6da213489896f45ca629d9491",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-055-tests/machine.log",
+      "log_bytes": 687,
+      "log_sha256": "8e7724f5d9c44beaf13a0fc2255995fdf4a04c8d9335ae6050be6cc252b783da",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-056-list/machine.log",
+      "log_bytes": 552,
+      "log_sha256": "73540841ac81dba7e5337b6226644803a93d6c8f20ccc0211916d571f221c0b5",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-056-tests/machine.log",
+      "log_bytes": 707,
+      "log_sha256": "c7504df43bb9f9b5c2b5da765befe712d722b0a0fa6a36608e4c17004c111f31",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-057-list/machine.log",
+      "log_bytes": 594,
+      "log_sha256": "ef86aa9a4323e724a839ccebaea96c252c0aa423eb1dff4e1916a105aff6524f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-057-tests/machine.log",
+      "log_bytes": 842,
+      "log_sha256": "1fb96be8638f058bdb0ddbcdbfaf8549fa7073d0b5eff6191d165b83f5a4356f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-058-list/machine.log",
+      "log_bytes": 394,
+      "log_sha256": "29d8bb3a37d6f43660dc0a5ebe048bedd9ad2c96d80a3bf836da75e34c8e1b7c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-058-tests/machine.log",
+      "log_bytes": 537,
+      "log_sha256": "02c2703d4675feb9d99652c41ca2e29cc6d34fd4a52dfe144e8f28eb6ae28e31",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-059-list/machine.log",
+      "log_bytes": 81,
+      "log_sha256": "667196caa5788586a35f06e1217346b9a772edcff8a279ce76b26e272d9bccf6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-059-tests/machine.log",
+      "log_bytes": 199,
+      "log_sha256": "b8304fb9aed45fa622db1f71130b951f6e3cf35f39bf5000063e21e81982e7dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-060-list/machine.log",
+      "log_bytes": 603,
+      "log_sha256": "1a63c80693007acf8b58da9fde67e45eb0f6265a4ab77272d07d3163a85b15e6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-060-tests/machine.log",
+      "log_bytes": 758,
+      "log_sha256": "024a90aaeb92c9ebd8685f8d22bfba59019a430dd7a17150de5e5b21acf4cb3b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-061-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-061-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-062-list/machine.log",
+      "log_bytes": 502,
+      "log_sha256": "fa87d106721c9968be1e4436d8f7a7b0f4595df5a5b587cfc932588ee4589bde",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-062-tests/machine.log",
+      "log_bytes": 651,
+      "log_sha256": "f1d81810a871c83a179c7713614bd981ee14ee70a0e2daabbb1a139badbccbaf",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-063-list/machine.log",
+      "log_bytes": 240,
+      "log_sha256": "cb296d212947b2ef5c80c42043c9926033514f0b6f2e53f5ca477f84cc7bef58",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-063-tests/machine.log",
+      "log_bytes": 371,
+      "log_sha256": "3893fc168d450eb75bfdf75189b4163deb6cb6897ef49a9b71d296c2d624c449",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-064-list/machine.log",
+      "log_bytes": 259,
+      "log_sha256": "bc697a920248cdfe9443daff5748e0ac6b98e696acb8b731f4bf08fdb4170e3f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-064-tests/machine.log",
+      "log_bytes": 390,
+      "log_sha256": "3c51de36fa40951a1229f439d60c167d7b8fcedadbe4b7d81de01999ad9691f8",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-065-list/machine.log",
+      "log_bytes": 367,
+      "log_sha256": "3dd46f0a7641922807d0ad0df2fb3da1bf69875895300746cc135e18321047d7",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-065-tests/machine.log",
+      "log_bytes": 593,
+      "log_sha256": "420e1f6ca9240dca127d807e35aa8f3b6aa3e44085c091578f91f7611e16378c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-066-list/machine.log",
+      "log_bytes": 1483,
+      "log_sha256": "b687ba7ba7e34969769f0fa34e41a1fcf9348e9f937cca4bb034e819d11aaa34",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-066-tests/machine.log",
+      "log_bytes": 1890,
+      "log_sha256": "4fa5cc02a75d15e4eef143f6c21224db0a3dec8f9082af2320ae19b3a7285273",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-067-list/machine.log",
+      "log_bytes": 362,
+      "log_sha256": "25581e793783d360e4bb7df9172ec0c840e1c9f0e4f954ade5d73f4de8e7309f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-067-tests/machine.log",
+      "log_bytes": 216,
+      "log_sha256": "175f22fb3e853a245cc1422444c380aedbba1f527494f098826fb68e2c97699d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-068-list/machine.log",
+      "log_bytes": 371,
+      "log_sha256": "1d323aa2eb34c43f81dd39d40273373678dee36359473f7438533a40f7367948",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-068-tests/machine.log",
+      "log_bytes": 514,
+      "log_sha256": "e1fd45158ad76421388203fb8541cb418eb8390fac01510a421a68298fc8ee17",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-069-list/machine.log",
+      "log_bytes": 388,
+      "log_sha256": "696542d63c4eb859790c6ab04de96e4e59c9b1516aad7c4348a15f7dc3f48fc7",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-069-tests/machine.log",
+      "log_bytes": 531,
+      "log_sha256": "e71c09f6404d8e5e546a8efddb3cf935446090beadc353e34699a7af2ca9d772",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-070-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-070-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "compiler_lifecycle": {
+        "active_after_cleanup": 0,
+        "active_at_cargo_exit": 1,
+        "cargo_argv_sha256": "0ca8fcdad9be573b14bb3fa7512ede378f9c00b68a7527b8083752faf215ee2c",
+        "cargo_exit_code": 0,
+        "cargo_sha256": "2f6ad610878d6bfcb3440ec9164f4260a009527446dde776917dd5d15ce01786",
+        "cleanup": {
+          "confirmed": true,
+          "job_termination_requested": false
+        },
+        "compile_kind": "test_no_run",
+        "helper": {
+          "disposition": "compiler_helper_retired",
+          "exit_code": 17234,
+          "pid": 732,
+          "sha256": "c344a9dba77c62d271abb0a982486cfc9ae26b1f96dda6f5ec02703ff55526e6",
+          "termination_requested": true,
+          "wait_ms": 19594
+        },
+        "invocation_id": "0baf7ca03e2048799861f0c22cbb647b",
+        "kind": "windows_compile_lifecycle",
+        "linker_sha256": "49a5df25c3182a22684375b1d62a025016deffccea247894fe5ca2c85610c6a6",
+        "reason": null,
+        "receipt_sha256": "28649e43057acbd9f735b86475708c3085567d567a1d1c0e6f6fa5b2050445d9",
+        "schema_version": 1,
+        "status": "PASS"
+      },
+      "exit_code": 0,
+      "log": "commands/ui-build/machine.log",
+      "log_bytes": 106658,
+      "log_sha256": "c3e12f4720388d467d3c5ab86de1994c74864ecd5398be630d92f290ae70d7e5",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/ui-000-list/machine.log",
+      "log_bytes": 34133,
+      "log_sha256": "6a472b26c57384364321898215b0aab96409ff73fcdfe1d06267a7e49b42f413",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/ui-000-tests/machine.log",
+      "log_bytes": 36374,
+      "log_sha256": "0d0ea70ac10bd3f2df231a5b61dbe3c113a2edc08f6780039c0ab6c25eb5dc9b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "active_at_gate_exit": 0,
+          "active_before_cleanup": 0,
+          "method": "windows_job",
+          "observed_wait_ms": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "settle_grace_ms": 400
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/simulation-replay/machine.log",
+      "log_bytes": 94,
+      "log_sha256": "c3ad3a190122e62811361996659c6046aee12d182a083254c738527dd34a2afc",
+      "supervisor_error": null
+    }
+  ],
+  "release_acceptance": false,
+  "report_sha256": "e1fe23ed90cfd12608c5e76ef7635e065ee3d8e26f25b28cc95cb7dbff71e86f",
+  "results": {
+    "backend": {
+      "counts": {
+        "failed": 0,
+        "filtered": 15,
+        "ignored": 46,
+        "passed": 1298
+      },
+      "groups": [
+        {
+          "artifact_sha256": "01e2aa7a499d97d3bf4107fc858a3e4bb2f1867efd21ff21a741f2df7070385e",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/kimi-segments-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d1a86ba2fd86025a4e0b1728c56b39e457c46a84a8611f8bd67d1532a0161a47",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/cli_contract.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "ff45e69b3a41885556b3b915e8e2f950e32ce869464fa8d6ad906f356af9659a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/tts-stream-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "03de173d823bacb4237f1034f68d2ec72bf0bd175f203e9fdc864539e8337d06",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/request_context.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "8cd24dea08e260f118ae9760aa32c21b1f54cda2f488e54f02889aeb1eb1beed",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 10
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_worker.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "e88bed261db831383f17f4b6d4d34f5c82fcd5e06882fc8e8d7b2263fe497191",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 11
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/withdrawal_races.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "43148416d8c8ea143cff028fb35aa2befb7c1002fa9740998237d7536e4b088b",
+          "counts": {
+            "failed": 0,
+            "filtered": 2,
+            "ignored": 41,
+            "passed": 977
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/lib.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "b7208eac2718e4717e087320bc92cc44a0debaa5a54e572ed247587ef623c6a0",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/task_pending_projection.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9943fca1aefd6934751a9a639201fb33f43a9c16199b6a4f2b88be231b95c620",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 2
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/resource-monitor.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d314e253c2e1f0a69d0b0d66c3d074e5737f0faf304e6800648e4bb4e1aa1907",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/forget_receipts.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "64899ea64dd5035645a22892d7b04ab705677be5ee06daab6662b6611c457788",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 2
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/conversation_history.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "341560538605074e8902e1112373b34bdfd98e5147b9a6f1cdb24bb65737c08a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/comparison_memory_context.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "f30ca1873bd0ce8ef9a05b445593da846ce3116fcc28199d66801ce6521cdffb",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/e5-embedding-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "e853a6cb60d2b16f7c38875aa6056dd5fb24bbe1f5de554e8cb439d5523902cf",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 8
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/education_memory.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "37dba748e79c05247913e22a97c3fd7409d02d2f83e6d748411865b0795a89c1",
+          "counts": {
+            "failed": 0,
+            "filtered": 4,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "128e3d17804d92e4718b4f494bc8ffb37db505b1cc53f6d18ea88749144a2a5d",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/answer_sources_v2.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "46eb91eb1af3879bc7f0587177b22ed259db9d2127d14b8b45296e7b733a7df9",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_pending_grounding.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "7933ac690ac336b70339b31a3552c4e5045452c59f40932ad21dd8f2d3824f9a",
+          "counts": {
+            "failed": 0,
+            "filtered": 4,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "0870533cdd7d6e67bf3e4a557ff1af1b4d0c02ece23e08706926bd04fd45518a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_activity.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "ea34093e768953665a774418ca85558109d430371ce4031a47d333576172765a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 13
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_embeddings.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "4ced6f4b3927d0e728a66f90d18d6ee4e29ee380427666ba620c7695ab6565f4",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/ai-tutor-voice-bridge.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "aabbc0ccb436c5bf276f7ac20fed7e097fa64f0508385ca69687f836b2e2d7b8",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 10
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/activity_continuation.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "ee2093a39ae38c62406501fe115c90ba6dbf83cd30b325e481517df37d6ca8ff",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/server_contract.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "403e3919a253489396b246d0930a1b1a58f1eae4111aa84e1219171ca74654aa",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/memory-shadow-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "2a7a2bb902ac439a0a1089f73c3ad1f054603846c78572deef1a56fd8ee63483",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 16
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/tutorctl.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "04fce8c22cc0ce94dd73ccd42fff5dabfb23699cead0de03f45db6414bbf7ab7",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/tracker-compare.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "dac519ce61dcdc91ca9fb471942acccf367e6b3741a7032b3511109ff38236cf",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/validation/answer_fidelity_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "945b410958b33a6ea7f62f1db36d4bbd5ba722ba67602b4e5d385ee0f00b6a69",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 1,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/e12_scale.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "f017f7e9429217934c0596190fdb80e284241c60ad9365f540c3438bc6a11756",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/validation/physical_instruction_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "4ada2b1d420f61b4d34a2214eb9af8fbc83284a5076a0ccbfe8c5d4ca61a22be",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/kimi-acp-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "a61409f3f8fd513d6d303bafb515ba6ae1e363d3af52dbbdf07a30c7939f3660",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/launcher_cli.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d4d5b48df4f48651e795ce6efc0806cc2cc34b0ad49cac606deed1a52b4bafdf",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 10
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/lexical-recall-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d405ce6eb8b734219361d9a6e7fc7b81e9f86b7d9f3b402c2cd212b1ab6a308b",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed_projection_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "b81428034ce9c3b508ceb8f0e0fc418ee0e0214ffd5e98a3909fdbc34513380c",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/context_retrieval.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9729c0f32f171a0af510eef737fec4a30e565e1ecf2d9e63550c43ae893b1cc3",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/e2e-real.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "c8ec13e72a6bc296b6628e944f847362ad1b7ca125b6c149eec45aee6ffc11b6",
+          "counts": {
+            "failed": 0,
+            "filtered": 2,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed48_projection_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "42f0efa8a1444b48b888c5d1ce74b80fa0e3bc3bc45700ced01fc5b2f18277a9",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/question_lifecycle.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "dc1b1656c04a7050271f858f13634ce7420121480dd4daad331230a4461fd17a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_embedding_coverage.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "81ceff248e4d40943fc671b2a922f72fa3393f8475e5516bc5c3a1ea81df109b",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed_store_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "efe494c9d3e56092fbcce1ec130ee6d1e7474cb9d48d79600d9463eb085b1156",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/osc-read-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "352ceec4d201071d691e0d1b5b1b446052f8943d84b1448190de45141314ba0a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/main.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "cf4b257c3f823ba42c2d4aab1cc63558645dfca0e3916298284f99a40118878b",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/osc-read-sample.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "219c5ffc01baceaedebf4b04d9af3f597b7e16e5212a0994d7a462ae2b6c6635",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/audio-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d47175774ec7348364583c7c53663f0732ca50c9cc32bb14b34749ffdb3f75c9",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_support_levels.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "354bf2511f449519118551937791375b3bdf28f77cb5f533cd728eb4f7210fa2",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 11
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_discovery.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "502e25a88e47b42445c5480704688aecd80c34d8f867fbfe4a83d999ac6fda1e",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 14
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_jobs.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "4ae5aab39a11c6e5382ce4f3bd6219892ceb4d24af4bb7fb21bcd548ab2124a6",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/io-fixture.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "366327bf5693d7d872d53e1c10add8b0cb25dc1ddadf64dcbc91a0b594e11425",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 13
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/selective_forget.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "abbf27b5f25b23e8ffd5dc6bf3b91bdd2aa4277dd76a5b6bf216e636cc62e059",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 11
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/education_provenance.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d06c785065b41ffb5646b1798ad6fe7a3d7c336d96de61399a9f132942621c40",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/audio-endpoint-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "24b7055a850c3c67b3c3c41041c90b8b0880da1a70ccb1488c8af5cb10777ca8",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 2
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/voice-endpoint-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "359b518517d25f80c9f1de5a80ef59f2b361859a60c2ed38fde5a178348e6fed",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/speech-corpus.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "cd015a66c7f03db3d86f80b5b6dd5a3f97a52f7a183268a6801efcaad3bf1a20",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 8
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/submission_receipts.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "0bb34c5f886f38369f4b9988d97edcf447594654340f6fb80a5d2be58131ccb2",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/frame-motion-diagnose.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "e47a7d6aa9678fda26945cdc2f010f945b966e514d8662d4994ba9465daf7c65",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/e12_context_consistency.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "cdd477c53b0aa81db058733f8ceb58ffe46b317b4938d881a0fae03942300f76",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/memory-education-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "f321178f679da638e070cd158e7d71ce21b8963fc4c8ad28fd72e44ecfef7d54",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/scoped_semantic_context.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "919ae6406f295a11f055864a82441a20462dd8ec1845c07bd9a628263d7df860",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 1,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/learning_projection_v2.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "6ac8c70b9b7a3e4c6aac7133a35d31efdb0f899458f492c17dc6d1f078fd7d58",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/context_constraints.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "55b9fe39e7d3b17049b2bee6f1152e6aec368f6ee221c098deb6b8a9c8dc210f",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed48_store_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "f29db72b264f56a1658571e6c837fa69149037df3cd36b5632d1380f8b8648d6",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/task_pending_grounding.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "c1f4661f28c943e63ae261c8f7c578dee32c45a441340f9cf494b6e04c576087",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/background-preflight-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "07fe82186b5c6a30b3b0eb4ba399cdd3410b0dd9467e1485ac27c505dd6e9fcb",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/product_workflow.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "87a1fc6c1ef4804f651b9c521ef07be355b0d8b96c1589261aeb2d348558a0b2",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/tutor_stage_contract.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "af9a7154ec560cba9ee333d02e1a1d61dc845d3b18bccfa9e1aad4f52063df2e",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/semantic_preference_priority.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "cd168962d1f48d78e9da0941a865e668532f6fb542e8e8640beaf2fde647a907",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 1,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/e12_migration.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9371bed06ada30443cea3abb1c982db9258e11a9af3d4772656a9886331a23b9",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 2,
+            "passed": 15
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/aec-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "3b4f979654e237335a7a92b189580990b08f485b0469daf284eab37c35231c55",
+          "counts": {
+            "failed": 0,
+            "filtered": 3,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "e80508fefcdae783f493290c94cb69f2b3fce04fd48fd0844354951f2799f709",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/learner_answer.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "2bcd01e3e38ae3d59f751d968371406d894650238243555ed667939c8b11b602",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/context_session_relations.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "6c918074ced1cd3390efbb6aee2a304dc6748d2128ec00eaa40b5fba6d7612c7",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/kimi-timing-probe.rs",
+          "unpublished_failure_names": 0
+        }
+      ],
+      "status": "PASS",
+      "windows_io_fixture": {
+        "bytes": 217600,
+        "compile_receipt_sha256": "3bcbcbeae0357cb87eb353158199a604ae36262f3d8df9ccc0811f2c9d185768",
+        "execution_layout": "private_copy",
+        "harness_sha256": "43148416d8c8ea143cff028fb35aa2befb7c1002fa9740998237d7536e4b088b",
+        "harness_source": "rust/ai-tutor/src/lib.rs",
+        "private_copy_removed": true,
+        "sha256": "1cd25bc148541547c9f33db461f53876e60423ccecbd4df419c65c6fc1f7b02a",
+        "source": "rust/ai-tutor/src/bin/io-fixture.rs",
+        "verified_after_execution": true
+      }
+    },
+    "simulation": {
+      "counts": {
+        "failed": 0,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 20
+      },
+      "execution_layer": "headless_reference_lab",
+      "replay": {
+        "fixtures_sha256": "2324a31ef3590bc189f89d10863b514d1a69f752acae257fb910687f8d7b6654",
+        "node_sha256": "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a",
+        "replay_sha256": "8cded2ca30ac7504d43e11d5087e4e53f7c7568500ea59ce468a6dabb93acdfa",
+        "trace_sha256": "383957fd1b1793ae444217ead13bb3a829cea0dd6ed23a6d24079ccf190b0e69"
+      },
+      "report_sha256": "176ce5f6f4417e938ccbff44be7b400950b61c595f020b3e43ce9f69556e82d6",
+      "scenarios": 7,
+      "status": "PASS"
+    },
+    "ui": {
+      "counts": {
+        "failed": 0,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 354
+      },
+      "groups": [
+        {
+          "artifact_sha256": "89df223b47f22c2bfa514202d2b5e41946b5312a1365485071bc94be97c2e80a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 354
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/tutor-ui/src/main.rs",
+          "unpublished_failure_names": 0
+        }
+      ],
+      "status": "PASS"
+    }
+  },
+  "run_id": "65c32ee3998d49b0a8e1cf931ae59524",
+  "schema_version": 1,
+  "source_dirty": false,
+  "source_input_sha256": "3e6a4b5a376c356390e8b8369773928749fff4bac8147e4cede7f907ce23e57e",
+  "source_sha": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
+  "started_at": "2026-11-30T18:23:40.086663+00:00",
+  "status": "SOFTWARE_PASS_WITH_EXCLUSIONS"
+}

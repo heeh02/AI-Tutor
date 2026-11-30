@@ -1,0 +1,45 @@
+{
+  "test": "v1.2_learning_http_recovery",
+  "passed": true,
+  "started_utc": "2026-11-30T17:50:56.142052+00:00",
+  "binary_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "probe_sha256": "1cc847a17db75ec6624c275b75c1e408bf80feb5f57acef27779769198be2324",
+  "helper_sha256": "1cc847a17db75ec6624c275b75c1e408bf80feb5f57acef27779769198be2324",
+  "namespace": "simulator",
+  "authenticated_loopback": true,
+  "sql_writes_by_probe": false,
+  "clean_shutdowns": 2,
+  "checks": {
+    "question_voice_submission_contract": "learning_submission_v2",
+    "unread_answer_response": "same receipt and original Unicode body digest",
+    "rejections": [
+      "submission_payload_conflict",
+      "client_transcript_http_400",
+      "recording_receipt_unavailable"
+    ],
+    "concurrent_posts": {
+      "fresh": 1,
+      "replayed": 1
+    },
+    "legacy_v1": "reviewed text shares the v2 ledger and preserves its original wire digest",
+    "before_restart_sqlite": {
+      "submission_receipts_v2": 3,
+      "learner_answer_records": 3,
+      "teaching_outbox_v2": 0,
+      "provider_runs": 0,
+      "user_turns": 3,
+      "live_answer_facts": 3
+    },
+    "restarted_process": "identical v2 receipt and v1 fact",
+    "after_withdrawal_sqlite": {
+      "submission_receipts_v2": 3,
+      "learner_answer_records": 2,
+      "teaching_outbox_v2": 0,
+      "provider_runs": 0,
+      "forget_confirmation_receipts_v2": 1
+    },
+    "unread_forget_confirmation": "one confirmation, source and turn removed, independent answer accepted"
+  },
+  "submission_source_sha256": "32933ce6b3248d96a7e3b176a5090f07dc2359c152ed1612264aa36df9435ece",
+  "finished_utc": "2026-11-30T17:50:56.828976+00:00"
+}

@@ -1,0 +1,55 @@
+{
+  "kind": "bounded_synthetic_evidence_projection",
+  "original_report_sha256": "3dcb98ff0370fa553d5223ca220515acd3e0fe709904b160fbea54840310628b",
+  "projection_note": "The unchanged 86 Core/UI is exercised with the corrected f8 story driver. Real UI/API/SQLite; only model transport is scripted.",
+  "evidence": {
+    "core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+    "ui_manifest_sha256": "868e650ede5c6811be7d19d3ef63a9a4c9032fee77cd3ec38ab691adb5f87a84",
+    "driver_sha256": "1b4741b1d39f625e7be9ea70baf864b1db0f07817d4f291cc23c8225d421f898",
+    "source_revision": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
+    "clean_shutdowns": 1,
+    "ok": true,
+    "caption_closed": true,
+    "sqlite_counts": {
+      "events": 4,
+      "turns": 4,
+      "memories": 1,
+      "provider_runs": 1,
+      "education_event_meta": 4,
+      "tutor_segments": 1,
+      "submission_receipts_v2": 3,
+      "teaching_outbox_v2": 1,
+      "forget_confirmation_receipts_v2": 1
+    },
+    "original_story_source": {
+      "count": 1,
+      "verbatim": true
+    },
+    "memory_states": {
+      "forgotten": 1
+    },
+    "receipt_status_counts": [
+      [
+        "answer",
+        "accepted",
+        2
+      ],
+      [
+        "turn",
+        "accepted",
+        1
+      ]
+    ],
+    "driver_revision": "f8f25d37941815c6179e2f9436e372d0e24bfe33",
+    "model_transport": "synthetic local TLS responder",
+    "model_request_properties": {
+      "story_verbatim": true,
+      "application_guidance": true,
+      "caption_closed_before_reply": true
+    },
+    "persisted_segment_count": 1,
+    "shown_segment_count": 1,
+    "user_turn_count": 3,
+    "assistant_text_and_user_inputs_omitted": true
+  }
+}
