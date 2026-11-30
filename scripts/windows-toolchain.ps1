@@ -74,6 +74,9 @@ function Get-VsDeveloperEnvironment([string]$Installation, [hashtable]$Environme
             $inputEnvironment.Remove($name)
         }
     }
+    if ($Environment.ContainsKey('VSCMD_SKIP_SENDTELEMETRY')) {
+        $inputEnvironment.VSCMD_SKIP_SENDTELEMETRY = $Environment['VSCMD_SKIP_SENDTELEMETRY']
+    }
 
     # A typed snapshot preserves exact strings (including multiline values). Only
     # fixed arguments reach cmd.exe; the installation path is its working directory.

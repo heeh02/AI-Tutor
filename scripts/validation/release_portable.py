@@ -21,6 +21,8 @@ from release_artifacts import (ArtifactError, checked_path, hash_file, read_json
 from release_source import (indexed_files, discovered_files, read_input, inventory_digest,
                             checkout_git, REQUIRED, capture_snapshot, check_unchanged)
 from release_acceptance import launch
+from release_assertions import checked_locations, code_locations, harness_result
+from release_compiler import ordinary_environment, compile_environment, compile_evidence
 
 
 MODES = ('backend', 'ui', 'wasm', 'node', 'python', 'browser', 'simulation')
@@ -179,14 +181,20 @@ class Session:
         self.env = {**os.environ, 'CARGO_TERM_COLOR': 'never', 'CARGO_NET_OFFLINE': 'true', 'RUST_TEST_NOCAPTURE': '0',
                     'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0', 'CARGO_INCREMENTAL': '0'}
 
-    def call(self, argv, label, cwd=None):
+    def call(self, argv, label, cwd=None, compile_kind=None):
         directory = self.output/'commands'/label
         directory.mkdir(parents=True, exist_ok=False)
         console = directory/'probe.log'
         log = directory/'machine.log'
         started = now()
         wrapper = [sys.executable, '-B', str(Path(__file__).resolve()), '_capture', str(directory), *argv]
-        launched_code, cleanup, error = launch(wrapper, cwd or self.root, self.env, self.timeout, console)
+        env = ordinary_environment(self.env)
+        compiler_receipt = None
+        if os.name == 'nt' and compile_kind:
+            require(compile_kind in ('build', 'test_no_run'), 'unsupported compiler lifecycle kind')
+            compiler_receipt = directory/'compiler-lifecycle.json'
+            env = compile_environment(self.root, compiler_receipt, env)
+        launched_code, cleanup, error = launch(wrapper, cwd or self.root, env, self.timeout, console)
         code = launched_code
         size = log.stat().st_size if log.exists() else 0
         result = None
@@ -197,6 +205,9 @@ class Session:
                               'exit_code': code, 'wrapper_exit_code': launched_code, 'cleanup': cleanup, 'error': error,
                               'log': log.relative_to(self.output).as_posix(), 'log_sha256': pin(log) if log.exists() else None,
                               'log_bytes': size, 'process_log_sha256': pin(console)})
+        if compiler_receipt is not None:
+            evidence = compile_evidence(compiler_receipt, compile_kind, code, env, argv[argv.index('-File')+2:])
+            self.commands[-1]['compiler_lifecycle'] = {'receipt_sha256':evidence['sha256'], **evidence['receipt']}
         require(not error and cleanup.get('confirmed') is True and not cleanup.get('forced'), 'process cleanup/timeout failure: '+str(error))
         require(result is not None and code >= 0 and launched_code == code and result['bytes'] == size
                 and result['sha256'] == pin(log), 'missing, truncated or inconsistent complete command output')
@@ -220,7 +231,7 @@ def run_rust(session, mode, pre):
     root = session.root
     package = 'ai-tutor' if mode == 'backend' else 'tutor-ui'
     command = cargo_base(root, package)+['test', '--locked', '--offline', '-p', package, '--tests', '--no-run', '--message-format=json-render-diagnostics']
-    code, build = session.call(command, mode+'-build')
+    code, build = session.call(command, mode+'-build', compile_kind='test_no_run')
     require(code == 0, 'Cargo failed to build '+mode+' tests; original exit is retained in commands')
     programs = {}
     for line in build.splitlines():
@@ -253,7 +264,8 @@ def run_rust(session, mode, pre):
         require(hash_file(program) == info['sha256'], 'test executable changed during run')
         if '/tests/' in info['source'] or info['source'].endswith(('/src/lib.rs', '/src/main.rs')):
             require(counts['passed']+counts['failed'] > 0, 'required library/UI/Store harness executed zero tests')
-        groups.append({**info, 'counts': counts, 'excluded': exclusions})
+        locations = code_locations(text, root, root/'rust'/package, getattr(session, 'source_files', ())) if counts['failed'] else []
+        groups.append({**info, 'counts': counts, 'excluded': exclusions, 'failure_locations': locations})
     if mode == 'backend':
         require(observed_exclusions == {(r['source'], r['test']) for r in pre['exclusions']}, 'an excluded source target was not compiled/inventoried')
         expected = {p.relative_to(root).as_posix() for p in (root/'rust/ai-tutor/tests').glob('*.rs')}
@@ -315,7 +327,7 @@ def run_mode(session, mode, pre, ui, browser):
         return result
     if mode == 'wasm':
         argv = cargo_base(session.root, 'tutor-ui')+['build', '--locked', '--offline', '-p', 'tutor-ui', '--target', 'wasm32-unknown-unknown', '--message-format=json-render-diagnostics']
-        code, text = session.call(argv, 'wasm-build')
+        code, text = session.call(argv, 'wasm-build', compile_kind='build')
         require(code == 0, 'WASM build failed')
         artifacts = []
         for line in text.splitlines():
@@ -350,9 +362,26 @@ def run_mode(session, mode, pre, ui, browser):
         states = {('PASS', None, 0): 'PASS', ('FAIL', 'PRODUCT_ASSERTION', 1): 'FAIL',
                   ('NOT_RUN', 'ENV_REQUIRED', 2): 'WAIT_ENV', ('NOT_RUN', 'EXECUTOR_ERROR', 3): 'ERROR'}
         require(value['case_id'] == case and observed in states, 'browser receipt disagrees with command')
+        test_results = []
+        if observed[0] in ('PASS', 'FAIL'):
+            from release_contract_checks import CASES
+            for target in value.get('observation', {}).get('targets', []):
+                declared = CASES[case].get((target.get('package'), target.get('target')))
+                outcomes = target.get('tests', {})
+                require(declared and set(outcomes) == set(declared) and set(outcomes.values()) <= {'ok', 'FAILED'},
+                        'browser named outcomes differ from the registered tests')
+                require(re.fullmatch('[a-f0-9]{64}', target.get('artifact_sha256', '')), 'invalid browser test artifact digest')
+                test_results.append({'package': target['package'], 'target': target['target'],
+                                     'artifact_sha256': target['artifact_sha256'], 'tests': outcomes})
+            require(len(test_results) == len(CASES[case])
+                    and any('FAILED' in r['tests'].values() for r in test_results) == (observed[0] == 'FAIL'),
+                    'browser status lacks complete named assertions')
         rows.append({'case_id': case, 'status': states[observed], 'probe_status': value['status'],
                      'reason': value.get('reason'), 'exit_code': code, 'report_sha256': digest,
-                     'execution_layer': value.get('execution_layer'), 'substitution': 'scripted model; real Core, SQLite and browser'})
+                     'execution_layer': value.get('execution_layer'), 'test_results': test_results,
+                     'failure_locations': checked_locations(value.get('observation', {}).get('failure_locations', []),
+                                                             getattr(session, 'source_files', ())),
+                     'substitution': 'scripted model; real Core, SQLite and browser'})
     require(browser_inputs(session.root, ui, browser) == inputs, 'browser or UI changed while the product paths ran')
     return {'status': next((s for s in ('ERROR', 'FAIL', 'WAIT_ENV') if any(r['status'] == s for r in rows)), 'PASS'),
             'inputs': inputs, 'cases': rows}
@@ -372,6 +401,7 @@ def run(args):
     code = 3
     try:
         before = source_snapshot(root)
+        session.source_files = {row['path'] for row in before['files']}
         write(out/'source-inputs.json', before)
         data.update(source_sha=before['git']['sha'], source_input_sha256=before['sha256'], source_dirty=before['git']['dirty'])
         pre = prerequisites(root)
@@ -409,17 +439,22 @@ def run(args):
             'report_sha256', 'replay', 'scenarios', 'diagnostic') if k in row} for mode, row in data['results'].items()}
         if 'diagnostic' in data:
             public['diagnostic'] = data['diagnostic']
+        for mode in ('backend', 'ui'):
+            if 'groups' in data['results'].get(mode, {}):
+                public['results'][mode]['groups'] = [harness_result(group) for group in data['results'][mode]['groups']]
         browser_result = data['results'].get('browser', {})
         if 'inputs' in browser_result:
             public['results']['browser']['inputs'] = browser_result['inputs']
             public['results']['browser']['cases'] = [{k: r[k] for k in
-                ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256')} for r in browser_result['cases']]
+                ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256', 'test_results', 'failure_locations')} for r in browser_result['cases']]
         public['environment_excluded_tests'] = [{k: r[k] for k in ('source', 'test', 'status', 'owner', 'group')} for r in data.get('prerequisites', {}).get('exclusions', [])]
         public['logs'] = [{k: r[k] for k in ('log', 'log_sha256', 'log_bytes', 'exit_code')} for r in session.commands]
         for recorded, original in zip(public['logs'], session.commands):
             recorded['cleanup'] = {k: original['cleanup'].get(k) for k in ('confirmed', 'forced')}
             recorded['cleanup']['owned_tree'] = public_tree(original['cleanup'].get('owned_tree'))
             recorded['supervisor_error'] = original['error'].partition(':')[0] if original.get('error') else None
+            if 'compiler_lifecycle' in original:
+                recorded['compiler_lifecycle'] = original['compiler_lifecycle']
         write(out/'public-summary.json', public)
     print(json.dumps({'status': data['status'], 'exit_code': code, 'results': public['results'],
                       'report': str(out/'report.json'), 'public_summary': str(out/'public-summary.json')}))

@@ -6,6 +6,7 @@ creates a new directory; --previous links evidence and never imports its passes.
 """
 import argparse
 import ctypes
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -114,6 +115,7 @@ def native_provenance(location, expected_sha, candidate, manifest_sha, root, ui=
             and native < frontend < manifest,
             "native build report does not bind this candidate, Git revision and completed build")
     result = {"status": "BUILD_REPORT_LINKED", "sha256": sha, "source_input_attestation": "LEGACY_BYTES_ONLY"}
+    require(version == 2 or 'compiler_receipts' not in build, 'compiler lifecycle belongs to a v2 build report')
     if version == 2:
         from release_source import validate_snapshot, validate_tools
         snapshot = validate_snapshot(build.get("source_inputs"), git=candidate["git"], require_clean=True)
@@ -138,6 +140,19 @@ def native_provenance(location, expected_sha, candidate, manifest_sha, root, ui=
             require(len(set(values)) == 1, "source checks use different inputs or workspaces")
         require("--tool-paths" in source_steps[0][1] and "-Release" in commands[frontend]["arguments"]
                 and "-PythonExecutable" in commands[frontend]["arguments"], "UI was not built with the release toolchain")
+        if 'compiler_receipts' in build:
+            from release_source import compiler_receipts
+            roles = ('native', 'ui')
+            embedded = build['compiler_receipts']
+            require(isinstance(embedded, dict) and set(embedded) == set(roles), 'native and UI compiler receipts are required')
+            directory = checked_path(Path(location).parent/'compiler-receipts', directory=True)
+            require({p.name for p in directory.iterdir()} == {role+'.json' for role in roles}, 'unexpected compiler receipt inventory')
+            require(all(checked_path(directory/(role+'.json')).stat().st_size <= 16384 for role in roles), 'oversize compiler receipt')
+            observed = compiler_receipts(directory, build['tools'])
+            require(encoded(observed) == encoded(embedded), 'embedded compiler receipt or SHA-256 differs from original bytes')
+            require(observed['native']['receipt']['invocation_id'] != observed['ui']['receipt']['invocation_id'],
+                    'native and UI reused the same compiler invocation')
+            result['compiler_receipts'] = {role: observed[role]['sha256'] for role in roles}
         result.update(source_input_attestation="MATCHED", source_inputs_sha256=snapshot["sha256"])
     return result
 
@@ -302,6 +317,8 @@ class WindowsJob:
                      "IsProcessInJob": ([w.HANDLE, w.HANDLE, ctypes.POINTER(w.BOOL)], w.BOOL),
                      "QueryFullProcessImageNameW": ([w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)], w.BOOL),
                      "WaitForSingleObject": ([w.HANDLE, w.DWORD], w.DWORD),
+                     "GetExitCodeProcess": ([w.HANDLE, ctypes.POINTER(w.DWORD)], w.BOOL),
+                     "TerminateProcess": ([w.HANDLE, w.UINT], w.BOOL),
                      "CloseHandle": ([w.HANDLE], w.BOOL)}
         for name, (args, result) in functions.items():
             getattr(k, name).argtypes, getattr(k, name).restype = args, result
@@ -396,6 +413,53 @@ class WindowsJob:
     def close(self):
         self.api.CloseHandle(self.handle)
 
+    def sole_member(self):
+        from ctypes import wintypes as w
+        class Ids(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("listed", w.DWORD), ("pids", ctypes.c_size_t * 2)]
+        ids = Ids()
+        self.check(self.api.QueryInformationJobObject(self.handle, 3, ctypes.byref(ids), ctypes.sizeof(ids), None))
+        require(ids.assigned == ids.listed and ids.listed <= 1, "UNEXPECTED_JOB_MEMBERS")
+        return int(ids.pids[0]) if ids.listed else None
+
+    @contextmanager
+    def owned_handle(self, pid):
+        # Keep this exact kernel handle open across identification, waiting and retirement.
+        process = self.api.OpenProcess(0x101001, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION | TERMINATE
+        self.check(process)
+        try:
+            self.check_membership(process)
+            yield process
+        finally:
+            self.api.CloseHandle(process)
+
+    def check_membership(self, process):
+        from ctypes import wintypes as w
+        owned = w.BOOL()
+        self.check(self.api.IsProcessInJob(process, self.handle, ctypes.byref(owned)))
+        require(owned.value, "MEMBERSHIP_CHANGED")
+
+    def image_path(self, process):
+        from ctypes import wintypes as w
+        size = w.DWORD(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        self.check(self.api.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)))
+        return Path(path.value)
+
+    def exited(self, process, milliseconds):
+        result = self.api.WaitForSingleObject(process, milliseconds)
+        require(result in (0, 258), "PROCESS_WAIT_FAILED")
+        return result == 0
+
+    def retire(self, process):
+        self.check(self.api.TerminateProcess(process, COMPILER_RETIRED_EXIT))
+
+    def exit_code(self, process):
+        from ctypes import wintypes as w
+        code = w.DWORD()
+        self.check(self.api.GetExitCodeProcess(process, ctypes.byref(code)))
+        return code.value
+
 
 def group_active(pid):
     try:
@@ -407,6 +471,210 @@ def group_active(pid):
 
 TREE_SAMPLES = 16
 TREE_SETTLE_SECONDS = 0.4
+
+# This private lifecycle applies only to an explicit Cargo compile inside a separate Windows Job.
+# A distinct nonzero exit value lets the receipt prove exactly which retirement action completed.
+COMPILER_RETIRED_EXIT = 0x4352
+COMPILER_WAIT_MS = 20000
+COMPILER_ERRORS = {"SETUP_FAILED", "COMPILE_LAUNCH_FAILED", "UNEXPECTED_JOB_MEMBERS", "MEMBERSHIP_CHANGED",
+                   "HELPER_IMAGE_MISMATCH", "HELPER_ABNORMAL_EXIT", "TOOL_IDENTITY_CHANGED", "PROCESS_WAIT_FAILED", "RETIREMENT_UNCONFIRMED",
+                   "JOB_CLEANUP_UNCONFIRMED", "COMPILE_INTERRUPTED", "JOB_QUERY_FAILED"}
+
+
+def compile_kind(argv):
+    require(len(argv) >= 2 and Path(argv[0]).name.casefold() == 'cargo.exe' and '--' not in argv[2:],
+            'expected an explicit Cargo compile without test-program arguments')
+    require(not {'-h', '--help', '-V', '--version', '--list'}.intersection(argv[2:]), 'informational Cargo command is not a compile')
+    if argv[1] == 'build':
+        return 'build'
+    require(argv[1] == 'test' and '--no-run' in argv[2:], 'actual test execution must use the normal strict supervisor')
+    return 'test_no_run'
+
+
+def cargo_argv_digest(arguments):
+    """SHA-256 of UTF-8 compact ASCII-escaped JSON argv[1:], without an executable path or trailing newline."""
+    data = json.dumps(list(arguments), ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(data).hexdigest()
+
+
+def finish_compiler_helper(job, expected_path, receipt, deadline):
+    """Handle one pinned compiler worker only; the caller fails closed on every other live member."""
+    pid = job.sole_member()
+    if pid is None:
+        require(not job.active(), 'UNEXPECTED_JOB_MEMBERS')
+        receipt['disposition'] = 'absent'
+        return
+    require(bool(receipt['sha256']), 'HELPER_IMAGE_MISMATCH')
+    with job.owned_handle(pid) as process:
+        def verify_image():
+            job.check_membership(process)
+            actual = checked_path(job.image_path(process)).resolve()
+            require(actual == expected_path and hash_file(actual) == receipt['sha256'], 'HELPER_IMAGE_MISMATCH')
+
+        verify_image()
+        receipt['pid'] = pid
+        started = time.monotonic()
+        natural = job.exited(process, max(0, min(COMPILER_WAIT_MS, int((deadline - started) * 1000))))
+        receipt['wait_ms'] = round((time.monotonic() - started) * 1000)
+        if not natural:
+            # Recheck after waiting. Never terminate by an unverified PID, name or process listing.
+            current = job.sole_member()
+            natural = job.exited(process, 0)
+            if not natural:
+                require(current == pid, 'MEMBERSHIP_CHANGED')
+                verify_image()
+                receipt['termination_requested'] = True
+                job.retire(process)
+                require(job.exited(process, 3000), 'RETIREMENT_UNCONFIRMED')
+        receipt['exit_code'] = job.exit_code(process)
+        require(natural or receipt['exit_code'] == COMPILER_RETIRED_EXIT, 'RETIREMENT_UNCONFIRMED')
+        require(not natural or receipt['exit_code'] == 0, 'HELPER_ABNORMAL_EXIT')
+        receipt['disposition'] = 'natural_exit' if natural else 'compiler_helper_retired'
+
+
+def checked_compile_receipt(value, *, expected_kind=None, expected_linker_sha256=None, expected_cargo_sha256=None,
+                            expected_exit=None, expected_argv_sha256=None):
+    """Validate the complete path-free record before embedding or publishing its digest and facts."""
+    fields = {'schema_version', 'kind', 'compile_kind', 'invocation_id', 'cargo_argv_sha256', 'status', 'reason', 'cargo_sha256', 'linker_sha256',
+              'cargo_exit_code', 'active_at_cargo_exit', 'active_after_cleanup', 'cleanup', 'helper'}
+    require(isinstance(value, dict) and set(value) == fields and type(value['schema_version']) is int
+            and value['schema_version'] == 1 and value['kind'] == 'windows_compile_lifecycle'
+            and isinstance(value['invocation_id'], str) and re.fullmatch('[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}', value['invocation_id'])
+            and isinstance(value['cargo_argv_sha256'], str) and re.fullmatch('[a-f0-9]{64}', value['cargo_argv_sha256'])
+            and value['compile_kind'] in ('build', 'test_no_run') and value['status'] in ('PASS', 'FAIL', 'ERROR'),
+            'invalid compiler lifecycle envelope')
+    def nullable_number(n):
+        return n is None or (type(n) is int and 0 <= n <= 0xffffffff)
+    def nullable_digest(d):
+        return d is None or (isinstance(d, str) and re.fullmatch('[a-f0-9]{64}', d))
+    helper, cleanup = value['helper'], value['cleanup']
+    require(isinstance(helper, dict) and set(helper) == {'disposition','pid','sha256','wait_ms','termination_requested','exit_code'}
+            and isinstance(cleanup, dict) and set(cleanup) == {'confirmed','job_termination_requested'}
+            and all(type(v) is bool for v in cleanup.values()) and type(helper['termination_requested']) is bool
+            and all(nullable_number(v) for v in (value['cargo_exit_code'], value['active_at_cargo_exit'],
+                    value['active_after_cleanup'], helper['pid'], helper['exit_code']))
+            and type(helper['wait_ms']) is int and 0 <= helper['wait_ms'] <= 0xffffffff
+            and all(nullable_digest(d) for d in (value['cargo_sha256'], value['linker_sha256'], helper['sha256'])),
+            'invalid compiler lifecycle fields')
+    require(helper['disposition'] in ('absent', 'unverified', 'natural_exit', 'compiler_helper_retired'), 'invalid compiler helper result')
+    if helper['disposition'] == 'absent':
+        require(helper['pid'] is None and helper['exit_code'] is None and helper['wait_ms'] == 0
+                and not helper['termination_requested'], 'unobserved helper has process actions')
+    if helper['disposition'] in ('natural_exit', 'compiler_helper_retired'):
+        retired = helper['disposition'] == 'compiler_helper_retired'
+        require(helper['pid'] and helper['sha256'] and helper['exit_code'] is not None
+                and helper['termination_requested'] == retired and helper['exit_code'] == (COMPILER_RETIRED_EXIT if retired else 0)
+                and value['active_at_cargo_exit'], 'invalid compiler helper exit proof')
+    require(not cleanup['confirmed'] or value['active_after_cleanup'] == 0, 'compiler Job is still active')
+    if value['status'] == 'ERROR':
+        require(isinstance(value['reason'], str) and value['reason'] in COMPILER_ERRORS, 'unrecognized compiler lifecycle error')
+    else:
+        success = value['status'] == 'PASS'
+        require(value['cargo_sha256'] and value['linker_sha256'] and type(value['cargo_exit_code']) is int
+                and type(value['active_at_cargo_exit']) is int and cleanup['confirmed'] and not cleanup['job_termination_requested']
+                and helper['disposition'] != 'unverified' and (value['cargo_exit_code'] == 0) == success
+                and value['reason'] == (None if success else 'CARGO_FAILED')
+                and (success or helper['disposition'] == 'absent'), 'inconsistent compiler completion evidence')
+    for key, expected in (('compile_kind',expected_kind), ('linker_sha256',expected_linker_sha256),
+                          ('cargo_sha256',expected_cargo_sha256), ('cargo_exit_code',expected_exit), ('cargo_argv_sha256',expected_argv_sha256)):
+        require(expected is None or value[key] == expected, 'compiler receipt differs from expected '+key)
+    require(expected_exit is None or value['status'] == ('PASS' if expected_exit == 0 else 'FAIL'),
+            'compiler cleanup did not complete for the expected Cargo exit')
+    return value
+
+
+def windows_compile(argv):
+    parser = argparse.ArgumentParser(prog='_windows_compile')
+    parser.add_argument('--linker', required=True, type=Path)
+    parser.add_argument('--report', required=True, type=Path)
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    require(os.name == 'nt' and args.command[:1] == ['--'], 'requires Windows and an explicit Cargo argv')
+    command = args.command[1:]
+    kind = compile_kind(command)
+    report = args.report
+    require(report.is_absolute() and not os.path.lexists(report) and Path(command[0]).is_absolute() and args.linker.is_absolute()
+            and args.linker.name.casefold() == 'link.exe', 'expected new absolute receipt and selected Cargo/MSVC paths')
+    report.parent.mkdir(parents=True, exist_ok=True)
+    checked_path(report.parent, directory=True)
+    helper = {'disposition':'unverified', 'pid':None, 'sha256':None, 'wait_ms':0, 'termination_requested':False, 'exit_code':None}
+    cleanup = {'confirmed':False, 'job_termination_requested':False}
+    value = {'schema_version':1, 'kind':'windows_compile_lifecycle', 'compile_kind':kind, 'invocation_id':uuid.uuid4().hex,
+             'cargo_argv_sha256':cargo_argv_digest(command[1:]), 'status':'ERROR', 'reason':'SETUP_FAILED',
+             'cargo_sha256':None, 'linker_sha256':None, 'cargo_exit_code':None, 'active_at_cargo_exit':None,
+             'active_after_cleanup':None, 'helper':helper, 'cleanup':cleanup}
+    job, gate, error = None, None, None
+    try:
+        from release_source import selected_binary
+        cargo = selected_binary(command[0], Path.cwd())
+        command = [str(cargo), *command[1:]]
+        linker = checked_path(args.linker).resolve()
+        helper_path = linker.with_name('vctip.exe')
+        value['cargo_sha256'], value['linker_sha256'] = hash_file(cargo), hash_file(linker)
+        helper['sha256'] = hash_file(helper_path) if helper_path.exists() else None
+        job = WindowsJob()
+        with tempfile.TemporaryDirectory(dir=report.parent) as temporary:
+            cargo_result = Path(temporary)/'cargo-result.json'
+            gate = subprocess.Popen([sys.executable, '-B', str(Path(__file__).resolve()), '_compile_gate', str(cargo_result), *command],
+                                    stdin=subprocess.PIPE)
+            job.check(job.api.AssignProcessToJobObject(job.handle, int(gate._handle)))
+            gate.stdin.write(b'1')
+            gate.stdin.close()
+            code = gate.wait()
+            require(cargo_result.is_file() and read_json(cargo_result)[0] == {'cargo_exit_code':code}, 'COMPILE_LAUNCH_FAILED')
+            value['cargo_exit_code'] = code
+        deadline = time.monotonic() + COMPILER_WAIT_MS/1000
+        count, tree = job.after_exit(code == 0)
+        value['active_at_cargo_exit'] = tree['active_at_gate_exit']
+        if count:
+            require(code == 0 and count == 1, 'UNEXPECTED_JOB_MEMBERS')
+            finish_compiler_helper(job, helper_path, helper, deadline)
+        else:
+            helper['disposition'] = 'absent'
+        require(hash_file(cargo) == value['cargo_sha256'] and hash_file(linker) == value['linker_sha256']
+                and (hash_file(helper_path) if helper_path.exists() else None) == helper['sha256'], 'TOOL_IDENTITY_CHANGED')
+    except KeyboardInterrupt:
+        error = 'COMPILE_INTERRUPTED'
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        error = str(exc) if isinstance(exc, RunnerError) and str(exc) in COMPILER_ERRORS else ('JOB_QUERY_FAILED' if job else 'SETUP_FAILED')
+    finally:
+        try:
+            if gate is not None and gate.poll() is None:
+                gate.kill()  # The gate may still be waiting for permission to launch Cargo.
+                gate.wait(timeout=3)
+            if job:
+                # A signalled helper can precede its Job accounting update. No other live process is excused.
+                try:
+                    if not error and helper['pid'] and job.active():
+                        end = time.monotonic() + 1
+                        while job.active() and time.monotonic() < end:
+                            require(job.sole_member() in (None, helper['pid']), 'UNEXPECTED_JOB_MEMBERS')
+                            time.sleep(.015)
+                except (OSError, ValueError):
+                    error = 'UNEXPECTED_JOB_MEMBERS'
+                if job.active():
+                    error = error or 'UNEXPECTED_JOB_MEMBERS'
+                    cleanup['job_termination_requested'] = True
+                    job.check(job.api.TerminateJobObject(job.handle, 1))
+                    end = time.monotonic() + 3
+                    while job.active() and time.monotonic() < end:
+                        time.sleep(.015)
+                value['active_after_cleanup'] = job.active_count()
+                cleanup['confirmed'] = value['active_after_cleanup'] == 0
+                if not cleanup['confirmed']:
+                    error = 'JOB_CLEANUP_UNCONFIRMED'
+        except (OSError, ValueError, subprocess.SubprocessError):
+            error = 'JOB_CLEANUP_UNCONFIRMED'
+        finally:
+            if job:
+                job.close()
+    if error is None:
+        value['status'] = 'PASS' if value['cargo_exit_code'] == 0 else 'FAIL'
+        value['reason'] = None if value['status'] == 'PASS' else 'CARGO_FAILED'
+    else:
+        value['reason'] = error
+    new_file(report, checked_compile_receipt(value))
+    return 3 if error else value['cargo_exit_code']
 
 
 def process_name(value):
@@ -1243,6 +1511,21 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["_compile_gate"]:
+        if sys.stdin.buffer.read(1) != b"1":
+            raise SystemExit(125)
+        try:
+            cargo_exit = subprocess.call(sys.argv[3:], stdin=subprocess.DEVNULL)
+            new_file(sys.argv[2], {"cargo_exit_code": cargo_exit})
+        except (OSError, ValueError):
+            raise SystemExit(125)
+        raise SystemExit(cargo_exit)
+    if sys.argv[1:2] == ["_windows_compile"]:
+        try:
+            raise SystemExit(windows_compile(sys.argv[2:]))
+        except (OSError, ValueError) as exc:
+            print(f"Compiler lifecycle setup failed: {exc}", file=sys.stderr)
+            raise SystemExit(3)
     if sys.argv[1:2] == ["_linux_child"]:
         linux_gate(sys.argv[2], sys.argv[3:])
         raise SystemExit(0)

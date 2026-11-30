@@ -158,7 +158,11 @@
         "scripts/simulation-lab/task.mjs",
         "scripts/simulation-lab/world.test.mjs",
         "scripts/simulation-lab/task.test.mjs",
-        "scripts/simulation-lab/acceptance.test.mjs"
+        "scripts/simulation-lab/acceptance.test.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -317,7 +321,9 @@
         "rust/ai-tutor/tests/selective_forget.rs",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -423,7 +429,9 @@
         "scripts/validation/release_artifacts.py",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -490,7 +498,9 @@
         "scripts/validation/release_artifacts.py",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -543,7 +553,7 @@
       "required": true,
       "level": "wasm_compile",
       "scenario": "WASM compilation for the release frontend",
-      "expected": "Cargo finishes a fresh compile-only check of the tutor-ui binary for wasm32-unknown-unknown and reports the expected package artifact from this case's target directory.",
+      "expected": "Cargo builds the fresh tutor-ui binary for wasm32-unknown-unknown; the unique debug/tutor-ui.wasm has the WASM v1 header and identical complete bytes and SHA-256 at the compiler event and build completion.",
       "requirements": {
         "platform": "windows_x64",
         "tools": [
@@ -567,7 +577,9 @@
         "scripts/validation/release_artifacts.py",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1080,7 +1092,12 @@
         "rust/tutor-ui/src/motion_adapter.rs",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1140,7 +1157,12 @@
         "scripts/workstreams/pm-story-browser.py",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1197,7 +1219,12 @@
         "rust/ai-tutor/src/companion/execution.rs",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1310,7 +1337,12 @@
         "models/qwen-omni/download-manifest.json",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1367,7 +1399,12 @@
         "scripts/teaching-runtime-files.txt",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1417,7 +1454,12 @@
         "rust/tutor-ui/src/app.rs",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1469,7 +1511,12 @@
         "rust/ai-tutor/src/store/learner_answer.rs",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_assertions.py",
+        "scripts/validation/release_compiler.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/build-rust.ps1",
+        "scripts/windows-toolchain.ps1"
       ],
       "input_files": [
         "Cargo.lock",

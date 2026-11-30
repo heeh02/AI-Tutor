@@ -10,8 +10,9 @@ import stat
 import subprocess
 import uuid
 
-from release_artifacts import ArtifactError, checked_path, checkout_git, hash_file, safe_name, verify_candidate
+from release_artifacts import ArtifactError, WASM_HEADER, checked_path, checkout_git, hash_file, safe_name, verify_candidate
 from release_preflight import check_requirements, read_object, validate_catalog
+from release_compiler import ordinary_environment, compile_environment, compile_evidence
 
 
 FACE = "vision::tests::native_face_model_contract_and_blank_inference"
@@ -30,7 +31,7 @@ def command(mode, root, shell, build_directory):
     package = "ai-tutor" if mode in ("backend", "face") else "tutor-ui"
     target = "wasm32-unknown-unknown" if mode == "wasm" else "x86_64-pc-windows-msvc"
     argv = [str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-            str(root/"scripts/build-rust.ps1"), "check" if mode == "wasm" else "test", "--locked", "--offline",
+            str(root/"scripts/build-rust.ps1"), "build" if mode == "wasm" else "test", "--locked", "--offline",
             "-p", package, "--target", target, "--target-dir", str(build_directory), "--message-format=json-render-diagnostics", "--color", "never"]
     if mode == "backend":
         argv.extend(["--features", "windows-diagnostics"])
@@ -41,6 +42,75 @@ def command(mode, root, shell, build_directory):
     return argv, package, target, build_directory/target
 
 
+def compile_command(argv):
+    """Keep test selection and execution outside the compiler-only Job."""
+    script = argv.index('-File') + 1
+    require(argv[script].replace('\\', '/').endswith('/scripts/build-rust.ps1'), 'Unrecognized Cargo wrapper')
+    result = list(argv[:argv.index('--')] if '--' in argv else argv)
+    if result[script+1] == 'test':
+        if FACE in result:
+            result.remove(FACE)
+        result.append('--no-run')
+        return result, 'test_no_run'
+    require(result[script+1] == 'build', 'Unsupported compile-only mode')
+    return result, 'build'
+
+
+def compiler_artifact(line):
+    if line.lstrip().startswith((b'{"reason":"compiler-artifact"', b'{"reason": "compiler-artifact"')):
+        return json.loads(line)
+    return None
+
+
+class WasmArtifact:
+    """Bind Cargo's fresh binary event to the bytes present at emission and completion."""
+    def __init__(self, root, target_dir):
+        self.package = root/"rust/tutor-ui"
+        self.path = target_dir/"debug/tutor-ui.wasm"
+        self.first = None
+        self.error = None
+
+    def fingerprint(self, event):
+        target = event["target"]
+        require(Path(event["manifest_path"]) == self.package/"Cargo.toml"
+                and target["kind"] == ["bin"] and target["name"] == "tutor-ui"
+                and Path(target["src_path"]) == self.package/"src/main.rs"
+                and event["profile"]["test"] is False and event["fresh"] is False,
+                "Expected a fresh build of the tutor-ui WASM binary from its source")
+        require(event.get("executable") and Path(event["executable"]) == self.path
+                and list(map(Path, event["filenames"])) == [self.path],
+                "Expected Cargo to emit exactly debug/tutor-ui.wasm under the requested target")
+        with checked_path(self.path).open("rb") as stream:
+            header = stream.read(len(WASM_HEADER))
+            require(header == WASM_HEADER, "Invalid WebAssembly magic or version in debug/tutor-ui.wasm")
+            digest = hashlib.sha256(header)
+            size = len(header)
+            for block in iter(lambda: stream.read(1024*1024), b""):
+                size += len(block)
+                digest.update(block)
+            require(size == os.fstat(stream.fileno()).st_size, "WASM size changed while reading the artifact")
+        return size, digest.hexdigest()
+
+    def observe(self, line):
+        if self.error is not None:
+            return
+        try:
+            event = compiler_artifact(line)
+            if event and Path(event["manifest_path"]) == self.package/"Cargo.toml" and "bin" in event["target"]["kind"]:
+                require(self.first is None, "Cargo emitted more than one tutor-ui WASM binary event")
+                self.first = self.fingerprint(event)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            self.error = str(error)  # Keep draining the child and preserve the first evidence error.
+
+    def verify(self, events):
+        require(self.error is None, self.error)
+        require(self.first is not None and len(events) == 1, "Expected one live and one logged tutor-ui WASM binary event")
+        size, after = self.fingerprint(events[0])
+        require((size, after) == self.first, "WASM bytes changed between the compiler event and build completion")
+        return {"file_under_target": "debug/tutor-ui.wasm", "bytes": size,
+                "compiler_artifact_sha256": self.first[1], "after_build_sha256": after}
+
+
 class TestPrograms:
     """Record actual Cargo test outputs at compiler-artifact emission and after libtest exits."""
     def __init__(self, root, package, target_dir):
@@ -49,11 +119,9 @@ class TestPrograms:
         self.error = None
 
     def observe(self, line):
-        if not line.lstrip().startswith(b'{"reason":"compiler-artifact"') and not line.lstrip().startswith(b'{"reason": "compiler-artifact"'):
-            return
         try:
-            event = json.loads(line)
-            if Path(event["manifest_path"]) != self.package_root/"Cargo.toml" or not event.get("executable") or event["profile"]["test"] is not True:
+            event = compiler_artifact(line)
+            if not event or Path(event["manifest_path"]) != self.package_root/"Cargo.toml" or not event.get("executable") or event["profile"]["test"] is not True:
                 return
             path = Path(event["executable"])
             require(path.is_absolute() and path == Path(os.path.abspath(path)) and path.is_relative_to(self.target_dir)
@@ -109,13 +177,14 @@ def environment_reason(line):
     return None
 
 
-def parse_log(lines, mode, root, package, target_dir, returncode):
+def parse_log(lines, mode, root, package, target_dir, returncode, *, wasm_artifact=None):
     manifest = root / "rust" / package / "Cargo.toml"
     build_finished = None
     compiled, groups, totals, failed_names = set(), [], dict.fromkeys(COUNTS, 0), []
     missing, missing_package, offline_hint = None, False, False
     current, next_harness, launches = None, None, []
     face_status = []
+    wasm_events = []
     for line in lines:
         line = line.strip()
         if line.startswith('{"reason":'):
@@ -125,12 +194,13 @@ def parse_log(lines, mode, root, package, target_dir, returncode):
                 require(type(message.get("success")) is bool and build_finished is None, "Invalid or repeated Cargo build summary")
                 build_finished = message["success"]
             elif reason == "compiler-artifact" and Path(message["manifest_path"]) == manifest:
-                if any(Path(path).is_relative_to(target_dir) for path in message["filenames"]):
-                    kinds = message["target"]["kind"]
-                    if mode == "wasm" and message["profile"]["test"] is False and "bin" in kinds and message.get("fresh") is False:
-                        compiled.add("binary")
-                    if message["profile"]["test"] is True and message.get("executable"):
-                        compiled.update(kinds)
+                kinds = message["target"]["kind"]
+                if mode == "wasm" and "bin" in kinds:
+                    wasm_events.append(message)
+                    compiled.add("binary")
+                elif message["profile"]["test"] is True and message.get("executable") and any(
+                        Path(path).is_relative_to(target_dir) for path in message["filenames"]):
+                    compiled.update(kinds)
             continue
         if not current:
             missing = missing or environment_reason(line)
@@ -177,7 +247,7 @@ def parse_log(lines, mode, root, package, target_dir, returncode):
                    "failed_test_names": failed_names, "cargo_exit": returncode}
     if mode == "face":
         observation["required_test"] = FACE
-    product_failure = (returncode != 0 and build_finished is True and compiled and current is None
+    product_failure = (mode != "wasm" and returncode != 0 and build_finished is True and compiled and current is None
                        and totals["failed"] > 0 and bool(failed_names))
     if mode == "face":
         product_failure = (product_failure and "lib" in compiled and len(groups) == 1
@@ -192,7 +262,9 @@ def parse_log(lines, mode, root, package, target_dir, returncode):
         require(returncode == 0 and build_finished is True and current is None and compiled and totals["failed"] == 0,
                 "Cargo command did not return complete successful build evidence or a confirmed libtest failure")
         if mode == "wasm":
-            require(compiled == {"binary"} and not groups, "Expected a compile-only tutor-ui WASM artifact")
+            require(compiled == {"binary"} and not groups and wasm_artifact is not None,
+                    "Expected live observation of a compile-only tutor-ui WASM artifact")
+            observation["wasm_artifact"] = wasm_artifact.verify(wasm_events)
         else:
             require(observation["executed_tests"] > 0, "No Rust tests actually executed")
             if mode in ("backend", "ui"):
@@ -227,11 +299,12 @@ def verified(args):
     return record
 
 
-def invoke(argv, root, destination, observe):
+def invoke(argv, root, destination, observe, *, env=None):
     # The central process job owns cancellation. Libtest controls its own outputs;
     # force captured tests and an uncolored, parseable, noninteractive Cargo log.
     with destination.open("xb") as log:
-        with subprocess.Popen(argv, cwd=root, env={**os.environ, "CARGO_NET_OFFLINE": "true", "RUST_TEST_NOCAPTURE": "0"},
+        with subprocess.Popen(argv, cwd=root, env={**(ordinary_environment() if env is None else env),
+                                                  "CARGO_NET_OFFLINE": "true", "RUST_TEST_NOCAPTURE": "0"},
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
             for line in child.stdout:
                 log.write(line)
@@ -279,8 +352,30 @@ def run(args, launcher=None):
             data["command"] = argv
             data["cleanup"] = {"confirmed": False, "cargo_started": True}
             programs = TestPrograms(root, package, target_dir)
+            wasm_artifact = WasmArtifact(root, target_dir) if args.mode == "wasm" else None
+            observe = wasm_artifact.observe if wasm_artifact is not None else programs.observe
             try:
-                returncode = (launcher or invoke)(argv, root, log, programs.observe)
+                compile_record = None
+                if launcher is None and os.name == 'nt':
+                    # Precompile inside its own compiler Job. The subsequent Cargo
+                    # test command has no compiler privilege; every product/test
+                    # process remains subject to the central strict supervisor.
+                    compile_argv, kind = compile_command(argv)
+                    compile_log = log if args.mode == 'wasm' else output/'cargo-compile.log'
+                    compile_receipt = output/'compiler-lifecycle.json'
+                    compile_env = compile_environment(root, compile_receipt)
+                    returncode = invoke(compile_argv, root, compile_log, observe, env=compile_env)
+                    data['evidence_files'][safe_name(compile_log.relative_to(report.parent).as_posix())] = hashlib.sha256(compile_log.read_bytes()).hexdigest()
+                    compile_record = compile_evidence(compile_receipt, kind, returncode, compile_env,
+                                                      compile_argv[compile_argv.index('-File')+2:])
+                    data['evidence_files'][safe_name(compile_receipt.relative_to(report.parent).as_posix())] = compile_record['sha256']
+                    data['observation']['compiler_lifecycle'] = compile_record
+                    if returncode == 0 and args.mode != 'wasm':
+                        returncode = invoke(argv, root, log, observe)
+                    else:
+                        log = compile_log
+                else:
+                    returncode = (launcher or invoke)(argv, root, log, observe)
                 data["cleanup"]["confirmed"] = True
                 info = log.lstat()
                 require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
@@ -289,9 +384,12 @@ def run(args, launcher=None):
                 data["evidence_files"][safe_name(log.relative_to(report.parent).as_posix())] = pin
                 data["cargo_output_bytes"] = info.st_size
                 with log.open(encoding="utf-8-sig", errors="replace") as stream:
-                    status, reason, outcome, observation = parse_log(stream, args.mode, root, package, target_dir, returncode)
+                    status, reason, outcome, observation = parse_log(stream, args.mode, root, package, target_dir, returncode,
+                                                                   wasm_artifact=wasm_artifact)
                 launches = observation.pop("native_launches")
                 data["observation"] = observation
+                if compile_record is not None:
+                    observation['compiler_lifecycle'] = compile_record
                 observation["native_test_executables"] = programs.verify(launches)
                 observation["rustdoc_tests_executed"] = sum(g["passed"]+g["failed"] for g in observation["harnesses"] if g["harness"] == "doctests")
                 data.update(status=status, reason=reason, observation=observation)

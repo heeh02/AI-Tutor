@@ -1,5 +1,5 @@
 """Exercise the centralized runner with a real Git/asset freeze and short native child processes."""
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import hashlib
 import io
 import json
@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import release_acceptance as runner
 import release_artifacts as assets
@@ -122,6 +122,119 @@ def case(cid, mode="pass", **changes):
               "input_files": ["sample.txt"], "argv": ["{python}", "{root}/probe.py", mode, "{report}"],
               "result_format": "receipt_v1", "timeout_seconds": 8, "cleanup": "owned processes exited"}
     return {**fields, **changes}
+
+
+def fixture_compile_receipt(role):
+    return {'schema_version':1, 'kind':'windows_compile_lifecycle', 'compile_kind':'build',
+            'invocation_id':('1' if role=='native' else '2')+'0000000000040008000000000000001',
+            'cargo_argv_sha256':runner.cargo_argv_digest(['build','-p',role]), 'status':'PASS', 'reason':None,
+            'cargo_sha256':'f'*64, 'linker_sha256':'f'*64, 'cargo_exit_code':0, 'active_at_cargo_exit':1,
+            'active_after_cleanup':0, 'cleanup':{'confirmed':True,'job_termination_requested':False},
+            'helper':{'disposition':'compiler_helper_retired','pid':82,'sha256':'c'*64,'wait_ms':44,
+                      'termination_requested':True,'exit_code':runner.COMPILER_RETIRED_EXIT}}
+
+
+class CompilerLifecycleTests(unittest.TestCase):
+    def test_compile_gate_preserves_stdout_and_records_only_an_executed_child_exit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            receipt = Path(temporary)/'child.json'
+            cmd = [sys.executable, '-B', runner.__file__, '_compile_gate', str(receipt), sys.executable,
+                   '-c', 'import sys;sys.stdout.buffer.write(b"compiler-json\\n");sys.exit(23)']
+            denied = subprocess.run(cmd, input=b'', capture_output=True, timeout=20)
+            self.assertEqual(denied.returncode, 125)
+            self.assertFalse(receipt.exists())
+            complete = subprocess.run(cmd, input=b'1', capture_output=True, timeout=20)
+            self.assertEqual((complete.returncode, complete.stdout), (23,b'compiler-json\n'))
+            self.assertEqual(assets.read_json(receipt)[0], {'cargo_exit_code':23})
+
+    def test_compile_only_argv_and_receipt_ownership(self):
+        self.assertEqual(runner.compile_kind(['cargo.exe','test','--tests','--no-run']), 'test_no_run')
+        self.assertEqual(runner.compile_kind(['cargo.exe','build','--release']), 'build')
+        for command in (['cargo.exe','test'], ['cargo.exe','test','--','--no-run'],
+                        ['cargo.exe','run'], ['cargo.exe','build','--help'], ['other.exe','build']):
+            with self.assertRaises(runner.RunnerError):
+                runner.compile_kind(command)
+        record = fixture_compile_receipt('native')
+        self.assertEqual(runner.checked_compile_receipt(record, expected_kind='build', expected_exit=0), record)
+        for changed in ({'cargo_exit_code':1}, {'active_after_cleanup':1}, {'compile_kind':'test'}, {'private_command':'value'},
+                        {'invocation_id':'0'*32}, {'cargo_argv_sha256':'x'},
+                        {'helper':{**record['helper'],'termination_requested':False}}, {'helper':{**record['helper'],'exit_code':0}},
+                        {'cleanup':{'confirmed':True,'job_termination_requested':True}}):
+            with self.assertRaises(runner.RunnerError):
+                runner.checked_compile_receipt({**record, **changed}, expected_exit=0)
+
+    def test_only_a_pinned_sole_member_can_be_retired(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            image = root/'vctip.exe'
+            image.write_bytes(b'pinned fixture')
+            other = root/'other'/image.name
+            other.parent.mkdir()
+            other.write_bytes(image.read_bytes())
+            baseline = {'disposition':'unverified','pid':None,'sha256':assets.hash_file(image),'wait_ms':0,
+                        'termination_requested':False,'exit_code':None}
+            for mode in ('natural', 'abnormal_exit', 'retire', 'lookalike', 'changed_hash', 'different_pid', 'not_owned', 'unconfirmed'):
+                with self.subTest(mode=mode):
+                    receipt = dict(baseline)
+                    job = Mock()
+                    job.sole_member.side_effect = [13, 99 if mode=='different_pid' else 13]
+                    handle = object()
+                    job.owned_handle.return_value = nullcontext(handle)
+                    job.image_path.return_value = other if mode=='lookalike' else image
+                    job.exited.side_effect = [True] if mode in ('natural','abnormal_exit') else [False,False,mode!='unconfirmed']
+                    job.exit_code.return_value = 0 if mode=='natural' else runner.COMPILER_RETIRED_EXIT
+                    if mode == 'changed_hash':
+                        receipt['sha256'] = '0'*64
+                    if mode == 'not_owned':
+                        job.check_membership.side_effect = runner.RunnerError('MEMBERSHIP_CHANGED')
+                    if mode in ('retire','natural'):
+                        runner.finish_compiler_helper(job,image,receipt,time.monotonic()+1)
+                        self.assertEqual(receipt['disposition'], 'natural_exit' if mode=='natural' else 'compiler_helper_retired')
+                    else:
+                        with self.assertRaises(runner.RunnerError):
+                            runner.finish_compiler_helper(job,image,receipt,time.monotonic()+1)
+                    if mode in ('retire','unconfirmed'):
+                        job.retire.assert_called_once_with(handle)
+                        self.assertTrue(receipt['termination_requested'])
+                    else:
+                        job.retire.assert_not_called()
+
+    @unittest.skipUnless(os.name == 'nt', 'real nested Windows Job, query handles and explicit compiler retirement')
+    def test_windows_nested_compile_with_natural_retired_and_foreign_image(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            cargo, linker, helper = root/'cargo.exe', root/'link.exe', root/'vctip.exe'
+            for target in (cargo, helper):
+                shutil.copyfile(sys.executable,target)
+            linker.write_bytes(b'selected fixture toolchain')
+            other = root/'other'/helper.name
+            other.parent.mkdir()
+            shutil.copyfile(helper,other)
+            env = {'PYTHONHOME':sys.base_prefix,'PATH':os.pathsep.join((sys.base_prefix,str(Path(sys.executable).parent),os.environ['PATH']))}
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ,env), patch.object(runner,'COMPILER_WAIT_MS',1800):
+                    for mode, image, duration in (('natural',helper,.9),('retired',helper,10),('foreign',other,10)):
+                        with self.subTest(mode=mode):
+                            (root/'build').write_text('import subprocess\nsubprocess.Popen('+repr([str(image),'-c',f'import time;time.sleep({duration})'])+
+                                                     ',stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n')
+                            report = root/(mode+'.json')
+                            code = runner.windows_compile(['--linker',str(linker),'--report',str(report),'--',str(cargo),'build'])
+                            data = runner.checked_compile_receipt(json.loads(report.read_bytes()))
+                            self.assertEqual(data['cargo_exit_code'],0)
+                            self.assertEqual(data['active_after_cleanup'],0)
+                            self.assertTrue(data['cleanup']['confirmed'])
+                            if mode=='foreign':
+                                self.assertEqual((code,data['status'],data['reason']),(3,'ERROR','HELPER_IMAGE_MISMATCH'))
+                                self.assertTrue(data['cleanup']['job_termination_requested'])
+                            else:
+                                self.assertEqual((code,data['status']),(0,'PASS'))
+                                self.assertEqual(data['helper']['disposition'],'natural_exit' if mode=='natural' else 'compiler_helper_retired')
+                                self.assertEqual(data['helper']['termination_requested'],mode=='retired')
+                                self.assertFalse(data['cleanup']['job_termination_requested'])
+            finally:
+                os.chdir(previous)
 
 
 class AcceptanceRunnerTests(unittest.TestCase):
@@ -618,6 +731,10 @@ os._exit(0)
             write(build_path, build)
             return runner.native_provenance(build_path, assets.hash_file(build_path), candidate, manifest_pin, self.root, ui=ui)
         self.assertEqual(observe()["source_input_attestation"], "LEGACY_BYTES_ONLY")
+        build['compiler_receipts'] = {}
+        with self.assertRaisesRegex(ValueError, 'belongs to a v2'):
+            observe()
+        del build['compiler_receipts']
         build.update(schema_version=2, tools=tools, source_inputs=snapshot)
         native, frontend, manifest = build["commands"]
         frontend["arguments"].extend(["-Release","-PythonExecutable","{python}"])
@@ -629,6 +746,36 @@ os._exit(0)
             return {"exit_code":0, "arguments":args}
         build["commands"] = [step("capture"),native,frontend,step("check"),manifest,step("check")]
         self.assertEqual(observe()["source_input_attestation"], "MATCHED")
+        original = self.temp/'compiler-receipts'
+        original.mkdir()
+        def bind(role, receipt):
+            raw = original/(role+'.json')
+            write(raw, receipt)
+            return {'receipt':receipt,'sha256':assets.hash_file(raw)}
+        evidence = {role:bind(role,fixture_compile_receipt(role)) for role in ('native','ui')}
+        build['compiler_receipts'] = evidence
+        self.assertEqual(observe()['compiler_receipts'], {role:entry['sha256'] for role,entry in evidence.items()})
+        (original/'unexpected.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError,'inventory'):
+            observe()
+        (original/'unexpected.json').unlink()
+        evidence['ui'] = bind('ui',fixture_compile_receipt('native'))
+        with self.assertRaisesRegex(ValueError,'invocation'):
+            observe()
+        evidence['ui'] = bind('ui',{**fixture_compile_receipt('ui'),'cargo_argv_sha256':evidence['native']['receipt']['cargo_argv_sha256']})
+        self.assertEqual(observe()['compiler_receipts']['ui'],evidence['ui']['sha256'])
+        evidence['ui'] = bind('ui',{**fixture_compile_receipt('ui'),'linker_sha256':'e'*64})
+        with self.assertRaisesRegex(ValueError,'expected linker_sha256'):
+            observe()
+        evidence['ui'] = bind('ui',fixture_compile_receipt('ui'))
+        with (original/'ui.json').open('a') as f:
+            f.write('\n')
+        with self.assertRaisesRegex(ValueError,'differs from original bytes'):
+            observe()
+        (original/'ui.json').unlink()
+        with self.assertRaisesRegex(ValueError,'inventory'):
+            observe()
+        del build['compiler_receipts']
         build["commands"].pop()
         with self.assertRaisesRegex(ValueError,"before and after"):
             observe()

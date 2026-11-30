@@ -235,7 +235,13 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         self.assertEqual(smoke.installed_files(destination), self.previous.expected)
         self.assertEqual(set(reverted["bundle"]["retired_managed_destinations"]), smoke.TEACHING)
         backup = Path(reverted["installation"]["backup"]).resolve(strict=True)
-        self.assertTrue(backup.is_relative_to(destination))
+        # tempfile can retain an 8.3 spelling of a Windows directory. Check both
+        # existing paths in the same canonical form before comparing ancestry.
+        install_root = destination.resolve(strict=True)
+        self.assertTrue(backup.is_relative_to(install_root),
+                        f"Receipt backup {backup} is outside resolved install root {install_root} (supplied as {destination})")
+        self.assertEqual(backup.parent, (install_root/"runtime/program-backups").resolve(strict=True),
+                         f"Receipt backup {backup} is outside this installation's transaction backup directory")
         for relative in smoke.TEACHING:
             self.assertEqual(artifacts.hash_file(backup/relative), self.current.programs[relative])
         self.assertEqual(user_prompt.read_bytes(), b"operator material")

@@ -218,6 +218,8 @@ exit 37
     }
     $variables = $customVS.Clone()
     $variables.AI_TUTOR_BUILD_CARGO = $null
+    $variables.AI_TUTOR_COMPILE_RECEIPT = $null
+    $variables.AI_TUTOR_COMPILE_PYTHON = $null
     $variables.WHISPER_DONT_GENERATE_BINDINGS = 'caller value'
     $variables.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $null
     $variables.F1_EXPECT_LINKER = Find-WindowsBuildFile $customVS.PATH 'link.exe'
@@ -237,6 +239,26 @@ exit 37
         Assert-Case ($LASTEXITCODE -eq 37 -and (Get-Location).Path -eq $fixtureRoot -and
             !$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -and $env:WHISPER_DONT_GENERATE_BINDINGS -ceq 'caller value' -and
             $env:PATH -ceq $variables.PATH) 'Cargo receives selected linker, all arguments and repository cwd; exit 37 and caller state survive'
+        # A stand-in for the compile supervisor records its exact arguments and status.
+        $env:AI_TUTOR_COMPILE_PYTHON = Join-Path $fixtureRoot 'compiler supervisor.ps1'
+        $env:AI_TUTOR_COMPILE_RECEIPT = Join-Path $fixtureRoot 'compiler command.json'
+        Write-FixtureFile $env:AI_TUTOR_COMPILE_PYTHON @'
+$value = @{arguments=@($args);skip_telemetry=$env:VSCMD_SKIP_SENDTELEMETRY}
+[IO.File]::WriteAllText($env:AI_TUTOR_COMPILE_RECEIPT, ($value | ConvertTo-Json -Depth 3))
+exit 29
+'@
+        & $wrapper @requested
+        Assert-Case ($LASTEXITCODE -eq 37 -and ![IO.File]::Exists($env:AI_TUTOR_COMPILE_RECEIPT)) 'Compiler receipts cannot turn a test run into a compilation'
+        & $wrapper test --locked --no-run
+        $compileExit = $LASTEXITCODE
+        $observed = ConvertFrom-Json ([IO.File]::ReadAllText($env:AI_TUTOR_COMPILE_RECEIPT))
+        $expected = @('-B',(Join-Path $PSScriptRoot 'validation/release_acceptance.py'),'_windows_compile',
+            '--linker',$variables.F1_EXPECT_LINKER,'--report',$env:AI_TUTOR_COMPILE_RECEIPT,'--',
+            (Get-Command cargo -CommandType Application | Select-Object -First 1).Source,'test','--locked','--no-run')
+        Assert-Case ($compileExit -eq 29 -and $observed.skip_telemetry -ceq '1' -and
+            ($observed.arguments -join [char]0) -ceq ($expected -join [char]0)) 'Compilation forwards exact Cargo, linker, receipt and command to the owner and returns its status'
+        $env:AI_TUTOR_COMPILE_PYTHON = $null
+        $env:AI_TUTOR_COMPILE_RECEIPT = $null
         $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'caller linker'
         $env:F1_EXPECT_LINKER = 'caller linker'
         & $wrapper @requested

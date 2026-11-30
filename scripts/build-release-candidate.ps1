@@ -1,7 +1,8 @@
 param(
     [string]$OutputDirectory,
     [string]$PythonExecutable = 'python',
-    [switch]$NoHttpSmoke
+    [switch]$NoHttpSmoke,
+    [string]$NativeTempRoot
 )
 $ErrorActionPreference = 'Stop'
 # A caller running PowerShell 7 can pass its module search path to Windows
@@ -27,10 +28,11 @@ $taskReport = [ordered]@{
 }
 $taskDestination = $null
 $taskOutput = $null
+$taskNativeBuild = $null
 $taskEnvironment = @{}
 $taskReady = $false
 function Get-CandidateReportArgument([string]$Argument) {
-    foreach ($entry in @(@($taskOutput,'{candidate}'),@($taskRoot,'{root}'))) {
+    foreach ($entry in @(@($taskNativeBuild,'{native-target}'),@($taskOutput,'{candidate}'),@($taskRoot,'{root}'))) {
         $prefix = $entry[0]
         if (!$prefix) { continue }
         if ($Argument -eq $prefix) { return $entry[1] }
@@ -89,6 +91,32 @@ function Publish-CandidateDirectory([string]$Stage, [string]$Destination) {
     # Same volume, no overwrite even if a competing publisher won the race.
     [IO.Directory]::Move($Stage,$Destination)
 }
+function New-CandidateNativeTarget([string]$RequestedParent) {
+    # MSBuild FileTracker can lose non-ASCII characters in its intermediate log paths.
+    # Keep the CMake/Cargo tree short and independent of the final publication path.
+    $parents = if ($RequestedParent) { @($RequestedParent) } else {
+        @($env:RUNNER_TEMP, [IO.Path]::GetTempPath(), (Join-Path $taskRoot 'target'))
+    }
+    $separator = [IO.Path]::DirectorySeparatorChar
+    $sourcePrefix = $taskRoot + $separator
+    $targetPrefix = [IO.Path]::Combine($taskRoot, 'target') + $separator
+    foreach ($parent in $parents) {
+        if (!$parent -or ![IO.Path]::IsPathRooted($parent) -or ![IO.Directory]::Exists($parent)) { continue }
+        $path = [IO.Path]::Combine([IO.Path]::GetFullPath($parent), 'f1-' + [IO.Path]::GetRandomFileName())
+        # The observed MSBuild tracking suffix was 174 characters. Leave room
+        # below its 260-character Windows limit on the selected native volume.
+        if ($path.Length -gt 80 -or $path -cmatch '[^\x20-\x7E]') { continue }
+        if ($path.StartsWith($sourcePrefix,[StringComparison]::OrdinalIgnoreCase) -and
+            !$path.StartsWith($targetPrefix,[StringComparison]::OrdinalIgnoreCase)) { continue }
+        try {
+            Assert-CandidateDirectoryPath $path
+            return (New-Item -ItemType Directory -Path $path -ErrorAction Stop).FullName
+        } catch {
+            if ($RequestedParent) { throw }
+        }
+    }
+    throw 'Specify -NativeTempRoot with a writable ASCII directory outside the checkout or under target. Its generated child path must fit in 80 characters.'
+}
 function Get-CandidateProgramAssets([string]$SourceRoot) {
     # Use the production installer's reviewed bundle list; never package weights,
     # local policies, reference recordings or credentials alongside program code.
@@ -98,7 +126,7 @@ function Get-CandidateProgramAssets([string]$SourceRoot) {
         $asset
     }
 }
-function Invoke-CandidateSourceCheck([string]$Operation) {
+function Invoke-CandidateSourceCheck([string]$Operation, [switch]$CheckCompilerReceipts) {
     $environment = @{}
     Get-ChildItem Env: | ForEach-Object { $environment[$_.Name] = $_.Value }
     $native = Get-WindowsNativeBuildTools $environment
@@ -106,6 +134,7 @@ function Invoke-CandidateSourceCheck([string]$Operation) {
     $arguments = @((Join-Path $PSScriptRoot 'validation\release_source.py'),$Operation,'--root',$taskRoot,
         '--record',$taskCapture,'--native-tools',$taskToolInfo)
     if ($Operation -eq 'capture') { $arguments += @('--tool-paths',$taskToolPaths) }
+    if ($CheckCompilerReceipts) { $arguments += @('--compile-receipts',$taskCompilerReceipts) }
     Invoke-CandidateCommand $taskPython.Source $arguments
 }
 try {
@@ -144,6 +173,9 @@ try {
     $taskCapture = Join-Path $taskPrivate 'source.json'
     $taskToolInfo = Join-Path $taskPrivate 'native-tools.json'
     $taskToolPaths = Join-Path $taskPrivate 'selected-tools.json'
+    $taskCompilerReceipts = Join-Path $taskOutput 'compiler-receipts'
+    [void][IO.Directory]::CreateDirectory($taskCompilerReceipts)
+    Set-CandidateBuildVariable 'VSCMD_SKIP_SENDTELEMETRY' '1'
     Invoke-CandidateSourceCheck 'capture'
     $captured = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($taskCapture))
     $selected = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($taskToolPaths))
@@ -164,7 +196,9 @@ try {
     $taskReport.status = 'building_native'
     # A private target directory and explicit target prevent environment overrides
     # or another build from causing this run to copy a pre-existing executable.
-    $taskNativeBuild = Join-Path $taskOutput 'native-build'
+    $taskNativeBuild = New-CandidateNativeTarget $NativeTempRoot
+    Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_PYTHON' $taskPython.Source
+    Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_RECEIPT' (Join-Path $taskCompilerReceipts 'native.json')
     $taskNativeRelease = Join-Path $taskNativeBuild 'x86_64-pc-windows-msvc\release'
     Invoke-CandidateCommand $taskPowerShell @('-NoProfile','-ExecutionPolicy','Bypass','-File',
         (Join-Path $PSScriptRoot 'build-rust.ps1'),'build','--locked','--release','-p','ai-tutor',
@@ -172,6 +206,7 @@ try {
         '--target-dir',$taskNativeBuild,'--target','x86_64-pc-windows-msvc',
         '--bin','ai-tutor','--bin','ptz-read-probe','--bin','tutorctl','--bin','ptz-calibrate-probe')
     $taskReport.status = 'building_ui'
+    Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_RECEIPT' (Join-Path $taskCompilerReceipts 'ui.json')
     $taskUi = Join-Path $taskOutput 'ui'
     Invoke-CandidateCommand $taskPowerShell @('-NoProfile','-ExecutionPolicy','Bypass','-File',
         (Join-Path $taskRoot 'frontend\build.ps1'),'-OutputDirectory',$taskUi,'-Release','-PythonExecutable',$taskPython.Source)
@@ -210,7 +245,9 @@ try {
         if ($taskSourceDigest -cne $taskDestinationDigest) { throw ('Program bundle changed during copy: ' + $taskRelative) }
         $taskReport.program_files[$taskRelative] = $taskDestinationDigest
     }
+    Assert-CandidateDirectoryPath $taskNativeBuild
     Remove-Item -LiteralPath $taskNativeBuild -Recurse -Force
+    $taskNativeBuild = $null
     $taskExe = Join-Path $taskBin 'ai-tutor.exe'
     $taskManifest = Join-Path $taskOutput 'candidate-manifest.json'
     Invoke-CandidateCommand $taskPython.Source @((Join-Path $PSScriptRoot 'validation\release_artifacts.py'),
@@ -227,7 +264,8 @@ try {
             '--manifest-sha256',$taskDigest,'--output',(Join-Path $taskOutput 'http'),'--no-browser')
         $taskReport.status = 'verified_http'
     }
-    Invoke-CandidateSourceCheck 'check'
+    Invoke-CandidateSourceCheck 'check' -CheckCompilerReceipts
+    $taskReport.compiler_receipts = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $taskPrivate 'compiler-receipts.json')))
     $taskReady = $true
 } catch {
     $taskReport.failed_phase = $taskReport.status
@@ -237,6 +275,14 @@ try {
 } finally {
     foreach ($name in $taskEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name,$taskEnvironment[$name]) }
     Set-Location -LiteralPath $taskPreviousLocation
+    if ($taskNativeBuild -and [IO.Directory]::Exists($taskNativeBuild)) {
+        try {
+            Assert-CandidateDirectoryPath $taskNativeBuild
+            Remove-Item -LiteralPath $taskNativeBuild -Recurse -Force -ErrorAction Stop
+        } catch {
+            Write-Warning ('Could not remove this run''s native compilation directory: ' + $taskNativeBuild)
+        }
+    }
     $taskReport.finished_at = [DateTime]::UtcNow.ToString('o')
     if ($taskOutput -and (Test-Path -LiteralPath $taskOutput -PathType Container) -and $taskReport.git) {
         if ($taskPrivate -and [IO.Directory]::Exists($taskPrivate)) { [IO.Directory]::Delete($taskPrivate,$true) }

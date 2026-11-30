@@ -175,6 +175,39 @@ class ExportTests(unittest.TestCase):
             self.export(root=legacy.root, directory=legacy.directory, manifest_pin=legacy.manifest_sha256, build_pin=legacy.build_sha256)
         self.assertFalse(self.output.exists())
 
+    def test_compile_receipts_survive_relocation_and_reject_replaced_bytes(self):
+        build_path = self.location/'release-build.json'
+        build, _ = assets.read_json(build_path)
+        records = {}
+        for role, nonce in [('native', 'a'), ('ui', 'b')]:
+            receipt = {'schema_version': 1, 'kind': 'windows_compile_lifecycle', 'compile_kind': 'build',
+                       'status': 'PASS', 'reason': None, 'cargo_sha256': '9'*64, 'linker_sha256': '9'*64,
+                       'cargo_exit_code': 0, 'active_at_cargo_exit': 0, 'active_after_cleanup': 0,
+                       'invocation_id': nonce*12+'4'+nonce*3+'8'+nonce*15, 'cargo_argv_sha256': nonce*64,
+                       'cleanup': {'confirmed': True, 'job_termination_requested': False},
+                       'helper': {'disposition': 'absent', 'pid': None, 'sha256': None, 'wait_ms': 0,
+                                  'termination_requested': False, 'exit_code': None}}
+            side = self.location/'compiler-receipts'/(role+'.json')
+            write(side, receipt)
+            records[role] = {'receipt': receipt, 'sha256': assets.hash_file(side)}
+        build['compiler_receipts'] = records
+        write(build_path, build)
+        build_pin = assets.hash_file(build_path)
+        receipt = install_receipt(self.bundle)
+        receipt['build_report_sha256'] = build_pin
+        write(self.receipt, receipt)
+        self.export(build_pin=build_pin)
+        relocated = self.output/'distributable'
+        verified = install.verify_bundle(self.bundle.root, relocated, self.bundle.manifest_sha256, build_pin)
+        self.assertEqual(verified.expected, self.bundle.expected)
+        for role in records:
+            side = 'compiler-receipts/'+role+'.json'
+            self.assertEqual(assets.hash_file(relocated/side), records[role]['sha256'])
+            self.assertNotIn(side, verified.expected)  # Proofs never become installed program files.
+        (relocated/'compiler-receipts/native.json').write_bytes(b'{}')
+        with self.assertRaises(ValueError):
+            install.verify_bundle(self.bundle.root, relocated, self.bundle.manifest_sha256, build_pin)
+
     def test_late_changes_and_concurrent_output_reservation_cannot_publish(self):
         verified_stage = exporter.files_under
         for change in ("bundle", "receipt", "reserve"):

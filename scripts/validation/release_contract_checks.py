@@ -11,6 +11,9 @@ import sys
 
 from release_artifacts import ArtifactError, checked_path, checkout_git, hash_file
 from release_rust_checks import environment_reason
+from release_assertions import code_locations
+from release_source import indexed_files
+from release_compiler import ordinary_environment, compile_environment, compile_evidence
 
 # (Cargo package, Cargo target, exact libtest filter). One binary can serve several rows.
 LIB = ("ai-tutor", "lib")
@@ -96,7 +99,7 @@ def execute_named_tests(executable, names, cwd, env, browser, log):
     return outcomes, failures
 
 
-def build(root, cargo, package, target, log):
+def build(root, cargo, package, target, log, compiler_records=None):
     args = ["test", "--locked", "--offline", "-p", package]
     args += ["--lib"] if target == "lib" else ["--bin", package] if target == "bin" else ["--test", target]
     args += ["--no-run", "--message-format=json-render-diagnostics", "--color", "never"]
@@ -109,7 +112,12 @@ def build(root, cargo, package, target, log):
     package_root = root/"rust"/package
     source = package_root / ({"lib": "src/lib.rs", "bin": "src/main.rs"}.get(target, "tests/"+target+".rs"))
     artifact, missing = None, None
-    with subprocess.Popen(cmd+args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+    env = ordinary_environment()
+    receipt = None
+    if os.name == 'nt':
+        receipt = Path(log.name).with_name(Path(log.name).stem+'-'+package+'-'+target+'-compiler.json')
+        env = compile_environment(root, receipt, env)
+    with subprocess.Popen(cmd+args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
         for raw in process.stdout:
             log.write(raw)
             line = raw.decode("utf-8", "replace").strip()
@@ -123,6 +131,10 @@ def build(root, cargo, package, target, log):
                         and Path(event["target"]["src_path"]) == source and event.get("executable")):
                     artifact = checked_path(Path(event["executable"]))
         result = process.wait()
+    if receipt is not None:
+        evidence = compile_evidence(receipt, 'test_no_run', result, env, args)
+        if compiler_records is not None:
+            compiler_records.append({'package': package, 'target': target, 'file': receipt.name, **evidence})
     if result and missing:
         raise FileNotFoundError(missing)
     require(result == 0 and artifact is not None, "Cargo did not produce the expected source test executable; see build log")
@@ -146,15 +158,16 @@ def run(args):
               "candidate_manifest_sha256": binding["CANDIDATE_MANIFEST_SHA256"], "executable_sha256": binding["EXECUTABLE_SHA256"],
               "status": "NOT_RUN", "reason": "EXECUTOR_ERROR", "cleanup": {"confirmed": True}, "observation": {"targets": []}}
     code = 3
+    compiler_records = []
     with logpath.open("xb") as log:
         try:
             cargo = shutil.which("cargo")
             if not cargo:
                 raise FileNotFoundError("Cargo is unavailable")
             for (package, target), names in CASES[args.case].items():
-                executable = build(root, cargo, package, target, log)
+                executable = build(root, cargo, package, target, log, compiler_records)
                 pin = hash_file(executable)
-                env = dict(os.environ)
+                env = ordinary_environment()
                 if args.case in BROWSER:
                     env.update(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium, AI_TUTOR_TEST_PYTHON=sys.executable,
                                AI_TUTOR_TEST_WEB_DIST=str(Path(args.ui).absolute()))
@@ -178,7 +191,17 @@ def run(args):
             result.update(status="NOT_RUN", reason="EXECUTOR_ERROR")
             result["observation"]["detail"] = "Checkout changed during named checks"
             code = 3
+    if result['status'] == 'FAIL':
+        if logpath.stat().st_size <= 16*1024*1024:
+            result['observation']['failure_locations'] = code_locations(
+                logpath.read_text(encoding='utf-8', errors='replace'), root, root/'rust'/'ai-tutor', indexed_files(root, False))
+        else:
+            result['observation']['failure_locations'] = []
+            result['observation']['diagnostic_log_too_large'] = True
     result["evidence_files"] = {logpath.name: hash_file(logpath) if logpath.stat().st_size else hashlib.sha256(b"").hexdigest()}
+    if compiler_records:
+        result['observation']['compiler_lifecycles'] = compiler_records
+        result['evidence_files'].update({row['file']: row['sha256'] for row in compiler_records})
     with report.open("x", encoding="utf-8") as out:
         json.dump(result, out, indent=2)
     print(json.dumps({"status": result["status"], "reason": result["reason"], "report": str(report)}))

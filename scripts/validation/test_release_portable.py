@@ -9,9 +9,35 @@ from types import SimpleNamespace
 
 from release_artifacts import ArtifactError
 import release_portable as portable
+from release_assertions import checked_locations, code_locations, harness_result
+from release_contract_checks import CASES
 
 
 class PortableResults(unittest.TestCase):
+    def test_failure_diagnostics_publish_only_declared_symbols_and_code_locations(self):
+        root = Path(__file__).resolve().parents[2]
+        source = 'rust/ai-tutor/tests/launcher_cli.rs'
+        browser = 'frontend/tests/companion-product-wave.browser.mjs'
+        raw = ('thread synthetic panicked at tests/launcher_cli.rs:238:5:\n'
+               'private-child-text actual=canary token=private\n'
+               f'    at {root.as_uri()}/{browser}:91:7\n'
+               '    at /home/private-account/secret.py:14:1\n')
+        locations = code_locations(raw, root, root/'rust/ai-tutor', {source, browser})
+        self.assertEqual(locations, [{'file':source,'line':238,'column':5}, {'file':browser,'line':91,'column':7}])
+        result = harness_result({'source':source, 'sha256':'a'*64, 'failure_locations':locations,
+            'counts': {'passed':4, 'failed':2, 'ignored':0, 'filtered':0,
+                       'failed_tests':['tests::declared_test', 'private-child-text actual=canary']}})
+        self.assertEqual(result['failed_tests'], ['tests::declared_test'])
+        self.assertEqual(result['unpublished_failure_names'], 1)
+        self.assertNotIn('canary', json.dumps(result))
+        self.assertNotIn('private-account', json.dumps(result))
+        self.assertEqual(checked_locations(locations, {source,browser}), locations)
+        for invalid in [locations*9, [{'file':source,'line':True,'column':1}],
+                        [{'file':'private-child-text','line':1,'column':1}],
+                        [{**locations[0], 'detail':'private-child-text'}]]:
+            with self.assertRaises(ValueError):
+                checked_locations(invalid, {source,browser})
+
     def test_public_diagnostic_preserves_code_location_without_exception_values(self):
         root = Path(__file__).resolve().parents[2]
         try:
@@ -36,8 +62,13 @@ class PortableResults(unittest.TestCase):
                     ('NOT_RUN', 'ENV_REQUIRED', 2, 'WAIT_ENV'),
                     ('NOT_RUN', 'EXECUTOR_ERROR', 3, 'ERROR')]:
                 def call(argv, label):
+                    observation = {}
+                    if status in ('PASS', 'FAIL'):
+                        observation['targets'] = [{'package':package, 'target':target, 'artifact_sha256':'a'*64,
+                            'tests':{name: ('FAILED' if status == 'FAIL' and i == 0 else 'ok') for i,name in enumerate(names)}}
+                            for (package,target),names in CASES[label].items()]
                     Path(argv[argv.index('--report')+1]).write_text(json.dumps({
-                        'case_id': label, 'status': status, 'reason': reason}))
+                        'case_id': label, 'status': status, 'reason': reason, 'observation':observation}))
                     return code, ''
                 session = SimpleNamespace(root=Path(directory), output=Path(directory), call=call)
                 with patch.object(portable, 'browser_inputs', return_value={'ui_manifest_sha256': 'a'*64}):

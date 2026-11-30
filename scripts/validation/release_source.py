@@ -350,6 +350,26 @@ def observe_windows_tools(root, description):
     return {name: {"version": versions[name], "sha256": hash_file(path)} for name, path in paths.items()}, paths
 
 
+def compiler_receipts(directory, tools):
+    from release_acceptance import RunnerError, checked_compile_receipt
+
+    directory = checked_path(directory, directory=True)
+    receipts = {}
+    for role in ("native", "ui"):
+        receipt, digest = read_json(directory / (role + ".json"))
+        try:
+            checked_compile_receipt(receipt, expected_kind="build", expected_exit=0,
+                                    expected_cargo_sha256=tools["cargo"]["sha256"],
+                                    expected_linker_sha256=tools["msvc_link"]["sha256"])
+        except RunnerError as error:
+            raise ArtifactError(f"invalid {role} Windows compiler receipt: {error}") from error
+        receipts[role] = {"sha256": digest, "receipt": receipt}
+    native, ui = (receipts[role]["receipt"] for role in ("native", "ui"))
+    if native["invocation_id"] == ui["invocation_id"]:
+        raise ArtifactError("native and UI reused the same compiler invocation")
+    return receipts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("capture", "check"))
@@ -357,9 +377,12 @@ def main():
     parser.add_argument("--record", required=True, type=Path, help="private builder capture outside source inputs")
     parser.add_argument("--native-tools", type=Path, help="MSVC, SDK, CMake and libclang observations from discovery")
     parser.add_argument("--tool-paths", type=Path, help="private, temporary selections used to invoke these exact tools")
+    parser.add_argument("--compile-receipts", type=Path, help="directory containing the native and UI Cargo lifecycle receipts")
     args = parser.parse_args()
     if args.tool_paths and args.operation != "capture":
         parser.error("--tool-paths applies to capture")
+    if args.compile_receipts and (args.operation != "check" or not args.native_tools):
+        parser.error("--compile-receipts requires a Windows source check")
     try:
         root = checked_path(args.root, directory=True)
         binaries = ui_binaries(root)
@@ -380,6 +403,12 @@ def main():
             check_unchanged(baseline["source_inputs"], current["source_inputs"])
             if baseline["tools"] != current["tools"]:
                 raise ArtifactError("selected tools changed during the candidate build")
+            if args.compile_receipts:
+                receipts = compiler_receipts(args.compile_receipts, baseline["tools"])
+                if receipts["native"]["receipt"]["cargo_argv_sha256"] == receipts["ui"]["receipt"]["cargo_argv_sha256"]:
+                    raise ArtifactError("candidate native and UI compilations must have different cargo target arguments")
+                with (args.record.parent / "compiler-receipts.json").open("x", encoding="ascii") as file:
+                    json.dump(receipts, file)
         print(json.dumps({"source_inputs_sha256": current["source_inputs"]["sha256"], "files": len(current["source_inputs"]["files"])}))
     except (ArtifactError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")

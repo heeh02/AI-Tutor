@@ -148,16 +148,67 @@ class CandidateBuildTransaction(unittest.TestCase):
         put(self.root, "scripts/build-release-candidate.ps1", script)
         self.tools = self.work / "替代 工具"
         self.env = fixture_tools(self.tools, self.root)
+        scratch = tempfile.TemporaryDirectory(prefix="f1-test-", dir=os.environ.get("RUNNER_TEMP"))
+        self.addCleanup(scratch.cleanup)
+        self.native_parent = Path(scratch.name)
+        self.retained = self.native_parent / "other build"
+        self.retained.write_bytes(b"retained")
+        self.native_receipt = self.work / "observed-native-target.txt"
+        self.env.update(RUNNER_TEMP=str(self.native_parent), F_CANDIDATE_NATIVE_TARGET=str(self.native_receipt))
         for key in ("AI_TUTOR_BUILD_CARGO", "AI_TUTOR_WASM_BINDGEN", "RUSTC"):
             self.env.pop(key, None)
         if os.name != "nt":
             shim = self.tools / "powershell.exe"
             shim.symlink_to(POWERSHELL)
+            frontend = self.root / "frontend/build.py"
+            entry = 'if os.name == "nt":\n        cargo = ["powershell.exe"'
+            code = frontend.read_text(encoding="utf-8")
+            self.assertEqual(code.count(entry), 1)
+            frontend.write_text(code.replace(entry, 'if True:\n        cargo = ["powershell.exe"'), encoding="utf-8")
+        for module in ("release_acceptance.py", "release_preflight.py", "release_field_observation.py"):
+            put(self.root, "scripts/validation/" + module, (ROOT / "scripts/validation" / module).read_bytes())
+        self.env["F_CANDIDATE_RECEIPT_WRITER"] = str(put(self.tools, "write-receipt.py", """
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import uuid
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+file = Path(os.environ["AI_TUTOR_COMPILE_RECEIPT"])
+receipt = {
+    "schema_version": 1, "kind": "windows_compile_lifecycle", "compile_kind": "build",
+    "invocation_id": uuid.uuid4().hex,
+    "cargo_argv_sha256": digest(json.dumps(sys.argv[1:], ensure_ascii=True, separators=(",", ":")).encode()),
+    "status": "PASS", "reason": None,
+    "cargo_sha256": digest(Path(os.environ["AI_TUTOR_BUILD_CARGO"]).read_bytes()),
+    "linker_sha256": digest(Path(os.environ["CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER"]).read_bytes()),
+    "cargo_exit_code": 0, "active_at_cargo_exit": 0, "active_after_cleanup": 0,
+    "cleanup": {"confirmed": True, "job_termination_requested": False},
+    "helper": {"disposition": "absent", "pid": None, "sha256": None, "wait_ms": 0,
+               "termination_requested": False, "exit_code": None}
+}
+if file.stem == "ui" and os.environ.get("F_CANDIDATE_BAD_RECEIPT"):
+    receipt["linker_sha256"] = "0" * 64
+if file.stem == "ui" and os.environ.get("F_CANDIDATE_REUSE_RECEIPT"):
+    receipt = json.loads(file.with_name("native.json").read_bytes())
+file.write_text(json.dumps(receipt), encoding="ascii")
+"""))
         put(self.root, "scripts/build-rust.ps1", r"""
 $ErrorActionPreference='Stop'
 $target=$args[[Array]::IndexOf($args,'--target-dir')+1]
-if ($args -contains 'wasm32-unknown-unknown') { & $env:AI_TUTOR_BUILD_CARGO @args; exit $LASTEXITCODE }
+if ($args -contains 'wasm32-unknown-unknown') {
+    & $env:AI_TUTOR_BUILD_CARGO @args
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $env:AI_TUTOR_COMPILE_PYTHON $env:F_CANDIDATE_RECEIPT_WRITER @args
+    exit $LASTEXITCODE
+}
 if ($args -notcontains 'x86_64-pc-windows-msvc' -or $args -notcontains '--locked') { exit 7 }
+[IO.File]::WriteAllText($env:F_CANDIDATE_NATIVE_TARGET,$target)
+if ($target -cmatch '[^\x20-\x7E]') { throw 'MSBuild FileTracker cannot write tracking logs in this native target.' }
 $bin=Join-Path $target 'x86_64-pc-windows-msvc/release'
 [void][IO.Directory]::CreateDirectory($bin)
 foreach ($name in 'ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-calibrate-probe.exe') {
@@ -166,7 +217,8 @@ foreach ($name in 'ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-calibr
 if ($env:F_CANDIDATE_CHANGE_INPUT) {
     [IO.File]::AppendAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'Cargo.lock'), "`n")
 }
-exit 0
+& $env:AI_TUTOR_COMPILE_PYTHON $env:F_CANDIDATE_RECEIPT_WRITER @args
+exit $LASTEXITCODE
 """)
         put(self.root, "scripts/install-rust.ps1", r"""
 param([switch]$FunctionsOnly)
@@ -193,9 +245,9 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         helper.write_text(contents.replace(main_guard,fixture_observation+main_guard), encoding="utf-8")
         init_repository(self.root)
 
-    def run_candidate(self, destination, **env):
+    def run_candidate(self, destination, *extra_arguments, **env):
         return subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.builder),
-                               "-OutputDirectory", str(destination), "-PythonExecutable", sys.executable, "-NoHttpSmoke"],
+                               "-OutputDirectory", str(destination), "-PythonExecutable", sys.executable, "-NoHttpSmoke", *extra_arguments],
                               cwd=self.work, env={**self.env, **env}, capture_output=True, timeout=100)
 
     def test_unicode_candidate_is_published_only_after_both_source_checks(self):
@@ -207,6 +259,19 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         self.assertEqual(record["status"], "built_http_not_run")
         self.assertEqual(record["source_inputs"]["sha256"], manifest["ui_build"]["source_inputs_sha256"])
         self.assertEqual(record["schema_version"], 2)
+        target = Path(self.native_receipt.read_text(encoding="utf-8-sig"))
+        self.assertEqual(target.parent, self.native_parent)
+        self.assertFalse(target.exists())
+        self.assertEqual(self.retained.read_bytes(), b"retained")
+        native, = [row["arguments"] for row in record["commands"] if "--target-dir" in row["arguments"]]
+        self.assertEqual(native[native.index("--target-dir")+1], "{native-target}")
+        for role in ("native", "ui"):
+            raw = (destination / "compiler-receipts" / (role + ".json")).read_bytes()
+            self.assertEqual(record["compiler_receipts"][role],
+                             {"sha256": hashlib.sha256(raw).hexdigest(), "receipt": json.loads(raw)})
+        first, second = (record["compiler_receipts"][role]["receipt"] for role in ("native", "ui"))
+        self.assertNotEqual(first["invocation_id"], second["invocation_id"])
+        self.assertNotEqual(first["cargo_argv_sha256"], second["cargo_argv_sha256"])
         self.assertFalse((destination / ".source-check").exists())
         self.assertEqual(len(record["native_files"]), 4)
         for name, digest in record["program_files"].items():
@@ -237,7 +302,43 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         failure = json.loads((stages[0]/"release-build.json").read_bytes())
         self.assertEqual(failure["status"], "failed")
         self.assertEqual(failure["failed_phase"], "building_ui")
+        target = Path(self.native_receipt.read_text(encoding="utf-8-sig"))
+        self.assertEqual(target.parent, self.native_parent)
+        self.assertFalse(target.exists())
+        self.assertEqual(self.retained.read_bytes(), b"retained")
         self.assertFalse((stages[0]/".source-check").exists())
+
+    def test_ui_compiler_receipt_must_match_the_selected_linker(self):
+        destination = self.work / "bad receipt"
+        result = self.run_candidate(destination, F_CANDIDATE_BAD_RECEIPT="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(destination.exists())
+        stage, = self.work.glob(".bad receipt.build-*")
+        self.assertEqual(json.loads((stage / "release-build.json").read_bytes())["status"], "failed")
+        self.assertIn(b"invalid ui Windows compiler receipt", result.stdout + result.stderr)
+        self.assertTrue((stage / "compiler-receipts/native.json").is_file())
+        self.assertTrue((stage / "compiler-receipts/ui.json").is_file())
+        self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
+
+    def test_native_compiler_receipt_cannot_be_reused_for_the_ui(self):
+        destination = self.work / "replayed receipt"
+        result = self.run_candidate(destination, "-NativeTempRoot", str(self.native_parent), F_CANDIDATE_REUSE_RECEIPT="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(destination.exists())
+        self.assertIn(b"reused the same compiler invocation", result.stdout + result.stderr)
+        self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
+
+    def test_explicit_long_native_work_directory_is_rejected_before_cargo(self):
+        long_root = self.native_parent / ("a" * 81)
+        long_root.mkdir()
+        destination = self.work / "candidate"
+        result = self.run_candidate(destination, "-NativeTempRoot", str(long_root))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(destination.exists())
+        self.assertFalse(self.native_receipt.exists())
+        self.assertFalse(list(long_root.iterdir()))
+        stage, = self.work.glob(".candidate.build-*")
+        self.assertIn("80 characters", json.loads((stage / "release-build.json").read_bytes())["error"])
 
 
 class CandidateCheckoutBytes(unittest.TestCase):

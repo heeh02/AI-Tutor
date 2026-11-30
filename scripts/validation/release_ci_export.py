@@ -122,6 +122,12 @@ def distribution_pins(bundle):
     files.update({"ui/"+name: digest for name, digest in bundle.candidate["files"].items()})
     files.update({"ui/build-manifest.json": bundle.candidate["ui_manifest_sha256"],
                   FORMAL_MANIFESTS[0]: bundle.manifest_sha256, FORMAL_MANIFESTS[1]: bundle.build_sha256})
+    build, _ = read_json(bundle.directory/FORMAL_MANIFESTS[1], bundle.build_sha256)
+    # verify_bundle has already bound the declared sidecars to their exact bytes,
+    # embedded receipts, selected tools and completed native/UI build commands.
+    for role, record in build.get('compiler_receipts', {}).items():
+        require(role in ('native', 'ui'), 'Unknown compiler evidence role')
+        files['compiler-receipts/'+role+'.json'] = record['sha256']
     return files
 
 
