@@ -110,7 +110,7 @@ Windows 正式构建在中文/空格候选目录完成原生四程序及 WASM，
 
 ## 第五批真实软件检查点 `39386e13` 与后续修复
 
-[该次完整工作流](https://github.com/heeh02/AI-Tutor/actions/runs/46445859507)的 Linux 后端为 1,086 通过、11 忽略、14 个具名前提排除；原生 UI 285、Node 191、Python 256（另 5 跳过）、SIM 20/7 场景通过。实际 WASM 与 32 项正式 UI 构建通过。A/B 两个具名浏览器断言失败，公开位置分别为 C1 等待回执 `companion-c1-http.browser.mjs:83:18` 和产品语音 Home 点击 `companion-product-wave.browser.mjs:52:39`；D/E 故事、可见回执与选择性遗忘链通过。134 条命令清理均确认，强停和监督错误为零。这些位置不单独证明产品根因，仍交 A/B/D/PM 处理。
+[该次完整工作流](https://github.com/heeh02/AI-Tutor/actions/runs/46445859507)的 Windows 软件夹具为 258 通过、3 个平台跳过，Node 子集 69/69。Linux 后端为 1,086 通过、11 忽略、14 个具名前提排除；原生 UI 285、Node 191、Python 256（另 5 跳过）、SIM 20/7 场景通过。实际 WASM 与 32 项正式 UI 构建通过。A/B 两个具名浏览器断言失败，公开位置分别为 C1 等待回执 `companion-c1-http.browser.mjs:83:18` 和产品语音 Home 点击 `companion-product-wave.browser.mjs:52:39`；D/E 故事、可见回执与选择性遗忘链通过。134 条命令清理均确认，强停和监督错误为零。这些位置不单独证明产品根因，仍交 A/B/D/PM 处理。
 
 Windows 后端这次实际完成编译并执行：1,120 通过、14 失败、30 忽略、14 个具名排除。UI 285、SIM 20 通过。完整失败名、三个可公开定位点、原收据和 ZIP 摘要见 [原始失败交接](F_v12_windows_393_failures.json)。F 后续完成以下确定的准备修复，原失败仍保留：
 
@@ -121,13 +121,15 @@ Windows 后端这次实际完成编译并执行：1,120 通过、14 失败、30 
 
 正式 Windows 包仍按 393 原源码生成：[分发工件](https://github.com/heeh02/AI-Tutor/actions/runs/46445859507/artifacts/15392119954)内 70 个文件逐件核对，含四个 AMD64 PE、27 个程序资源、32 项 UI 和两份原始编译回执。独立中文/空格安装根验证 64 个文件、HTTP 32 项和正常关闭，`clean_machine_observed=false`。源输入 1,086 项的摘要为 `5cf6b84d52e3c98e91ec15f5ba9fbf069fb23a17539be610f5d6fb6931a7f3b4`，从 Windows 行尾配置的独立固定源码逐项复算一致。正式包清单 `6220c436b48f460dd041daf1330d4a3b6660192a42d72888d7ffcc44fb82291c`，构建报告 `6e0ad9c49c6296afaf017f8ffa1af44b1320bfcdffed8ffcf6f62fe6a42a4c82`，exe `c42e50f3e1e102482820cac796abaeebec8db4b4e2e53d742736af613d56a09a`。
 
+同一正式包的[中央 31 项及双准入原件](https://github.com/heeh02/AI-Tutor/actions/runs/46445859507/artifacts/15396511247)最终为 **17 PASS、2 FAIL、12 NOT_RUN**，19 个探针启动并完成断言，执行器错误为零，31 行清理全部确认。失败项是 `f.release.webgl` 和 `ab.m1.wave_stay`；WebGL 的公开固定错误码为 `workbench_dom_or_render_timeout`，当次工件未细分到具体等待点。未运行项为三个环境前提和九个授权前提；四个 C 模型/设备行均未启动，也没有测量项。内部 16 个必需项中 14 通过、2 失败；完整 31 项有 14 项未通过，两种策略均 `BLOCKED_ASSERTION_FAILURE`、退出 1。中央 A/C/D/E 的具名子集通过不覆盖上述 Windows 全目标中的动作时钟失败。冻结摘要 `96f632b12127472fd877441f7683ef5a574fd08ece2b178e6c8ec46269df9cfe`、运行摘要 `6048a62db3a24cdca8b377d40e0d3122ab8ddcf60e2eb0223446e894806f3a8f`、索引摘要 `2d96cf0cae4081d7b651bcd952f39ebca4e6a426a0731f94d8e410cd4bfa137e` 均已按固定候选复核。
+
 [独立两版本工作流](https://github.com/heeh02/AI-Tutor/actions/runs/46445847781)的两个真包均构建、安装、启动成功；upgrade、rollback、recovery 三场景实际打印 PASS。汇总在读取原始场景回执之前失败：它没有给历史 35b2 包传 `previous=True`，因此缺少教学资产被按新版拒绝。现在只修正该调用，保留当前包的严格规则。本次缺少可下载的场景原件 SHA 和公开 retirement map，不能用 8a 的记录代替。两份原始分发包均已重新核验，物理差集为八个程序、七个 UI 文件；没有现场 map 时，新导出器明确拒绝补授退役证明。
 
 ## 本次持续实现的后续交付
 
 现有 engine 已导入 vendor 模块，原五文件安装清单缺少四个实际依赖。新版安装事务补齐九文件 Omni bundle、来源记录和许可证；唯一空 initializer 使用精确路径例外。源 requirements 中的版本声明和已验证计划绑定 `omni_bundle_version=0/1/2`，新版缺件不能退化为历史包。新验证器已实际重读上述两版本工作流的 393 五文件包及 35b2 无 Omni 包：分别保留 `MATCHED` 和 `LEGACY_BYTES_ONLY`；没有重新编译或冒充新包验收。定向验证包含 17 项 Python、45 条真实 PowerShell 合成事务回执及 `27 → 31 → 27` 替换和备份复核；Linux 的四个 NTFS 专属检查留给 Windows。
 
-C 的四条验收按固定 case ID 保持强原件复核，替换命令字符串不能绕开授权、资源锁和 producer 断言。实麦诊断接入独立签认的端点摘要，两次枚举必须都匹配后才能录音；宿主环境变量不能自动授予端点或 C slot。捕获成功仍不等于已转录且由操作者确认。F 的 54 项定向检查中 52 通过、2 个平台跳过。整合后的 267 项发布 Python 首次发现六条失败断言，集中在四个 CI 夹具方法将 C 入口替换为任意 probe；修复为保留真实 C 定义和无权限状态，原五项批次/篡改/双准入测试随后全部通过。新增 Windows 准备模块 17/17，工作流语法和差异检查通过。
+C 的四条验收按固定 case ID 保持强原件复核，替换命令字符串不能绕开授权、资源锁和 producer 断言。实麦诊断接入独立签认的端点摘要，两次枚举必须都匹配后才能录音；宿主环境变量不能自动授予端点或 C slot。捕获成功仍不等于已转录且由操作者确认。F 的 54 项定向检查中 52 通过、2 个平台跳过。整合后的 267 项发布 Python 首次发现六条失败断言，集中在四个 CI 夹具方法将 C 入口替换为任意 probe；修复为保留真实 C 定义和无权限状态，原五项批次/篡改/双准入测试随后全部通过。整合后的中央批次、Windows 准备和 C 适配共 32 项定向测试通过。Windows 准备模块最初 17/17，补入双平台模型元数据原件比较后 18/18；工作流语法和差异检查通过。
 
 B 的四个新场景文件已在固定 B+F 隔离树上验证 36 件实物、21 个 JS 模块和 39 条引用边，67 项场景单测与八项模块解析检查通过；[清单补丁与接入边界](F_v12_B_scene_assets_handoff.md)交 B/D/PM 在统一源码接入。C 的重复提案生成也已交 [幂等最小补丁及四条证据缺项](F_v12_C_adapter_handoff.md)，在固定 C 原树和隔离合并树均有 25/25 的定向结果。两份跨组提案未私自修改 A–E 的正式业务文件。
 
