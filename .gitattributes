@@ -5,3 +5,17 @@ scripts/speech-lab/*.sh text eol=lf
 # Release evidence hashes must survive checkout on either validation host.
 scripts/*.ps1 text eol=lf
 scripts/validation/*release* text eol=lf
+# These source and fixture bytes have committed SHA-256 or byte-size contracts.
+rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/manifest.json text eol=lf
+rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/labels.jsonl text eol=lf
+rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/queries.jsonl text eol=lf
+rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/scope_controls.jsonl text eol=lf
+rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/sources.jsonl text eol=lf
+rust/ai-tutor/tests/fixtures/e5_education_recall_v2.json text eol=lf
+rust/ai-tutor/tests/fixtures/lexical_shadow_method_v1.json text eol=lf
+rust/ai-tutor/tests/fixtures/voice_endpoint_v1/method.json text eol=lf
+models/qwen-omni/model.safetensors.index.json text eol=lf
+scripts/omni-service/vendor/__init__.py text eol=lf
+scripts/omni-service/vendor/modeling_qwen2_5_omni_low_VRAM_mode.py text eol=lf
+scripts/omni-service/vendor/source.json text eol=lf
+scripts/omni-service/vendor/QWEN_LICENSE text eol=lf

@@ -4,6 +4,7 @@ This is source-level CI evidence, not acceptance of an installed Windows candida
 Raw logs remain local. public-summary.json contains counts and hashes only.
 """
 import argparse
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -13,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import traceback
 import uuid
 
@@ -26,6 +28,9 @@ from release_compiler import ordinary_environment, compile_environment, compile_
 
 
 MODES = ('backend', 'ui', 'wasm', 'node', 'python', 'browser', 'simulation')
+KIMI_IO_TESTS = {'kimi::io_contract_tests::io_contract_' + name for name in (
+    'concurrent_pipe_drain_and_nonzero_exit', 'fragmented_utf8_reassembles_before_json_decoding',
+    'short_deadline_cleans_sleeping_child_and_directory', 'stdout_and_stderr_limits_stop_owned_children')}
 SUMMARY = re.compile(r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;.*')
 
 
@@ -87,15 +92,20 @@ def source_snapshot(root):
             'files': rows, 'sha256': inventory_digest(rows)}
 
 
-def prerequisites(root):
+def prerequisites(root, platform=None):
     spec, spec_pin = read_json(root/'scripts/validation/release_portable_prerequisites.json')
     require(spec.get('schema_version') == 1, 'unknown portable prerequisite schema')
     exclusions, invalid = [], []
-    for group in ('historical', 'native_face'):
+    platform = platform or sys.platform
+    for group in ('historical', 'native_face', 'windows_asr_manifest'):
+        if group == 'windows_asr_manifest' and group not in spec:
+            continue  # Earlier schema-1 registries predate this Windows-only test.
         item = spec[group]
+        if item.get('target_platform') == 'windows' and platform != 'win32':
+            continue  # This test is not compiled into a non-Windows harness.
         missing = []
-        if item.get('platform') == 'windows' and os.name != 'nt':
-            missing.append({'platform': 'windows', 'observed': sys.platform})
+        if item.get('platform') == 'windows' and platform != 'win32':
+            missing.append({'platform': 'windows', 'observed': platform})
         for file in item['inputs']:
             path = root/file['path']
             if not os.path.lexists(path):
@@ -104,7 +114,7 @@ def prerequisites(root):
                 observed = hash_file(path)
                 if observed != file['sha256']:
                     invalid.append({'path': file['path'], 'expected_sha256': file['sha256'], 'observed_sha256': observed})
-        tests = item.get('tests', [{'source': item['source'], 'test': item['test']}] if group == 'native_face' else [])
+        tests = item['tests'] if 'tests' in item else [{'source': item['source'], 'test': item['test']}]
         for row in tests:
             needed = item.get('source_inputs', {}).get(row['source'], [x['path'] for x in item['inputs']])
             absent = [x for x in missing if 'platform' in x or x['path'] in needed]
@@ -230,10 +240,74 @@ def cargo_base(root, package):
     return [cargo]
 
 
+@contextmanager
+def windows_io_fixture(session, cargo, harness, info):
+    # Kimi's Windows pipe tests resolve the ordinary fixture from the parent of
+    # the libtest executable's directory. Cargo 1.100 may put libtest in a
+    # fingerprint-specific out/ directory instead of debug/deps/.
+    lib_source = 'rust/ai-tutor/src/lib.rs'
+    fixture_source = 'rust/ai-tutor/src/bin/io-fixture.rs'
+    require(info['source'] == lib_source, 'Windows I/O fixture requires the actual backend library harness')
+    harness = checked_path(harness)
+    command = cargo + ['build', '--locked', '--offline', '-p', 'ai-tutor', '--bin', 'io-fixture',
+                       '--message-format=json-render-diagnostics']
+    code, output = session.call(command, 'backend-io-fixture-build', compile_kind='build')
+    require(code == 0, 'Cargo failed to build the ordinary Windows I/O fixture')
+    executables = []
+    for line in output.splitlines():
+        if line.startswith('{"reason":'):
+            event = json.loads(line)
+            target = event.get('target', {})
+            if (event.get('reason') == 'compiler-artifact' and event.get('profile', {}).get('test') is False
+                    and target.get('kind') == ['bin'] and target.get('name') == 'io-fixture'
+                    and Path(target['src_path']) == session.root/fixture_source
+                    and Path(event['manifest_path']) == session.root/'rust/ai-tutor/Cargo.toml'
+                    and event.get('executable')):
+                executables.append(checked_path(event['executable']))
+    require(len(executables) == 1 and executables[0].name == 'io-fixture.exe',
+            'expected one ordinary Windows I/O fixture executable from the registered source')
+    fixture = executables[0]
+    fixture_pin = hash_file(fixture)
+    check_hash(lib_source, info['sha256'], hash_file(harness))
+    original_layout = fixture == harness.parent.parent/'io-fixture.exe'
+    evidence = {'source': fixture_source, 'sha256': fixture_pin, 'bytes': fixture.stat().st_size,
+                'harness_source': lib_source, 'harness_sha256': info['sha256'],
+                'compile_receipt_sha256': session.commands[-1]['compiler_lifecycle']['receipt_sha256'],
+                'execution_layout': 'cargo' if original_layout else 'private_copy',
+                'verified_after_execution': False, 'private_copy_removed': None}
+    with (nullcontext(None) if original_layout else
+          tempfile.TemporaryDirectory(prefix='io-fixture-', dir=session.output)) as directory:
+        run_harness, run_fixture = harness, fixture
+        if directory is not None:
+            layout = Path(directory)
+            (layout/'harness').mkdir()
+            run_harness = layout/'harness'/harness.name
+            run_fixture = layout/'io-fixture.exe'
+            shutil.copy2(harness, run_harness)
+            shutil.copy2(fixture, run_fixture)
+            check_hash(lib_source, info['sha256'], hash_file(run_harness))
+            check_hash(fixture_source, fixture_pin, hash_file(run_fixture))
+        # The private report retains the original Cargo location. Only this
+        # library runs from the verified copy. Its working directory is unchanged.
+        info.update(cargo_executable=str(harness), execution_executable=str(run_harness))
+        try:
+            yield evidence
+        finally:
+            for path in {harness, run_harness}:
+                check_hash(lib_source, info['sha256'], hash_file(path))
+            for path in {fixture, run_fixture}:
+                check_hash(fixture_source, fixture_pin, hash_file(path))
+            evidence['verified_after_execution'] = True
+    if directory is not None:
+        require(not os.path.lexists(directory), 'private Windows I/O fixture layout survived cleanup')
+        evidence['private_copy_removed'] = True
+
+
 def run_rust(session, mode, pre):
     root = session.root
     package = 'ai-tutor' if mode == 'backend' else 'tutor-ui'
-    command = cargo_base(root, package)+['test', '--locked', '--offline', '-p', package, '--tests', '--no-run', '--message-format=json-render-diagnostics']
+    cargo = cargo_base(root, package)
+    command = cargo+['test', '--locked', '--offline', '-p', package, '--tests', '--no-run', '--message-format=json-render-diagnostics']
     code, build = session.call(command, mode+'-build', compile_kind='test_no_run')
     require(code == 0, 'Cargo failed to build '+mode+' tests; original exit is retained in commands')
     programs = {}
@@ -247,6 +321,7 @@ def run_rust(session, mode, pre):
                 programs[str(executable)] = {'source': source, 'sha256': hash_file(executable), 'cargo_fresh': event.get('fresh')}
     require(programs, 'Cargo produced no test programs')
     groups = []
+    fixture = None
     observed_exclusions = set()
     for index, (program, info) in enumerate(sorted(programs.items())):
         code, listing = session.call([program, '--list', '--format', 'terse'], f'{mode}-{index:03d}-list', root/'rust'/package)
@@ -259,11 +334,22 @@ def run_rust(session, mode, pre):
         actually_filtered = {name for name in listed if any(skip in name for skip in exclusions)}
         require(actually_filtered == set(exclusions), 'environment exclusion would hide another test')
         observed_exclusions.update((info['source'], n) for n in exclusions)
-        argv = [program, '--format', 'pretty', '--test-threads=2']
+        argv = ['--format', 'pretty', '--test-threads=2']
         for name in exclusions:
             argv += ['--skip', name]
-        code, text = session.call(argv, f'{mode}-{index:03d}-tests', root/'rust'/package)
+        support = nullcontext()
+        if sys.platform == 'win32' and mode == 'backend' and info['source'] == 'rust/ai-tutor/src/lib.rs':
+            require(KIMI_IO_TESTS.issubset(listed) and KIMI_IO_TESTS.isdisjoint(exclusions),
+                    'Windows backend library must execute all four Kimi I/O contracts')
+            require(fixture is None, 'duplicate backend library for the Windows I/O fixture')
+            support = windows_io_fixture(session, cargo, program, info)
+        with support as prepared:
+            binary = info.get('execution_executable', program)
+            code, text = session.call([binary, *argv], f'{mode}-{index:03d}-tests', root/'rust'/package)
         counts = parse_libtest(text, code, listed, exclusions)
+        if prepared is not None:
+            require(KIMI_IO_TESTS.isdisjoint(counts['ignored_tests']), 'a required Kimi I/O contract was ignored')
+            fixture = prepared
         require(hash_file(program) == info['sha256'], 'test executable changed during run')
         if '/tests/' in info['source'] or info['source'].endswith(('/src/lib.rs', '/src/main.rs')):
             require(counts['passed']+counts['failed'] > 0, 'required library/UI/Store harness executed zero tests')
@@ -278,7 +364,10 @@ def run_rust(session, mode, pre):
                              session.output.joinpath('commands', f'{mode}-{i:03d}-tests', 'machine.log').read_text(errors='replace'))
                     for i in range(len(groups))), 'required floating-point HTTP regression did not pass')
     totals = {k: sum(g['counts'][k] for g in groups) for k in ('passed', 'failed', 'ignored', 'filtered')}
-    return {'groups': groups, 'counts': totals, 'status': 'FAIL' if totals['failed'] else 'PASS'}
+    result = {'groups': groups, 'counts': totals, 'status': 'FAIL' if totals['failed'] else 'PASS'}
+    if fixture is not None:
+        result['windows_io_fixture'] = fixture
+    return result
 
 
 def browser_inputs(root, ui, browser):
@@ -438,7 +527,7 @@ def run(args):
         write(out/'report.json', data)
         public = {k: data.get(k) for k in ('schema_version', 'kind', 'run_id', 'source_sha', 'source_input_sha256', 'source_dirty', 'started_at', 'finished_at', 'status', 'exit_code', 'release_acceptance')}
         public['report_sha256'] = pin(out/'report.json')
-        public['results'] = {mode: {k: row[k] for k in ('status', 'counts', 'execution_layer', 'artifact_sha256',
+        public['results'] = {mode: {k: row[k] for k in ('status', 'counts', 'execution_layer', 'artifact_sha256', 'windows_io_fixture',
             'report_sha256', 'replay', 'scenarios', 'diagnostic') if k in row} for mode, row in data['results'].items()}
         if 'diagnostic' in data:
             public['diagnostic'] = data['diagnostic']

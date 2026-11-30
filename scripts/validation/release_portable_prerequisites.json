@@ -109,6 +109,18 @@
       ]
     }
   },
+  "windows_asr_manifest": {
+    "owner": "C",
+    "target_platform": "windows",
+    "source": "rust/ai-tutor/src/lib.rs",
+    "test": "audio::streaming_asr::ascend_asr_diagnostic::tests::paraformer_method_retains_population_scoring_and_fixed_asset_identity",
+    "inputs": [
+      {
+        "path": "models/speech/sherpa-onnx-streaming-paraformer-bilingual-zh-en-8e40c43/download-manifest.json",
+        "sha256": "48e1b7cff691d593b549265d5a7fda280bdeeaeef592514035061fd5efafd96f"
+      }
+    ]
+  },
   "native_face": {
     "owner": "F",
     "platform": "windows",

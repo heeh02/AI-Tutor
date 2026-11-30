@@ -1,10 +1,11 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from release_artifacts import ArtifactError
@@ -163,6 +164,166 @@ class PortableResults(unittest.TestCase):
             result = portable.prerequisites(root)
             self.assertEqual(result['invalid_inputs'][0]['path'], 'record.json')
             self.assertFalse(any(r['group'] == 'historical' for r in result['exclusions']))
+
+    def test_windows_asr_manifest_is_exactly_one_target_and_never_excuses_a_wrong_pin(self):
+        repo = Path(__file__).resolve().parents[2]
+        registry = 'scripts/validation/release_portable_prerequisites.json'
+        spec = json.loads((repo/registry).read_bytes())
+        row = spec['windows_asr_manifest']
+        method = json.loads((repo/'scripts/validation/paraformer_owned_method_v1.json').read_bytes())
+        asset = method['model']['asset_manifest']
+        self.assertEqual(row['inputs'], [{'path': asset['path'], 'sha256': asset['sha256']}])
+        self.assertEqual(row['owner'], 'C')
+        self.assertEqual(row['source'], 'rust/ai-tutor/src/lib.rs')
+        self.assertEqual(row['test'], 'audio::streaming_asr::ascend_asr_diagnostic::tests::'
+                                     'paraformer_method_retains_population_scoring_and_fixed_asset_identity')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/registry).parent.mkdir(parents=True)
+            body = b'synthetic fixture manifest'
+            row['inputs'][0]['sha256'] = hashlib.sha256(body).hexdigest()
+            (root/registry).write_text(json.dumps(spec), encoding='utf-8')
+            target = root/asset['path']
+            expected = lambda data: [r for r in data['exclusions'] if r['group'] == 'windows_asr_manifest']
+            self.assertEqual(expected(portable.prerequisites(root, 'linux')), [])
+            excluded, = expected(portable.prerequisites(root, 'win32'))
+            self.assertEqual((excluded['source'], excluded['test'], excluded['status'], excluded['owner']),
+                             (row['source'], row['test'], 'WAIT_ENV', 'C'))
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b'wrong')
+            wrong = portable.prerequisites(root, 'win32')
+            self.assertEqual(expected(wrong), [])
+            self.assertEqual([r['path'] for r in wrong['invalid_inputs']], [asset['path']])
+            target.write_bytes(body)
+            restored = portable.prerequisites(root, 'win32')
+            self.assertEqual(expected(restored), [])
+            self.assertFalse(restored['invalid_inputs'])
+
+    def test_hash_pinned_checkout_files_keep_their_git_blob_bytes_on_windows(self):
+        root = Path(__file__).resolve().parents[2]
+        directory = 'rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2'
+        manifest = json.loads((root/directory/'manifest.json').read_bytes())
+        paths = [directory+'/manifest.json', *(directory+'/'+name for name in manifest['files']),
+                 'rust/ai-tutor/tests/fixtures/e5_education_recall_v2.json',
+                 'rust/ai-tutor/tests/fixtures/lexical_shadow_method_v1.json',
+                 'rust/ai-tutor/tests/fixtures/voice_endpoint_v1/method.json',
+                 'models/qwen-omni/model.safetensors.index.json']
+        paths += ['scripts/omni-service/vendor/'+name for name in (
+            '__init__.py', 'modeling_qwen2_5_omni_low_VRAM_mode.py', 'source.json', 'QWEN_LICENSE')]
+        for name in paths:
+            with self.subTest(name=name):
+                command = ['git', '-C', str(root), '-c', 'core.autocrlf=true']
+                attr = subprocess.check_output(command+['check-attr', 'eol', '--', name], text=True)
+                self.assertEqual(attr.strip(), name+': eol: lf')
+                expected = subprocess.check_output(command+['cat-file', 'blob', 'HEAD:'+name])
+                actual = subprocess.check_output(command+['cat-file', '--filters', '--path='+name, 'HEAD:'+name])
+                self.assertEqual(hashlib.sha256(actual).digest(), hashlib.sha256(expected).digest())
+
+    def io_fixture_setup(self, directory, original_layout=False):
+        root = Path(directory)
+        session = SimpleNamespace(root=root, output=root/'evidence', commands=[
+            {'compiler_lifecycle': {'receipt_sha256': 'f'*64}}])
+        session.output.mkdir()
+        harness = root/'target/debug'/('deps' if original_layout else 'build/package/fingerprint/out')/'libtest.exe'
+        fixture = root/'target/debug/io-fixture.exe'
+        harness.parent.mkdir(parents=True)
+        fixture.write_bytes(b'ordinary fixture artifact')
+        harness.write_bytes(b'original libtest harness')
+        event = {'reason': 'compiler-artifact', 'manifest_path': str(root/'rust/ai-tutor/Cargo.toml'),
+                 'profile': {'test': False}, 'target': {'name': 'io-fixture', 'kind': ['bin'],
+                 'src_path': str(root/'rust/ai-tutor/src/bin/io-fixture.rs')}, 'executable': str(fixture)}
+        session.call = Mock(return_value=(0, json.dumps(event)))
+        programs = {str(harness): {'source': 'rust/ai-tutor/src/lib.rs', 'sha256': portable.hash_file(harness)}}
+        return session, harness, fixture, programs, event
+
+    def test_only_real_non_test_fixture_and_exact_harness_run_in_the_expected_layout(self):
+        for original in (False, True):
+            with self.subTest(original=original), tempfile.TemporaryDirectory() as directory:
+                session, harness, fixture, programs, _ = self.io_fixture_setup(directory, original)
+                with portable.windows_io_fixture(session, ['cargo'], harness, programs[str(harness)]) as receipt:
+                    info = programs[str(harness)]
+                    executed = Path(info['execution_executable'])
+                    self.assertEqual(info['cargo_executable'], str(harness))
+                    self.assertEqual(executed == harness, original)
+                    self.assertEqual(portable.hash_file(executed), portable.hash_file(harness))
+                    self.assertEqual(portable.hash_file(executed.parent.parent/'io-fixture.exe'), portable.hash_file(fixture))
+                self.assertTrue(receipt['verified_after_execution'])
+                self.assertEqual(receipt['execution_layout'], 'cargo' if original else 'private_copy')
+                self.assertEqual(receipt['private_copy_removed'], None if original else True)
+                self.assertEqual(receipt['compile_receipt_sha256'], 'f'*64)
+                self.assertNotIn(str(session.root), json.dumps(receipt))
+                self.assertEqual(list(session.output.iterdir()), [])
+                session.call.assert_called_once_with(['cargo', 'build', '--locked', '--offline', '-p',
+                    'ai-tutor', '--bin', 'io-fixture', '--message-format=json-render-diagnostics'],
+                    'backend-io-fixture-build', compile_kind='build')
+
+    def test_unknown_fixture_wrong_hash_or_interrupted_harness_cannot_leave_a_private_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            session, harness, _, programs, event = self.io_fixture_setup(directory)
+            for change in ({'profile': {'test': True}},
+                           {'manifest_path': str(session.root/'another/Cargo.toml')},
+                           {'target': {**event['target'], 'src_path': str(session.root/'foreign.rs')}}):
+                with self.subTest(change=change):
+                    session.call.return_value = (0, json.dumps({**event, **change}))
+                    with self.assertRaisesRegex(ArtifactError, 'one ordinary'):
+                        with portable.windows_io_fixture(session, ['cargo'], harness, programs[str(harness)]):
+                            self.fail('Unexpected executable was admitted')
+            session.call.return_value = (0, json.dumps(event))
+            with self.assertRaisesRegex(RuntimeError, 'fixture failure'):
+                with portable.windows_io_fixture(session, ['cargo'], harness, programs[str(harness)]):
+                    raise RuntimeError('fixture failure')
+            self.assertEqual(list(session.output.iterdir()), [])
+            with self.assertRaises(ArtifactError):
+                with portable.windows_io_fixture(session, ['cargo'], harness, programs[str(harness)]):
+                    run_harness = Path(programs[str(harness)]['execution_executable'])
+                    (run_harness.parent.parent/'io-fixture.exe').write_bytes(b'changed')
+            self.assertEqual(list(session.output.iterdir()), [])
+
+    def test_windows_backend_lists_original_and_retains_a_failing_kimi_case_after_staging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            session, harness, _, _, event = self.io_fixture_setup(directory)
+            root = session.root
+            source = root/'rust/ai-tutor/src/lib.rs'
+            source.parent.mkdir(parents=True)
+            source.write_text('// test harness source', encoding='utf-8')
+            floating = 'server::companion_motion::tests::http_tests::measured_virtual_elbow_survives_authenticated_http_json_exactly'
+            names = sorted(portable.KIMI_IO_TESTS | {floating})
+            failed = names[0]
+            listing = ''.join(f'{name}: test\n' for name in names)
+            results = ''.join(f"test {name} ... {'FAILED' if name == failed else 'ok'}\n" for name in names)
+            results += 'test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n'
+
+            def run(argv, label, cwd=None, compile_kind=None):
+                if label == 'backend-build':
+                    self.assertEqual(compile_kind, 'test_no_run')
+                    row = {**event, 'target': {'src_path': str(source)}, 'executable': str(harness),
+                           'profile': {'test': True}}
+                    return 0, json.dumps(row)
+                if label == 'backend-io-fixture-build':
+                    self.assertEqual(compile_kind, 'build')
+                    return 0, json.dumps(event)
+                self.assertEqual(cwd, root/'rust/ai-tutor')
+                if label.endswith('-list'):
+                    self.assertEqual(argv, [str(harness), '--list', '--format', 'terse'])
+                    return 0, listing
+                self.assertEqual(label, 'backend-000-tests')
+                self.assertEqual(argv[1:], ['--format', 'pretty', '--test-threads=2'])
+                executed = Path(argv[0])
+                self.assertNotEqual(executed, harness)
+                self.assertTrue((executed.parent.parent/'io-fixture.exe').is_file())
+                log = session.output/'commands'/label/'machine.log'
+                log.parent.mkdir(parents=True)
+                log.write_text(results, encoding='utf-8')
+                return 101, results
+
+            session.call = Mock(side_effect=run)
+            with patch.object(portable, 'cargo_base', return_value=['cargo']), patch.object(sys, 'platform', 'win32'):
+                result = portable.run_rust(session, 'backend', {'exclusions': []})
+            self.assertEqual(result['status'], 'FAIL')
+            self.assertEqual(result['counts'], {'passed': 4, 'failed': 1, 'ignored': 0, 'filtered': 0})
+            self.assertEqual(result['groups'][0]['counts']['failed_tests'], [failed])
+            self.assertTrue(result['windows_io_fixture']['private_copy_removed'])
+            self.assertFalse(Path(result['groups'][0]['execution_executable']).exists())
 
     def test_fixed_baseline_exclusions_name_all_thirteen_original_failures(self):
         root = Path(__file__).resolve().parents[2]
