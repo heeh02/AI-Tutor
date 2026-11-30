@@ -148,6 +148,17 @@ try {
     Assert-Case ($evidence.windows_sdk.version -ceq '10.0.22621.9' -and $evidence.cmake.path -ceq $cmake -and
         $evidence.msvc_cl.version -match '^\d+\.\d+\.\d+\.\d+$' -and $evidence.msvc_link.path -ceq (Join-Path $customVS.PATH 'link.exe')
     ) 'Candidate evidence identifies selected PE versions, actual SDK marker and VS-bundled CMake under Unicode paths'
+    # VsDevCmd on windows-2022 supplies doubled internal separators around Lib and um.
+    $runnerEnv = $customVS.Clone()
+    $separator = [string][IO.Path]::DirectorySeparatorChar
+    foreach ($part in 'Lib','um') {
+        $runnerEnv.LIB = $runnerEnv.LIB.Replace($separator + $part + $separator, $separator + $separator + $part + $separator)
+    }
+    $runnerEnv.WindowsSDKVersion = '10.0.99999.0'
+    $runnerEvidence = Get-WindowsNativeBuildTools $runnerEnv
+    Assert-Case ($runnerEvidence.windows_sdk.version -ceq '10.0.22621.9' -and
+        $runnerEvidence.windows_sdk.path -ceq $evidence.windows_sdk.path
+    ) 'Hosted VsDevCmd search entries with doubled separators identify the same SDK file and version'
     $customCMake = Join-Path $fixtureRoot 'Compiler tools/cmake.exe'
     Write-FixtureFile $customCMake 'configured CMake'
     $override = $customVS.Clone()

@@ -185,6 +185,17 @@ def retained_snapshot(paths):
             "sha256": {name: hash_file(path) for name, path in paths.items()}}
 
 
+def read_install_receipt(stdout):
+    # The public installer and the isolated driver end with one ASCII JSON line.
+    # Human-readable console output before it can use a different code page.
+    try:
+        receipt = json.loads(stdout.rstrip().splitlines()[-1].decode("ascii"))
+    except (IndexError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ArtifactError("Missing or malformed ASCII installation receipt") from exc
+    ensure(isinstance(receipt, dict), "Expected an installation receipt object")
+    return receipt
+
+
 def invoke_driver(powershell, root, fixture, nonce, label, locked):
     # Python, Win32 GetTempPath and Windows PowerShell can choose different
     # TEMP/TMP variables or spell the same directory with an 8.3 alias.
@@ -203,15 +214,11 @@ def invoke_driver(powershell, root, fixture, nonce, label, locked):
            "LOCALAPPDATA": str((fixture / "synthetic local profile").resolve(strict=True))}
     if isinstance(locked, str) and locked.startswith("crash_"):
         return interrupt_driver(args, env, fixture, nonce, locked)
-    result = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                            encoding="utf-8", errors="replace", timeout=180, check=False)
+    result = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=180, check=False)
     if result.returncode != 0:
-        detail = diagnostic_excerpt(result.stderr or result.stdout, root, fixture, nonce)
+        detail = diagnostic_excerpt((result.stderr or result.stdout).decode("utf-8", "backslashreplace"), root, fixture, nonce)
         raise ArtifactError(f"Isolated PowerShell driver exited {result.returncode} before returning a receipt. {detail}")
-    try:
-        data = json.loads(result.stdout.strip().splitlines()[-1])
-    except (IndexError, json.JSONDecodeError) as exc:
-        raise ArtifactError("Missing or malformed installation driver receipt") from exc
+    data = read_install_receipt(result.stdout)
     ensure(data.get("schema_version") == 1 and isinstance(data.get("install"), dict)
            and data["install"].get("install_result_version") == 1 and data.get("fault_injected") is bool(locked and locked != "recover"),
            "Unexpected installation driver contract")
@@ -224,8 +231,7 @@ def interrupt_driver(args, env, fixture, nonce, fault):
               "crash_committed": "committed_before_cleanup"}
     marker = fixture / ("paused-"+fault+".json")
     ensure(not marker.exists(), "Reused interruption marker")
-    with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          encoding="utf-8", errors="replace") as process:
+    with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         try:
             deadline = time.monotonic()+120
             while not marker.exists():
@@ -418,11 +424,8 @@ def check_live_upgrade(project, fixture, account, previous, current, report, pow
                         "-BundleDirectory", str(incoming.directory), "-CandidateManifestSha256", incoming.manifest_sha256,
                         "-BuildReportSha256", incoming.build_sha256, "-PythonExecutable", sys.executable]
                 child = subprocess.run(argv, env={**os.environ, "LOCALAPPDATA": str(account)}, stdin=subprocess.DEVNULL,
-                                       capture_output=True, encoding="utf-8", errors="replace", timeout=180, check=False)
-                try:
-                    receipt = json.loads(child.stdout.splitlines()[-1])
-                except (IndexError, json.JSONDecodeError) as exc:
-                    raise ArtifactError("Live install returned no structured receipt") from exc
+                                       capture_output=True, timeout=180, check=False)
+                receipt = read_install_receipt(child.stdout)
                 phase = receipt["installation"]["phase"]
                 observation["installation"] = {"phase": phase, "status": receipt["installation"]["status"], "exit_code": child.returncode}
                 product(child.returncode == receipt["exit_code"] == 0 and receipt["installation"]["status"] == "published",

@@ -184,6 +184,22 @@ Send-InstallShutdown ([PSCustomObject]@{port=[int]$env:F2_PORT; token='test-owne
                 endpoint.shutdown()
                 actor.join(5)
 
+    @unittest.skipUnless(POWERSHELL, "PowerShell required for the console wire-format check")
+    def test_receipt_round_trips_unicode_through_an_ascii_console(self):
+        original = '工位 𠮷 "e\u0301" \\u5de5'
+        command = """
+. $env:F2_INSTALL_ENTRY -FunctionsOnly
+[Console]::OutputEncoding = [Text.Encoding]::ASCII
+ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{backup=$env:F2_TEST_PATH}})
+"""
+        result = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
+                                env={**os.environ, "F2_INSTALL_ENTRY": str(ROOT/"scripts/install-rust.ps1"), "F2_TEST_PATH": original},
+                                capture_output=True, check=True)
+        self.assertTrue(result.stdout.isascii())
+        self.assertEqual(smoke.read_install_receipt(b"\xff console text\n"+result.stdout)["installation"]["backup"], original)
+        with self.assertRaisesRegex(artifacts.ArtifactError, "ASCII installation receipt"):
+            smoke.read_install_receipt(b'{"backup":"\xff"}\n')
+
     @unittest.skipUnless(POWERSHELL, "PowerShell required for the public installer")
     def test_public_frozen_install_and_pinned_version_rollback(self):
         destination = self.work/"工位 A restored"
@@ -198,8 +214,8 @@ Send-InstallShutdown ([PSCustomObject]@{port=[int]$env:F2_PORT; token='test-owne
                 "-ProjectRoot", str(destination), "-SourceCheckout", str(pins.get("checkout", bundle.root)),
                 "-CandidateManifestSha256", pins.get("manifest", bundle.manifest_sha256),
                 "-BuildReportSha256", pins.get("build", bundle.build_sha256), "-PythonExecutable", sys.executable],
-                env={**os.environ, "LOCALAPPDATA": str(profile)}, capture_output=True, text=True, errors="replace")
-            receipt = json.loads(result.stdout.splitlines()[-1])
+                env={**os.environ, "LOCALAPPDATA": str(profile)}, capture_output=True)
+            receipt = smoke.read_install_receipt(result.stdout)
             self.assertEqual(result.returncode, receipt["exit_code"], result.stderr)
             self.assertEqual(smoke.retained_snapshot(protected), baseline)
             return receipt
@@ -218,8 +234,10 @@ Send-InstallShutdown ([PSCustomObject]@{port=[int]$env:F2_PORT; token='test-owne
         self.assertEqual(reverted["exit_code"], 0, reverted)
         self.assertEqual(smoke.installed_files(destination), self.previous.expected)
         self.assertEqual(set(reverted["bundle"]["retired_managed_destinations"]), smoke.TEACHING)
+        backup = Path(reverted["installation"]["backup"]).resolve(strict=True)
+        self.assertTrue(backup.is_relative_to(destination))
         for relative in smoke.TEACHING:
-            self.assertEqual(artifacts.hash_file(Path(reverted["installation"]["backup"])/relative), self.current.programs[relative])
+            self.assertEqual(artifacts.hash_file(backup/relative), self.current.programs[relative])
         self.assertEqual(user_prompt.read_bytes(), b"operator material")
 
     @unittest.skipUnless(POWERSHELL, "PowerShell required for on-disk recovery")
@@ -361,7 +379,7 @@ Send-InstallShutdown ([PSCustomObject]@{port=[int]$env:F2_PORT; token='test-owne
                 self.assertEqual({env[k] for k in ("TMP", "TEMP", "TMPDIR")}, {str(temp_root)})
                 self.assertEqual(env["LOCALAPPDATA"], str(fixture/"synthetic local profile"))
                 detail = f"Lock check failed at {fixture} and {self.current.root} {nonce}. " + "x"*2400 + " OwnedPathCheck"
-                return subprocess.CompletedProcess(args, 1, "", detail)
+                return subprocess.CompletedProcess(args, 1, b"", detail.encode("utf-8"))
             with patch.dict(os.environ, {"TMP": str(self.work/"other temp"), "TEMP": str(self.work/"another temp")}), \
                  patch.object(subprocess, "run", side_effect=failing), self.assertRaises(smoke.ArtifactError) as error:
                 smoke.invoke_driver("unused", self.current.root, fixture, nonce, "current", False)

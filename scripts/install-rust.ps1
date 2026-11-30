@@ -705,6 +705,17 @@ function New-InstallReceipt([bool]$VerifyKimi) {
     }
 }
 
+function ConvertTo-InstallReceiptJson($Receipt, [int]$Depth = 5) {
+    # Windows PowerShell 5.1 does not support ConvertTo-Json -EscapeHandling.
+    # Escape UTF-16 code units, including both halves of a supplementary
+    # character, so the final line survives the caller's OEM or UTF-8 pipe.
+    $json = ConvertTo-Json -InputObject $Receipt -Depth $Depth -Compress
+    return [Regex]::Replace($json, '[^\x00-\x7f]', {
+        param($unit)
+        '\u{0:x4}' -f [int][char]$unit.Value
+    })
+}
+
 function Invoke-ProjectInstall([string]$Root, [object[]]$Files, [switch]$VerifyKimi, [switch]$RecoverOnly, [string]$SourceRoot=$Root) {
     $result = New-InstallReceipt ([bool]$VerifyKimi)
     $lock = $null
@@ -896,6 +907,6 @@ if ($RecoverOnly) {
         }
     }
 }
-# The final output line is the machine-readable installation receipt.
-$taskResult | ConvertTo-Json -Depth 5 -Compress
+# The final output line is ASCII JSON regardless of the host console code page.
+ConvertTo-InstallReceiptJson $taskResult
 exit $taskResult.exit_code

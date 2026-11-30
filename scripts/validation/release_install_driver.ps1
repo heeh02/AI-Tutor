@@ -137,5 +137,5 @@ if ($result.installation.backup) {
     $result.installation.backup = $result.installation.backup.Substring($installRoot.Length+1).Replace('\','/')
 }
 if ($result.installation.detail) { $result.installation.detail = $result.installation.detail.Replace($testDir,'<fixture>') }
-[PSCustomObject]@{ schema_version=1; install=$result; process_start_attempts=$activity.attempts; fault_injected=([bool]$LockSecond -or $Fault -notin @('none','recover')) } |
-    ConvertTo-Json -Depth 7 -Compress
+$receipt = [PSCustomObject]@{ schema_version=1; install=$result; process_start_attempts=$activity.attempts; fault_injected=([bool]$LockSecond -or $Fault -notin @('none','recover')) }
+ConvertTo-InstallReceiptJson $receipt -Depth 7

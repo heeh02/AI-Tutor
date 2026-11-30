@@ -35,7 +35,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candid
 | `python -B -m unittest discover -s scripts/validation -p test_release_source.py -v` | 11 项。覆盖已脏时 Rust/JS import/清单/锁/编译期 JSON 的变化、Git 隐藏输入、固定模型替换、Unicode、空文件和路径歧义、rustup 代理、工具 pin，以及 Rust 在流程中被改动后原 UI 仍保留。含真实 PowerShell 无 Python 开发路径的内容回归。 |
 | `python -B -m unittest discover -s scripts/validation -p test_release_candidate_builder.py -v` | 6 项通过，1 项完整 Windows junction 入口仅在 Windows 实跑。成功夹具核对原生/UI 同摘要、四个程序、打包程序、两次复查、报告无本机目录；注入 Cargo.lock 变化时没有发布新目录，旧候选保持原字节，失败阶段为 `building_ui`。 |
 | `python -B -m unittest discover -s scripts/validation -p test_release_module_parser.py -v` | 3 项通过。真实解析包含注释外观的正则、模板替换内的字面动态 import、静态 import/re-export 和 import.meta，拒绝计算路径或混淆转义。替换解析器字节后在加载前失败。 |
-| `pwsh -NoProfile -File scripts/test-build-rust.ps1` | 15 条通过。多个 VS/SDK、x86 shadow、缺库/头文件、非默认和中文路径、PE 版本、独立指定 Cargo、目标级 CMake 优先级、调用参数/失败码和环境恢复均被实际断言。Linux 上 VS 初始化的外部进程使用夹具。 |
+| `pwsh -NoProfile -File scripts/test-build-rust.ps1` | 16 条通过。覆盖多个 VS/SDK、x86 shadow、缺库/头文件、非默认和中文路径、PE 版本、独立指定 Cargo、目标级 CMake 优先级、调用参数/失败码及环境恢复。加入 Windows CI 真实 LIB 双分隔符后，修复前复现 SDK 版本错误，修复后识别相同的实际文件与版本。Linux 上 VS 初始化的外部进程使用夹具。 |
 | 实际工作树只读观测 | 工具返回 Cargo/Rust 1.100.1、wasm-bindgen 0.2.100、libclang 18.1.1。`Cargo.lock` 的 SHA-256 为 `27b64c3297a5777e5f92cc1441b81eafde2e56fe71d30acea2b9dc1f8ef6dac1`。当前开发工作树存在改动，因此此次为开发态观测。 |
 
-Windows x64 全套编译、Windows 真实 SDK/NTFS 候选安装和独立运行仍需同一发行提交及对应机位，执行本页首条命令后，将两份独立摘要交给集中 freeze；真实模型、音频和设备另有验收行。Linux 真实编译和其他组的独立验证以本轮总报告为准。
+Linux 在干净提交 `57343be2493c2a24b4b54e899017a7631f683281` 上实际运行 `python -B frontend/build.py --release --output target/release-ui`。重验 32 个发布资产、18 个 HTML/模块图节点、30 条依赖及 1,057 个源输入。构建清单 SHA-256 为 `399dce9993b08fcaabb04176c76f578983ba2b9cfb015faeb095ac26c91ce5a6`，WASM 为 `b8be135b853c5c1d92996e25dbaf1a30a07a6bc5e24dbe95262ade33be9bd1a1`。
+
+同一提交在 Windows 2022 的首次候选构建停止于 SDK 采集。VS 选择了 10.0.26100.0，其 LIB 中有效路径带重复目录分隔符。现在先规范化已找到的文件路径，再从实际 `kernel32.lib` 路径提取版本。该次构建没有生成候选清单，冻结安装随之无法开始。Windows x64 全套编译、NTFS 安装和独立运行仍需新的同提交回执。[Windows 产品日志](https://github.com/heeh02/AI-Tutor/actions/runs/46412175560/job/141825670428) · [同批工具链探测](https://github.com/heeh02/AI-Tutor/actions/runs/46412175560/job/141825670041)

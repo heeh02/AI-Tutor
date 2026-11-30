@@ -4,7 +4,8 @@ function Find-WindowsBuildFile([string]$SearchPath, [string]$Name) {
         $directory = $entry.Trim().Trim('"')
         if (!$directory) { continue }
         $file = [IO.Path]::Combine($directory, $Name)
-        if ([IO.File]::Exists($file)) { return $file }
+        # VsDevCmd may leave redundant separators inside valid LIB and PATH entries.
+        if ([IO.File]::Exists($file)) { return [IO.Path]::GetFullPath($file) }
     }
 }
 
