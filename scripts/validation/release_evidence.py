@@ -46,6 +46,22 @@ WEBGL_PARAMETER_CODES = {
     'EXECUTOR_ERROR': {'browser_asset_identity', 'browser_response_missing', 'cannot_read_browser_response',
                        'http_evidence_invalid_response', 'invalid_network_receipt', 'probe_exception', 'unexpected_browser_asset'},
 }
+WEBGL_FAILURE_STAGES = frozenset("""
+    candidate_verification prior_http_evidence browser_launch blank_webgl2 fixture_staging
+    server_start server_descriptor server_authentication synthetic_session browser_context
+    home_navigation home_robot_visible desktop_pose_api desktop_webgl_ready gait_sampling
+    gait_support_capture desktop_walking_capture reduced_motion_pause reduced_motion_stability
+    hidden_tab_observation hidden_motion_stability foreground_restore restored_walking restored_frame
+    whale_switch whale_textures whale_capture old_mount_handle activities_navigation old_mount_disposal
+    remount_home_navigation remount_robot_visible remount_textures robot_switch_back robot_switch_recovery
+    narrow_viewport narrow_robot_visible narrow_layout narrow_capture component_errors
+    distributed_execution_bridge distributed_c1_transport network_receipts scenario_receipts
+    candidate_reverification owned_cleanup
+""".split())
+
+
+def webgl_stage(value):
+    return isinstance(value, str) and len(value) <= 64 and value in WEBGL_FAILURE_STAGES
 
 
 def public_webgl_failure(row, status):
@@ -54,16 +70,18 @@ def public_webgl_failure(row, status):
                                                            ('NOT_RUN','ENV_REQUIRED')):
         return {}
     observed = row.get('observed')
+    stage = observed.get('browser_failure_stage') if isinstance(observed, dict) else None
+    result = {'browser_failure_stage':stage} if webgl_stage(stage) else {}
     field = 'error_code' if reason=='EXECUTOR_ERROR' else 'detail'
     value = observed.get(field) if isinstance(observed, dict) else None
     if isinstance(value, str):
         if len(value)<=64 and value in WEBGL_FAILURE_CODES[reason]:
-            return {'browser_error_code':value}
+            return {**result, 'browser_error_code':value}
         # Only inspect the fixed-size code prefix. Never copy, hash or publish the private suffix.
         prefix, colon, _ = value[:64].partition(':')
         if colon and len(value)>len(prefix)+1 and prefix in WEBGL_PARAMETER_CODES.get(reason, ()):
-            return {'browser_error_code':prefix}
-    return {'browser_error_unclassified':True}
+            return {**result, 'browser_error_code':prefix}
+    return {**result, 'browser_error_unclassified':True}
 
 
 def require(condition, message):

@@ -32,10 +32,12 @@ class EvidenceTests(unittest.TestCase):
                     self.assertNotIn(secret,json.dumps(public))
         self.assertEqual(evidence.public_webgl_failure({**product,'observed':{'error_code':'robot_not_visible'}},'FAIL'),
                          {'browser_error_unclassified':True})
-        self.assertEqual(evidence.public_webgl_failure({**executor,'probe_started':False},'NOT_RUN'),{})
+        self.assertEqual(evidence.public_webgl_failure({**executor,'probe_started':False,
+                         'observed':{'browser_failure_stage':'owned_cleanup'}},'NOT_RUN'),{})
         self.assertEqual(evidence.public_webgl_failure({'reason':'ENV_REQUIRED','probe_started':False,
                          'observed':{'detail':'python_playwright_unavailable'}},'NOT_RUN'),{})
-        self.assertEqual(evidence.public_webgl_failure({**product,'reason':None},'PASS'),{})
+        self.assertEqual(evidence.public_webgl_failure({**product,'reason':None,
+                         'observed':{'browser_failure_stage':'home_robot_visible'}},'PASS'),{})
 
     def test_pinned_public_index_projects_only_the_registered_webgl_row_and_preserves_failed_status(self):
         def make_index(root, cid, fmt, status, reason, observed):
@@ -56,19 +58,34 @@ class EvidenceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            cases = [('f.release.webgl','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},'robot_not_visible'),
-                     ('f.release.webgl','browser_v1','NOT_RUN','EXECUTOR_ERROR',{'detail':'SECRET','error_code':'probe_exception:SECRET'},'probe_exception'),
-                     ('f.release.webgl','browser_v1','NOT_RUN','ENV_REQUIRED',{'detail':'browser_did_not_hide_background_tab'},'browser_did_not_hide_background_tab'),
-                     ('f.release.webgl','browser_v1','NOT_RUN','ENV_REQUIRED',{'detail':'chromium_executable_unavailable:SECRET'},False),
-                     ('f.release.webgl','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'unknown:SECRET'},False),
-                     ('f.release.webgl','http_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},None),
-                     ('ab.m1.wave_stay','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},None)]
-            for cid,fmt,status,reason,observed,expected in cases:
+            cases = [('f.release.webgl','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},
+                      'home_robot_visible','robot_not_visible','home_robot_visible'),
+                     ('f.release.webgl','browser_v1','NOT_RUN','EXECUTOR_ERROR',{'detail':'SECRET','error_code':'probe_exception:SECRET'},
+                      'owned_cleanup','probe_exception','owned_cleanup'),
+                     ('f.release.webgl','browser_v1','NOT_RUN','ENV_REQUIRED',{'detail':'browser_did_not_hide_background_tab'},
+                      'hidden_tab_observation','browser_did_not_hide_background_tab','hidden_tab_observation'),
+                     ('f.release.webgl','browser_v1','NOT_RUN','ENV_REQUIRED',{'detail':'chromium_executable_unavailable:SECRET'},
+                      'home_robot_visible:SECRET',False,None),
+                     ('f.release.webgl','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'unknown:SECRET'},
+                      'SECRET'*1000,False,None),
+                     ('f.release.webgl','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'workbench_dom_or_render_timeout'},
+                      None,'workbench_dom_or_render_timeout',None),
+                     ('f.release.webgl','http_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},
+                      'activities_navigation',None,None),
+                     ('ab.m1.wave_stay','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},
+                      'activities_navigation',None,None)]
+            for cid,fmt,status,reason,observed,supplied_stage,expected,expected_stage in cases:
+                if supplied_stage is not None:
+                    observed['browser_failure_stage'] = supplied_stage
                 freeze,summary,report = make_index(root,cid,fmt,status,reason,observed)
                 index = evidence.public_index(root,freeze,summary)
                 row = index['cases'][0]
                 self.assertEqual((row['status'],row['reason']),(status,reason))
                 self.assertNotIn('SECRET',json.dumps(index))
+                if expected_stage is None:
+                    self.assertNotIn('browser_failure_stage', row)
+                else:
+                    self.assertEqual(row['browser_failure_stage'], expected_stage)
                 if expected is False:
                     self.assertTrue(row['browser_error_unclassified'])
                     self.assertNotIn('browser_error_code',row)

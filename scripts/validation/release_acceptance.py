@@ -1054,8 +1054,14 @@ def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_i
     status, reason = data.get("status"), data.get("reason")
     clean = data.get("cleanup", {}).get("confirmed")
     require(type(clean) is bool and status in {"PASS", "FAIL", "NOT_RUN"}, "invalid probe status or cleanup")
+    stage = {}
     if fmt == "browser_v1":
         require(data.get("test_type") == "release_browser_webgl", "wrong browser report type")
+        version = data.get("browser_diagnostic_version")
+        if (case["case_id"] == "f.release.webgl" and status != "PASS"
+                and reason in ("PRODUCT_ASSERTION", "ENV_REQUIRED", "EXECUTOR_ERROR")
+                and type(version) is int and version == 1 and logs.webgl_stage(data.get("failure_stage"))):
+            stage = {"browser_failure_stage": data["failure_stage"]}
         if status == "PASS":
             require(data.get("passed") is True and data.get("execution_layer") == "release_webgl"
                     and data.get("candidate_attributed") is True and data.get("browser", {}).get("engine") == "chromium"
@@ -1071,7 +1077,7 @@ def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_i
     if reason == "EXECUTOR_ERROR":
         require(status in {"NOT_RUN", "FAIL"} and code == 3, "executor-error receipt and exit code disagree")
         return "NOT_RUN", reason, {"reported_status": status, "detail": data.get("observation"),
-                                   "error_code": data.get("error_code")}, clean, evidence
+                                   "error_code": data.get("error_code"), **stage}, clean, evidence
     require((status == "PASS" and reason is None and code == 0) or
             (status == "FAIL" and reason == "PRODUCT_ASSERTION" and code == 1) or
             (status == "NOT_RUN" and reason in {"ENV_REQUIRED", "DEP_REQUIRED", "NOT_AUTHORIZED"} and code == 2),
@@ -1091,7 +1097,7 @@ def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_i
         if "installed_sha256" in raw:
             require(observed.get("installed_sha256", {}).get("observed") == raw["installed_sha256"],
                     "installed file observation changed on import")
-    return status, reason, {"status": status, "detail": data.get("observation", data.get("error_code"))}, clean, evidence
+    return status, reason, {"status": status, "detail": data.get("observation", data.get("error_code")), **stage}, clean, evidence
 
 
 def binding_for(freeze, sha, run_id, cid):

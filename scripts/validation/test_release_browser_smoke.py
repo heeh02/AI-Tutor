@@ -107,6 +107,9 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual((row["run_id"],row["case_id"]),("batch-123","f.release.browser"))
         self.assertEqual(row["candidate_manifest_sha256"],self.args.manifest_sha256)
         self.assertEqual(row["execution_layer"],"adapter_fixture")
+        self.assertEqual(row["browser_diagnostic_version"], 1)
+        self.assertNotIn("failure_stage", row)
+        self.assertNotIn("_browser_stage", row)
         self.assertFalse(row["candidate_attributed"])
         self.assertTrue(row["candidate_unchanged_after_run"] and row["cleanup"]["confirmed"])
         self.assertEqual(set(row["observed_assets"]),set(self.bodies))
@@ -121,6 +124,7 @@ class BrowserEvidence(unittest.TestCase):
         code, row = self.run_probe(browser=probe.open_browser, server=server)
         self.assertEqual((code,row["status"],row["reason"]),(2,"NOT_RUN","ENV_REQUIRED"))
         self.assertTrue(row["candidate_verified"])
+        self.assertEqual(row["failure_stage"], "browser_launch")
         self.assertTrue(row["cleanup"]["confirmed"])
         server.assert_not_called()
 
@@ -161,12 +165,36 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual(row["checks"]["footsteps_shadow"]["error_code"],"footsteps_not_alternating")
         self.assertTrue(row["cleanup"]["confirmed"])
 
+    def test_separate_playwright_waits_retain_their_actual_stage_in_the_original_receipt(self):
+        for stage in ("home_navigation", "home_robot_visible", "desktop_pose_api"):
+            with self.subTest(stage=stage):
+                self.args.output = self.args.output.parent / stage
+                self.args.report = self.args.report.parent / (stage + ".json")
+                browser = MagicMock()
+                page = browser.new_context.return_value.__enter__.return_value.new_page.return_value
+                target = {"home_navigation": page.goto,
+                          "home_robot_visible": page.locator.return_value.first.wait_for,
+                          "desktop_pose_api": page.wait_for_function}[stage]
+                target.side_effect = TimeoutError("PRIVATE_SELECTOR_and_runtime_URL")
+                def drive(unused_browser, *args):
+                    return probe.drive_browser(browser, *args)
+                with patch.dict(sys.modules, {"playwright.sync_api": argparse.Namespace(TimeoutError=TimeoutError)}):
+                    code, row = self.run_probe(drive)
+                target.assert_called_once()
+                self.assertEqual((code, row["status"], row["reason"], row["error_code"]),
+                                 (1, "FAIL", "PRODUCT_ASSERTION", "workbench_dom_or_render_timeout"))
+                self.assertEqual((row["browser_diagnostic_version"], row["failure_stage"]), (1, stage))
+                self.assertTrue(row["cleanup"]["confirmed"])
+                self.assertNotIn("PRIVATE_SELECTOR", json.dumps(row))
+                self.assertNotIn("_browser_stage", row)
+
     def test_stale_http_receipt_prevents_launch(self):
         self.args.http_report = self.args.report.with_name("old-http.json")
         json_file(self.args.http_report,{"passed":True,"candidate_manifest_sha256":"0"*64})
         browser = Mock(side_effect=AssertionError("browser must not start"))
         code, row = self.run_probe(browser=browser)
         self.assertEqual((code,row["error_code"]),(3,"http_evidence_mismatch"))
+        self.assertEqual(row["failure_stage"], "prior_http_evidence")
         browser.assert_not_called()
 
     def test_prior_http_binds_this_run_every_http_body_and_normal_shutdown(self):
@@ -288,8 +316,10 @@ class BrowserEvidence(unittest.TestCase):
         page = MagicMock()
         page.evaluate.side_effect = lambda script, url: watch.finished(req) if url == req.url else None
         watch.check_distributed_adapters(page)
-        with self.assertRaisesRegex(probe.ProbeIssue, "browser_asset_identity:" + transport):
+        report["_browser_stage"] = "network_receipts"
+        with self.assertRaisesRegex(probe.ProbeIssue, "browser_asset_identity:" + transport) as caught:
             watch.check(complete=True)
+        self.assertEqual(caught.exception.stage, "distributed_c1_transport")
 
     def test_nonoptional_asset_cannot_use_a_distribution_receipt(self):
         def mislabeled(*args):
@@ -302,9 +332,11 @@ class BrowserEvidence(unittest.TestCase):
     def test_incomplete_visibility_is_environment_required_even_if_other_scenes_pass(self):
         def no_background(*args):
             self.drive(*args)
-            args[-1]["checks"]["hidden_restore"] = {"status":"NOT_RUN","reason":"ENV_REQUIRED","error_code":"no_hidden_tab"}
+            args[-1]["checks"]["hidden_restore"] = {"status":"NOT_RUN","reason":"ENV_REQUIRED",
+                                                   "error_code":"browser_did_not_hide_background_tab"}
         code, row = self.run_probe(no_background)
-        self.assertEqual((code,row["status"],row["error_code"]),(2,"NOT_RUN","no_hidden_tab"))
+        self.assertEqual((code,row["status"],row["error_code"]),(2,"NOT_RUN","browser_did_not_hide_background_tab"))
+        self.assertEqual(row["failure_stage"], "hidden_tab_observation")
         self.assertEqual(row["checks"]["narrow_viewport"]["status"],"PASS")
 
     def test_failed_owned_cleanup_takes_precedence_over_otherwise_good_receipts(self):
@@ -315,6 +347,7 @@ class BrowserEvidence(unittest.TestCase):
             report["cleanup"]["forced_stop"] = True
         code, row = self.run_probe(server=unclean)
         self.assertEqual((code,row["reason"]),(3,"EXECUTOR_ERROR"))
+        self.assertEqual(row["failure_stage"], "owned_cleanup")
         self.assertFalse(row["cleanup"]["confirmed"])
         self.assertFalse(row["passed"])
 

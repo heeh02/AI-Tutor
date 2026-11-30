@@ -88,6 +88,11 @@ if mode.startswith("browser-"):
         data["screenshots"][0]["file"] = "../private.png"
     if mode == "browser-duplicate":
         data["screenshots"][-1] = data["screenshots"][0]
+    if mode == "browser-stage-timeout":
+        data.pop("observation")
+        data.update(status="FAIL", passed=False, reason="PRODUCT_ASSERTION",
+                    active_check="desktop_webgl", error_code="workbench_dom_or_render_timeout",
+                    browser_diagnostic_version=1, failure_stage="home_robot_visible")
 if mode.startswith("attachment-"):
     name = mode.removeprefix("attachment-")
     private = report.parent / "raw-camera" / "report.json"
@@ -104,7 +109,7 @@ if mode.startswith("attachment-"):
         log.write_bytes(b"")
         data["evidence_files"]["probe/cargo-output.log"] = hashlib.sha256(log.read_bytes()).hexdigest()
 report.write_text(json.dumps(data), encoding="utf-8")
-raise SystemExit(3 if mode == "attachment-executor" else 1 if mode == "fail" else 0)
+raise SystemExit(3 if mode == "attachment-executor" else 1 if mode in ("fail", "browser-stage-timeout") else 0)
 '''
 
 
@@ -369,6 +374,45 @@ class AcceptanceRunnerTests(unittest.TestCase):
         (self.temp / "run/cases/good/probe/desktop-whale.png").write_bytes(b"replaced screenshot")
         code, result = self.audit()
         self.assertEqual((code, result["counts"]["PASS"]), (3, 0))
+
+    def test_webgl_stages_survive_independent_raw_readback_only_on_supported_failed_receipts(self):
+        cid = "f.release.webgl"
+        definition = case(cid, "browser-stage-timeout", result_format="browser_v1")
+        self.prepare([definition])
+        code, summary = self.run_cases()
+        self.assertEqual((code, summary["counts"]["FAIL"]), (1, 1), summary)
+        work = self.temp / "run/cases" / cid
+        row = assets.read_json(work / "result.json")[0]
+        original = work / "probe-report.json"
+        data = assets.read_json(original)[0]
+        historical = {"status": "FAIL", "detail": "workbench_dom_or_render_timeout"}
+        self.assertEqual(row["observed"], {**historical, "browser_failure_stage": "home_robot_visible"})
+        self.assertEqual(row["evidence"]["probe-report.json"], assets.hash_file(original))
+        self.assertEqual(self.audit()[0], 1)
+
+        def reparse(raw, returncode=1):
+            write(original, raw)
+            status, reason, observed, clean, evidence = runner.parse_probe(definition, work, row["binding"], returncode)
+            self.assertTrue(clean)
+            self.assertEqual(evidence["probe-report.json"], assets.hash_file(original))
+            return observed
+
+        old = dict(data)
+        old.pop("browser_diagnostic_version")
+        self.assertEqual(reparse(old), historical)
+        for version, stage in ((True, "home_robot_visible"), ("1", "home_robot_visible"), (2, "home_robot_visible"),
+                               (1, "home_robot_visible:SECRET"), (1, "SECRET" * 1000), (1, ["SECRET"])):
+            with self.subTest(version=version, stage_type=type(stage)):
+                self.assertEqual(reparse({**data, "browser_diagnostic_version": version, "failure_stage": stage}), historical)
+        env = dict(data, status="NOT_RUN", reason="ENV_REQUIRED", error_code="browser_did_not_hide_background_tab",
+                   failure_stage="hidden_tab_observation")
+        self.assertEqual(reparse(env, 2), {"status": "NOT_RUN", "detail": env["error_code"],
+                                          "browser_failure_stage": "hidden_tab_observation"})
+        executor = dict(data, reason="EXECUTOR_ERROR", error_code="owned_cleanup_unconfirmed", failure_stage="owned_cleanup")
+        self.assertEqual(reparse(executor, 3), {"reported_status": "FAIL", "detail": None,
+                         "error_code": "owned_cleanup_unconfirmed", "browser_failure_stage": "owned_cleanup"})
+        self.assertEqual(reparse(dict(data, status="PASS", reason=None, passed=True, error_code=None), 0),
+                         {"status": "PASS", "detail": None})
 
     def test_case_evidence_attachment_paths_and_reopen(self):
         modes = ("good", "path", "reserved", "executor")
