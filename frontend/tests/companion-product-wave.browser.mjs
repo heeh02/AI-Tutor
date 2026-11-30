@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { cp, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './companion-webgl-fixture.mjs';
-import { inspectDist, runnerInputs, saveBrowserEvidence, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
+import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage, requestedWebglBackend } from './companion-webgl-fixture.mjs';
+import { inspectDist, probeRequestedWebgl, requireRequestedWebgl, runnerInputs, saveBrowserEvidence, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
 import { verifySuppressedClaim, verifySuppressedPlanning } from './companion-v12-product-reentry.mjs';
 
 const [origin, sourceDist, targetDist] = process.argv.slice(2);
@@ -22,7 +22,8 @@ let browser, page;
 const requests = [];
 const errors = [];
 const responses = [];
-const report = { status: 'FAIL', scope: 'Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply',
+const images = {};
+const report = { status: 'FAIL', requested_backend: requestedWebglBackend, scope: 'Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply',
   surface, input, scenario, stale_state: staleState };
 const apiPath = url => new URL(url).pathname;
 async function exerciseApp() {
@@ -31,9 +32,12 @@ async function exerciseApp() {
   await cp(sourceDist, targetDist, { recursive: true, force: false, errorOnExist: true });
   report.assets = await inspectDist(targetDist);
   const { chromium } = await playwrightPackage();
-  browser = await chromium.launch(chromiumLaunchOptions);
-  page = await browser.newPage({ viewport: { width: 1024, height: 1000 }, deviceScaleFactor: screenDpr });
+  try { browser = await chromium.launch(chromiumLaunchOptions); }
+  catch (error) { throw Object.assign(Error('Chromium launch unavailable: ' + error), { category: 'ENV_REQUIRED' }); }
   report.browser = browser.version();
+  await probeRequestedWebgl(browser, report);
+  page = await browser.newPage({ viewport: { width: 1024, height: 1000 }, deviceScaleFactor: screenDpr,
+    reducedMotion: scenario === 'reduced-motion' ? 'reduce' : 'no-preference' });
   report.observed = watchBrowser(page);
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => {
@@ -77,11 +81,39 @@ async function exerciseApp() {
   const view = page.locator('main.' + surface + '-view');
   const button = view.locator('button[data-motion-start]');
   await button.waitFor();
+  const robot = view.locator('ai-tutor-robot');
+  if (scenario === 'reduced-motion') {
+    // Accessible fallback must also be available to a device that has never
+    // rendered a stable frame. Keep this observation if recovery later fails.
+    await page.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches
+      && document.querySelector('main button[data-motion-start]')?.disabled === true
+      && document.querySelector('main ai-tutor-robot')?.getRendererDiagnostics?.().reason === 'reduced_motion');
+    const feedback = view.getByRole('status').filter({ hasText: /reduced motion|减少动态效果/i });
+    const snapshot = await robot.evaluate(node => {
+      const d = node.getRendererDiagnostics();
+      return { reason: d.reason, raf_pending: d.resources.raf_pending, active: node.getMotionSnapshot().active,
+        binding: node.getMotionBinding(), preference: matchMedia('(prefers-reduced-motion: reduce)').matches };
+    });
+    const feedbackCount = await feedback.count();
+    report.reduced_start = { ...snapshot, disabled: await button.isDisabled(), visible: feedbackCount === 1 && await feedback.isVisible(),
+      text: feedbackCount === 1 ? await feedback.textContent() : null, motion_posts: requests.map(request => request.path) };
+    assert.equal(report.reduced_start.visible, true);
+    assert.equal(report.reduced_start.disabled, true);
+    assert.equal(report.reduced_start.preference, true);
+    assert.equal(report.reduced_start.raf_pending, 0);
+    assert.equal(report.reduced_start.binding, null);
+    assert.equal(report.reduced_start.active, null);
+    assert.deepEqual(report.reduced_start.motion_posts, []);
+    report.reduced_feedback = report.reduced_start.text;
+    try { images['reduced-feedback.png'] = await page.screenshot({ timeout: 8000 }); }
+    catch (error) { report.reduced_screenshot_error = String(error); }
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
   await page.waitForFunction(() => document.querySelector('main button[data-motion-start]')?.disabled === false);
   assert.match(await button.innerText(), /Ask Xiao Yu to wave|让小宇挥手/);
-  const robot = view.locator('ai-tutor-robot');
   await page.waitForFunction(() => document.querySelector('main ai-tutor-robot')?.getMotionBinding?.());
   report.webgl = await webglInfo(page);
+  requireRequestedWebgl(report.webgl);
   // Capture the ability to click and the diagnostic in one browser task. A
   // valid later frame gap can retire a previously sampled descriptor.
   const ready = await page.waitForFunction(() => {
@@ -101,18 +133,6 @@ async function exerciseApp() {
   }
   const live = view.locator('[data-motion-phase] [role=status]');
   assert.equal(await live.count(), 1, 'App must mount its live region before a gesture');
-  if (scenario === 'reduced-motion') {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForFunction(() => document.querySelector('main button[data-motion-start]').disabled
-      && document.querySelector('main ai-tutor-robot').getRendererDiagnostics().reason === 'reduced_motion');
-    const feedback = view.getByRole('status').filter({ hasText: /reduced motion|减少动态效果/i });
-    assert.ok(await feedback.isVisible());
-    report.reduced_feedback = await feedback.innerText();
-    assert.equal(await robot.evaluate(node => Number(node.getRendererDiagnostics().resources.raf_pending)), 0);
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.waitForFunction(() => !document.querySelector('main button[data-motion-start]').disabled
-      && document.querySelector('main ai-tutor-robot').getRendererDiagnostics().state === 'ready');
-  }
   assert.equal(requests.filter(item => item.path.endsWith('/motion/plan')).length, 0);
 
   await robot.evaluate(node => {
@@ -232,6 +252,7 @@ try {
     receipts: report.receipts, model: 'scripted', core: report.core }));
 } catch (error) {
   report.error = String(error.stack ?? error);
+  if (error.category === 'ENV_REQUIRED') { report.status = 'NOT_RUN'; report.reason = 'ENV_REQUIRED'; }
   if (page) report.trace = { requests: requests.map(({ path, body }) => [path, body.status, body.reason]), responses,
     errors, state: await page.evaluate(() => {
       const el = document.querySelector('ai-tutor-robot');
@@ -248,5 +269,6 @@ try {
     report.readiness_events = await page.evaluate(() => window.waveReadiness).catch(() => []);
     report.owner_states = await page.evaluate(() => window.waveOwners).catch(() => []);
   }
-  try { await saveBrowserEvidence('product-' + scenario, report, page); } finally { await browser?.close(); }
+  try { await saveBrowserEvidence('product-' + scenario, report, page, { images, captureTerminal: scenario === 'complete' }); }
+  finally { await browser?.close(); }
 }

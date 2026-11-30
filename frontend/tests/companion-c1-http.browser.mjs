@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { cp, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './companion-webgl-fixture.mjs';
-import { fixtureDpr, inspectDist, runnerInputs, saveBrowserEvidence, sha256, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
+import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage, requestedWebglBackend } from './companion-webgl-fixture.mjs';
+import { fixtureDpr, inspectDist, probeRequestedWebgl, requireRequestedWebgl, runnerInputs, saveBrowserEvidence, sha256, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
 import { faultCases, installFaultProbe, runFaultCase } from './companion-v12-c1-faults.mjs';
 
 const [origin, dist] = process.argv.slice(2);
@@ -17,7 +17,7 @@ const happy = ['wave', 'nod', 'left', 'right'];
 const selected = process.env.B_C1_HTTP_CASES?.split(',') ?? happy;
 assert.ok(selected.length && new Set(selected).size === selected.length && selected.every(name => [...happy, ...faultCases].includes(name)),
   'Unknown or duplicate B_C1_HTTP_CASES');
-const report = { status: 'FAIL', selected, model: 'scripted', scope: 'Production Core HTTP and real renderer on a test page',
+const report = { status: 'FAIL', requested_backend: requestedWebglBackend, selected, model: 'scripted', scope: 'Production Core HTTP and real renderer on a test page',
   cases: selected.map(name => ({ name, status: 'NOT_RUN' })) };
 const recordCase = (name, result) => Object.assign(report.cases.find(c => c.name === name), result);
 const sourceDist = process.env.AI_TUTOR_TEST_WEB_DIST;
@@ -47,8 +47,10 @@ try {
     report.assets = { mode: 'source_modules', files: modules.length, sha256: hashes };
   }
   const { chromium } = await playwrightPackage();
-  browser = await chromium.launch(chromiumLaunchOptions);
+  try { browser = await chromium.launch(chromiumLaunchOptions); }
+  catch (error) { throw Object.assign(Error('Chromium launch unavailable: ' + error), { category: 'ENV_REQUIRED' }); }
   report.browser = browser.version();
+  await probeRequestedWebgl(browser, report);
   page = await browser.newPage({ viewport: { width: 500, height: 410 }, deviceScaleFactor: fixtureDpr, reducedMotion: 'no-preference' });
   page.setDefaultTimeout(9000);
   report.network = watchBrowser(page);
@@ -61,6 +63,7 @@ try {
   } else await page.goto(origin + '/?token=synthetic-motion-token');
   await page.waitForFunction(() => document.querySelector('ai-tutor-robot')?.getMotionBinding?.());
   report.webgl = await webglInfo(page);
+  requireRequestedWebgl(report.webgl);
   report.readiness = await page.evaluate(() => document.querySelector('ai-tutor-robot').getRendererDiagnostics?.() ?? null);
   if (!report.readiness) report.legacy_fixture_prewarm = await finishInitialDraw(page);
   await page.evaluate(async () => {
@@ -186,8 +189,9 @@ try {
   console.log(JSON.stringify({ browser: report.browser, model: report.model, cases: report.cases }));
 } catch (error) {
   report.error = String(error.stack ?? error);
+  if (error.category === 'ENV_REQUIRED') { report.status = 'NOT_RUN'; report.reason = 'ENV_REQUIRED'; }
   if (report.running) recordCase(report.running, { status: 'FAIL', error: report.error.split('\n')[0] });
-  for (const c of report.cases) if (c.status === 'NOT_RUN') c.reason = report.running ? 'PREVIOUS_CASE_FAILED' : 'SETUP_FAILED';
+  for (const c of report.cases) if (c.status === 'NOT_RUN') c.reason = report.reason || (report.running ? 'PREVIOUS_CASE_FAILED' : 'SETUP_FAILED');
   if (page && !page.isClosed()) report.trace = await page.evaluate(() => window.c1 ? {
     calls: c1.calls.slice(-64).map(c => [c.op, c.status, c.body.request_id, c.reply.status, c.reply.detail]),
     owner: c1.bridge?.snapshot(), events: c1.events.slice(-16).map(e => [e.kind, e.status, e.reason, e.request_id]),

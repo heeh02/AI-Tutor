@@ -8,8 +8,8 @@ import http from 'node:http';
 import { appendFile, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './companion-webgl-fixture.mjs';
-import { fixtureDpr, inspectDist, sha256, webglInfo } from './companion-v12-browser-evidence.mjs';
+import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage, requestedWebglBackend } from './companion-webgl-fixture.mjs';
+import { fixtureDpr, inspectDist, probeRequestedWebgl, requireRequestedWebgl, sha256, webglInfo } from './companion-v12-browser-evidence.mjs';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const sourceDist = process.env.AI_TUTOR_TEST_WEB_DIST ? resolve(process.env.AI_TUTOR_TEST_WEB_DIST) : null;
@@ -26,7 +26,7 @@ const allCases = [...actions, ...barriers, 'late-claim', 'pending-pose-expiry', 
 const requested = process.env.B_RENDERER_CASES?.split(',') ?? allCases;
 assert.ok(requested.length && new Set(requested).size === requested.length && requested.every(name => allCases.includes(name)),
   'Unknown or duplicate B_RENDERER_CASES');
-const report = { run_id: runId, scope: 'Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter',
+const report = { run_id: runId, requested_backend: requestedWebglBackend, scope: 'Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter',
   node: process.version, browser: null, webgl: null, status: 'NOT_RUN', started_at: new Date().toISOString(),
   selected: requested, served_sha256: {}, source_changes: [], cases: requested.map(name => ({ name, status: 'NOT_RUN', screenshots: [] })) };
 const unavailable = message => Object.assign(new Error(message), { category: 'ENV_REQUIRED' });
@@ -530,6 +530,16 @@ async function resourceCycles(page, entry) {
   const baseline = new Map();
   for (let i = 0; i < 6; i++) {
     await waitForRig(page);
+    const idle = await diagnostics(page);
+    const mountMood = await page.evaluate(() => rendererHarness.robot.getPoseSnapshot().mood);
+    assert.equal(mountMood, 'idle');
+    const counts = ['geometries', 'textures', 'programs', 'listeners', 'observers'].map(key => idle.resources[key]);
+    // The speaking indicator allocates additional geometry on its first draw.
+    // Compare each ready idle mount before the action, then record its actual
+    // terminal state and require zero resources from the disposed renderer.
+    const key = (idle.graphics_quality ?? 'standard') + '/' + mountMood;
+    if (baseline.has(key)) assert.deepEqual(counts, baseline.get(key), 'ready idle mounts drifted at the same quality');
+    else baseline.set(key, counts);
     const id = await request(page, 'wave');
     const interrupt = i % 2 === 1;
     if (interrupt) {
@@ -542,19 +552,17 @@ async function resourceCycles(page, entry) {
     const active = await diagnostics(page);
     assert.ok(active.frame_count > 1 && active.frame_gaps_ms.length > 0 && active.frame_gaps_ms.length <= 120);
     assert.ok(active.resources.geometries > 0 && active.resources.draw_calls > 0 && active.resources.observers > 0);
-    const counts = ['geometries', 'textures', 'programs', 'listeners', 'observers'].map(key => active.resources[key]);
-    // The production software-GPU budget can legitimately change shadows or
-    // material programs. Compare like-for-like mounted quality between cycles.
     const quality = active.graphics_quality ?? 'standard';
-    if (baseline.has(quality)) assert.deepEqual(counts, baseline.get(quality), 'mounted counts drifted at the same quality');
-    else baseline.set(quality, counts);
+    const mood = await page.evaluate(() => rendererHarness.robot.getPoseSnapshot().mood);
+    assert.equal(mood, interrupt ? 'speaking' : 'idle');
     if (interrupt) await page.click('#voice');
     const detached = await disposeMountedRenderer(page);
     const times = [...active.frame_gaps_ms].sort((a, b) => a - b);
     entry.cycles.push({ index: i + 1, outcome: interrupt ? 'interrupted' : 'completed', execution: id,
       first_ready_ms: active.first_ready_ms, frames: active.frame_count, samples: times.length,
       p50_ms: times[Math.floor((times.length - 1) * 0.5)], p95_ms: times[Math.floor((times.length - 1) * 0.95)],
-      max_ms: active.max_gap_ms, quality, pixel_ratio: active.pixel_ratio, target_hz: active.motion_target_hz,
+      max_ms: active.max_gap_ms, quality, mood, pixel_ratio: active.pixel_ratio, target_hz: active.motion_target_hz,
+      ready_idle: { quality: idle.graphics_quality, resources: idle.resources },
       mounted: active.resources, detached: detached.resources, disposed_renderer: detached.last_release });
     if (i < 5) await page.evaluate(() => document.querySelector('#robot-stage').append(rendererHarness.robot));
   }
@@ -576,6 +584,7 @@ try {
     browser = await playwright.chromium.launch(chromiumLaunchOptions);
   } catch (error) { throw unavailable('A compatible Chromium executable and its runtime libraries are required: ' + error); }
   report.browser = browser.version();
+  await probeRequestedWebgl(browser, report);
   context = await browser.newContext({ viewport: { width: 920, height: 760 }, deviceScaleFactor: fixtureDpr, reducedMotion: 'no-preference' });
   const url = 'http://127.0.0.1:' + server.address().port + '/tests/companion-motion-browser.html';
   for (const entry of report.cases) {
@@ -630,7 +639,10 @@ try {
       if (entry.name !== 'cold-disposal') await waitForRig(page);
       entry.initial_scene = await page.evaluate(() => rendererHarness.robot.getRendererDiagnostics?.() ?? null);
       if (!entry.initial_scene) entry.legacy_fixture_prewarm = await finishInitialDraw(page);
-      if (!report.webgl) report.webgl = await webglInfo(page);
+      if (!report.webgl) {
+        report.webgl = await webglInfo(page);
+        requireRequestedWebgl(report.webgl);
+      }
       if (actions.includes(entry.name)) await completedCase(page, entry);
       else if (barriers.includes(entry.name)) await interruptedCase(page, entry);
       else if (entry.name === 'pending-pose-expiry') await pendingPoseExpiryCase(page, entry);

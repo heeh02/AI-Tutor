@@ -5,10 +5,15 @@ import { pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
 const unavailable = message => Object.assign(new Error(message), { category: 'ENV_REQUIRED' });
 
+export const requestedWebglBackend = process.env.B_RENDERER_WEBGL_BACKEND || 'software';
+if (!['software', 'native'].includes(requestedWebglBackend)) {
+  throw Error('B_RENDERER_WEBGL_BACKEND must be software or native');
+}
+
 export const chromiumLaunchOptions = {
   executablePath: process.env.B_RENDERER_CHROMIUM_EXECUTABLE || process.env.CHROME_BIN,
   headless: process.env.B_RENDERER_HEADFUL !== '1',
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  args: requestedWebglBackend === 'software' ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [],
 };
 
 export async function playwrightPackage() {

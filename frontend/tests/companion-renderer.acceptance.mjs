@@ -77,7 +77,7 @@ commands.push({ id: 'tutor-ui-native', kind: 'cargo_test', command: [cargo, 'tes
   { id: 'tutor-ui-wasm', kind: 'cargo_check', command: [cargo, 'check', '--locked', '--offline', '-p', 'tutor-ui',
     '--target', 'wasm32-unknown-unknown', '--target-dir', targetDir] });
 for (const script of ['companion-motion.browser.mjs', 'companion-motion-browser-fixture.js', 'companion-c1-http.browser.mjs',
-  'companion-product-wave.browser.mjs', 'companion-v12-browser-evidence.mjs', 'companion-v12-c1-faults.mjs', 'companion-v12-product-reentry.mjs']) {
+  'companion-product-wave.browser.mjs', 'companion-webgl-fixture.mjs', 'companion-v12-browser-evidence.mjs', 'companion-v12-c1-faults.mjs', 'companion-v12-product-reentry.mjs']) {
   commands.push({ id: 'syntax-' + script, kind: 'syntax', command: [node, '--check', 'frontend/tests/' + script] });
 }
 commands.push({ id: 'chromium-synthetic-renderer', kind: 'browser',
@@ -184,6 +184,9 @@ for (const item of commands) {
           : [{ name: b.scenario, status: b.status, error: b.error?.split('\n')[0] }];
         if (group === 'http' && JSON.stringify(b.cases.map(s => s.name)) !== JSON.stringify(item.env.B_C1_HTTP_CASES.split(','))) {
           throw Error('Incorrect C1 case set');
+        }
+        if (b.status === 'NOT_RUN' && b.reason === 'ENV_REQUIRED' && c.scenarios.every(s => s.status === 'NOT_RUN')) {
+          c.status = 'NOT_RUN'; c.reason = 'ENV_REQUIRED'; c.detail = b.error?.split('\n')[0];
         }
         if (c.status === 'PASS' && (b.status !== 'PASS' || b.assets?.mode !== 'pinned_dist' || b.assets.git.sha !== sha
             || b.assets.manifest_sha256 !== report.dist.manifest_sha256 || !b.webgl?.version || c.scenarios.some(s => s.status !== 'PASS'))) {

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { requestedWebglBackend } from './companion-webgl-fixture.mjs';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const fixtureDpr = Number(process.env.B_RENDERER_FIXTURE_DPR || 1);
@@ -90,25 +91,65 @@ export function watchBrowser(page) {
   return evidence;
 }
 
-export async function webglInfo(page) {
-  return page.evaluate(() => {
-    const gl = document.querySelector('ai-tutor-robot')?.shadowRoot?.querySelector('canvas')?.getContext('webgl2');
+export function classifyWebglBackend(info) {
+  if (!info) return 'unavailable';
+  if (!info.backend || !info.vendor) return 'unverified';
+  const description = info.vendor + ' ' + info.backend;
+  if (/swiftshader|llvmpipe|softpipe|swrast|lavapipe|software|\bwarp\b|basic render driver|gdi generic/i.test(description)) return 'software';
+  if (/virgl|virtualbox|virtual gpu|vmware|parallels|\bvenus\b/i.test(description)) return 'unverified';
+  // The unmasked renderer must identify a GPU family. Generic "ANGLE", a
+  // browser vendor or a virtual adapter alone cannot establish device evidence.
+  return /nvidia|geforce|quadro|radeon|amd\b|intel.*(?:graphics|arc)|apple (?:gpu|[am]\d)|adreno|mali|powervr|xclipse|vivante|videocore|tegra/i.test(info.backend)
+    ? 'hardware' : 'unverified';
+}
+
+export async function webglInfo(page, probe = false) {
+  const info = await page.evaluate(probe => {
+    const canvas = probe ? document.createElement('canvas') : document.querySelector('ai-tutor-robot')?.shadowRoot?.querySelector('canvas');
+    const gl = canvas?.getContext('webgl2');
     if (!gl) return null;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    return { version: gl.getParameter(gl.VERSION), renderer: gl.getParameter(gl.RENDERER), device_pixel_ratio: devicePixelRatio,
+    const result = { version: gl.getParameter(gl.VERSION), renderer: gl.getParameter(gl.RENDERER), device_pixel_ratio: devicePixelRatio,
       buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
       backend: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
       vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null };
-  });
+    if (probe) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return result;
+  }, probe);
+  return info && { ...info, classification: classifyWebglBackend(info) };
 }
 
-export async function saveBrowserEvidence(name, report, page) {
+export function requireRequestedWebgl(info) {
+  if (requestedWebglBackend === 'native' && classifyWebglBackend(info) !== 'hardware') {
+    const label = info?.backend || 'no identifiable unmasked WebGL2 renderer';
+    throw Object.assign(Error('Native hardware WebGL2 unavailable: ' + label), { category: 'ENV_REQUIRED' });
+  }
+}
+
+export async function probeRequestedWebgl(browser, report) {
+  report.requested_backend = requestedWebglBackend;
+  if (requestedWebglBackend !== 'native') return;
+  // Probe once, before the app or any action. A machine without native GPU
+  // support produces one bounded diagnostic and does not run a whole matrix.
+  const page = await browser.newPage();
+  try {
+    report.native_probe = await webglInfo(page, true);
+    requireRequestedWebgl(report.native_probe);
+  } finally { await page.close(); }
+}
+
+export async function saveBrowserEvidence(name, report, page, { images = {}, captureTerminal = false } = {}) {
   const root = resolve(process.env.B_RENDERER_EVIDENCE_DIR || 'target/b-renderer-browser');
   const run = join(root, name + '-' + new Date().toISOString().replaceAll(':', '-') + '-' + process.pid);
   await mkdir(run, { recursive: true });
-  if (report.status === 'FAIL' && page && !page.isClosed()) {
-    try { await page.screenshot({ path: join(run, 'failure.png'), timeout: 3000 }); report.screenshot = 'failure.png'; }
+  if (page && !page.isClosed() && (report.status === 'FAIL' || (captureTerminal && report.status === 'PASS'))) {
+    const file = report.status === 'FAIL' ? 'failure.png' : 'terminal.png';
+    try { images[file] = await page.screenshot({ timeout: 8000 }); report.screenshot = file; }
     catch (err) { report.screenshot_error = String(err); }
+  }
+  for (const [file, bytes] of Object.entries(images)) {
+    await writeFile(join(run, file), bytes);
+    (report.screenshot_sha256 ??= {})[file] = sha256(bytes);
   }
   await writeFile(join(run, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({ suite: name, status: report.status, report: join(run, 'report.json') }));
