@@ -59,6 +59,72 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(runner.CASES), 9)
         self.assertNotIn("background-visibility", runner.CASES)
 
+    def test_combined_learning_journey_requires_distinct_receipts_questions_sources_and_call_counts(self):
+        name = "learning-journey"
+        ui = dict(case=name, status="PASS", typed_submission="typed", voice_submission="voice",
+                  teaching_submission="turn", closed_attempts_verified=2, source_rows_verified=2,
+                  answer_writes=2, ordinary_turn_writes=1, teaching_jobs=1,
+                  closed_question={"event_id":"first","event_version":1},
+                  replacement_question={"event_id":"second","event_version":1})
+        core = dict(case=name, teaching_model_requests=1, motion_model_requests=0,
+                    capture_opens=1, capture_stops=1, asr_requests=1, asr_finals=1)
+        self.assertEqual(runner.verify_result(name, ui, core), "PASS")
+        for changed in [{"voice_submission":"typed"}, {"closed_attempts_verified":0}, {"ordinary_turn_writes":True},
+                        {"replacement_question":ui["closed_question"]}, {"source_rows_verified":0}]:
+            with self.assertRaises(ValueError):
+                runner.verify_result(name, {**ui, **changed}, core)
+        for changed in [{"teaching_model_requests":2}, {"asr_finals":0}]:
+            with self.assertRaises(ValueError):
+                runner.verify_result(name, ui, {**core, **changed})
+
+    def test_late_activity_keeps_committed_answer_in_previous_activity(self):
+        name = "late-activity"
+        ui = dict(case=name, status="PASS", old_session="a", new_session="b", new_draft_preserved=True,
+                  old_receipt_visible_in_new_activity=False, old_answer_writes=1, new_answer_writes=0,
+                  old_question={"event_id":"same","event_version":1}, new_question={"event_id":"same","event_version":2})
+        core = dict(case=name, teaching_model_requests=0, motion_model_requests=0,
+                    capture_opens=0, capture_stops=0, asr_requests=0, asr_finals=0)
+        self.assertEqual(runner.verify_result(name, ui, core), "PASS")
+        for changed in [{"new_session":"a"}, {"new_question":ui["old_question"]},{"new_draft_preserved":False},
+                        {"old_receipt_visible_in_new_activity":True},{"new_answer_writes":1}]:
+            with self.assertRaises(ValueError):
+                runner.verify_result(name, {**ui, **changed}, core)
+
+    def test_scene_keyboard_stop_is_an_independent_case_without_teaching_or_capture(self):
+        name = "scene-navigation"
+        retired = [dict(view=v, connected=False, buffer_width=0, buffer_height=0,
+                        resources=dict(listeners=0,observers=0,timers=0,raf_pending=0,geometries=0,textures=0,programs=0,gpu_fences=0))
+                   for v in ("scene","voice","returned_scene")]
+        readbacks = [dict(trigger=v, endpoint="status", task_id="task", status="unknown") for v in ("remount","keyboard")]
+        ui = dict(case=name, status="PASS", task_id="task", single_renderer=True, keyboard_stop=True,
+                  core_cancel="unknown", page_after_stop="unknown", creates=1, automatic_new_tasks=0,
+                  granted_step="step",granted_lease_ms=1000,claims_before_remount=1,claims_after_remount=1,
+                  released_renderers=retired, ui_readbacks=readbacks,
+                  terminal_admission=dict(remaining_ms=400,start_disabled=True,renderer_blocked=True,lease_message=True))
+        core = dict(case=name, teaching_model_requests=0, motion_model_requests=0,
+                    capture_opens=0, capture_stops=0, asr_requests=0, asr_finals=0)
+        self.assertEqual(runner.verify_result(name, ui, core), "PASS")
+        for changed in [{"keyboard_stop":False},{"core_cancel":"completed"},{"automatic_new_tasks":1},
+                        {"granted_lease_ms":0}, {"claims_after_remount":2}, {"ui_readbacks":readbacks[:1]},
+                        {"ui_readbacks":[readbacks[0],{**readbacks[1],"task_id":"other"}]},
+                        {"released_renderers":[*retired[:2],{**retired[2],"buffer_width":512}]},
+                        {"terminal_admission":{**ui["terminal_admission"],"renderer_blocked":False}}]:
+            with self.assertRaises(ValueError):
+                runner.verify_result(name, {**ui, **changed}, core)
+
+    def test_copied_tab_requires_manual_selection_but_original_reload_can_read(self):
+        name = "popup-recovery"
+        ui = dict(case=name,status="PASS",popup_copied_pointer=True,popup_automatic_reads_before_choice=0,
+                  original_still_pending=True,popup_explicit_receipt="receipt",durable_submission_id="receipt",
+                  durable_receipt_readback="PASS",after_reload="accepted",real_forwarded_posts=1,automatic_resubmissions=0)
+        core = dict(case=name,teaching_model_requests=1,motion_model_requests=0,
+                    capture_opens=0,capture_stops=0,asr_requests=0,asr_finals=0)
+        self.assertEqual(runner.verify_result(name,ui,core),"PASS")
+        for changed in [{"popup_copied_pointer":False},{"popup_automatic_reads_before_choice":1},
+                        {"real_forwarded_posts":2},{"popup_explicit_receipt":"other"},{"original_still_pending":False}]:
+            with self.assertRaises(ValueError):
+                runner.verify_result(name, {**ui, **changed}, core)
+
     def test_no_trusted_tab_transition_requires_zero_teaching(self):
         name = "background-visibility"
         ui = {"case":name, "status":"WAIT_ENV", "environment_check":"trusted_tab_visibility",

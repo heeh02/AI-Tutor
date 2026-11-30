@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "stage": "first-implementation-checkpoint",
+  "baseline": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "source_inputs": {
+    "base": "fa73bf91e056021b845ae4694b7431da97ddc164",
+    "ui_source_sha256": "4de61f5c25dc363a2699ff3ce2348de7d55b2c0588f215852dd6a3c958a3eebc",
+    "files": {
+      "Cargo.toml": "56fbceda849a0cfb96e4f416879c251065045a8dbcb958d23e0a56b2ab455762",
+      "Cargo.lock": "27b64c3297a5777e5f92cc1441b81eafde2e56fe71d30acea2b9dc1f8ef6dac1",
+      "rust/tutor-ui/Cargo.toml": "5bb722c8f3b8ec22fc1639312e180c48d3a995a1e46ed1878b02a5aca7c49a54",
+      "rust/tutor-ui/src/activity_history.rs": "d2c7d4d2a94cf8fba5d0ffa1ba6c88da7487a918277e0a761d1058c4a3af28aa",
+      "rust/tutor-ui/src/activity_history_state.rs": "c1a53ecd69d296ec6dc383bfb941e62c268603e6fa6692a2380fcdcfa4175c22",
+      "rust/tutor-ui/src/activity_start.rs": "635989df58053f6f9d12a056c4f78aa790ea314c36e4c070776ffd02fb716d00",
+      "rust/tutor-ui/src/activity_summary.rs": "8bc21193feeddcf1a54e7c8566048edde764f0e0c5ab20e08707c1f33ae8763e",
+      "rust/tutor-ui/src/api.rs": "0e1f13dd95830859f33bfe1fe6879e73d709df374695bd4586c9d8b183cb76da",
+      "rust/tutor-ui/src/app.rs": "c32d2d95bcf8cc4f21b077dc926809720e82b08ea9400722ecbac97d857a07da",
+      "rust/tutor-ui/src/browser_audio.rs": "4ee7a2251e3e57fa2eea738954339e701e5e2c56143f5be8ebc993003c062e17",
+      "rust/tutor-ui/src/camera.rs": "7c92220b84d2fce697363a55c949a67f1d6cb47303245aa6cc61e05c7a21703f",
+      "rust/tutor-ui/src/companion_activity.rs": "a698b8fca7c30bb655f0233158f9e78f7920391136841cf02739f2b4c63e3aa7",
+      "rust/tutor-ui/src/comparison_memory.rs": "2d892094f2fa9e59ae64a44fd2d6bcf5ffa5c92c5b56bb859ed51cef488b9bcd",
+      "rust/tutor-ui/src/comparison_record.rs": "8138de2962d4a7ef7899539a4ee218f9be50e049586ccdc7f4b0cb15cd3e71ab",
+      "rust/tutor-ui/src/comparison_state.rs": "5e4acacc495edf4471fb4356872c5c8100b638c759326193feec7228101548ca",
+      "rust/tutor-ui/src/confirm_forget.rs": "aec092a409057003a5bf80155fb6e45fa1f253e3a27f4b38258572fcc616d5b7",
+      "rust/tutor-ui/src/conversation_history.rs": "e6baa2699fc9de40b8af2dc21a22ee6bd1e5a559d66b1975b5edbb6d5b695d24",
+      "rust/tutor-ui/src/evidence_labels.rs": "8957f0cae07cbdcb57c2b8d00579dbb2d0af1e4170b52890aa8b3a8ac6c2fc4f",
+      "rust/tutor-ui/src/experiment_comparison.rs": "78305ef8ddc98870a62c0fd83c34fdf8595b33875455cde13b5280101593f398",
+      "rust/tutor-ui/src/exploration_progress.rs": "4fce7aaf4f4db0b7f38ad2d5a892ee78fc06976aa2a320bb1894e5191d17e092",
+      "rust/tutor-ui/src/forget_preview.rs": "431243a06da6e4b01705db50b7d7f92364fd4e86ad2bbafb39dfc06b362cd287",
+      "rust/tutor-ui/src/forget_preview_state.rs": "91d5c36f5ea8e88809eb2871c81a615f2105277dacc2e2a7025b5ec428eaabe4",
+      "rust/tutor-ui/src/help_preference.rs": "75fc153975534aa64e155cd01a82a3d7426833b47def6eea27a7387bbfa6f033",
+      "rust/tutor-ui/src/historical_comparisons.rs": "453e41276cc63d1e3abcff3782aabfc0bc31e48253d18285a5c67253c614335a",
+      "rust/tutor-ui/src/home.rs": "6566256f4d5fbb822891fb1ccbaa235eb9f850fe3e6bd788cbce40552cbbf1d4",
+      "rust/tutor-ui/src/i18n.rs": "26cac139db553969bbffb65b33a4d4f1c028a7c6f7aa7632813fd78d2338f0c4",
+      "rust/tutor-ui/src/learning_question.rs": "68777996cdb7e18a883cdef52279a464c2e6084b299e7ba58e492084a05d3790",
+      "rust/tutor-ui/src/live_transcript.rs": "5f12b1e602b57b37ebec3cf51ffed195f6e8a62db1470f24d310da6c99f909c9",
+      "rust/tutor-ui/src/local_asr_status.rs": "502716d49009c1c4bdf65e18f5b9dd87326de72e8fea0a5a9fc41979d6c079a5",
+      "rust/tutor-ui/src/local_memory_status.rs": "6b5b64b9ac4698438b3fc8320142200c0878953be65a3c221756c21e6f17ce34",
+      "rust/tutor-ui/src/local_speech_status.rs": "7b8fee8fcfc4d03fcac784a116673762152cca1f1facf5a43b2c2cd911cdf5c6",
+      "rust/tutor-ui/src/main.rs": "8324c92cfef7e957b232f7ad65c010e2dc944ab59cdf0c89aa9fac3628c19384",
+      "rust/tutor-ui/src/memory_evidence.rs": "42898956a2e1f628f4ad9314c33386e9cea2681505bc162fae3f13b7a48b2a5d",
+      "rust/tutor-ui/src/memory_review.rs": "2a5f0ec9ec6b3f194fba74981294114177904ba66221e6426f992992d34b29f4",
+      "rust/tutor-ui/src/model.rs": "9f791c6dd205648f714828de2c0e98082ef6c52f47adb12efcfe49f7ead68945",
+      "rust/tutor-ui/src/module_inventory.rs": "1bf031d783ead2b11a55da1afc8d5386b7b7588450df0e74d852991d846a5a35",
+      "rust/tutor-ui/src/motion_adapter.rs": "3043c49c2a8543e69629d1c5b40f5319f22b5585c59b81707b213cb75a1eed96",
+      "rust/tutor-ui/src/motion_intent.rs": "3e5ce545a04b6a3235a0b2c43f290b65699a9f9db765b4880544e7356adcc5cd",
+      "rust/tutor-ui/src/motion_session.rs": "5c08f254da9c224f16da14671039efec5dec1331b035a7df5bcc14fb57690d73",
+      "rust/tutor-ui/src/navigation.rs": "123efa1f78c444731a3e3b85b9504f999bc3a1df2fa61583521d7481d0674edc",
+      "rust/tutor-ui/src/operation_notice.rs": "6c4bdac967d088d0bdbed4d400d5092d7ca7549dd6da0d00d0fddfcd714a8149",
+      "rust/tutor-ui/src/parent_center.rs": "be4afae77ef45b3acc3e19b2517a88c1061daf68489b0a96b722755fe5089919",
+      "rust/tutor-ui/src/parent_evidence_history.rs": "580896ae4809904353e7f5a6e188c3b8430c1f8a644610793c04c82442f20aae",
+      "rust/tutor-ui/src/preview_browser.rs": "0a460107a3734cb196702ffd203b97e2b8781a0844a5cc0af85283ef00d32bee",
+      "rust/tutor-ui/src/preview_stream.rs": "e4821300823f8fe684d5a52f1ae4d68d7ad1cefe96447acc07aa18b848cebaba",
+      "rust/tutor-ui/src/product_workflow.rs": "85e717ab6146e2921d9f5ea5fa418df04ea3124f3eb84e42c235d7e5389c6bad",
+      "rust/tutor-ui/src/provider_evidence.rs": "c998b7434a93fd0b0874c9a964a57d0297cc11aadac02014e2da5ad04397d75d",
+      "rust/tutor-ui/src/question_history.rs": "9e8704997e3460eda57a03d13c03f16a072bf3ccd9e86aa4e852b30c08c06323",
+      "rust/tutor-ui/src/question_voice.rs": "5b28fce64cbce769886b6b6765863e46d0d969956b6c0be1af63a3c1b37e001a",
+      "rust/tutor-ui/src/recording_draft.rs": "b3311ead0883522cd06ad6dc92f6fbc831711e69370d413041a8465e22d85ebb",
+      "rust/tutor-ui/src/recording_review.rs": "1e4e9a79d1c1e72e0216f5aae6adfb13c4344997359d7c4032d50faf8e331230",
+      "rust/tutor-ui/src/robot_companion.rs": "4e94eff7808b8e0bdb331fc8473cc72acdf668246cecb2060f7bbdc553e21fa8",
+      "rust/tutor-ui/src/robot_companion_bridge.rs": "240c529846b30b4ac98ea9efd476fe7ad3f0408d0c063d4f791c743a50a60472",
+      "rust/tutor-ui/src/robot_companion_scene.rs": "7dedaa1f3b387d773225c4df7d1df266558531f411415eae15f30d59b955bd30",
+      "rust/tutor-ui/src/scene_evidence.rs": "4503034e344362e56c43273c1ba467b6cc908c243340c947a9d5c7eacfc4303a",
+      "rust/tutor-ui/src/scene_proposal.rs": "b34047c6be962e3776aedd84be1ab47bba0a5d2f2eea3e9b0fa650fddc51408e",
+      "rust/tutor-ui/src/scene_workflow.rs": "3b85f25edcb933387afff5f8621982dcf9b15c32ce3a6d05a65c94b4579ea428",
+      "rust/tutor-ui/src/speech_intent.rs": "064ad02fa0b02bd3d0633fc95cca2b425c60f0fbcc88f58d12955449ff889574",
+      "rust/tutor-ui/src/submission_recovery.rs": "03d0267fcbd6d270f7b8c9a7c971f7a5421779d82f179fbf0fbab6774e1a05b4",
+      "rust/tutor-ui/src/teaching_request_evidence.rs": "e336e0040e85505c922ed0bbd12803422972e7499bfe07fdc7415582b4293118",
+      "rust/tutor-ui/src/tutor_display.rs": "5b894e93c428e877c8991707d306027a5b069c225745e6e7e66ebed40bb81872",
+      "rust/tutor-ui/src/tutor_stream.rs": "d9a0c59cffc3940abc5111d31024bf219b6fe4691de0e079bbe0eab26f5c1fde",
+      "rust/tutor-ui/src/tutor_stream_state.rs": "1380eb8920cffc8b07b8cc0c4cc3199bdce573e42fb65ca35118de7345d45507",
+      "rust/tutor-ui/src/view.rs": "d6c48d1fae425528f822874d02ed513099016a716446c795f6b4b6c47672f02b",
+      "rust/tutor-ui/src/voice_loop.rs": "6ee7dc3f6ba8f2ad328434b6fa202684288dae70a333b0a6b156645d15ce2d3e",
+      "rust/tutor-ui/src/voice_loop_controls.rs": "92dfc1afde8b709c0cd31cacff3619a104379cbca781e8f455070ef4d0a5a141"
+    }
+  },
+  "environment": {
+    "os": "Linux x86_64",
+    "rust": "1.100.1",
+    "concurrent_cargo_jobs": 1
+  },
+  "checks": [
+    {
+      "command": "CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo +stable test --locked -p tutor-ui --target-dir target/d13-ui",
+      "status": "PASS",
+      "exit_code": 0,
+      "passed": 376,
+      "failed": 0,
+      "ignored": 0,
+      "log": "ui-checkpoint.log"
+    },
+    {
+      "command": "CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo +stable check --locked -p tutor-ui --target wasm32-unknown-unknown --target-dir target/d13-ui",
+      "status": "PASS",
+      "exit_code": 0,
+      "warnings": 4,
+      "log": "wasm-checkpoint-check.log",
+      "scope": "WASM target compile check, not a built browser distribution"
+    },
+    {
+      "command": "python3 -B scripts/workstreams/d12-browser-runner-test.py",
+      "status": "PASS",
+      "exit_code": 0,
+      "passed": 14,
+      "log": "browser-runner-checkpoint.log",
+      "scope": "runner result/provenance assertions, not browser UI execution"
+    }
+  ],
+  "build_failures": [
+    {
+      "log": "baseline-wasm-build.log",
+      "exit_code": 1,
+      "cargo_exit_code": 101,
+      "termination": "rustc SIGKILL",
+      "source": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+      "produced_distribution": false
+    },
+    {
+      "log": "baseline-wasm-build-single-job.log",
+      "exit_code": 1,
+      "cargo_exit_code": 101,
+      "termination": "rustc SIGKILL",
+      "source": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+      "produced_distribution": false
+    },
+    {
+      "log": "baseline-wasm-build-memory-reclaimed.log",
+      "exit_code": 1,
+      "cargo_exit_code": 101,
+      "termination": "rustc SIGKILL",
+      "source": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+      "produced_distribution": false
+    },
+    {
+      "log": "baseline-wasm-development.log",
+      "exit_code": 1,
+      "cargo_exit_code": 101,
+      "termination": "rustc SIGKILL",
+      "source": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+      "produced_distribution": false
+    }
+  ],
+  "log_sha256": {
+    "ui-checkpoint.log": "c267d24b6c55e17d99cf01e9a4b3c4529e8823fc578826f60dfd61f42865e3b9",
+    "wasm-checkpoint-check.log": "7f79a396ac728e1122f7d090f2588a86ccf82a4df57bcfd1426e2842a058039e",
+    "browser-runner-checkpoint.log": "4c36b42d0c0aac9cb059f13f02b307b6ea5e30373f1e16b77ebbe954a54cc573",
+    "baseline-wasm-build.log": "e112e2304d87e8bfade3a43514565598514f7221718f6f0a283103109b23dfcf",
+    "baseline-wasm-build-single-job.log": "f9aa53949550ea47131b3cbc4549f2bb1c9d58a8fe37bb44de0699108f66f88a",
+    "baseline-wasm-build-memory-reclaimed.log": "2eb432496f31b5587255781b7c49f4558189dd9d75f5c48eb6a6258a52b3c329",
+    "baseline-wasm-development.log": "a164c0d67a8e0eaf1620c7d5967f27adf494a29d114b02dbac4eb21c3c0b989a"
+  },
+  "browser_candidate_status": "NOT_RUN: no new full distribution from these local builds",
+  "historical_failure": {
+    "candidate": "bf9c2dd",
+    "case": "de.forget",
+    "status": "FAIL",
+    "assertion": "connection.connected after reload",
+    "fixed_by_this_checkpoint": "not established"
+  },
+  "substitutions": {
+    "browser_fixture_model": "scripted local transport",
+    "browser_fixture_microphone": "synthetic PCM, fixed ASR",
+    "browser_fixture_graphics": "Chromium WebGL/SwiftShader",
+    "learning_storage": "production SQLite",
+    "scene_state": "real Core in-memory scene runtime"
+  }
+}
