@@ -1,0 +1,28 @@
+{
+  "version": "b_scene_point_examples_v1",
+  "kind": "fixed_inputs_and_expected_fields",
+  "rig_version": "xiaoyu_upper_body_v2",
+  "camera": "production_room_camera",
+  "robot": { "x": 0, "y": 0, "z": 0.55, "yaw": 0 },
+  "footprint": { "radius": 1.0135693293413723, "maxObstacleHeight": 0.5 },
+  "entities": [
+    { "id": "red-block", "kind": "target", "x": -1.45, "z": 1.36, "halfX": 0.095, "halfZ": 0.095, "height": 0.36, "collidable": true, "label": "红色方块", "interactions": ["approach_entity", "face_entity"] },
+    { "id": "blue-block", "kind": "target", "x": 1.72, "z": 1.87, "halfX": 0.14, "halfZ": 0.10, "height": 0.46, "collidable": true, "label": "蓝色长方块", "interactions": ["approach_entity", "face_entity"] }
+  ],
+  "cases": [
+    { "id": "left_near", "targetId": "red-block", "targetRevision": 1, "side": "left", "fingerIndex": 1, "requestId": "point-red-1", "expect": { "version": "b_scene_point_candidate_v1", "status": "candidate_ready", "executed": false, "target_id": "red-block", "target_revision": 1, "side": "left", "finger_index": 1, "predicted": { "status": "ray_target" }, "plan": { "plan_id": "point-red-1", "protocol_version": 1, "action": null, "root_motion": { "kind": "stay" } } } },
+    { "id": "right_far", "targetId": "blue-block", "targetRevision": 1, "side": "right", "fingerIndex": 1, "requestId": "point-blue-1", "expect": { "status": "candidate_ready", "target_id": "blue-block", "side": "right", "executed": false } },
+    { "id": "nonzero_elbow", "setup": { "side": "right", "elbow_bend_deg": 32 }, "targetId": "blue-block", "targetRevision": 1, "side": "right", "fingerIndex": 1, "requestId": "point-bent-1", "expect": { "status": "candidate_ready", "executed": false } },
+    { "id": "out_of_range", "targetId": "blue-block", "targetRevision": 1, "side": "right", "requestId": "point-short-1", "maxDistance": 0.12, "expect": { "status": "no_solution", "executed": false }, "has_plan": false },
+    { "id": "wrong_rig", "rigVersion": "xiaoyu_wave_v1", "targetId": "red-block", "targetRevision": 1, "side": "left", "requestId": "point-wrong-1", "expect": { "status": "unsupported", "executed": false }, "has_plan": false },
+    { "id": "moved_same_id", "setup": { "move": "blue-block", "x": 1.82, "z": 1.81 }, "targetId": "blue-block", "targetRevision": 1, "side": "right", "requestId": "point-stale-1", "expect": { "status": "target_changed", "executed": false }, "has_plan": false },
+    { "id": "removed_target", "setup": { "remove": "red-block" }, "targetId": "red-block", "targetRevision": 1, "side": "left", "requestId": "point-gone-1", "expect": { "status": "target_missing", "executed": false }, "has_plan": false }
+  ],
+  "readback_cases": [
+    { "change": "solid foreground before target", "status": "occluded" },
+    { "change": "camera points away after the authorized motion", "status": "offscreen" },
+    { "change": "transparent depth-writing surface on camera ray", "status": "visibility_unconfirmed" },
+    { "change": "new revision after solving, same entity ID", "status": "target_changed" },
+    { "change": "old owner or old completed GPU fence", "scene_pointing_verified": false }
+  ]
+}
