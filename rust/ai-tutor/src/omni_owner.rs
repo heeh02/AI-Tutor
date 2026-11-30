@@ -2,6 +2,7 @@
 #[cfg(windows)]
 use crate::local_asr::{ManagedInterpreter, ManagedProcessJob};
 use anyhow::{Result, anyhow, bail, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{process::Stdio, time::Duration};
 use tokio::{
@@ -13,6 +14,63 @@ use tokio::{
 
 const FRAME_BYTES: u64 = 1024;
 const GRACE: Duration = Duration::from_secs(3);
+const TRANSPORT: &str = "omni_tls_v2";
+
+pub(super) struct OwnedEndpoint {
+    client: reqwest::Client,
+    token: String,
+    port: u16,
+}
+
+impl OwnedEndpoint {
+    fn from_bound(frame: &Value, token: String, port: u16) -> Result<Self> {
+        ensure!(frame["transport"] == TRANSPORT, "omni_transport_version");
+        let encoded = frame["ca_der"]
+            .as_str()
+            .ok_or_else(|| anyhow!("omni_transport_identity_invalid"))?;
+        let der = STANDARD
+            .decode(encoded)
+            .map_err(|_| anyhow!("omni_transport_identity_invalid"))?;
+        let ca = reqwest::Certificate::from_der(&der)
+            .map_err(|_| anyhow!("omni_transport_identity_invalid"))?;
+        // rustls' HTTP/1 client does not enable 0-RTT. On every new TCP socket,
+        // including a pool reconnect, TLS must verify this owner's IP SAN and key.
+        let client = reqwest::Client::builder()
+            .use_rustls_tls()
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(ca)
+            .min_tls_version(reqwest::tls::Version::TLS_1_3)
+            .https_only(true)
+            .http1_only()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .connect_timeout(Duration::from_secs(2))
+            .timeout(super::REQUEST_TIMEOUT)
+            .build()
+            .map_err(|_| anyhow!("omni_transport_identity_invalid"))?;
+        Ok(Self {
+            client,
+            token,
+            port,
+        })
+    }
+
+    pub fn models(&self) -> reqwest::RequestBuilder {
+        self.client
+            .get(format!("https://127.0.0.1:{}/v1/models", self.port))
+            .bearer_auth(&self.token)
+    }
+
+    pub fn chat(&self) -> reqwest::RequestBuilder {
+        self.client
+            .post(format!(
+                "https://127.0.0.1:{}/v1/chat/completions",
+                self.port
+            ))
+            .bearer_auth(&self.token)
+    }
+}
 
 async fn read_frame(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Value> {
     let mut data = Vec::new();
@@ -92,11 +150,9 @@ impl OwnedProcess {
         Ok(value)
     }
 
-    async fn send(&mut self, op: &str, detail: Option<(&str, &str)>) -> Result<()> {
-        let mut frame = json!({"schema_version":1, "instance_id":self.instance, "op":op});
-        if let Some((key, value)) = detail {
-            frame[key] = json!(value);
-        }
+    async fn send(&mut self, mut frame: Value) -> Result<()> {
+        frame["schema_version"] = json!(1);
+        frame["instance_id"] = json!(self.instance);
         let mut data = serde_json::to_vec(&frame)?;
         data.push(b'\n');
         ensure!(data.len() as u64 <= FRAME_BYTES, "omni_owner_frame_invalid");
@@ -147,7 +203,8 @@ impl OwnedProcess {
         // Keep the same OS handle across this challenge. A reused PID cannot
         // produce the original live interpreter's response on our private pipe.
         let nonce = uuid::Uuid::new_v4().simple().to_string();
-        self.send("identify", Some(("challenge", &nonce))).await?;
+        self.send(json!({"op":"identify","challenge":nonce}))
+            .await?;
         let reply = self.event().await?;
         ensure!(
             reply["event"] == "identity_confirmed"
@@ -168,9 +225,15 @@ impl OwnedProcess {
         Ok(())
     }
 
-    pub async fn release_gate(&mut self, token: &str) -> Result<()> {
+    pub async fn release_gate(&mut self) -> Result<OwnedEndpoint> {
         ensure!(self.claimed, "omni_interpreter_not_owned");
-        self.send("start", Some(("bearer_token", token))).await?;
+        let token = format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
+        self.send(json!({"op":"start","bearer_token":token,"transport":TRANSPORT}))
+            .await?;
         let reply = self.event().await?;
         if reply["event"] == "bind_failed" {
             if reply["reason"] == "port_in_use" {
@@ -180,12 +243,16 @@ impl OwnedProcess {
             bail!("omni_bind_failed");
         }
         ensure!(
+            reply["event"] != "transport_failed",
+            "omni_transport_setup_failed"
+        );
+        ensure!(
             reply["event"] == "bound" && reply["port"] == self.port,
             "omni_listener_proof_failed"
         );
         self.endpoint = "bound_by_interpreter";
         self.output.take();
-        Ok(())
+        OwnedEndpoint::from_bound(&reply, token, self.port)
     }
 
     fn interpreter_exited(&self) -> Option<bool> {
@@ -278,7 +345,8 @@ impl OwnedProcess {
 
     pub async fn stop(&mut self, mut publish: impl FnMut(Value)) {
         // The pipe and Job/Child handles remain here if an outer stop waiter cancels.
-        let _ = tokio::time::timeout(Duration::from_millis(250), self.send("stop", None)).await;
+        let _ =
+            tokio::time::timeout(Duration::from_millis(250), self.send(json!({"op":"stop"}))).await;
         self.input.take(); // Owner EOF is an independent cooperative stop signal.
         let mut escalate = Instant::now() + GRACE;
         while !self.known_handles_drained() {
@@ -343,8 +411,20 @@ mod windows_tests {
             );
             owner.attach_launcher()?;
             tokio::time::timeout(Duration::from_secs(6), owner.claim_identified(gate)).await??;
-            let token = uuid::Uuid::new_v4().simple().to_string();
-            tokio::time::timeout(Duration::from_secs(6), owner.release_gate(&token)).await??;
+            let endpoint =
+                tokio::time::timeout(Duration::from_secs(6), owner.release_gate()).await??;
+            if mode == "wire" {
+                let response = endpoint
+                    .models()
+                    .timeout(Duration::from_secs(3))
+                    .send()
+                    .await?;
+                assert!(response.status().is_success());
+                assert_eq!(
+                    response.headers()["x-ai-tutor-omni-instance"],
+                    instance.as_str()
+                );
+            }
             tokio::time::timeout(Duration::from_secs(8), owner.stop(|_| {})).await?;
             let receipt = owner.evidence();
             println!(

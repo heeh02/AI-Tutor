@@ -2,17 +2,25 @@
 
 import argparse
 import asyncio
+import base64
+from datetime import datetime, timedelta, timezone
 import errno
+import ipaddress
 import json
 import os
+from pathlib import Path
+import secrets
 import socket
+import ssl
 import sys
+import tempfile
 import threading
 import uuid
 
 
 MAX_FRAME = 1024
 BOOTSTRAP_SECONDS = 10
+TRANSPORT = "omni_tls_v2"
 
 
 def read_frame(source):
@@ -43,7 +51,8 @@ def start_controls(source, instance, loop, bootstrap, stop, confirm):
                 return
             confirm(challenge)
             first = read_frame(source)
-            token = first.get("bearer_token") if first and first.get("instance_id") == instance and first.get("op") == "start" else None
+            token = (first.get("bearer_token") if first and first.get("instance_id") == instance
+                     and first.get("op") == "start" and first.get("transport") == TRANSPORT else None)
             if not isinstance(token, str) or not 32 <= len(token) <= 128 or not all(33 <= ord(c) <= 126 for c in token):
                 token = None
             notify(lambda: None if bootstrap.done() else bootstrap.set_result(token))
@@ -79,20 +88,57 @@ def bind_listener(port):
         raise
 
 
-async def serve(instance, listener, stop):
-    # The parent has established ownership of the actual interpreter and this
-    # interpreter holds the listener before either FastAPI or the model imports.
-    if sys.flags.no_site:
-        # The workstation starts with -S so a venv .pth hook cannot create
-        # workers before assignment. Enable the installed venv after the gate.
-        import site
-        site.main()
+def owner_tls(instance):
+    """One in-memory trust domain per owned process. Only the public CA leaves this function."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    now = datetime.now(timezone.utc)
+    validity = (x509.CertificateBuilder().not_valid_before(now - timedelta(minutes=5))
+                .not_valid_after(now + timedelta(days=365)))
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Omni " + instance)])
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca = (validity.subject_name(ca_name).issuer_name(ca_name).public_key(ca_key.public_key())
+          .serial_number(x509.random_serial_number())
+          .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+          .sign(ca_key, hashes.SHA256()))
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf = (validity.subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Omni loopback")]))
+            .issuer_name(ca_name).public_key(leaf_key.public_key()).serial_number(x509.random_serial_number())
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.IPv4Address("127.0.0.1"))]),
+                           critical=False)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.num_tickets = 0
+    context.set_alpn_protocols(["http/1.1"])
+    # CPython loads certificate chains by path on both Windows and Unix.
+    # Any remnant after a hard kill contains only an encrypted leaf key.
+    password = secrets.token_hex(32).encode("ascii")
+    with tempfile.TemporaryDirectory(prefix="ai-tutor-omni-tls-") as folder:
+        chain = Path(folder) / "chain.pem"
+        chain.write_bytes(leaf.public_bytes(serialization.Encoding.PEM) +
+                          leaf_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                 serialization.BestAvailableEncryption(password)))
+        context.load_cert_chain(chain, password=password)
+    return context, base64.b64encode(ca.public_bytes(serialization.Encoding.DER)).decode("ascii")
+
+
+async def serve(instance, listener, stop, tls):
     from server import app
     import uvicorn
     app.state.owner_instance = instance
     app.state.owner_stopping = stop.is_set()
-    host = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False,
-                                         timeout_graceful_shutdown=2))
+    config = uvicorn.Config(app, log_level="warning", access_log=False, timeout_graceful_shutdown=2)
+    config.load()
+    # Both the packaged Uvicorn and newer versions pass Config.ssl to create_server.
+    # The key file has already been removed; the context owns the live key.
+    config.ssl = tls
+    host = uvicorn.Server(config)
 
     async def stop_service():
         await stop.wait()
@@ -139,9 +185,18 @@ async def run(instance, port, source, emit, serve_app=serve):
         event("bind_failed", reason="port_in_use" if in_use else "bind_failed")
         return 2
     with listener:
+        if sys.flags.no_site:
+            # Job assignment and exclusive bind precede venv .pth hooks and imports.
+            import site
+            site.main()
+        try:
+            tls, public_ca = owner_tls(instance)
+        except Exception:
+            event("transport_failed")
+            return 2
         os.environ["AI_TUTOR_OMNI_TOKEN"] = token
-        event("bound", port=listener.getsockname()[1])
-        await serve_app(instance, listener, stop)
+        event("bound", port=listener.getsockname()[1], transport=TRANSPORT, ca_der=public_ca)
+        await serve_app(instance, listener, stop, tls)
     return 0
 
 
@@ -153,15 +208,16 @@ def main():
     if uuid.UUID(args.instance).hex != args.instance or not 1024 <= args.port <= 65535:
         parser.error("invalid managed Omni instance or port")
 
-    def emit(value):
-        print(json.dumps(value, separators=(",", ":")), flush=True)
-        if value["event"] == "bound":
-            # Keep the protocol pipe free of all subsequent third-party model output.
-            with open(os.devnull, "wb") as sink:
-                os.dup2(sink.fileno(), sys.stdout.fileno())
+    with os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="ascii") as protocol:
+        # Isolate the private pipe before any venv hooks or third-party imports.
+        with open(os.devnull, "wb") as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
 
-    source = open(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
-    return asyncio.run(run(args.instance, args.port, source, emit))
+        def emit(value):
+            print(json.dumps(value, separators=(",", ":")), file=protocol, flush=True)
+
+        with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as source:
+            return asyncio.run(run(args.instance, args.port, source, emit))
 
 
 if __name__ == "__main__":

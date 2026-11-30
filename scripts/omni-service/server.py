@@ -36,18 +36,19 @@ def valid_token(value):
 def authorized(request):
     expected = os.environ.get("AI_TUTOR_OMNI_TOKEN", "")
     provided = request.headers.get("authorization", "")
-    return len(expected) >= 32 and hmac.compare_digest(provided, "Bearer " + expected)
+    return valid_token(expected) and provided.isascii() and hmac.compare_digest(provided, "Bearer " + expected)
 
 
 async def json_body(request):
     length = request.headers.get("content-length")
-    if length and (not length.isdigit() or int(length) > MAX_JSON_BYTES):
+    if length is not None and (not length.isascii() or not length.isdigit()
+                               or len(length) > 16 or int(length) > MAX_JSON_BYTES):
         raise ContractError("request_too_large", "JSON request exceeds its size bound")
     body = bytearray()
     async for chunk in request.stream():
-        body.extend(chunk)
-        if len(body) > MAX_JSON_BYTES:
+        if len(chunk) > MAX_JSON_BYTES - len(body):
             raise ContractError("request_too_large", "JSON request exceeds its size bound")
+        body.extend(chunk)
     try:
         return json.loads(body)
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -73,9 +74,7 @@ async def inference_body(request):
     seconds = int(value) / 1000
     deadline = asyncio.get_running_loop().time() + seconds
     try:
-        return await asyncio.wait_for(json_body(request), timeout=seconds), deadline
-    except asyncio.TimeoutError:
-        raise WorkInterrupted("deadline") from None
+        return await request.app.state.lifecycle.read_request(partial(json_body, request), deadline), deadline
     except ClientDisconnect:
         raise WorkInterrupted("disconnect") from None
 

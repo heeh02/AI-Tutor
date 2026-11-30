@@ -1,14 +1,18 @@
 """Synthetic pipe/socket acceptance and a stdlib child for the Rust owner tests."""
 import asyncio
+import base64
 import io
+from itertools import count
 import json
 import os
 from pathlib import Path
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import unittest
 import uuid
 
@@ -24,9 +28,9 @@ def synthetic_port():
 
 
 async def fixture(mode, instance, port):
-    # Rust tests only invoke the stdlib modes; no model service imports precede
-    # the real bootstrap, identity challenge and exclusive loopback bind.
-    async def serve(app_instance, listener, stop):
+    # All Rust modes use the real owned bootstrap and TLS, with synthetic model responses.
+    mode, _, proof_path = mode.partition("=")
+    async def serve(app_instance, listener, stop, tls):
         if mode == "wire" and os.name == "posix":
             # Read the actual process descriptor selected by the Rust owner.
             assert os.path.samestat(os.fstat(2), os.stat(os.devnull))
@@ -45,75 +49,154 @@ async def fixture(mode, instance, port):
 
         entered, answered = asyncio.Event(), asyncio.Event()
 
+        connections = count(1)
+        clients = set()
+
         async def respond(reader, writer):
+            connection = next(connections)
+            clients.add(writer)
             try:
-                headers = (await reader.readuntil(b"\r\n\r\n")).decode("ascii").split("\r\n")
-                fields = dict(line.lower().split(": ", 1) for line in headers[1:] if line)
-                size = int(fields.get("content-length", "0"))
-                if size:
-                    await reader.readexactly(size)
-                authorized = fields.get("authorization") == "bearer " + os.environ["AI_TUTOR_OMNI_TOKEN"].lower()
-                reply_id = "0" * 32 if mode == "stale" else instance
-                is_models = headers[0].startswith("GET /v1/models ")
-                if is_models:
-                    result = {"object": "list", "data": [{"id": "qwen2_5_omni", "local": True}],
-                              "x_ai_tutor": {"runtime": {"schema_version": 1, "instance_id": reply_id,
-                                  "active": {"work_id": 1, "operation": "chat", "caller_cancelled": False} if entered.is_set() else None,
-                                  "queued": 0, "events": []}}}
-                else:
-                    entered.set()
-                    if mode == "exit-during-request":
-                        # A short-lived fixture holds only this already accepted
-                        # socket. The model owner exits while the HTTP read is
-                        # still pending, isolating OS exit from a TCP EOF race.
-                        assert os.name == "posix"
-                        descriptor = writer.get_extra_info("socket").fileno()
-                        code = ("import socket,sys; s=socket.socket(fileno=int(sys.argv[1])); "
-                                "s.settimeout(4); s.recv(1); s.close()")
-                        subprocess.Popen([sys.executable, "-S", "-c", code, str(descriptor)],
-                                         pass_fds=(descriptor,), stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                        os._exit(23)
-                    if mode == "late-stop":
-                        await asyncio.wait_for(stop.wait(), 8)
-                    if mode == "stale-answer":
-                        reply_id = "0" * 32
-                    result = {"model": "qwen2_5_omni", "x_ai_tutor": {"local_inference": True},
-                              "choices": [{"finish_reason": "stop", "message": {"content": "synthetic"}}]}
-                data = json.dumps(result).encode()
-                status = "200 OK" if authorized else "401 Unauthorized"
-                extra = ""
-                if mode == "model-failed" and authorized:
-                    status, extra = "503 Service Unavailable", "X-AI-Tutor-Omni-Phase: error\r\n"
-                if mode == "http499" and not is_models:
-                    status = "499 Client Closed Request"
-                if not is_models:
-                    answered.set()
-                writer.write((f"HTTP/1.1 {status}\r\nContent-Length: {len(data)}\r\nConnection: close\r\n"
-                              f"X-AI-Tutor-Omni-Instance: {reply_id}\r\n{extra}\r\n").encode() + data)
-                await writer.drain()
+                while True:
+                    headers = (await reader.readuntil(b"\r\n\r\n")).decode("ascii").split("\r\n")
+                    fields = dict(line.lower().split(": ", 1) for line in headers[1:] if line)
+                    if mode == "exit-before-body" and headers[0].startswith("POST /v1/chat/completions "):
+                        os._exit(24)  # An authenticated session received headers; the test still holds all body bytes.
+                    size = int(fields.get("content-length", "0"))
+                    body = await reader.readexactly(size)
+                    authorized = fields.get("authorization") == "bearer " + os.environ["AI_TUTOR_OMNI_TOKEN"].lower()
+                    reply_id = "0" * 32 if mode == "stale" else instance
+                    is_models = headers[0].startswith("GET /v1/models ")
+                    if is_models:
+                        result = {"object": "list", "data": [{"id": "qwen2_5_omni", "local": True}],
+                                  "x_ai_tutor": {"runtime": {"schema_version": 1, "instance_id": reply_id,
+                                      "active": {"work_id": 1, "operation": "chat", "caller_cancelled": False} if entered.is_set() else None,
+                                      "queued": 0, "events": []}}}
+                    else:
+                        entered.set()
+                        if mode == "exit-during-request":
+                            # A short-lived fixture holds only this already accepted
+                            # socket. The model owner exits while the HTTP read is
+                            # still pending, isolating OS exit from a TCP EOF race.
+                            assert os.name == "posix"
+                            descriptor = writer.get_extra_info("socket").fileno()
+                            code = ("import socket,sys; s=socket.socket(fileno=int(sys.argv[1])); "
+                                    "s.settimeout(4); s.recv(1); s.close()")
+                            subprocess.Popen([sys.executable, "-S", "-c", code, str(descriptor)],
+                                             pass_fds=(descriptor,), stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            os._exit(23)
+                        if mode == "late-stop":
+                            await asyncio.wait_for(stop.wait(), 8)
+                        if mode == "stale-answer":
+                            reply_id = "0" * 32
+                        if mode == "retire-listener":
+                            host.close()
+                        result = {"model": "qwen2_5_omni", "x_ai_tutor": {"local_inference": True},
+                                  "choices": [{"finish_reason": "stop", "message": {"content": "synthetic"}}]}
+                        if mode == "pool":
+                            result["fixture_connection"] = connection
+                        if mode == "oversize-teaching":
+                            result["choices"][0]["message"]["content"] = "x" * (512 * 1024)
+                        if mode == "bad-wav":
+                            result["choices"][0]["message"]["audio"] = {
+                                "format": "wav", "sample_rate": 24000, "transcript": "synthetic",
+                                "data": base64.b64encode(b"RIFF" + bytes(4) + b"WAVE" + bytes(32)).decode()}
+                    data = json.dumps(result).encode()
+                    status = "200 OK" if authorized else "401 Unauthorized"
+                    extra = ""
+                    if mode == "model-failed" and authorized:
+                        status, extra = "503 Service Unavailable", "X-AI-Tutor-Omni-Phase: error\r\n"
+                    if mode == "http499" and not is_models:
+                        status = "499 Client Closed Request"
+                    if not is_models:
+                        answered.set()
+                    keep_alive = mode in {"pool", "record-proof"} and b"close-pool" not in body
+                    connection_header = "keep-alive" if keep_alive else "close"
+                    writer.write((f"HTTP/1.1 {status}\r\nContent-Length: {len(data)}\r\nConnection: {connection_header}\r\n"
+                                  f"X-AI-Tutor-Omni-Instance: {reply_id}\r\n{extra}\r\n").encode() + data)
+                    await writer.drain()
+                    if not keep_alive:
+                        break
             except (OSError, asyncio.IncompleteReadError):
                 pass
             finally:
+                clients.discard(writer)
                 writer.close()
 
-        host = await asyncio.start_server(respond, sock=listener)
+        host = await asyncio.start_server(respond, sock=listener, ssl=tls)
         async with host:
             await stop.wait()
+            if mode == "hold-stop":
+                await asyncio.Event().wait()
             if mode == "late-stop" and entered.is_set():
                 await asyncio.wait_for(answered.wait(), 1)
+            for client in clients:
+                client.close()
 
     def emit(value):
         if value["event"] == "awaiting_owner":
             assert "server" not in sys.modules and "torch" not in sys.modules
         if mode == "wrong-proof" and value["event"] == "identity_confirmed":
             value["challenge"] = "wrong"
+        if mode == "record-proof" and value["event"] == "identity_confirmed":
+            Path(proof_path).write_text(value["challenge"], encoding="ascii")
+        if mode == "replay-proof" and value["event"] == "identity_confirmed":
+            value["challenge"] = Path(proof_path).read_text(encoding="ascii")
+        if mode == "legacy" and value["event"] == "bound":
+            value.pop("transport")
+        if mode == "bad-anchor" and value["event"] == "bound":
+            value["ca_der"] = "aW52YWxpZA=="
         print(json.dumps(value), flush=True)
 
     if mode == "short-gate":
         owner.BOOTSTRAP_SECONDS = 0.15
     source = open(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
     return await owner.run(instance, port, source, emit, serve)
+
+
+def replacement(port):
+    """An unrelated TLS sink on a recycled port. Count decrypted bytes and report no contents."""
+    import site
+    site.main()
+    tls, _ = owner.owner_tls(uuid.uuid4().hex)
+    print(json.dumps({"event": "prepared"}), flush=True)
+    source = open(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
+    if source.readline().strip() != b"bind":
+        return
+    done = threading.Event()
+
+    def wait_for_cleanup():
+        source.readline()  # The test owns this independent fixture through its private pipe.
+        done.set()
+
+    threading.Thread(target=wait_for_cleanup, daemon=True).start()
+    with owner.bind_listener(port) as listener:
+        listener.settimeout(0.1)
+        print(json.dumps({"event": "listening"}), flush=True)
+        while not done.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            count_bytes = 0
+            authorized_session = False
+            first_record = "empty"
+            with connection:
+                connection.settimeout(3)
+                try:
+                    prefix = connection.recv(5, socket.MSG_PEEK)
+                    if prefix.startswith(b"\x16\x03"):
+                        first_record = "tls_handshake"
+                        with tls.wrap_socket(connection, server_side=True) as session:
+                            authorized_session = True
+                            count_bytes = len(session.recv(32768))
+                    elif prefix:
+                        first_record = "plaintext"
+                        count_bytes = len(connection.recv(32768))
+                except OSError:
+                    pass
+            print(json.dumps({"event": "connection", "tls_established": authorized_session,
+                              "first_record": first_record, "http_bytes": count_bytes}), flush=True)
 
 
 class OwnerTests(unittest.IsolatedAsyncioTestCase):
@@ -174,6 +257,17 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
         self.child.stdin.write(json.dumps(frame).encode() + b"\n")
         await self.child.stdin.drain()
 
+    async def start_tls(self):
+        await self.send("start", bearer_token=TEST_TOKEN, transport=owner.TRANSPORT)
+        bound = await self.event()
+        self.assertEqual((bound["event"], bound["transport"], bound["port"], bound["instance_id"]),
+                         ("bound", owner.TRANSPORT, self.port, self.instance))
+        self.assertLessEqual(len(json.dumps(bound).encode()) + 1, owner.MAX_FRAME)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+        context.load_verify_locations(cadata=base64.b64decode(bound["ca_der"], validate=True))
+        return context
+
     async def identify(self):
         nonce = uuid.uuid4().hex
         await self.send("identify", challenge=nonce)
@@ -189,12 +283,12 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.site_marker.exists())
         with self.assertRaises(ConnectionRefusedError):
             await asyncio.open_connection("127.0.0.1", self.port)
-        await self.send("start", bearer_token=TEST_TOKEN)
-        self.assertEqual((await self.event())["event"], "bound")
+        tls = await self.start_tls()
         await self.send("stop", instance=uuid.uuid4().hex)
         async def request_models():
             while True:
-                reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+                reader, writer = await asyncio.open_connection("127.0.0.1", self.port, ssl=tls)
+                self.assertEqual(writer.get_extra_info("ssl_object").version(), "TLSv1.3")
                 writer.write((f"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
                               f"Authorization: Bearer {TEST_TOKEN}\r\n\r\n").encode())
                 await writer.drain()
@@ -221,6 +315,32 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ConnectionRefusedError):
             await asyncio.open_connection("127.0.0.1", self.port)
 
+    async def test_plaintext_protocol_request_fails_closed_before_listener_or_site(self):
+        await self.spawn()
+        await self.identify()
+        await self.send("start", bearer_token=TEST_TOKEN)
+        self.assertNotEqual(await asyncio.wait_for(self.child.wait(), 2), 0)
+        self.assertFalse(self.site_marker.exists())
+        with self.assertRaises(ConnectionRefusedError):
+            await asyncio.open_connection("127.0.0.1", self.port)
+
+    async def test_old_trust_anchor_rejected_on_new_owner_at_same_port(self):
+        await self.spawn(mode="wire-tls")
+        await self.identify()
+        first = await self.start_tls()
+        await self.send("stop")
+        self.assertEqual(await asyncio.wait_for(self.child.wait(), 3), 0)
+        old_instance = self.instance
+        await self.spawn(mode="wire-tls", port=self.port)
+        await self.identify()
+        current = await self.start_tls()
+        self.assertNotEqual(self.instance, old_instance)
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            await asyncio.open_connection("127.0.0.1", self.port, ssl=first)
+        _, writer = await asyncio.open_connection("127.0.0.1", self.port, ssl=current)
+        writer.close()
+        await writer.wait_closed()
+
     async def test_silent_owner_expires_at_gate_without_loading(self):
         await self.spawn(mode="short-gate")
         self.assertEqual(await asyncio.wait_for(self.child.wait(), 2), 2)
@@ -241,3 +361,5 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__" and len(sys.argv) == 5 and sys.argv[1] == "--fixture":
     raise SystemExit(asyncio.run(fixture(sys.argv[2], sys.argv[3], int(sys.argv[4]))))
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--replacement":
+    replacement(int(sys.argv[2]))
