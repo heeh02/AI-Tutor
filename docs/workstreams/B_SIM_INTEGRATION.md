@@ -4,6 +4,13 @@ This work follows PM extension `12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7`,
 merged with B's original renderer work. PR: https://github.com/heeh02/AI-Tutor/pull/6.
 The local interface and examples were published first in `d092f4d`.
 
+The frozen production source is `b63c3fd9919c26e5dd77887dc6ca30ba098ea23f`.
+See [the delivery record](B_V12_DELIVERY.md) for current candidate identities,
+301 passing Node tests, exact browser failures, Windows fixture scope and
+cross-team dependencies. [Browser evidence](B_SIM_BROWSER.md) separates the
+32-file B product from the 36-file asset-registration trial and scripted scene
+authority from real C1 Core verification.
+
 ## Implemented boundary
 
 The production source contains an explicit scene host, one immutable semantic
@@ -102,9 +109,12 @@ The new host imports the world, controller, pointing module, existing room
 geometry and pinned Three.js. Other new imports reuse already listed motion
 validation utilities. F can apply the patch and run its existing asset contract
 and production UI build. This changes the expected UI inventory from 32 to 36
-files. The B branch does not edit F's actual inventory. An independently named
-validation trial may apply this exact patch in an isolated worktree, with its
-own commit and manifest; its identity must be preserved separately.
+files. The B branch does not edit F's actual inventory. An isolated validation
+trial applied this exact patch in commit
+`064b1ee11d9447dbdd0a209e8874a5a1d854754f`, whose parent is the frozen B source.
+Both 32- and 36-file production builds succeeded and their 32 common files have
+identical bytes. The trial's source bundle, manifest and outcomes are preserved
+separately in [the candidate record](B_SIM_PARENT_EVIDENCE/candidate-builds.json).
 
 ## Remaining specific dependencies
 

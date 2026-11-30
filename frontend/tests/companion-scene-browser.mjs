@@ -237,11 +237,29 @@ async function sharedDirect(page, entry) {
 }
 
 async function movedTarget(page, entry) {
-  await sharedDirect(page, entry);
-  const baseline = entry.approach.samples.at(-1).actual;
-  await page.evaluate(() => { activeScene.host.dispose(); activeScene.robot.remove(); });
-  const reset = {};
-  await mount(page, reset, 'moved-target-fresh');
+  const reference = process.env.B_SCENE_DIRECT_REFERENCE;
+  let original;
+  if (reference) {
+    const bytes = await readFile(reference), digest = sha256(bytes);
+    assert.equal(digest, process.env.B_SCENE_DIRECT_REFERENCE_SHA256, 'Direct cross-run baseline requires its exact independent digest');
+    const prior = JSON.parse(bytes);
+    assert.equal(report.assets.mode, 'pinned_dist'); assert.equal(prior.assets.mode, 'pinned_dist');
+    assert.equal(prior.assets.git.sha, report.assets.git.sha); assert.equal(prior.assets.manifest_sha256, report.assets.manifest_sha256);
+    assert.equal(prior.fixture_sha256, report.fixture_sha256);
+    const direct = prior.cases.find(c => c.name === 'shared-direct');
+    assert.equal(direct?.status, 'PASS'); checkGraph(direct.graph);
+    checkCompleted(direct.approach, direct.world.entities.find(e => e.id === 'red-block'));
+    original = direct.approach;
+    entry.reference = { raw_sha256: digest, driver_sha256: prior.driver_sha256, step: original.terminal.goal.step_id,
+      start: original.samples[0], end: original.samples.at(-1), sample_count: original.samples.length };
+  } else {
+    await sharedDirect(page, entry);
+    original = entry.approach;
+    await page.evaluate(() => { activeScene.host.dispose(); activeScene.robot.remove(); });
+  }
+  const baseline = original.samples.at(-1).actual;
+  await mount(page, entry, 'moved-target-fresh');
+  sameRoot(await page.evaluate(() => activeScene.sample().actual), original.samples[0].actual);
   entry.edit = await page.evaluate(() => {
     const a = activeScene, old = a.goal('old-target-location');
     const started = a.host.start(old);
@@ -349,9 +367,15 @@ async function stopped(page, entry) {
   assert.equal(entry.stop.cancelled.status, 'cancelled');
   entry.successor = await page.evaluate(async () => {
     const a = activeScene, first = a.sample(), next = a.host.start(a.goal('successor'));
-    a.auth.deliver('old-deferred'); await Promise.resolve();
-    const old = a.host.query('scripted-task-stop-late-grant', 'old-deferred');
+    a.auth.deliver('old-deferred');
     const result = await a.observe(next, first, 'successor');
+    const deadline = performance.now() + 2000;
+    let old;
+    do {
+      old = a.host.query('scripted-task-stop-late-grant', 'old-deferred');
+      if (old.cancel_confirmation === 'accepted' || old.cancel_confirmation === 'unknown') break;
+      await new Promise(requestAnimationFrame);
+    } while (performance.now() < deadline);
     return { old, result, calls: a.auth.calls };
   });
   const s = entry.successor;
@@ -480,6 +504,10 @@ try {
       if (entry.name !== 'footprint') {
         await scenarios[entry.name](page, entry);
         report.webgl = entry.webgl;
+        if (process.env.B_SCENE_CAPTURE_TERMINAL === entry.name) {
+          const filename = entry.name + '-terminal.png';
+          entry.screenshot = { filename, sha256: sha256(await page.screenshot({ path: join(run, filename), scale: 'css' })) };
+        }
         entry.status = 'PASS';
         continue;
       }
