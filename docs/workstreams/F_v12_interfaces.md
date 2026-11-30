@@ -97,3 +97,25 @@ Portable public command records may include `compiler_failure`. This additive v1
 ```
 
 This is a synthetic format example. The observation is derived from the original log whose byte count and SHA remain in the enclosing command record. No raw message, source excerpt, environment value or unregistered absolute path is exported. Input is bounded to 16 MiB; incomplete classification remains explicit and does not explain every compiler failure. Diagnostic hints never turn a nonzero compile, failed cleanup or missing output into PASS. Earlier summaries without the optional field retain their original evidence scope.
+
+## Additive live-replacement retirement evidence
+
+New installation probes add these fields to each private `live_upgrade.replacements` row. This synthetic shape describes the claim; it is not a real test result:
+
+```json
+{
+  "managed_files_verified": 44,
+  "retired_program_backup_sha256": {
+    "bin/omni-service/engine.py": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "retired_ui_backup_sha256": {
+    "frontend/dist/assets/new-only.js": "2222222222222222222222222222222222222222222222222222222222222222"
+  }
+}
+```
+
+The count is the incoming distribution's verified managed files, including the UI build manifest. A retirement row is emitted only after checking that its active destination is absent and that this transaction's backup still hashes to the outgoing bytes. UI publication replaces the complete managed UI tree. Program retirement is limited to the current installer's registered destinations that were present in the outgoing release and are absent from the incoming release. Historical extensions outside that registry and user data are not implicitly deleted or counted as retired.
+
+The two-version CI consumer independently derives both differences from the pinned distributions and requires exact backup maps for both ordered live replacements. Its public scenario row adds only `retired_program_files` and `retired_ui_files` counts. Older raw and public records remain readable with their previous scope; missing additive fields cannot certify this stronger retirement claim. No PM contract, installation result version or program data layout changes.
+
+The compiler-only Windows entry also resolves `RUSTC` in the project root before invoking the selected Cargo executable. It passes the absolute compiler path in that child environment so dependency-local `rust-toolchain.toml` files cannot select another compiler. Explicit compiler and wrapper configuration remains supported. This changes tool dispatch, not the existing compiler receipt schema or the cleanup rules for actual tests.
