@@ -105,10 +105,21 @@ class Case:
         self.context = context
         self.args = args
         self.posts = []
+        self.origin = urlsplit(args.url)
+        self.http_status_counts = {}
         self.page_errors = []
         self.evidence = {}
         context.on("request", self.record)
+        context.on("response", self.record_response)
         context.on("weberror", lambda error: self.page_errors.append(str(error.error)))
+
+    def record_response(self, response):
+        url = urlsplit(response.url)
+        if (url.scheme, url.netloc) == (self.origin.scheme, self.origin.netloc) and url.path.startswith("/api/"):
+            status = response.status
+            if 100 <= status <= 599:
+                key = str(status)
+                self.http_status_counts[key] = self.http_status_counts.get(key, 0) + 1
 
     def record(self, request):
         path = urlsplit(request.url).path
@@ -1276,6 +1287,7 @@ def main():
                     with closing(sqlite3.connect(args.out/"failure.sqlite3")) as copy:
                         source.backup(copy)
             put_json(args.out/"failure.json",{"case":args.case,"browser":browser.version,
+                     "error_type":type(exc).__name__,"http_status_counts":case.http_status_counts,
                      "error":str(exc),"posts":case.posts,"page_errors":case.page_errors,"observed":case.evidence})
             raise
         finally:

@@ -89,6 +89,12 @@ class PortableResults(unittest.TestCase):
                                   'de.question_voice', 'de.turn_recovery', 'de.forget'])
                 self.assertEqual(result['cases'][0]['exit_code'], code)
                 self.assertEqual(result['cases'][0]['probe_status'], status)
+                self.assertIsNone(result['cases'][0]['browser_failure'])
+                voice = next(row for row in result['cases'] if row['case_id'] == 'de.question_voice')
+                if status == 'FAIL':
+                    self.assertEqual(voice['browser_failure']['stage'], 'not_recorded')
+                else:
+                    self.assertIsNone(voice['browser_failure'])
 
     def test_browser_groups_reject_a_replaced_native_test_executable(self):
         with tempfile.TemporaryDirectory() as directory:

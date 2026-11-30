@@ -15,6 +15,42 @@ from release_artifacts import ArtifactError
 
 
 class NamedChecks(unittest.TestCase):
+    def test_d12_failure_only_exposes_owned_traceback_lines_and_http_status_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            script = 'scripts/workstreams/d12-browser-cases.py'
+            client = root/script
+            client.parent.mkdir(parents=True)
+            client.write_text('\n' * 40)
+            report = root/'de.question_voice.json'
+            evidence = checks.d12_directory(report)
+            evidence.mkdir()
+            failure = evidence/'failure.json'
+            private = {'case': 'question-voice', 'error_type': 'AssertionError',
+                       'http_status_counts': {'200': 8, '409': 1, '503': True, '609': 1, 'secret': 4},
+                       'error': 'private ticket and learner text', 'posts': [{'private': 'token'}]}
+            failure.write_text(json.dumps(private))
+            log = report.with_suffix('.log')
+            log.write_text(f'  File "{client}", line 2, in compile\nTraceback (most recent call last):\n'
+                           f'  File "{root}/private.py", line 3, in secret\n'
+                           f'  File "{client.parent}/../workstreams/{client.name}", line 17, in private_user_text\n'
+                           f'  File "{client}", line 24, in private_user_text\n'
+                           f'  File "{client}", line 12345, in secret\n'
+                           'AssertionError: private response with token\n')
+            row = checks.d12_failure_diagnostic(root, 'de.question_voice', report)
+            self.assertEqual(row, {'stage': 'browser_client', 'error_type': 'AssertionError',
+                                   'frames': [{'file': script, 'line': 17}, {'file': script, 'line': 24}],
+                                   'http_status_counts': {'200': 8, '409': 1}})
+            failure.write_text(json.dumps({**private, 'error_type': 'private_response'}))
+            self.assertIsNone(checks.d12_failure_diagnostic(root, 'de.question_voice', report)['error_type'])
+            failure.write_text(json.dumps({**private, 'case': 'turn-recovery'}))
+            self.assertIsNone(checks.d12_failure_diagnostic(root, 'de.question_voice', report)['http_status_counts'])
+            failure.unlink()
+            log.unlink()
+            (evidence/'browser.json').write_text(json.dumps({'case':'question-voice', 'status':'PASS'}))
+            self.assertEqual(checks.d12_failure_diagnostic(root, 'de.question_voice', report),
+                             {'stage':'core_after_browser', 'error_type':None, 'frames':[], 'http_status_counts':None})
+
     def test_d12_positive_receipts_require_both_json_records_and_durable_recovery(self):
         root = Path(__file__).resolve().parents[2]
         examples = {

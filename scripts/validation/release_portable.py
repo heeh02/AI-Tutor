@@ -455,7 +455,7 @@ def run_mode(session, mode, pre, ui, browser):
         raise FileNotFoundError('browser gate needs --ui and a working --chromium')
     inputs = browser_inputs(session.root, ui, browser)
     rows = []
-    from release_contract_checks import BROWSER, BROWSER_SUBSTITUTIONS, CASES, D12, d12_directory, d12_evidence
+    from release_contract_checks import BROWSER, BROWSER_SUBSTITUTIONS, CASES, D12, d12_directory, d12_evidence, d12_failure_diagnostic
     harness_pins = {}
     for case in BROWSER:
         report = session.output/(case+'.json')
@@ -470,6 +470,7 @@ def run_mode(session, mode, pre, ui, browser):
         require(value['case_id'] == case and observed in states, 'browser receipt disagrees with command')
         test_results = []
         scenario = None
+        failure_diagnostic = None
         if observed[0] in ('PASS', 'FAIL'):
             for target in value.get('observation', {}).get('targets', []):
                 declared = CASES[case].get((target.get('package'), target.get('target')))
@@ -490,9 +491,14 @@ def run_mode(session, mode, pre, ui, browser):
             require(len(test_results) == len(CASES[case])
                     and (named_failure or (scenario is not None and not scenario['passed'])) == (observed[0] == 'FAIL'),
                     'browser status lacks complete named assertions')
+            if case in D12 and observed[0] == 'FAIL':
+                failure_diagnostic = (d12_failure_diagnostic(session.root, case, report) if named_failure
+                                      else {'stage': 'scenario_receipts', 'error_type': None,
+                                            'frames': [], 'http_status_counts': None})
         rows.append({'case_id': case, 'status': states[observed], 'probe_status': value['status'],
                      'reason': value.get('reason'), 'exit_code': code, 'report_sha256': digest,
                      'execution_layer': value.get('execution_layer'), 'test_results': test_results, 'browser_scenario': scenario,
+                     'browser_failure': failure_diagnostic,
                      'failure_locations': checked_locations(value.get('observation', {}).get('failure_locations', []),
                                                              getattr(session, 'source_files', ())),
                      'substitution': BROWSER_SUBSTITUTIONS.get(case, 'scripted model; real Core, SQLite and browser')})
@@ -560,7 +566,8 @@ def run(args):
         if 'inputs' in browser_result:
             public['results']['browser']['inputs'] = browser_result['inputs']
             public['results']['browser']['cases'] = [{k: r[k] for k in
-                ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256', 'test_results', 'failure_locations', 'browser_scenario', 'substitution')} for r in browser_result['cases']]
+                ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256', 'test_results', 'failure_locations',
+                 'browser_scenario', 'browser_failure', 'substitution')} for r in browser_result['cases']]
         public['environment_excluded_tests'] = [{k: r[k] for k in ('source', 'test', 'status', 'owner', 'group')} for r in data.get('prerequisites', {}).get('exclusions', [])]
         public['logs'] = [{k: r[k] for k in ('log', 'log_sha256', 'log_bytes', 'exit_code')} for r in session.commands]
         for recorded, original in zip(public['logs'], session.commands):

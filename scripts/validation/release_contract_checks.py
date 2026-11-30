@@ -155,6 +155,61 @@ def d12_directory(report):
     return report.parent/(report.stem+'-browser-evidence')
 
 
+def d12_failure_diagnostic(root, case, report):
+    """Project only checked-in client locations and bounded counts from the private D12 run."""
+    directory = d12_directory(report)
+    result = {'stage': 'not_recorded', 'error_type': None, 'frames': [], 'http_status_counts': None}
+    for name in ('failure.json', 'browser.json'):
+        path = directory/name
+        if not path.is_file():
+            continue
+        try:
+            if checked_path(path).stat().st_size > 2 * 1024 * 1024:
+                continue
+            record, _ = read_json(path)
+        except (OSError, ArtifactError):
+            continue
+        if record.get('case') != D12[case]:
+            continue
+        if name == 'browser.json':
+            if record.get('status') == 'PASS':
+                result['stage'] = 'core_after_browser'
+            break
+        result['stage'] = 'browser_client'
+        category = record.get('error_type')
+        if category in ('AssertionError', 'TimeoutError', 'Error', 'KeyError', 'ValueError', 'TypeError',
+                        'IndexError', 'AttributeError', 'OperationalError', 'RuntimeError', 'OSError'):
+            result['error_type'] = category
+        counts = record.get('http_status_counts')
+        if isinstance(counts, dict):
+            result['http_status_counts'] = {key: count for key, count in counts.items()
+                if re.fullmatch(r'[1-5][0-9]{2}', key) and type(count) is int and 0 < count <= 100000}
+        break
+    log = report.with_suffix('.log')
+    if not log.is_file():
+        return result
+    with checked_path(log).open('rb') as stream:
+        stream.seek(0, os.SEEK_END)
+        stream.seek(max(0, stream.tell() - 256 * 1024))
+        tail = stream.read().decode('utf-8', errors='replace')
+    marker = 'Traceback (most recent call last):'
+    if marker not in tail:
+        return result
+    clients = {}
+    for name in ('scripts/workstreams/d12-browser-cases.py', 'scripts/workstreams/pm-story-browser.py'):
+        path = root/name
+        if path.is_file():
+            clients[os.path.normcase(str(path))] = (name, len(checked_path(path).read_bytes().splitlines()))
+    for raw_path, raw_line in re.findall(r'(?m)^  File "([^"\r\n]+)", line ([1-9][0-9]{0,5}), in ', tail.rsplit(marker, 1)[1]):
+        client = clients.get(os.path.normcase(os.path.normpath(raw_path)))
+        if client and int(raw_line) <= client[1]:
+            frame = {'file': client[0], 'line': int(raw_line)}
+            if frame not in result['frames']:
+                result['frames'].append(frame)
+    result['frames'] = result['frames'][-8:]
+    return result
+
+
 def d12_evidence(root, case, directory):
     scenario = D12[case]
     browser, browser_pin = read_json(directory/'browser.json')
