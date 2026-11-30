@@ -341,6 +341,14 @@ main.home-view {
   overflow-wrap: anywhere;
 }
 
+/* The room's full-width robot extends below its canvas. Only the motion buttons
+   take pointer priority where their click targets overlap that scene. */
+.voice-companion > .motion-controls button {
+  position: relative;
+  z-index: var(--layout-z-action);
+  min-height: var(--layout-touch-target);
+}
+
 .voice-controls {
   position: relative;
   z-index: var(--layout-z-action);

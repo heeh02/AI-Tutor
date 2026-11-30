@@ -74,6 +74,28 @@ def libtest_rows(names, output, code):
     return dict(rows), failed
 
 
+def execute_named_tests(executable, names, cwd, env, browser, log):
+    args = [str(executable), "--exact", "--format", "pretty"]
+    batches = [names]
+    if browser:
+        # A single-threaded harness prints "test name ..." before starting the child.
+        # Child process stdout would split that receipt. Run just one name per process
+        # with the threaded reporter, which prints the complete result after it exits.
+        args.extend(["--ignored", "--test-threads=2", "--show-output"])
+        batches = [[name] for name in names]
+    else:
+        args.append("--test-threads=1")
+    outcomes, failures = {}, []
+    for batch in batches:
+        process = subprocess.run(args+batch, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, check=False)
+        log.write(process.stdout)
+        rows, failed = libtest_rows(batch, process.stdout.decode("utf-8", "replace"), process.returncode)
+        outcomes.update(rows)
+        failures.extend(failed)
+    return outcomes, failures
+
+
 def build(root, cargo, package, target, log):
     args = ["test", "--locked", "--offline", "-p", package]
     args += ["--lib"] if target == "lib" else ["--bin", package] if target == "bin" else ["--test", target]
@@ -132,17 +154,12 @@ def run(args):
             for (package, target), names in CASES[args.case].items():
                 executable = build(root, cargo, package, target, log)
                 pin = hash_file(executable)
-                argv = [str(executable), "--exact", "--test-threads=1", "--format", "pretty"]
                 env = dict(os.environ)
                 if args.case in BROWSER:
-                    argv.extend(["--ignored", "--nocapture"])
                     env.update(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium, AI_TUTOR_TEST_PYTHON=sys.executable,
                                AI_TUTOR_TEST_WEB_DIST=str(Path(args.ui).absolute()))
-                process = subprocess.run(argv+names, cwd=root/"rust"/package, env=env,
-                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
-                log.write(process.stdout)
+                rows, failed = execute_named_tests(executable, names, root/"rust"/package, env, args.case in BROWSER, log)
                 require(hash_file(executable) == pin, "Libtest binary changed during execution")
-                rows, failed = libtest_rows(names, process.stdout.decode("utf-8", "replace"), process.returncode)
                 result["observation"]["targets"].append({"package": package, "target": target, "artifact_sha256": pin, "tests": rows})
                 if failed:
                     result.update(status="FAIL", reason="PRODUCT_ASSERTION")

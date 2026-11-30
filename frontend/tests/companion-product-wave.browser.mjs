@@ -6,7 +6,10 @@ import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './c
 
 const [origin, sourceDist, targetDist] = process.argv.slice(2);
 const surface = process.env.B_PRODUCT_WAVE_PAGE || 'voice';
+const input = process.env.B_PRODUCT_WAVE_INPUT || 'pointer';
+const staleState = process.env.B_PRODUCT_WAVE_STALE_STATE === '1';
 assert.ok(['home', 'voice'].includes(surface));
+assert.ok(['pointer', 'keyboard'].includes(input));
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 await mkdir(dirname(targetDist), { recursive: true });
 await cp(sourceDist, targetDist, { recursive: true, force: false, errorOnExist: true });
@@ -33,6 +36,16 @@ page.on('response', async response => {
 });
 try {
   page.setDefaultTimeout(14000);
+  if (staleState) {
+    // Preserve the actual first /state snapshot while registration replies
+    // continue over production HTTP. This isolates navigation between polls.
+    let first;
+    await page.route(url => apiPath(url.href) === '/api/state', async route => {
+      first ??= route.fetch().then(async response => ({ status: response.status(),
+        contentType: 'application/json', body: await response.body() }));
+      await route.fulfill(await first);
+    });
+  }
   await page.goto(origin + '/?token=synthetic-motion-token#/home');
   const home = page.locator('main.home-view .home-talk-button:enabled');
   await home.waitFor();
@@ -48,7 +61,7 @@ try {
   const [terminal] = await Promise.all([
     page.waitForResponse(response => apiPath(response.url()) === '/api/companion/motion/receipt'
       && response.request().postDataJSON().receipt_seq === 2),
-    button.click({ timeout: 8000 }),
+    input === 'keyboard' ? button.press('Enter') : button.click({ timeout: 8000 }),
   ]);
   assert.ok(terminal.ok(), String(terminal.status()));
   const record = await terminal.json();
@@ -76,7 +89,8 @@ try {
   assert.equal(readback.status, 'completed');
   assert.equal(readback.execution_id, record.execution_id);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ browser: browser.version(), page: surface === 'voice' ? 'Home → Voice' : 'Home', plans: 1, claims: 1,
+  console.log(JSON.stringify({ browser: browser.version(), page: surface === 'voice' ? 'Home → Voice' : 'Home', input,
+    stale_state: staleState, plans: 1, claims: 1,
     receipts: reports.map(({ body }) => body.status), model: 'scripted', core: readback.status }));
 } catch (error) {
   console.error(JSON.stringify({ requests: requests.map(({ path, body }) => [path, body.status, body.reason]), responses,
