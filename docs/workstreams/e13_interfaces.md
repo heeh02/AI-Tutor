@@ -85,3 +85,31 @@ Store::audit_restore_decisions_v1(
 | 演示子 agent | 新增 `store/demonstration.rs`、`learning_projection.rs`；E13 演示和关联测试 |
 
 共享 `server.rs`、A 的 Scene gateway、C 的录音与传输、D 页面、F 的 Cargo/锁/CI 保持原唯一负责人。需要接线时提供最小补丁并在隔离副本验证，不直接覆盖跨组文件。父 agent 串行调度原生构建；所有 agent 保留首次失败和环境缺项。
+
+## 家长历史的向后兼容补充（E13，待 PM/D 接纳）
+
+D 当前 `parent_evidence_history::page_matches` 会拒绝未知的记录种类及来源类型。
+因此保持冻结 `learning_evidence_v2` 的 `records`、分页和既有证据类别不变。
+演示通过附加的 `demonstrations` 对象回读；旧客户端忽略此字段，原有孩子答案仍可展示。
+该对象有独立的 `schema_version: 1`、有界记录及游标，不改变 C3 请求体、鉴权、身份或 URL。
+
+```json
+{
+  "schema_version": 2,
+  "records": [],
+  "has_more": false,
+  "next_before": null,
+  "demonstrations": {
+    "schema_version": 1,
+    "records": [],
+    "has_more": false,
+    "next_before": null
+  }
+}
+```
+
+此为相关字段片段，完整响应仍保留原 `identity`、分组和证据限制字段。
+两个集合均采用当前请求的 `before` 和 `limit`，各自计算分页。
+消费演示的新客户端须使用 `demonstrations.next_before` 继续演示分页，
+不能拿孩子答案分页的终止状态推断演示分页已经结束；每页去重依据事件 ID/版本。
+D 的演示呈现和该附加对象的公共发布由 PM/D 统一接纳。
