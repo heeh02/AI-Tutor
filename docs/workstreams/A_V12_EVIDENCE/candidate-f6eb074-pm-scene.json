@@ -1,0 +1,73 @@
+{
+  "schema_version": "pro_a_scene_s1_acceptance_result_v1",
+  "result": "PASS",
+  "candidate": {
+    "commit": "f6eb0744e5b988b704b1ce534efbdb297dffba9d",
+    "dirty": true,
+    "worktree_sha256": "c27490a6f1f407dc1365088639b98a202b6f82a7828d1c7eadb234c8adf45c7d",
+    "unfingerprinted": []
+  },
+  "source_after": {
+    "commit": "f6eb0744e5b988b704b1ce534efbdb297dffba9d",
+    "dirty": true,
+    "worktree_sha256": "c27490a6f1f407dc1365088639b98a202b6f82a7828d1c7eadb234c8adf45c7d",
+    "unfingerprinted": []
+  },
+  "candidate_stable": true,
+  "expected_commit": null,
+  "started_at": "2026-11-30T12:34:36.388604+00:00",
+  "finished_at": "2026-11-30T12:35:28.147641+00:00",
+  "environment": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "python": "3.12.14",
+    "cargo": {
+      "path": "/workspace/scratch/71cb651e6608/build-tools/cargo/bin/cargo",
+      "exit": 0,
+      "version": "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+    },
+    "rustc": {
+      "path": "/workspace/scratch/71cb651e6608/build-tools/cargo/bin/rustc",
+      "exit": 0,
+      "version": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+    }
+  },
+  "manifest_sha256": "8da2a76c270ef71acaadb6604e2ba7ab38e5b3654e0c590b8dcbe38c61458462",
+  "fixture_sha256": "6a07583451f6f5aba6a13d82292efe78736868b8a602d3c3bc177dcdec630c47",
+  "pm_reference_baseline_commit": "12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7",
+  "pm_source_sha256": {
+    "task.mjs": "4589ced927c1269d76c8c24c0fc943a4bb125a776e49c88309533fc172e4e449",
+    "world.mjs": "4c453a361716c925fe5b8c988593ba5b0f121ea122a74ca9cc7a15d9758266c0"
+  },
+  "provenance": "Candidate checkout and named software tests. Product, model and device have individual evidence requirements.",
+  "cases": [
+    {
+      "id": "A-SIM-PM-ROUTER",
+      "boundary": "The application router with both PM wiring patches applied on an isolated checkout. The same authenticated wave, stop, intermediate root and C1 cancel/remount requests run without test route overrides. The renderer peer is synthetic.",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "ai-tutor",
+        "--lib",
+        "server::companion_motion::tests::scene_api_tests::s1_pm_patch_routes_scene_wave_and_stop_through_workstation",
+        "--",
+        "--exact",
+        "--ignored",
+        "--format",
+        "pretty",
+        "--test-threads=2",
+        "--show-output"
+      ],
+      "child_exit": 0,
+      "verified_names": [
+        "server::companion_motion::tests::scene_api_tests::s1_pm_patch_routes_scene_wave_and_stop_through_workstation"
+      ],
+      "result": "PASS",
+      "seconds": 51.729,
+      "output_sha256": "f3737a2456fc387247e5004c748faf82de5442ecaca85cfe1e9a2d0e0532f87f",
+      "log": "a-sim-pm-wiring-final-logs-fdi6bwcm/A-SIM-PM-ROUTER.log"
+    }
+  ]
+}
