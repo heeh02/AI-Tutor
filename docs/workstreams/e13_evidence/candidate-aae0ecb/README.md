@@ -103,3 +103,10 @@ cargo test --locked -p ai-tutor --no-fail-fast \
 
 真实断言失败、未运行和软件替代的覆盖边界分别保留。所有统计均属于各自执行层，不能相加为独立覆盖率。
 
+
+## 发布前最终差异检查
+
+`final-source-check.json` 确认代码分支与远端一致、工作树干净、归档只增加本目录。
+全量 `git diff --check c0080c3 aae0ecb` 返回 2，报告两处 EOF 空行：一处在原始编译日志，
+一处在 `e13_sql_prepare.py`。这项差异检查不计作通过。原日志保持逐字节原样；
+SQL 脚本已通过语法检查及 89/89 SQL 准备。源码继续固定在已取得双平台实测的 aae0ecb。
