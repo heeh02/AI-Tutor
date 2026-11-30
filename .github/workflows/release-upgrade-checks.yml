@@ -102,8 +102,8 @@ jobs:
           if (git -C source status --porcelain) { throw 'Tool preparation changed source.' }
       - name: Run the selected revision's own Windows builder
         run: |
-          $python = (Get-Command python -CommandType Application).Source
-          $shell = (Get-Command powershell.exe -CommandType Application).Source
+          $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
           & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File source/scripts/build-release-candidate.ps1 -OutputDirectory "$env:RUNNER_TEMP/f2-bundle" -PythonExecutable $python -NoHttpSmoke
           exit $LASTEXITCODE
       - name: Record both independent manifest pins and the executable hash
@@ -122,7 +122,7 @@ jobs:
           $pins = $env:PINS | ConvertFrom-Json
           $bundle = "$env:RUNNER_TEMP/f2-bundle"
           $fresh = "$env:RUNNER_TEMP/f2-fresh"
-          $shell = (Get-Command powershell.exe -CommandType Application).Source
+          $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
           python -B source/scripts/validation/release_install_smoke.py --scenario fresh --root source --exe "$bundle/bin/ai-tutor.exe" --ui "$bundle/ui" --manifest "$bundle/candidate-manifest.json" --manifest-sha256 $pins.manifest --build-report "$bundle/release-build.json" --build-report-sha256 $pins.build --output $fresh --powershell $shell
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B control/scripts/validation/release_ci_export.py --root source --bundle $bundle --manifest-sha256 $pins.manifest --build-report-sha256 $pins.build --install-report "$fresh/report.json" --output transfer
@@ -135,8 +135,8 @@ jobs:
           $root = "$env:RUNNER_TEMP/f2 historical installation"
           $env:LOCALAPPDATA = "$env:RUNNER_TEMP/f2 synthetic account"
           New-Item -ItemType Directory $env:LOCALAPPDATA | Out-Null
-          $python = (Get-Command python -CommandType Application).Source
-          $shell = (Get-Command powershell.exe -CommandType Application).Source
+          $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
           & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File control/scripts/install-rust.ps1 -ProjectRoot $root -SourceCheckout (Resolve-Path source) -BundleDirectory $bundle -CandidateManifestSha256 $pins.manifest -BuildReportSha256 $pins.build -PythonExecutable $python
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           @'
@@ -254,7 +254,7 @@ jobs:
         run: |
           $new = $env:CURRENT_PINS | ConvertFrom-Json
           $bundle = (Resolve-Path bundles/current).Path
-          $shell = (Get-Command powershell.exe -CommandType Application).Source
+          $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
           $arguments = @('--root',(Resolve-Path current).Path,'--exe',"$bundle/bin/ai-tutor.exe",'--ui',"$bundle/ui",'--manifest',"$bundle/candidate-manifest.json",
             '--manifest-sha256',$new.manifest,'--build-report',"$bundle/release-build.json",'--build-report-sha256',$new.build,'--powershell',$shell)
           $PSNativeCommandUseErrorActionPreference = $false
