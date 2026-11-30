@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "origin": "docs/coordination/v1.2/10_VALIDATION_RESULTS.json",
+  "historical": {
+    "owner": "E",
+    "inputs": [
+      {
+        "path": "runtime/goal-baselines/20261104/typed-projection-first/report.json",
+        "sha256": "5feb84ddc072b05a8bc9106082bfec096f8f5ec3208403f0ca9c018cca19e426"
+      },
+      {
+        "path": "runtime/goal-baselines/20261104/typed-projection-first/encoder_inputs.jsonl",
+        "sha256": "d93cfa39f184e51359837ad6ed67f31688ada1a54a8c8d5f57df447df38e2368"
+      },
+      {
+        "path": "runtime/goal-baselines/20261104/typed48-store-first",
+        "sha256": "b058a6922b0790090ea8003607ca8be1ed5a3803952c1a3552e55c542d54d6bd"
+      },
+      {
+        "path": "runtime/goal-baselines/20261104/typed48-projection-first/report.json",
+        "sha256": "8f36bf7d19f598c2ac6ee7eeb06e825915d556f84fbf77d01da3961381acfe65"
+      },
+      {
+        "path": "runtime/goal-baselines/20261104/typed48-projection-first/encoder_inputs.jsonl",
+        "sha256": "6f003d9ad4d2fdf14f0978f683b9dd5487ef527e362a54d1f40cf4b23d6cc7e7"
+      },
+      {
+        "path": "runtime/goal-baselines/20261104/typed48-encode-first/report.json",
+        "sha256": "1c1b261e4ed3d74d14fbacc713a9f0e2c32bbeca6cf03f1368c29024a3fa1a44"
+      },
+      {
+        "path": "runtime/goal-baselines/20261104/typed48-encode-first/bge_m3-encodings.json",
+        "sha256": "01ad3da86852d64bab2c8d21b366b8e3bc0a74f170a15660d45320b3aa7c63e9"
+      }
+    ],
+    "tests": [
+      {
+        "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+        "test": "tests::preparation_rejects_changed_query_text_instead_of_using_an_old_vector"
+      },
+      {
+        "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+        "test": "tests::frozen_semantic_pairs_keep_five_positive_one_negative_and_dense_then_hybrid"
+      },
+      {
+        "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+        "test": "tests::six_real_stores_import_32_plus_16_and_build_same_snapshot_scoped_context_pairs"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+        "test": "tests::only_selected_snapshot_content_and_versions_enter_teacher_context"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+        "test": "tests::frozen36_preserves_original_labels_and_distinguishes_retrieval_misses"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+        "test": "tests::preparation_is_local_and_refuses_to_overwrite_evidence"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+        "test": "tests::valid_in_request_citations_are_not_automatically_semantic_success"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+        "test": "tests::all_twelve_actual_store_contexts_keep_real_sources_and_unmodified_question"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+        "test": "tests::citation_coverage_includes_continuation_but_never_hidden_source"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+        "test": "tests::frozen_order_is_five_original_positive_one_negative_and_six_distinct_boundaries"
+      },
+      {
+        "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+        "test": "tests::leakage_guard_rejects_fixture_metadata_without_rejecting_natural_source_language"
+      },
+      {
+        "source": "scripts/memory-lab/typed48_projection_probe.rs",
+        "test": "tests::declared_mapping_never_relabels_constraints_plans_or_temporary_requests"
+      },
+      {
+        "source": "scripts/memory-lab/typed48_projection_probe.rs",
+        "test": "tests::actual_48_promotions_preserve_old_inputs_without_claiming_new_coverage_success"
+      }
+    ],
+    "source_inputs": {
+      "scripts/memory-lab/scoped_semantic_probe.rs": [
+        "runtime/goal-baselines/20261104/typed-projection-first/report.json",
+        "runtime/goal-baselines/20261104/typed-projection-first/encoder_inputs.jsonl",
+        "runtime/goal-baselines/20261104/typed48-projection-first/report.json",
+        "runtime/goal-baselines/20261104/typed48-projection-first/encoder_inputs.jsonl",
+        "runtime/goal-baselines/20261104/typed48-encode-first/report.json",
+        "runtime/goal-baselines/20261104/typed48-encode-first/bge_m3-encodings.json"
+      ],
+      "scripts/memory-lab/tutor_evidence_probe.rs": [
+        "runtime/goal-baselines/20261104/typed48-store-first"
+      ],
+      "scripts/memory-lab/tutor_store_context_probe.rs": [
+        "runtime/goal-baselines/20261104/typed-projection-first/report.json",
+        "runtime/goal-baselines/20261104/typed-projection-first/encoder_inputs.jsonl"
+      ],
+      "scripts/memory-lab/typed48_projection_probe.rs": [
+        "runtime/goal-baselines/20261104/typed-projection-first/report.json",
+        "runtime/goal-baselines/20261104/typed-projection-first/encoder_inputs.jsonl"
+      ]
+    }
+  },
+  "native_face": {
+    "owner": "F",
+    "platform": "windows",
+    "test": "vision::tests::native_face_model_contract_and_blank_inference",
+    "source": "rust/ai-tutor/src/lib.rs",
+    "inputs": [
+      {
+        "path": "models/yolov8n-face-lindevs.onnx",
+        "sha256": "8d0bfb0c3383c5bd7a78dd24ef79a21e2aa456619b6ab5e53867092d1c7dc414"
+      },
+      {
+        "path": "models/native/onnxruntime.dll",
+        "sha256": "2bc04b05efbff97049132939640963772cc16225ba1c7f1388993487c8775492"
+      }
+    ]
+  }
+}

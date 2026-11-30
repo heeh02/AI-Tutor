@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "f-release-v1.2",
+  "catalog_version": "f-release-v1.2.1",
   "cases": [
     {
       "case_id": "f.toolchain.fixtures",
@@ -92,7 +92,8 @@
         "tools": [
           "python",
           "git",
-          "powershell"
+          "powershell",
+          "node"
         ]
       },
       "resources": [],
@@ -124,7 +125,28 @@
         "scripts/validation/release_rust_checks.py",
         "scripts/validation/test_release_rust_checks.py",
         "scripts/validation/release_contract_checks.py",
-        "scripts/validation/test_release_contract_checks.py"
+        "scripts/validation/test_release_contract_checks.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/test_release_source.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/test_release_evidence.py",
+        "scripts/validation/release_model_batch.py",
+        "scripts/validation/test_release_model_batch.py",
+        "scripts/validation/release_portable.py",
+        "scripts/validation/release_portable_prerequisites.json",
+        "scripts/validation/test_release_portable.py",
+        "scripts/validation/release_admission.py",
+        "scripts/validation/test_release_admission.py",
+        "scripts/validation/test_release_module_graph.py",
+        "scripts/validation/release_download_assets.py",
+        "scripts/validation/release_prepare_tools.py",
+        "scripts/validation/release_tools_v1.json",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/test_release_module_parser.py",
+        "scripts/validation/test_release_downloads.py",
+        "scripts/validation/release_ci_export.py",
+        "scripts/validation/test_release_ci_export.py"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -200,6 +222,7 @@
       "argv": [
         "{node}",
         "--test",
+        "--test-reporter=tap",
         "frontend/tests/robot-companion.test.mjs"
       ],
       "result_format": "exit_code",
@@ -225,7 +248,8 @@
           "cmake",
           "libclang",
           "python",
-          "git"
+          "git",
+          "node"
         ],
         "files": [
           {
@@ -278,7 +302,10 @@
         "rust/ai-tutor/tests/tutor_stage_contract.rs",
         "rust/ai-tutor/tests/learner_answer.rs",
         "rust/ai-tutor/tests/request_context.rs",
-        "rust/ai-tutor/tests/selective_forget.rs"
+        "rust/ai-tutor/tests/selective_forget.rs",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -356,7 +383,8 @@
           "cmake",
           "libclang",
           "python",
-          "git"
+          "git",
+          "node"
         ],
         "files": [
           {
@@ -380,7 +408,10 @@
         "rust/ai-tutor/src/vision.rs",
         "scripts/validation/release_rust_checks.py",
         "scripts/validation/release_preflight.py",
-        "scripts/validation/release_artifacts.py"
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -432,7 +463,8 @@
           "msvc_x64",
           "windows_sdk",
           "python",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -443,7 +475,10 @@
         "rust/tutor-ui/src/main.rs",
         "scripts/validation/release_rust_checks.py",
         "scripts/validation/release_preflight.py",
-        "scripts/validation/release_artifacts.py"
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -506,7 +541,8 @@
           "windows_sdk",
           "wasm32_rust_std",
           "python",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -516,7 +552,10 @@
         "rust/tutor-ui/Cargo.toml",
         "scripts/validation/release_rust_checks.py",
         "scripts/validation/release_preflight.py",
-        "scripts/validation/release_artifacts.py"
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -600,7 +639,8 @@
         "tools": [
           "python",
           "powershell",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -609,7 +649,10 @@
         "scripts/validation/release_install_driver.ps1",
         "scripts/install-rust.ps1",
         "scripts/validation/release_artifacts.py",
-        "scripts/validation/release_acceptance.py"
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -708,7 +751,8 @@
         "tools": [
           "python",
           "powershell",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -717,7 +761,10 @@
         "scripts/validation/release_install_driver.ps1",
         "scripts/install-rust.ps1",
         "scripts/validation/release_artifacts.py",
-        "scripts/validation/release_acceptance.py"
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -774,7 +821,8 @@
         "tools": [
           "python",
           "powershell",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -783,7 +831,10 @@
         "scripts/validation/release_install_driver.ps1",
         "scripts/install-rust.ps1",
         "scripts/validation/release_artifacts.py",
-        "scripts/validation/release_acceptance.py"
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -837,7 +888,8 @@
         "platform": "windows_x64",
         "tools": [
           "python",
-          "git"
+          "git",
+          "node"
         ],
         "files": [
           {
@@ -858,7 +910,10 @@
       "probe_files": [
         "scripts/validation/release_http_smoke.py",
         "scripts/validation/release_artifacts.py",
-        "scripts/validation/database_compatibility_smoke.py"
+        "scripts/validation/database_compatibility_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -904,7 +959,8 @@
           "python",
           "git",
           "python_playwright",
-          "chromium"
+          "chromium",
+          "node"
         ],
         "files": [
           {
@@ -926,7 +982,10 @@
         "scripts/validation/release_browser_smoke.py",
         "scripts/validation/release_http_smoke.py",
         "scripts/validation/release_artifacts.py",
-        "scripts/validation/database_compatibility_smoke.py"
+        "scripts/validation/database_compatibility_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -1006,7 +1065,10 @@
         "frontend/tests/companion-product-wave.browser.mjs",
         "rust/tutor-ui/src/api.rs",
         "rust/tutor-ui/src/motion_session.rs",
-        "rust/tutor-ui/src/motion_adapter.rs"
+        "rust/tutor-ui/src/motion_adapter.rs",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1048,7 +1110,8 @@
           "cargo",
           "git",
           "chromium",
-          "python_playwright"
+          "python_playwright",
+          "node"
         ]
       },
       "resources": [],
@@ -1062,7 +1125,10 @@
         "rust/ai-tutor/src/activity_evidence.rs",
         "rust/ai-tutor/src/store/activity_selection.rs",
         "rust/ai-tutor/src/activity_evidence_tests.rs",
-        "scripts/workstreams/pm-story-browser.py"
+        "scripts/workstreams/pm-story-browser.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1102,7 +1168,8 @@
         "tools": [
           "python",
           "cargo",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -1115,7 +1182,10 @@
         "rust/ai-tutor/src/companion_motion_extended_tests.rs",
         "rust/ai-tutor/src/companion_motion_http_tests.rs",
         "rust/ai-tutor/src/companion_motion_api.rs",
-        "rust/ai-tutor/src/companion/execution.rs"
+        "rust/ai-tutor/src/companion/execution.rs",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1213,7 +1283,8 @@
         "tools": [
           "python",
           "cargo",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -1224,7 +1295,10 @@
         "rust/ai-tutor/src/companion/capabilities_tests.rs",
         "rust/ai-tutor/src/companion/capabilities.rs",
         "rust/ai-tutor/src/companion/capabilities_assets.rs",
-        "models/qwen-omni/download-manifest.json"
+        "models/qwen-omni/download-manifest.json",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1260,7 +1334,8 @@
         "tools": [
           "python",
           "cargo",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -1277,7 +1352,10 @@
         "prompts/tutor_core.md",
         "prompts/tutor-agent.md",
         "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json",
-        "scripts/teaching-runtime-files.txt"
+        "scripts/teaching-runtime-files.txt",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1313,7 +1391,8 @@
         "tools": [
           "python",
           "cargo",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -1323,7 +1402,10 @@
         "scripts/validation/release_rust_checks.py",
         "rust/tutor-ui/src/tutor_display.rs",
         "rust/tutor-ui/src/browser_audio.rs",
-        "rust/tutor-ui/src/app.rs"
+        "rust/tutor-ui/src/app.rs",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1359,7 +1441,8 @@
         "tools": [
           "python",
           "cargo",
-          "git"
+          "git",
+          "node"
         ]
       },
       "resources": [],
@@ -1371,7 +1454,10 @@
         "rust/ai-tutor/tests/learner_answer.rs",
         "rust/ai-tutor/tests/selective_forget.rs",
         "rust/ai-tutor/src/store/selective_forget.rs",
-        "rust/ai-tutor/src/store/learner_answer.rs"
+        "rust/ai-tutor/src/store/learner_answer.rs",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1425,22 +1511,53 @@
             "bytes": 1595686480
           }
         ],
-        "dependencies": [
-          "c.frozen_real_omni_motion_probe"
-        ],
         "authorizations": [
           "local_omni_inference"
+        ],
+        "tools": [
+          "python",
+          "node"
         ]
       },
       "resources": [
         "gpu",
         "omni_port"
       ],
-      "probe_files": [],
+      "probe_files": [
+        "scripts/validation/release_model_batch.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/c_acceptance_batch.py",
+        "scripts/validation/c_layered_probe.py",
+        "scripts/validation/c_probe_common.py",
+        "scripts/validation/c_motion_probe.py",
+        "scripts/validation/c_voice_probe.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
       "input_files": [
         "models/qwen-omni/download-manifest.json"
       ],
-      "argv": [],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_model_batch.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
       "timeout_seconds": 900,
       "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
@@ -1457,7 +1574,9 @@
       "requirements": {
         "platform": "windows_x64",
         "tools": [
-          "deepseek_dpapi_file"
+          "deepseek_dpapi_file",
+          "python",
+          "node"
         ],
         "files": [
           {
@@ -1480,9 +1599,6 @@
             "bytes": 1595686480
           }
         ],
-        "dependencies": [
-          "c.frozen_real_fallback_probe"
-        ],
         "authorizations": [
           "local_omni_inference",
           "remote_deepseek_synthetic_text"
@@ -1492,12 +1608,42 @@
         "gpu",
         "omni_port"
       ],
-      "probe_files": [],
+      "probe_files": [
+        "scripts/validation/release_model_batch.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/c_acceptance_batch.py",
+        "scripts/validation/c_layered_probe.py",
+        "scripts/validation/c_probe_common.py",
+        "scripts/validation/c_motion_probe.py",
+        "scripts/validation/c_voice_probe.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
       "input_files": [
         "models/qwen-omni/download-manifest.json",
         "scripts/validation/teaching_provider_real_plan_v1.json"
       ],
-      "argv": [],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_model_batch.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
       "timeout_seconds": 900,
       "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
@@ -1513,11 +1659,12 @@
       "expected": "Record recognizer output, model and TTS owner exit, first-frame evidence and subsequent request recovery; counts do not certify field acoustics.",
       "requirements": {
         "platform": "windows_x64",
-        "dependencies": [
-          "c.frozen_voice_probe_and_test_binary"
-        ],
         "authorizations": [
           "local_voice_inference"
+        ],
+        "tools": [
+          "python",
+          "node"
         ]
       },
       "resources": [
@@ -1525,12 +1672,45 @@
         "audio_output"
       ],
       "probe_files": [
-        "scripts/validation/voice_model_chain_smoke.py"
+        "scripts/validation/voice_model_chain_smoke.py",
+        "scripts/validation/release_model_batch.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/c_acceptance_batch.py",
+        "scripts/validation/c_layered_probe.py",
+        "scripts/validation/c_probe_common.py",
+        "scripts/validation/c_motion_probe.py",
+        "scripts/validation/c_voice_probe.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
-      "input_files": [],
-      "argv": [],
+      "input_files": [
+        "rust/ai-tutor/tests/fixtures/voice_endpoint_v1/audio/zh_short.wav",
+        "rust/ai-tutor/tests/fixtures/voice_endpoint_v1/audio/en_short.wav",
+        "models/qwen-omni/download-manifest.json"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_model_batch.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
+      "timeout_seconds": 1300,
       "cleanup": "Stop only owned GPU/speech processes, verify service ports and return the audio device."
     },
     {
@@ -1621,22 +1801,51 @@
       "required": true,
       "level": "physical_device",
       "scenario": "Agreed synthetic source presented to the approved microphone; preserve only redacted timing and cleanup.",
-      "expected": "Capture duration, cancel and next capture are observed on the authorized endpoint, with no private audio retained.",
+      "expected": "Capture duration, cancel and next capture are observed on the authorized endpoint, with no private audio retained. A request-bound manually confirmed transcript receipt for the authorized synthetic phrase is required separately from capture/reopen evidence.",
       "requirements": {
         "platform": "windows_x64",
-        "dependencies": [
-          "cf.frozen_microphone_probe"
-        ],
         "authorizations": [
           "physical_microphone"
+        ],
+        "tools": [
+          "python",
+          "node"
         ]
       },
       "resources": [
         "microphone"
       ],
-      "probe_files": [],
+      "probe_files": [
+        "scripts/validation/release_model_batch.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/input_capture_reopen_smoke.py",
+        "scripts/validation/input_device_binding_smoke.py",
+        "scripts/validation/database_compatibility_smoke.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
       "input_files": [],
-      "argv": [],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_model_batch.py",
+        "--root",
+        "{root}",
+        "--exe",
+        "{exe}",
+        "--ui",
+        "{ui}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--output",
+        "{probe_output}",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
       "timeout_seconds": 900,
       "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
@@ -1653,7 +1862,8 @@
       "requirements": {
         "platform": "windows_x64",
         "tools": [
-          "python"
+          "python",
+          "node"
         ],
         "files": [
           {
@@ -1686,7 +1896,10 @@
         "scripts/validation/release_camera_smoke.py",
         "scripts/validation/camera_stream_smoke.py",
         "scripts/validation/database_compatibility_smoke.py",
-        "scripts/validation/release_artifacts.py"
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
       ],
       "input_files": [
         "models/manifest.json",

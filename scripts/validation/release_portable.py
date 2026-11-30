@@ -1,0 +1,376 @@
+"""Run portable software gates and preserve named environment exclusions and actual test counts.
+
+This is source-level CI evidence, not acceptance of an installed Windows candidate.
+Raw logs remain local. public-summary.json contains counts and hashes only.
+"""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+
+from release_artifacts import (ArtifactError, checked_path, hash_file, read_json, validate_ui_build,
+                               asset_contract, collect_files, check_hash, BUILD_MANIFEST, WASM_PATH)
+from release_source import (indexed_files, discovered_files, read_input, inventory_digest,
+                            checkout_git, REQUIRED, capture_snapshot, check_unchanged)
+from release_acceptance import launch
+
+
+MODES = ('backend', 'ui', 'wasm', 'node', 'python', 'browser')
+SUMMARY = re.compile(r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;.*')
+
+
+def require(value, reason):
+    if not value:
+        raise ArtifactError(reason)
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def pin(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def write(path, value):
+    with Path(path).open('x', encoding='utf-8', newline='\n') as f:
+        json.dump(value, f, indent=2, sort_keys=True)
+        f.write('\n')
+
+
+def source_snapshot(root):
+    """Tracked/source text only: external model/scene assets are a separate gate."""
+    tracked = indexed_files(root, False)
+    rows = [read_input(checked_path((root/name).parent, directory=True)/(root/name).name, name, tracked.get(name))
+            for name in sorted(set(tracked) | set(discovered_files(root)) | REQUIRED)]
+    return {'scope': 'tracked_and_discovered_source', 'git': checkout_git(root),
+            'files': rows, 'sha256': inventory_digest(rows)}
+
+
+def prerequisites(root):
+    spec, spec_pin = read_json(root/'scripts/validation/release_portable_prerequisites.json')
+    require(spec.get('schema_version') == 1, 'unknown portable prerequisite schema')
+    exclusions, invalid = [], []
+    for group in ('historical', 'native_face'):
+        item = spec[group]
+        missing = []
+        if item.get('platform') == 'windows' and os.name != 'nt':
+            missing.append({'platform': 'windows', 'observed': sys.platform})
+        for file in item['inputs']:
+            path = root/file['path']
+            if not os.path.lexists(path):
+                missing.append({'path': file['path'], 'expected_sha256': file['sha256']})
+            else:
+                observed = hash_file(path)
+                if observed != file['sha256']:
+                    invalid.append({'path': file['path'], 'expected_sha256': file['sha256'], 'observed_sha256': observed})
+        tests = item.get('tests', [{'source': item['source'], 'test': item['test']}] if group == 'native_face' else [])
+        for row in tests:
+            needed = item.get('source_inputs', {}).get(row['source'], [x['path'] for x in item['inputs']])
+            absent = [x for x in missing if 'platform' in x or x['path'] in needed]
+            if absent:
+                exclusions.append({**row, 'status': 'WAIT_ENV', 'owner': item['owner'], 'group': group, 'missing': absent})
+    return {'registry_sha256': spec_pin, 'exclusions': exclusions, 'invalid_inputs': invalid}
+
+
+def parse_libtest(text, code, listed, excluded):
+    names = re.findall(r'(?m)^test (\S+) \.\.\. (ok|FAILED|ignored)(?:, [^\r\n]*)?\r?$', text)
+    sums = [SUMMARY.fullmatch(line.strip()) for line in text.splitlines()]
+    sums = [s for s in sums if s]
+    require(len(sums) == 1, 'expected one complete libtest summary')
+    s = sums[0]
+    counts = dict(zip(('passed', 'failed', 'ignored', 'measured', 'filtered'), map(int, s.groups()[1:])))
+    require(len(names) == len({n for n, _ in names}), 'duplicate test receipts')
+    expected = set(listed)-set(excluded)
+    require({n for n, _ in names} == expected, 'executed test names differ from the declared inventory/exclusions')
+    for outcome, field in [('ok', 'passed'), ('FAILED', 'failed'), ('ignored', 'ignored')]:
+        require(sum(o == outcome for _, o in names) == counts[field], 'named outcomes differ from summary counts')
+    require(counts['filtered'] == len(excluded) and counts['measured'] == 0, 'unexpected test filtering or benchmark execution')
+    require((code == 0) == (counts['failed'] == 0) and (s[1] == 'ok') == (code == 0), 'libtest exit and assertions disagree')
+    return {**counts, 'failed_tests': [n for n, o in names if o == 'FAILED'],
+            'ignored_tests': [n for n, o in names if o == 'ignored']}
+
+
+def external_counts(mode, text, code):
+    if mode == 'node':
+        fields = {key: re.findall(r'(?m)^# '+key+r' (\d+)\s*$', text) for key in ('tests', 'pass', 'fail', 'skipped', 'cancelled', 'todo')}
+        require(all(len(v) == 1 for v in fields.values()), 'missing or repeated Node TAP totals')
+        fields = {k: int(v[0]) for k, v in fields.items()}
+        require(fields['tests'] > 0 and fields['tests'] == sum(fields[k] for k in ('pass', 'fail', 'skipped', 'cancelled', 'todo')), 'empty or inconsistent Node execution')
+        require((code == 0) == (fields['fail'] == fields['cancelled'] == 0), 'Node exit disagrees with results')
+        require(fields['pass']+fields['fail'] > 0, 'Node executed zero non-skipped tests')
+        return {'passed': fields['pass'], 'failed': fields['fail'], 'ignored': fields['skipped'],
+                'unknown': fields['cancelled']+fields['todo'], 'filtered': 0}
+    matches = re.findall(r'(?m)^Ran (\d+) tests? in [^\r\n]+$', text)
+    require(len(matches) == 1 and int(matches[0]) > 0, 'missing or empty Python unittest summary')
+    totals = dict((k, int(v)) for k, v in re.findall(r'(failures|errors|skipped)=(\d+)', text.splitlines()[-1]))
+    failed = totals.get('failures', 0)+totals.get('errors', 0)
+    require((code == 0) == (failed == 0) and (('OK' in text.splitlines()[-1]) if code == 0 else 'FAILED' in text.splitlines()[-1]), 'Python exit disagrees with results')
+    skipped = totals.get('skipped', 0)
+    require(int(matches[0])-skipped > 0, 'Python executed zero non-skipped tests')
+    return {'passed': int(matches[0])-failed-skipped, 'failed': failed, 'ignored': skipped, 'unknown': 0, 'filtered': 0}
+
+
+def child_capture(directory, argv):
+    """Machine data is retained completely up to a hard bound, never head/tail parsed.
+
+    The outer runner job/subreaper owns this wrapper and every descendant. On
+    timeout, cancellation or overflow that owner performs bounded tree cleanup.
+    """
+    path = Path(directory)/'machine.log'
+    size, digest = 0, hashlib.sha256()
+    with path.open('xb') as log:
+        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        while chunk := child.stdout.read(65536):
+            size += len(chunk)
+            if size > 16*1024*1024:
+                child.terminate()
+                raise ArtifactError('complete machine log exceeds 16 MiB; result remains incomplete')
+            log.write(chunk)
+            digest.update(chunk)
+        code = child.wait()
+    write(Path(directory)/'machine-result.json', {'exit_code': code, 'bytes': size, 'sha256': digest.hexdigest()})
+    print(json.dumps({'child_exit_code': code, 'machine_log_bytes': size, 'machine_log_sha256': digest.hexdigest()}))
+    return code
+
+
+class Session:
+    def __init__(self, root, output, timeout):
+        self.root, self.output, self.timeout = root, output, timeout
+        self.commands = []
+        self.env = {**os.environ, 'CARGO_TERM_COLOR': 'never', 'CARGO_NET_OFFLINE': 'true', 'RUST_TEST_NOCAPTURE': '0',
+                    'CARGO_PROFILE_DEV_DEBUG': '0', 'CARGO_PROFILE_TEST_DEBUG': '0', 'CARGO_INCREMENTAL': '0'}
+
+    def call(self, argv, label, cwd=None):
+        directory = self.output/'commands'/label
+        directory.mkdir(parents=True, exist_ok=False)
+        console = directory/'probe.log'
+        log = directory/'machine.log'
+        started = now()
+        wrapper = [sys.executable, '-B', str(Path(__file__).resolve()), '_capture', str(directory), *argv]
+        launched_code, cleanup, error = launch(wrapper, cwd or self.root, self.env, self.timeout, console)
+        code = launched_code
+        size = log.stat().st_size if log.exists() else 0
+        result = None
+        if (directory/'machine-result.json').is_file():
+            result = read_json(directory/'machine-result.json')[0]
+            code = result['exit_code']
+        self.commands.append({'argv': argv, 'cwd': str(cwd or self.root), 'started_at': started, 'finished_at': now(),
+                              'exit_code': code, 'wrapper_exit_code': launched_code, 'cleanup': cleanup, 'error': error,
+                              'log': log.relative_to(self.output).as_posix(), 'log_sha256': pin(log) if log.exists() else None,
+                              'log_bytes': size, 'process_log_sha256': pin(console)})
+        require(not error and cleanup.get('confirmed') is True and not cleanup.get('forced'), 'process cleanup/timeout failure: '+str(error))
+        require(result is not None and code >= 0 and launched_code == code and result['bytes'] == size
+                and result['sha256'] == pin(log), 'missing, truncated or inconsistent complete command output')
+        require(size <= 16*1024*1024, 'log exceeds private evidence reading limit')
+        return code, log.read_text(encoding='utf-8', errors='replace')
+
+
+def cargo_base(root, package):
+    cargo = shutil.which('cargo')
+    if not cargo:
+        raise FileNotFoundError('Cargo is unavailable')
+    if os.name == 'nt':
+        shell = shutil.which('powershell') or shutil.which('pwsh')
+        if not shell:
+            raise FileNotFoundError('Windows Cargo needs PowerShell')
+        return [shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(root/'scripts/build-rust.ps1')]
+    return [cargo]
+
+
+def run_rust(session, mode, pre):
+    root = session.root
+    package = 'ai-tutor' if mode == 'backend' else 'tutor-ui'
+    command = cargo_base(root, package)+['test', '--locked', '--offline', '-p', package, '--tests', '--no-run', '--message-format=json-render-diagnostics']
+    code, build = session.call(command, mode+'-build')
+    require(code == 0, 'Cargo failed to build '+mode+' tests; original exit is retained in commands')
+    programs = {}
+    for line in build.splitlines():
+        if line.startswith('{"reason":'):
+            event = json.loads(line)
+            if (event.get('reason') == 'compiler-artifact' and event.get('profile', {}).get('test') is True
+                    and event.get('executable') and Path(event['manifest_path']) == root/'rust'/package/'Cargo.toml'):
+                executable = checked_path(Path(event['executable']))
+                source = checked_path(Path(event['target']['src_path'])).resolve().relative_to(root).as_posix()
+                programs[str(executable)] = {'source': source, 'sha256': hash_file(executable), 'cargo_fresh': event.get('fresh')}
+    require(programs, 'Cargo produced no test programs')
+    groups = []
+    observed_exclusions = set()
+    for index, (program, info) in enumerate(sorted(programs.items())):
+        code, listing = session.call([program, '--list', '--format', 'terse'], f'{mode}-{index:03d}-list', root/'rust'/package)
+        require(code == 0, 'libtest inventory failed')
+        listed = re.findall(r'(?m)^(\S+): test\r?$', listing)
+        require(len(listed) == len(set(listed)), 'duplicate libtest inventory')
+        exclusions = [r['test'] for r in pre['exclusions'] if r['source'] == info['source']]
+        require(set(exclusions) <= set(listed), 'registered environment-excluded test has changed or disappeared')
+        # libtest skip is substring-based. Check the exact effect before running.
+        actually_filtered = {name for name in listed if any(skip in name for skip in exclusions)}
+        require(actually_filtered == set(exclusions), 'environment exclusion would hide another test')
+        observed_exclusions.update((info['source'], n) for n in exclusions)
+        argv = [program, '--format', 'pretty', '--test-threads=2']
+        for name in exclusions:
+            argv += ['--skip', name]
+        code, text = session.call(argv, f'{mode}-{index:03d}-tests', root/'rust'/package)
+        counts = parse_libtest(text, code, listed, exclusions)
+        require(hash_file(program) == info['sha256'], 'test executable changed during run')
+        if '/tests/' in info['source'] or info['source'].endswith(('/src/lib.rs', '/src/main.rs')):
+            require(counts['passed']+counts['failed'] > 0, 'required library/UI/Store harness executed zero tests')
+        groups.append({**info, 'counts': counts, 'excluded': exclusions})
+    if mode == 'backend':
+        require(observed_exclusions == {(r['source'], r['test']) for r in pre['exclusions']}, 'an excluded source target was not compiled/inventoried')
+        expected = {p.relative_to(root).as_posix() for p in (root/'rust/ai-tutor/tests').glob('*.rs')}
+        require(expected <= {g['source'] for g in groups}, 'one or more Store/integration targets were not built')
+        roundtrip = 'server::companion_motion::tests::http_tests::measured_virtual_elbow_survives_authenticated_http_json_exactly'
+        require(any(re.search(r'(?m)^test '+re.escape(roundtrip)+r' \.\.\. ok\r?$',
+                             session.output.joinpath('commands', f'{mode}-{i:03d}-tests', 'machine.log').read_text(errors='replace'))
+                    for i in range(len(groups))), 'required floating-point HTTP regression did not pass')
+    totals = {k: sum(g['counts'][k] for g in groups) for k in ('passed', 'failed', 'ignored', 'filtered')}
+    return {'groups': groups, 'counts': totals, 'status': 'FAIL' if totals['failed'] else 'PASS'}
+
+
+def browser_inputs(root, ui, browser):
+    ui = checked_path(Path(ui).absolute(), directory=True)
+    build, digest = read_json(ui/BUILD_MANIFEST)
+    validate_ui_build(build)
+    require(build['schema_version'] == 2 and build['build_mode'] == 'release',
+            'browser gate requires a content-identified release UI')
+    check_unchanged(build['source_inputs'], capture_snapshot(root, require_clean=True))
+    assets = asset_contract(root, ui)
+    files = collect_files(ui, assets, has_manifest=True, recorded=build['files'])
+    for name, asset in assets.items():
+        if asset.source and not asset.pin:
+            check_hash(name, hash_file(root/asset.source), files[name])
+    executable = checked_path(Path(shutil.which(browser) or browser).absolute().resolve())
+    return {'ui_manifest_sha256': digest, 'ui_wasm_sha256': files[WASM_PATH],
+            'ui_source_inputs_sha256': build['source_inputs']['sha256'],
+            'browser_executable_sha256': hash_file(executable)}
+
+
+def run_mode(session, mode, pre, ui, browser):
+    if mode in ('backend', 'ui'):
+        return run_rust(session, mode, pre)
+    if mode == 'wasm':
+        argv = cargo_base(session.root, 'tutor-ui')+['build', '--locked', '--offline', '-p', 'tutor-ui', '--target', 'wasm32-unknown-unknown', '--message-format=json-render-diagnostics']
+        code, text = session.call(argv, 'wasm-build')
+        require(code == 0, 'WASM build failed')
+        artifacts = []
+        for line in text.splitlines():
+            if line.startswith('{"reason":'):
+                event = json.loads(line)
+                if event.get('reason') == 'compiler-artifact' and Path(event['manifest_path']) == session.root/'rust/tutor-ui/Cargo.toml':
+                    artifacts += [p for p in event['filenames'] if p.endswith('.wasm')]
+        require(len(artifacts) == 1, 'expected a real tutor-ui WASM artifact')
+        return {'status': 'PASS', 'execution_layer': 'wasm_compile', 'artifact_sha256': hash_file(Path(artifacts[0]))}
+    if mode in ('node', 'python'):
+        if mode == 'node':
+            node = shutil.which('node')
+            if not node:
+                raise FileNotFoundError('Node unavailable')
+            argv = [node, '--test', '--test-reporter=tap']+[str(p) for p in sorted((session.root/'frontend/tests').glob('*.test.mjs'))]
+        else:
+            argv = [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'scripts/validation', '-p', 'test_release*.py', '-v']
+        code, text = session.call(argv, mode+'-tests')
+        counts = external_counts(mode, text.rstrip(), code)
+        return {'status': 'FAIL' if counts['failed'] or counts['unknown'] else 'PASS', 'counts': counts}
+    if not ui or not browser:
+        raise FileNotFoundError('browser gate needs --ui and a working --chromium')
+    inputs = browser_inputs(session.root, ui, browser)
+    rows = []
+    for case in ('ab.m1.wave_stay', 'de.m1.story'):
+        report = session.output/(case+'.json')
+        argv = [sys.executable, '-B', 'scripts/validation/release_contract_checks.py', '--root', str(session.root),
+                '--case', case, '--report', str(report), '--ui', str(ui), '--chromium', browser]
+        code, _ = session.call(argv, case)
+        value, digest = read_json(report)
+        observed = (value.get('status'), value.get('reason'), code)
+        states = {('PASS', None, 0): 'PASS', ('FAIL', 'PRODUCT_ASSERTION', 1): 'FAIL',
+                  ('NOT_RUN', 'ENV_REQUIRED', 2): 'WAIT_ENV', ('NOT_RUN', 'EXECUTOR_ERROR', 3): 'ERROR'}
+        require(value['case_id'] == case and observed in states, 'browser receipt disagrees with command')
+        rows.append({'case_id': case, 'status': states[observed], 'probe_status': value['status'],
+                     'reason': value.get('reason'), 'exit_code': code, 'report_sha256': digest,
+                     'execution_layer': value.get('execution_layer'), 'substitution': 'scripted model; real Core, SQLite and browser'})
+    require(browser_inputs(session.root, ui, browser) == inputs, 'browser or UI changed while the product paths ran')
+    return {'status': next((s for s in ('ERROR', 'FAIL', 'WAIT_ENV') if any(r['status'] == s for r in rows)), 'PASS'),
+            'inputs': inputs, 'cases': rows}
+
+
+def run(args):
+    root = checked_path(args.root, directory=True)
+    out = Path(os.path.abspath(args.output))
+    checked_path(out.parent, directory=True)
+    require(not os.path.lexists(out), 'use a new portable evidence directory')
+    require(not out.is_relative_to(root) or out.is_relative_to(root/'target'), 'portable evidence must not alter source inputs')
+    out.mkdir()
+    data = {'schema_version': 1, 'kind': 'portable_software_gate', 'run_id': uuid.uuid4().hex, 'started_at': now(),
+            'source_sha': None, 'status': 'NOT_RUN', 'release_acceptance': False, 'results': {}, 'commands': []}
+    session = Session(root, out, args.timeout)
+    before = None
+    code = 3
+    try:
+        before = source_snapshot(root)
+        write(out/'source-inputs.json', before)
+        data.update(source_sha=before['git']['sha'], source_input_sha256=before['sha256'], source_dirty=before['git']['dirty'])
+        pre = prerequisites(root)
+        data['prerequisites'] = pre
+        require(not pre['invalid_inputs'], 'present historical/model input has wrong pinned bytes; not an environment exclusion')
+        for mode in args.mode:
+            try:
+                data['results'][mode] = run_mode(session, mode, pre, args.ui, args.chromium)
+            except FileNotFoundError as error:
+                data['results'][mode] = {'status': 'WAIT_ENV', 'reason': str(error)}
+            except (ArtifactError, OSError, subprocess.SubprocessError, ValueError) as error:
+                data['results'][mode] = {'status': 'ERROR', 'reason': str(error)}
+        states = {r['status'] for r in data['results'].values()}
+        code = 3 if 'ERROR' in states else 1 if 'FAIL' in states else 2 if 'WAIT_ENV' in states else 0
+        data['status'] = {0: 'SOFTWARE_PASS', 1: 'FAIL', 2: 'WAIT_ENV', 3: 'ERROR'}[code]
+        if code == 0 and 'backend' in args.mode and pre['exclusions']:
+            data['status'] = 'SOFTWARE_PASS_WITH_EXCLUSIONS'
+    except (ArtifactError, OSError, KeyError, ValueError) as error:
+        data['error'] = str(error)
+        data['status'] = 'ERROR'
+    finally:
+        if before is not None:
+            try:
+                require(before == source_snapshot(root), 'source inputs changed while portable checks ran')
+            except (ArtifactError, OSError) as error:
+                code = 3
+                data.update(status='ERROR', error=str(error))
+        data.update(finished_at=now(), exit_code=code, commands=session.commands)
+        write(out/'report.json', data)
+        public = {k: data.get(k) for k in ('schema_version', 'kind', 'run_id', 'source_sha', 'source_input_sha256', 'source_dirty', 'started_at', 'finished_at', 'status', 'exit_code', 'release_acceptance')}
+        public['report_sha256'] = pin(out/'report.json')
+        public['results'] = {mode: {k: row[k] for k in ('status', 'counts', 'execution_layer', 'artifact_sha256') if k in row} for mode, row in data['results'].items()}
+        browser_result = data['results'].get('browser', {})
+        if 'inputs' in browser_result:
+            public['results']['browser']['inputs'] = browser_result['inputs']
+            public['results']['browser']['cases'] = [{k: r[k] for k in
+                ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256')} for r in browser_result['cases']]
+        public['environment_excluded_tests'] = [{k: r[k] for k in ('source', 'test', 'status', 'owner', 'group')} for r in data.get('prerequisites', {}).get('exclusions', [])]
+        public['logs'] = [{k: r[k] for k in ('log', 'log_sha256', 'log_bytes', 'exit_code')} for r in session.commands]
+        write(out/'public-summary.json', public)
+    print(json.dumps({'status': data['status'], 'exit_code': code, 'report': str(out/'report.json'), 'public_summary': str(out/'public-summary.json')}))
+    return code
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['_capture']:
+        sys.exit(child_capture(Path(sys.argv[2]), sys.argv[3:]))
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--root', type=Path, default=Path.cwd())
+    p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--mode', action='append', choices=MODES)
+    p.add_argument('--ui', type=Path)
+    p.add_argument('--chromium', default=shutil.which('chromium') or shutil.which('google-chrome'))
+    p.add_argument('--timeout', type=int, default=1800)
+    a = p.parse_args()
+    a.mode = a.mode or ['backend', 'ui', 'wasm', 'node', 'python']
+    if len(a.mode) != len(set(a.mode)) or not 1 <= a.timeout <= 7200:
+        p.error('unique modes and timeout 1..7200 required')
+    sys.exit(run(a))
