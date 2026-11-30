@@ -120,6 +120,8 @@ The two-version CI consumer independently derives both differences from the pinn
 
 The compiler-only Windows entry also resolves `RUSTC` in the project root before invoking the selected Cargo executable. It passes the absolute compiler path in that child environment so dependency-local `rust-toolchain.toml` files cannot select another compiler. Explicit compiler and wrapper configuration remains supported. This changes tool dispatch, not the existing compiler receipt schema or the cleanup rules for actual tests.
 
-## Additive browser failure category
+## Additive browser diagnostic category
 
 The public `f.release.webgl` row may add `browser_error_code`, for example `"alternating_footsteps_or_contact_shadow_missing"`. The value comes from the already pinned probe result and must match a fixed category declared by the browser probe. Asset names, exception text and other suffixes following `:` are not copied. An unrecognized value is represented only by `browser_error_unclassified:true`. The projection is limited to the frozen `browser_v1` case. It does not expose screenshots, DOM, addresses, user text or credentials, and does not change the original status, exit code, receipt hash or admission result. Historical indexes without this field retain their existing scope.
+
+The same projection applies to an already-started `NOT_RUN / ENV_REQUIRED` browser probe, for example `"browser_did_not_hide_background_tab"`. Its missing browser capability remains a missing test prerequisite; it is not relabeled as a product assertion failure. An unstarted or unauthorized probe does not acquire a diagnostic by inference.

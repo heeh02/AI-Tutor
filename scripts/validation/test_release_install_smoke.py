@@ -106,8 +106,8 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
             programs = result.stdout.strip().splitlines()
             if len(programs) != 27:
                 raise AssertionError("Expected the current production managed asset set")
-        cls.current = synthetic_bundle(cls.base/"new", "v2", programs)
-        cls.previous = synthetic_bundle(cls.base/"old", "v1", [*sorted(set(programs)-smoke.TEACHING), "bin/local-speech/previous-program.py"],
+        cls.current = synthetic_bundle(cls.base/"new", "v2", programs, extra_ui=["current-ui.js"])
+        cls.previous = synthetic_bundle(cls.base/"old", "v1", [*sorted(set(programs)-smoke.TEACHING-smoke.OMNI), "bin/local-speech/previous-program.py"],
                                         extra_ui=["previous-ui.js"], previous=True)
 
     def setUp(self):
@@ -241,14 +241,28 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         old = apply(self.previous)
         self.assertEqual(old["exit_code"], 0, old)
         self.assertEqual(smoke.installed_files(destination), self.previous.expected)
+        old_backups = smoke.backup_names(destination)
         updated = apply(self.current)
         self.assertEqual(updated["exit_code"], 0, updated)
         self.assertEqual(updated["bundle"]["source_input_attestation"], "LEGACY_BYTES_ONLY")
-        self.assertTrue(all((destination/n).exists() for n in smoke.TEACHING))
+        up = smoke.verify_live_install_files(destination, self.current, self.previous, self.current, updated, old_backups)
+        self.assertEqual(up["managed_files_verified"], len(self.current.expected))
+        self.assertEqual(up["retired_program_backup_sha256"], {})
+        old_ui = "frontend/dist/assets/previous-ui.js"
+        self.assertEqual(up["retired_ui_backup_sha256"], {old_ui: self.previous.expected[old_ui]})
+        extension = "bin/local-speech/previous-program.py"
+        self.assertEqual(artifacts.hash_file(destination/extension), self.previous.programs[extension])
+        old_backups = smoke.backup_names(destination)
         reverted = apply(self.previous)
         self.assertEqual(reverted["exit_code"], 0, reverted)
         self.assertEqual(smoke.installed_files(destination), self.previous.expected)
-        self.assertEqual(set(reverted["bundle"]["retired_managed_destinations"]), smoke.TEACHING)
+        down = smoke.verify_live_install_files(destination, self.current, self.current, self.previous, reverted, old_backups)
+        retired = smoke.TEACHING | smoke.OMNI
+        self.assertEqual(down["managed_files_verified"], len(self.previous.expected))
+        self.assertEqual(down["retired_program_backup_sha256"], {n: self.current.programs[n] for n in retired})
+        new_ui = "frontend/dist/assets/current-ui.js"
+        self.assertEqual(down["retired_ui_backup_sha256"], {new_ui: self.current.expected[new_ui]})
+        self.assertEqual(set(reverted["bundle"]["retired_managed_destinations"]), retired)
         backup = Path(reverted["installation"]["backup"]).resolve(strict=True)
         # tempfile can retain an 8.3 spelling of a Windows directory. Check both
         # existing paths in the same canonical form before comparing ancestry.
@@ -257,9 +271,60 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
                         f"Receipt backup {backup} is outside resolved install root {install_root} (supplied as {destination})")
         self.assertEqual(backup.parent, (install_root/"runtime/program-backups").resolve(strict=True),
                          f"Receipt backup {backup} is outside this installation's transaction backup directory")
-        for relative in smoke.TEACHING:
+        for relative in retired:
             self.assertEqual(artifacts.hash_file(backup/relative), self.current.programs[relative])
         self.assertEqual(user_prompt.read_bytes(), b"operator material")
+
+    def test_live_downgrade_rejects_lingering_omni_and_missing_or_substituted_backup(self):
+        project = self.work/"isolated project"
+        old = self.previous
+        new = self.current
+        shutil.copytree(old.directory/"bin", project/"bin")
+        shutil.copytree(old.directory/"program-files", project, dirs_exist_ok=True)
+        shutil.copytree(old.directory/"ui", project/"frontend/dist")
+        tx = "20261130-120000-"+"a"*32
+        backup = project/"runtime/program-backups"/tx
+        retired = smoke.OMNI | smoke.TEACHING
+        for name in retired:
+            write(backup/name, (new.directory/"program-files"/name).read_bytes())
+        new_ui = "frontend/dist/assets/current-ui.js"
+        write(backup/new_ui, (new.directory/"ui/assets/current-ui.js").read_bytes())
+        receipt = {"installation": {"backup": str(backup)}, "bundle": {"candidate_manifest_sha256": old.manifest_sha256,
+                   "build_report_sha256": old.build_sha256, "git": old.candidate["git"], "retired_managed_destinations": sorted(retired)}}
+
+        def verify(prior=frozenset()):
+            return smoke.verify_live_install_files(project, new, new, old, receipt, prior)
+
+        write(project/"prompts/operator-owned.md", b"outside the managed resource list")
+        self.assertEqual(set(verify()["retired_program_backup_sha256"]), retired)
+        foreign = project/"runtime/data"/tx
+        foreign.mkdir(parents=True)
+        receipt["installation"]["backup"] = str(foreign)
+        with self.assertRaisesRegex(smoke.InstallAssertion, "outside this project's transaction backups"):
+            verify()
+        receipt["installation"]["backup"] = str(backup)
+        stray_ui = project/"frontend/dist/assets/retired-ui.js"
+        write(stray_ui, b"stale UI")
+        with self.assertRaisesRegex(smoke.InstallAssertion, "incorrect UI inventory"):
+            verify()
+        stray_ui.unlink()
+        name = "bin/omni-service/engine.py"
+        write(project/name, (backup/name).read_bytes())
+        with self.assertRaisesRegex(smoke.InstallAssertion, "remains installed"):
+            verify()
+        (project/name).unlink()
+        with self.assertRaisesRegex(smoke.InstallAssertion, "new backup"):
+            verify({tx})
+        receipt["bundle"]["retired_managed_destinations"].remove(name)
+        with self.assertRaisesRegex(smoke.InstallAssertion, "set of retired programs"):
+            verify()
+        receipt["bundle"]["retired_managed_destinations"].append(name)
+        write(backup/name, b"incorrect outgoing bytes")
+        with self.assertRaisesRegex(smoke.InstallAssertion, "backup differs"):
+            verify()
+        (backup/name).unlink()
+        with self.assertRaisesRegex(smoke.InstallAssertion, "missing from its transaction backup"):
+            verify()
 
     @unittest.skipUnless(POWERSHELL, "PowerShell required for on-disk recovery")
     def test_damaged_backup_and_retargeted_journal_block_then_normal_install_recovers(self):

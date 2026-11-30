@@ -397,6 +397,48 @@ def run_installed(project, bundle, report, label):
         raise InstallAssertion("Installed process smoke failed: "+str(exc)) from exc
 
 
+def backup_names(project):
+    parent = project/"runtime/program-backups"
+    return {entry.name for entry in checked_path(parent, directory=True).iterdir()} if os.path.lexists(parent) else set()
+
+
+def verify_live_install_files(project, current, outgoing, incoming, receipt, backups_before):
+    """Verify published programs, the complete UI, and the outgoing bytes retired into this backup."""
+    plan = receipt["bundle"]
+    product(plan["candidate_manifest_sha256"] == incoming.manifest_sha256 and plan["build_report_sha256"] == incoming.build_sha256
+            and plan["git"] == incoming.candidate["git"], "Live installation receipt identifies a different release")
+    retired_programs = current.programs.keys() - incoming.programs.keys()
+    declared = plan.get("retired_managed_destinations")
+    product(isinstance(declared, list) and all(isinstance(name, str) for name in declared)
+            and sorted(declared) == sorted(retired_programs), "Installer declared an incorrect set of retired programs")
+
+    ui = "frontend/dist/"
+    incoming_ui = {name[len(ui):]: pin for name, pin in incoming.expected.items() if name.startswith(ui)}
+    product(files_under(project/"frontend/dist") == incoming_ui, "Live installation has an incorrect UI inventory or digest")
+    for name, pin in incoming.expected.items():
+        if not name.startswith(ui):
+            product(hash_file(project/name) == pin, "Live update published incorrect bytes for "+name)
+    retired_ui = {name for name in outgoing.expected.keys() - incoming.expected.keys() if name.startswith(ui)}
+
+    value = receipt["installation"]["backup"]
+    product(isinstance(value, str) and Path(value).is_absolute(), "Live installation did not identify its backup")
+    backup = checked_path(Path(value), directory=True).resolve(strict=True)
+    parent = checked_path(project/"runtime/program-backups", directory=True).resolve(strict=True)
+    product(backup.parent == parent and re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{32}", backup.name),
+            "Live installation backup is outside this project's transaction backups")
+    product(backup_names(project) - backups_before == {backup.name}, "Receipt does not identify this replacement's new backup")
+    retired_pins = {}
+    for name in sorted(retired_programs | retired_ui):
+        product(not os.path.lexists(project/name), "Retired file remains installed: "+name)
+        product(name in outgoing.expected and (backup/name).is_file(), "Outgoing file is missing from its transaction backup: "+name)
+        observed = hash_file(backup/name)
+        product(observed == outgoing.expected[name], "Retired backup differs from the outgoing release: "+name)
+        retired_pins[name] = observed
+    return {"managed_files_verified": len(incoming.expected),
+            "retired_program_backup_sha256": {name: retired_pins[name] for name in sorted(retired_programs)},
+            "retired_ui_backup_sha256": {name: retired_pins[name] for name in sorted(retired_ui)}}
+
+
 def check_live_upgrade(project, fixture, account, previous, current, report, powershell):
     from database_compatibility_smoke import OwnedWorkstation, SmokeFailure, isolated_environment
 
@@ -423,6 +465,7 @@ def check_live_upgrade(project, fixture, account, previous, current, report, pow
                         str(current.root/"scripts/install-rust.ps1"), "-ProjectRoot", str(project), "-SourceCheckout", str(incoming.root),
                         "-BundleDirectory", str(incoming.directory), "-CandidateManifestSha256", incoming.manifest_sha256,
                         "-BuildReportSha256", incoming.build_sha256, "-PythonExecutable", sys.executable]
+                backups_before = backup_names(project)
                 child = subprocess.run(argv, env={**os.environ, "LOCALAPPDATA": str(account)}, stdin=subprocess.DEVNULL,
                                        capture_output=True, timeout=180, check=False)
                 receipt = read_install_receipt(child.stdout)
@@ -432,8 +475,7 @@ def check_live_upgrade(project, fixture, account, previous, current, report, pow
                         "The live public bundle installation failed at "+phase)
                 product(owner.process.poll() == 0 and not owner.descriptor.exists(), "Previous installation did not finish a normal stop")
                 observation["exited_during_install"] = True
-                for name, pin in incoming.expected.items():
-                    product(hash_file(project/name) == pin, "Live update published incorrect bytes for "+name)
+                observation.update(verify_live_install_files(project, current, outgoing, incoming, receipt, backups_before))
                 other.call("GET", "/api/state")
                 descriptor = json.loads(other.descriptor.read_bytes())
                 product(other.process.poll() is None and descriptor["pid"] == other.process.pid and other.process.pid != owner.process.pid,

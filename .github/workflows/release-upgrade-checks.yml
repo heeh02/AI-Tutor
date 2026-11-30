@@ -289,13 +289,16 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, str(Path("current/scripts/validation").resolve()))
           from release_artifacts import read_json
+          from release_ci_export import live_retirement_counts
           from release_evidence import file_record
-          from release_install_smoke import ensure
+          from release_install_smoke import ensure, verify_bundle
           out = Path("evidence")
           new, old = (json.loads(os.environ[k]) for k in ("CURRENT_PINS", "PREVIOUS_PINS"))
           codes, _ = read_json(out/"exit-codes.json")
           inventories = {pins["manifest"]: read_json(Path("bundles")/role/"candidate-manifest.json", pins["manifest"])[0]["files"]
                          for role, pins in (("current", new), ("previous", old))}
+          bundles = {role: verify_bundle(Path(role), Path("bundles")/role, pins["manifest"], pins["build"])
+                     for role, pins in (("current", new), ("previous", old))}
           public = []
           verdict = {0: ("PASS", None), 1: ("FAIL", "PRODUCT_ASSERTION"), 2: ("NOT_RUN", "ENV_REQUIRED"), 3: ("NOT_RUN", "EXECUTOR_ERROR")}
           for name in ("upgrade", "rollback", "recovery"):
@@ -333,6 +336,7 @@ jobs:
                           ensure(len(stops) == 5 and all(x["owned_driver_reaped"] is True for x in stops)
                                  and len(live) == 2 and all(x.get("exited_during_install") is True and x.get("other_pid_still_serving") for x in live),
                                  "Missing interruption or other-process evidence")
+                          row.update(live_retirement_counts(live, bundles["current"], bundles["previous"]))
                   row.update(status=raw["status"], reason=raw["reason"], cleanup_confirmed=raw["cleanup"]["confirmed"] is True,
                              installed_boots=len(starts), interrupted_installers=len(stops), live_replacements=len(live))
               except (OSError, KeyError, TypeError, ValueError):

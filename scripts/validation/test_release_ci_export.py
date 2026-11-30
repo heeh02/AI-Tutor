@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +17,63 @@ from test_release_install_smoke import synthetic_bundle, write
 
 
 CANARY = "private-fixture-token-and-child-transcript"
+
+
+class LiveRetirementTests(unittest.TestCase):
+    def setUp(self):
+        self.current = SimpleNamespace(
+            programs={"bin/shared.py": "1"*64, "bin/omni-service/engine.py": "2"*64},
+            expected={"bin/ai-tutor.exe": "3"*64, "bin/shared.py": "1"*64,
+                      "bin/omni-service/engine.py": "2"*64, "frontend/dist/index.html": "4"*64,
+                      "frontend/dist/assets/new.js": "5"*64, "frontend/dist/build-manifest.json": "6"*64})
+        self.previous = SimpleNamespace(
+            programs={"bin/shared.py": "7"*64, "bin/legacy-extension.py": "8"*64},
+            expected={"bin/ai-tutor.exe": "9"*64, "bin/shared.py": "7"*64,
+                      "bin/legacy-extension.py": "8"*64, "frontend/dist/index.html": "a"*64,
+                      "frontend/dist/assets/old.js": "b"*64, "frontend/dist/build-manifest.json": "c"*64})
+        self.rows = [
+            {"old_executable_sha256": "3"*64, "new_executable_sha256": "9"*64,
+             "managed_files_verified": 6,
+             "retired_program_backup_sha256": {"bin/omni-service/engine.py": "2"*64},
+             "retired_ui_backup_sha256": {"frontend/dist/assets/new.js": "5"*64}},
+            {"old_executable_sha256": "9"*64, "new_executable_sha256": "3"*64,
+             "managed_files_verified": 6, "retired_program_backup_sha256": {},
+             "retired_ui_backup_sha256": {"frontend/dist/assets/old.js": "b"*64}}]
+
+    def check(self):
+        return exporter.live_retirement_counts(self.rows, self.current, self.previous)
+
+    def test_two_ordered_replacements_count_only_registered_retirements(self):
+        self.assertEqual(self.check(), {"retired_program_files": 1, "retired_ui_files": 2})
+        self.assertNotIn(CANARY, json.dumps(self.check()))
+
+    def test_missing_extra_or_changed_backup_cannot_certify_retirement(self):
+        for field, invalid in (("retired_program_backup_sha256", {}),
+                               ("retired_program_backup_sha256", {"bin/omni-service/engine.py": "0"*64}),
+                               ("retired_ui_backup_sha256", {}),
+                               ("retired_ui_backup_sha256", {"frontend/dist/assets/new.js": "0"*64})):
+            with self.subTest(field=field, invalid=invalid):
+                original = self.rows[0][field]
+                self.rows[0][field] = invalid
+                with self.assertRaises(exporter.ExportRejected):
+                    self.check()
+                self.rows[0][field] = original
+        self.rows[1]["retired_program_backup_sha256"]["bin/legacy-extension.py"] = "8"*64
+        with self.assertRaises(exporter.ExportRejected):
+            self.check()
+
+    def test_previous_receipts_wrong_counts_or_swapped_versions_do_not_gain_the_new_claim(self):
+        for field, invalid in (("managed_files_verified", None), ("managed_files_verified", True),
+                               ("managed_files_verified", 5), ("old_executable_sha256", "0"*64)):
+            with self.subTest(field=field, invalid=invalid):
+                original = self.rows[0][field]
+                self.rows[0][field] = invalid
+                with self.assertRaises(exporter.ExportRejected):
+                    self.check()
+                self.rows[0][field] = original
+        self.rows.reverse()
+        with self.assertRaises(exporter.ExportRejected):
+            self.check()
 
 
 def attested_bundle(base):

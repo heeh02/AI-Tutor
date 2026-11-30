@@ -47,6 +47,32 @@ def matched_bundle(root, directory, manifest_pin, build_pin):
     return bundle
 
 
+def live_retirement_counts(replacements, current, previous):
+    """Recheck new live-replacement claims against both pinned distributions."""
+    require(isinstance(replacements, list) and len(replacements) == 2,
+            "Both ordered live replacements require retirement evidence")
+    totals = {"retired_program_files": 0, "retired_ui_files": 0}
+    for observed, (outgoing, incoming) in zip(replacements, ((current, previous), (previous, current))):
+        require(isinstance(observed, dict)
+                and observed.get("old_executable_sha256") == outgoing.expected["bin/ai-tutor.exe"]
+                and observed.get("new_executable_sha256") == incoming.expected["bin/ai-tutor.exe"]
+                and type(observed.get("managed_files_verified")) is int
+                and observed["managed_files_verified"] == len(incoming.expected),
+                "Live managed-file verification is missing or bound to another release")
+        # The current installer owns its registered destinations. A previous
+        # version may also contain extensions outside that registry; retain them.
+        programs = {name: pin for name, pin in outgoing.programs.items()
+                    if name in current.programs and name not in incoming.programs}
+        ui = {name: pin for name, pin in outgoing.expected.items()
+              if name.startswith("frontend/dist/") and name not in incoming.expected}
+        require(observed.get("retired_program_backup_sha256") == programs
+                and observed.get("retired_ui_backup_sha256") == ui,
+                "Live retirement backups differ from the pinned outgoing release")
+        totals["retired_program_files"] += len(programs)
+        totals["retired_ui_files"] += len(ui)
+    return totals
+
+
 def public_receipt(receipt, receipt_digest, bundle):
     candidate = bundle.candidate
     require(type(receipt.get("schema_version")) is int and receipt["schema_version"] == 1
