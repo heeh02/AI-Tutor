@@ -24,9 +24,9 @@
 
 ## 原始失败材料
 
-[D12_Browser_Failure_Evidence_2026-11-30.zip](https://chatgpt.com/library?file_id=libfile_cd320b87e6948191a1aa9d4cd2200393&account_id=personal) 保留 16 份历史失败现场、98 个原始文件，包括最后自然动作失败。整体摘要、字节数与版本在 [failure-bundle.json](failure-bundle.json)。压缩包内 `INDEX.json` 逐项记录原路径、大小及 SHA-256；含 Playwright trace、各标签截图、临时 SQLite 和日志。数据库仅为本轮合成夹具数据。运行 `python3 -m playwright show-trace <解压目录>/trace.zip` 查看现场。
+直接交付给项目负责人的 `D12_Browser_Failure_Evidence_2026-11-30.zip` 保留 16 份历史失败现场、98 个原始文件，包括最后自然动作失败。整体摘要、字节数与范围在 [failure-bundle.json](failure-bundle.json)。压缩包内 `INDEX.json` 逐项记录原路径、大小及 SHA-256；含 Playwright trace、各标签截图、临时 SQLite 和日志。数据库仅为本轮合成夹具数据。运行 `python3 -m playwright show-trace <解压目录>/trace.zip` 查看现场。
 
-仓库内每个批次的 `raw-artifact-index.json` 是原运行完整文件索引；其中绝对路径记录当时位置，不保证在其他机器仍存在。大型失败文件由上面的材料包保存，文本 JSON/log 直接进入本目录。新机器按复现文档创建新候选和新证据目录，不覆盖这些历史记录。
+仓库内每个批次的 `raw-artifact-index.json` 是原运行完整文件索引；其中绝对路径记录当时位置，不保证在其他机器仍存在。大型失败文件由项目负责人持有的材料包保存，文本 JSON/log 直接进入本目录。新机器按复现文档创建新候选和新证据目录，不覆盖这些历史记录。
 
 ## 保留的历史与替身范围
 

@@ -4,8 +4,8 @@
   "files": [
     {
       "path": "INDEX.md",
-      "bytes": 5278,
-      "sha256": "13ae43f7e943ec7fcbf4c515b092cfae5755a078c85c79b08add40f087f7fb42"
+      "bytes": 5229,
+      "sha256": "c73c3b11a1a6a7d747c237b9435bd9a2965ef1bcedc195475b80f0347ce5f465"
     },
     {
       "path": "background-7a75757c/raw-artifact-index.json",
@@ -669,8 +669,8 @@
     },
     {
       "path": "failure-bundle.json",
-      "bytes": 754,
-      "sha256": "ca62166cdbb2ad5e0df2e2eaccba6205fdac6cd3ef4698200cb306fc7b81e5b1"
+      "bytes": 716,
+      "sha256": "39c34c7531ba29ce2b92dc2d9293efb0af9e76977039e0f92359efbce8791586"
     },
     {
       "path": "final-background-8a9fd4ce/raw-artifact-index.json",

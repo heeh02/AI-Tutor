@@ -5,8 +5,6 @@
   "sha256": "fb0bcf1a99f2a62afea25d67ce00a4a526b4ad77d3fa0e07ae63b5a1397852c7",
   "failure_case_count": 16,
   "file_count": 98,
-  "library_file_id": "libfile_cd320b87e6948191a1aa9d4cd2200393",
-  "library_version": 1,
-  "url": "https://chatgpt.com/library?file_id=libfile_cd320b87e6948191a1aa9d4cd2200393&account_id=personal",
-  "scope": "Sixteen historical failing browser case captures, including the final natural second-execution failure. Each archive file has its own original path, length and SHA-256 in INDEX.json. All databases contain temporary synthetic fixture data."
+  "scope": "Sixteen historical failing browser case captures, including the final natural second-execution failure. Each archive file has its own original path, length and SHA-256 in INDEX.json. All databases contain temporary synthetic fixture data.",
+  "delivery": "Private archive delivered directly to the project owner in the original conversation; no private access link is distributed in the repository."
 }

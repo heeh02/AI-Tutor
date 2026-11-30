@@ -115,4 +115,4 @@ F 应固定合入所需 C/E/B 接口的候选，记录对应后端二进制和 d
 
 - [机器可读验证总账](d12_evidence/validation-ledger.json) 与 [索引](d12_evidence/INDEX.md)：实际批次、退出码、测试与二进制指纹、替身范围和开放失败。
 - [C/E 独立候选复现](d12_joint_reproduction.md)：精确提交、补丁、输入哈希与运行步骤。
-- [原始失败材料包](https://chatgpt.com/library?file_id=libfile_cd320b87e6948191a1aa9d4cd2200393&account_id=personal)：失败 trace、截图、SQLite 及逐文件索引；整体 SHA-256 与版本登记在 d12_evidence/failure-bundle.json。该链接使用项目账户已有权限，仓库仍独立保存文本日志和复现入口。
+- 原始失败材料包 `D12_Browser_Failure_Evidence_2026-11-30.zip` 直接交付给项目负责人；仓库不分发其私有访问链接。整体 SHA-256、大小和范围登记在 `d12_evidence/failure-bundle.json`，仓库保留文本日志和复现入口。
