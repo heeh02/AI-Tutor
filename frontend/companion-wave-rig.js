@@ -38,6 +38,8 @@ export function visibleBranch(scene, ...nodes) {
 
 function localFrame(node) {
   return node.isObject3D === true && node.rotation.order === 'XYZ' && node.matrixAutoUpdate && node.matrixWorldAutoUpdate
+    && Number.isFinite(node.position.x) && Number.isFinite(node.position.y) && Number.isFinite(node.position.z)
+    && Number.isFinite(node.rotation.x) && Number.isFinite(node.rotation.y) && Number.isFinite(node.rotation.z)
     && Number.isFinite(node.scale.x) && Number.isFinite(node.scale.y) && Number.isFinite(node.scale.z)
     && node.scale.x > 0 && node.scale.y > 0 && node.scale.z > 0;
 }
@@ -115,10 +117,6 @@ export class XiaoYuWaveRig {
         pose.channels.push(channel);
       }
       pose.parts[name] = channels;
-    }
-    for (const node of frames) {
-      if (!XYZ.every(axis => Number.isFinite(node.position[axis]) && Number.isFinite(node.rotation[axis])
-          && Number.isFinite(node.scale[axis]) && node.scale[axis] > 0)) return null;
     }
     pose.fixed = fixedFrames(frames, pose.channels);
     return pose;
@@ -220,7 +218,7 @@ export class XiaoYuWaveRig {
         [axis, localDegrees(node.rotation[component], sign)]));
     }
     return { shoulder_z_deg: angles.right_arm?.lift ?? null, elbow_z_deg: angles.right_arm?.elbow_roll ?? null,
-      wrist_z_deg: angles.right_arm?.yaw ?? null, root: { x, y, z, yaw_deg: this.root.rotation.y / DEG },
+      wrist_z_deg: angles.right_arm?.yaw ?? null, root: { x, y, z, yaw_deg: localDegrees(this.root.rotation.y) },
       recovering: this.recovering, angles_deg: angles };
   }
 }

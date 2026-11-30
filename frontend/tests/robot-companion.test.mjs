@@ -2286,14 +2286,17 @@ test('cold and expired rendering require a completed GPU fence and a new uninter
   signaled = true;
   advanceFrames(clock, 5, 100);
   advanceFrames(clock, 1, 549);
+  assert.equal(robot.getRendererDiagnostics().graphics_quality, 'low');
+  assert.equal(robot.getRendererDiagnostics().shadow_map_size, 512);
+  assert.equal(robot.getRendererDiagnostics().pixel_ratio, 0.8);
   advanceFrames(clock, 11, 100);
   assert.equal(robot.getMotionBinding(), null);
-  advanceFrames(clock, 1, 100);
+  warmRenderer(robot);
   const healthy = robot.getRendererDiagnostics();
   assert.equal(healthy.first_ready_ms, clock.now - waveFixture.now_ms);
   assert.equal(healthy.max_gap_ms, 549);
   assert.equal(healthy.resources.gpu_fences, 0);
-  assert.equal(deleted, 1);
+  assert.equal(deleted, 3); // first GPU draw and both ends of the new quality window
   assert.deepEqual(events.filter(e => e[0] === 'ready'), [['ready', null, true]]);
   assert.ok(events.some(e => e[0] === 'loading') && events.some(e => e[0] === 'warming'));
   assert.ok(events.filter(e => e[0] !== 'ready').every(e => !e[2]));
@@ -2343,4 +2346,194 @@ test('ResizeObserver revokes a zero-width mount once and only fresh warm frames 
   advanceFrames(clock, 12, 100);
   assert.equal(receipts.at(-1).execution_id, next.execution_id);
   assert.equal(receipts.at(-1).status, 'completed');
+});
+
+test('all five named actions and both sparse arms respect actual axis speed across irregular 17–231 ms draws', t => {
+  const { clock } = motionHarness(t);
+  const plans = [...upperFixture.plans, { ...waveFixture.authorization.plan, plan_id: 'irregular-wave' }];
+  assert.equal(plans.length, 7);
+  for (const plan of plans) {
+    const robot = visibleRobot(false), binding = upperBinding(robot), receipts = [];
+    pose(robot, live('independent-head', 17, 9));
+    const grant = upperGrant(binding, plan);
+    assert.equal(robot.executeMotion(grant).status, 'accepted', plan.plan_id);
+    const names = Object.keys(robot._motionRig.motion.pose.parts);
+    const fixedRoot = bodyRoot(robot);
+    let last = robot.getMotionSnapshot().rig.angles_deg;
+    robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+    let elapsed = 0;
+    const intervals = [17, 77, 221, 34, 131, 45, 231, 61];
+    for (let i = 0; elapsed < plan.duration_ms; i++) {
+      const offset = Math.min(intervals[i % intervals.length], plan.duration_ms - elapsed);
+      elapsed += offset;
+      advanceFrames(clock, 1, offset);
+      const drawn = robot.getMotionSnapshot().rig.angles_deg;
+      for (const name of names) {
+        for (const [axis, degrees] of Object.entries(drawn[name])) {
+          assert.ok(Math.abs(degrees - last[name][axis]) <= 120 * offset / 1000 + 1e-9,
+            plan.plan_id + ' ' + name + '.' + axis + ' at ' + elapsed);
+        }
+      }
+      assert.deepEqual(bodyRoot(robot), fixedRoot);
+      assert.deepEqual(angles(robot), { yaw_deg: -17, pitch_deg: 9 });
+      last = drawn;
+    }
+    if (robot.getMotionSnapshot().active) advanceFrames(clock, 1, 17); // final short offset may fall before the next RAF
+    assert.deepEqual(receipts.map(e => e.status), ['started', 'completed'], plan.plan_id);
+    assert.equal(receipts.at(-1).elapsed_ms, plan.duration_ms);
+    robot.disconnectedCallback();
+  }
+});
+
+test('a visible wrist motion cannot certify a wholly missed excursion on the same arm’s shoulder', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(false), binding = upperBinding(robot), receipts = [];
+  const shoulder = robot.getMotionRigCoordinates('left').joints.shoulder_left.lift.degrees;
+  const plan = armPlan('two-moving-axes', [
+    { at_ms: 0, joints: { shoulder_left: { lift: shoulder } } },
+    { at_ms: 8, joints: { shoulder_left: { lift: shoulder + 0.7 } } },
+    { at_ms: 16, joints: { shoulder_left: { lift: shoulder } } },
+    { at_ms: 800, joints: { wrist_left: { pitch: 25 } } },
+  ]);
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+  assert.equal(robot.executeMotion(upperGrant(binding, plan)).status, 'accepted');
+  advanceFrames(clock, 10, 100);
+  near(degrees(robot._wrists[0].rotation.x), 25);
+  assert.deepEqual(receipts.map(r => [r.status, r.reason]), [['started', null], ['interrupted', 'frame_gap']]);
+});
+
+test('a timeout on the visible GPU reports a soft fallback, then native recovery can warm and authorize', t => {
+  const { clock } = motionHarness(t);
+  const robot = createSceneRobot(false), gl = robot._renderer.getContext();
+  intersect(robot, true);
+  let result = gl.TIMEOUT_EXPIRED;
+  t.mock.method(gl, 'clientWaitSync', () => result);
+  advanceFrames(clock, 105, 100);
+  const stalled = robot.getRendererDiagnostics();
+  assert.equal(stalled.state, 'unavailable');
+  assert.equal(stalled.reason, 'slow_renderer');
+  assert.equal(stalled.first_ready_ms, null);
+  assert.equal(stalled.resources.gpu_fences, 1);
+  assert.equal(stalled.resources.timers, 0);
+  assert.equal(robot.getMotionBinding(), null);
+  result = gl.CONDITION_SATISFIED;
+  advanceFrames(clock, 18, 100);
+  const fresh = registerMotion(robot);
+  assert.equal(robot.executeMotion(grantFor(fresh)).ok, true);
+  advanceFrames(clock, 12, 100);
+  assert.equal(robot.getMotionSnapshot().active, null);
+});
+
+test('disposal inside a terminal listener can remount one scene without retaining any old render callback', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(false);
+  const oldOwner = robot.acquireMotionOwner(ownerRequest(robot));
+  const old = robot.getMotionBinding();
+  const oldTick = robot._boundTick;
+  const oldRenderer = robot._renderer;
+  const oldIntersection = robot._intersectionObserver;
+  const events = [];
+  robot.addEventListener('motion-receipt', e => {
+    events.push(e.detail.status);
+    if (e.detail.status === 'interrupted') robot.connectedCallback();
+  });
+  assert.ok(robot.executeMotion(grantFor(old), oldOwner.token).ok);
+  advanceFrames(clock, 1, 100);
+  robot.disconnectedCallback();
+  assert.deepEqual(events, ['started', 'interrupted']);
+  assert.equal(oldRenderer.disposed, true);
+  assert.notEqual(robot._renderer, oldRenderer);
+  const replacement = robot._renderer;
+  const count = replacement.renderCount;
+  oldTick(clock.now);
+  oldIntersection.callback([{ isIntersecting: true }]);
+  assert.equal(replacement.renderCount, count);
+  assert.equal(robot.getMotionBinding(), null);
+  assert.equal(robot.getRendererDiagnostics().resources.raf_pending, 1);
+  assert.equal(robot.getRendererDiagnostics().resources.observers, 2);
+  intersect(robot, true);
+  warmRenderer(robot);
+  assert.equal(robot.executeMotion(grantFor(old), oldOwner.token).ok, false);
+  assert.equal(robot.acquireMotionOwner(ownerRequest(robot, 'successor')).ok, true);
+});
+
+test('a CSS-hidden canvas retires once and an ancestor mutation restarts its stopped loop with a fresh owner', t => {
+  const { clock } = motionHarness(t);
+  const oldObserver = globalThis.MutationObserver;
+  const watched = [];
+  globalThis.MutationObserver = class extends TestObserver {
+    observe(node, options) { watched.push({ node, options }); }
+  };
+  t.after(() => { if (oldObserver) globalThis.MutationObserver = oldObserver; else delete globalThis.MutationObserver; });
+  const robot = new SceneRobot(), ancestor = new TestNode(), receipts = [];
+  robot.room = false;
+  robot.parentElement = ancestor;
+  active.add(robot);
+  robot.connectedCallback();
+  const canvas = robot._renderer.domElement;
+  let visible = true;
+  canvas.checkVisibility = options => {
+    assert.equal(options.visibilityProperty, true);
+    assert.equal(options.opacityProperty, true);
+    return visible;
+  };
+  intersect(robot, true);
+  warmRenderer(robot);
+  assert.ok(watched.some(entry => entry.node === ancestor));
+  assert.ok(watched.every(entry => entry.options.attributeFilter.join() === 'class,style,hidden' && !entry.options.subtree));
+  assert.equal(robot.getRendererDiagnostics().resources.observers, 3);
+  const owner = robot.acquireMotionOwner(ownerRequest(robot));
+  const grant = grantFor(robot.getMotionBinding());
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+  assert.equal(robot.executeMotion(grant, owner.token).ok, true);
+  advanceFrames(clock, 1, 100);
+  visible = false;
+  assert.equal(robot.getMotionBinding(), null, 'synchronous visibility read before MutationObserver delivery');
+  assert.equal(robot.getRendererDiagnostics().reason, 'element_hidden');
+  const observer = robot._styleObserver;
+  observer.callback([]);
+  observer.callback([]);
+  const count = robot.getRendererDiagnostics().frame_count;
+  advanceFrames(clock, 2, 200);
+  assert.deepEqual(receipts.map(r => [r.status, r.reason]), [['started', null], ['interrupted', 'offscreen']]);
+  assert.equal(robot.getRendererDiagnostics().resources.raf_pending, 0);
+  assert.equal(robot.getRendererDiagnostics().frame_count, count);
+  visible = true;
+  observer.callback([]);
+  assert.equal(robot.getRendererDiagnostics().state, 'warming');
+  assert.equal(robot.getMotionBinding(), null);
+  warmRenderer(robot);
+  const successor = robot.acquireMotionOwner(ownerRequest(robot, 'visible-again'));
+  assert.equal(successor.ok, true);
+  assert.equal(robot.getMotionOwnerState().binding.execution_epoch, grant.execution_epoch + 1);
+  assert.equal(robot.executeMotion(grant, owner.token).reason, 'stale_owner');
+  robot.disconnectedCallback();
+  observer.callback([]);
+  assert.equal(robot.getRendererDiagnostics().resources.raf_pending, 0);
+  assert.equal(robot.getRendererDiagnostics().resources.observers, 0);
+  assert.equal(observer.disconnected, true);
+});
+
+test('a terminal owner status can only confirm the matching actual endpoint and cannot roll back a new intention', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(false), { token } = robot.acquireMotionOwner(ownerRequest(robot));
+  const binding = robot.getMotionOwnerState().binding;
+  const grant = grantFor(binding);
+  const ids = { request_id: grant.request_id, execution_id: grant.execution_id };
+  const terminal = { phase: 'terminal', ...ids, outcome: 'completed' };
+  assert.equal(robot.updateMotionOwner(token, { phase: 'planning', request_id: ids.request_id }), true);
+  assert.equal(robot.updateMotionOwner(token, { phase: 'claimed', ...ids }), true);
+  assert.equal(robot.updateMotionOwner(token, terminal), false);
+  assert.equal(robot.executeMotion(grant, token).ok, true);
+  advanceFrames(clock, 1, 100);
+  assert.equal(robot.updateMotionOwner(token, { phase: 'executing', ...ids }), true);
+  assert.equal(robot.updateMotionOwner(token, terminal), false);
+  advanceFrames(clock, 11, 100);
+  assert.equal(robot.updateMotionOwner(token, { ...terminal, outcome: 'unknown' }), true);
+  assert.equal(robot.updateMotionOwner(token, { ...terminal, outcome: 'interrupted' }), false);
+  assert.equal(robot.updateMotionOwner(token, terminal), true);
+  assert.equal(robot.updateMotionOwner(token, { ...terminal, outcome: 'unknown' }), false);
+  assert.equal(robot.updateMotionOwner(token, { phase: 'planning', request_id: 'next-intention' }), true);
+  assert.equal(robot.updateMotionOwner(token, terminal), false);
+  assert.equal(robot.getMotionOwnerState().request_id, 'next-intention');
 });

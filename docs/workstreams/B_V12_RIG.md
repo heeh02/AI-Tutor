@@ -33,15 +33,20 @@ Named actions and sparse tracks sample the existing 120 Hz absolute timeline. Th
 | --- | --- |
 | Constructing the scene | `loading` |
 | Intersection pending, GPU fence pending, or cadence still being observed | `warming` |
-| A WebGL2 fence for the visible scene signalled and successful draws remained within 250 ms for at least 1200 ms and six draws | `ready` when the rig and all lifecycle gates allow execution |
+| At least 1200 ms and six successful draws at the execution cadence, with no gap over 250 ms, after an opening GPU fence | A second WebGL2 fence must complete within 250 ms at the end of this window. The element then reports `ready` when the rig and lifecycle gates allow execution |
+| Two measured draw gaps or completed GPU waits exceeded 250 ms during warming | Once per mount, lower pixel ratio to at most 0.8, directional shadow size from 1024 to 512 and motion target cadence from 60 to 24 Hz. Begin a new measured window with the same rig, camera and speed limit |
 | Warming cannot meet these conditions for 10 s | `unavailable / slow_renderer`. Future eligible draws can establish a fresh stable window |
 | A gap exceeds 250 ms during execution | Interrupt and retire. A new stable window, binding and user intent are required |
-| Hidden document, offscreen element, zero layout area, context loss or unmount | Retire once, release pose custody and stop scheduled drawing. Native restore performs a fresh warm-up |
+| Hidden document, offscreen element, zero layout area, CSS-hidden canvas or ancestor, context loss or unmount | Retire once, release pose custody and stop scheduled drawing. Native restore performs a fresh warm-up. CSS visibility/zero opacity report `element_hidden`, zero layout size reports `zero_area`. Both interrupt using the existing `offscreen` receipt reason |
 | Reduced motion or a sustained stop/privacy/profile barrier | Retire and stop the animation loop. The current static scene can redraw for changed data |
 | Speaking/listening/thinking or offline greeting | Retire conflicting managed motion. The relevant independent presentation can continue |
 | WebGL creation or render failure | `unavailable / renderer_error` and localized canvas fallback |
 
-The warm-up polls at most one GPU sync handle per element without blocking. Frame diagnostics use a 120-entry ring. `first_draw_ms` and `first_ready_ms` are relative to the most recent mount's monotonic clock. `frame_count`, `last_gap_ms`, `max_gap_ms`, `stable_draws`, `stable_ms` and `frame_gaps_ms` refer to actual scene draws. `resources` counts component-owned listeners, observers, timers, pending RAF and GPU fences, plus the renderer's geometry, texture, program and last draw-call counts. Detached elements remain inspectable and report released resources. The alternate whale fallback, GLB and textures load only when that character is selected.
+The warm-up polls at most one GPU sync handle per element without blocking. A long outstanding GPU wait drops to ordinary presentation cadence while awaiting the driver. Frame diagnostics use a 120-entry ring. `first_draw_ms` and `first_ready_ms` are relative to the most recent mount's monotonic clock. `frame_count`, `last_gap_ms`, `max_gap_ms`, `stable_draws`, `stable_ms` and `frame_gaps_ms` refer to actual scene draws. `long_draw_gaps`, `gpu_wait_ms`, `slow_gpu_samples`, `graphics_quality`, `motion_target_hz`, `pixel_ratio` and `shadow_map_size` expose the measurements and quality setting. A cadence target describes scheduling, not achieved FPS.
+
+`resources` counts component-owned listeners, observers, timers, pending RAF and GPU fences, plus the renderer's geometry, texture, program and last draw-call counts. Detached elements remain inspectable. `last_release` retains one scalar snapshot of the retired renderer's own geometry, texture and program counters and observed context loss after disposal. Missing instrumentation yields null. The alternate whale fallback, GLB and textures load only when that character is selected. Superseded RAF callbacks, observers, asset decodes and execution tokens cannot update the replacement scene.
+
+The element checks the canvas's actual CSS visibility and ancestor opacity at admission and on presentation. A single mutation observer watches only class, style and hidden changes on the stage ancestry, including the host. A deeply nested embed uses one document-subtree observation in addition to the nearest 32 nodes. Visibility restoration, transitions and viewport changes can wake a paused renderer without a hidden RAF loop. Engines without native `checkVisibility` cache their computed-style ancestry check between lifecycle changes.
 
 ## Reproduction
 
@@ -51,4 +56,4 @@ Run from the repository root with Node 24.
 node --test --test-reporter=tap frontend/tests/robot-companion.test.mjs frontend/tests/companion-motion-controller.test.mjs frontend/tests/companion-pose-guard.test.mjs
 ```
 
-These tests use real Three.js scene objects and a renderer sink with a controlled clock and GPU-fence statuses. The production browser runner and authenticated HTTP evidence belong to B3. SwiftShader measurements, native desktop background behavior, hardware GPU and Windows results are reported separately in the browser handoff.
+The targeted command passed 114 tests on Node 24.22.3, including both sides' binary64 fixtures, all seven v2 trajectories on irregular 17–231 ms draw intervals, competing coordinators, stale acknowledgements, opacity/visibility suspension, late RAF and GPU fence teardown. These tests use real Three.js scene objects and a renderer sink with a controlled clock and GPU-fence statuses. The production browser runner and authenticated HTTP evidence belong to B3. SwiftShader measurements, native desktop background behavior, hardware GPU and Windows results are reported separately in the browser handoff.

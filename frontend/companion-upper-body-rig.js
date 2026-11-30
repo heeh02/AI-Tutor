@@ -87,7 +87,7 @@ function keyframeTracks(pose, plan) {
           timelines.set(channel, points);
         }
         const previous = points[points.length - 1];
-        const angle = degrees * channel.sign * DEG;
+        const angle = degrees === previous.degrees ? previous.angle : degrees * channel.sign * DEG;
         const limit = MAX_AXIS_DEGREES_PER_SECOND * ((frame.at_ms - previous.at) / 1000);
         if (Math.abs(degrees - previous.degrees) > limit) return false;
         if (frame.at_ms > 0) points.push({ at: frame.at_ms, angle, degrees });
