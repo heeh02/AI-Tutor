@@ -215,16 +215,58 @@ async fn readiness_and_a_partial_warmup_cannot_claim_bilingual_warm_success() ->
     }
     Ok(())
 }
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn both_languages_share_one_total_deadline() -> Result<()> {
-    let f = Fixture::new(true, Duration::from_millis(70), false, ProbeAudio::Playable).await?;
-    assert!(
-        f.local
-            .prepare_with_deadline(Duration::from_millis(110))
-            .await
-            .is_err()
+    let f = Fixture::new(true, Duration::from_secs(4), false, ProbeAudio::Playable).await?;
+    let started = tokio::time::Instant::now();
+    let preparation = f.local.prepare_with_deadline(Duration::from_secs(7));
+    tokio::pin!(preparation);
+
+    // Keep the paused clock stationary while the real loopback sockets and
+    // reqwest client are scheduled. Each observed POST is already in its handler.
+    let wait_for_post = |expected| {
+        let posts = &f.service.posts;
+        async move {
+            let wall_start = std::time::Instant::now();
+            while posts.load(Ordering::SeqCst) < expected {
+                assert!(
+                    wall_start.elapsed() < Duration::from_secs(20),
+                    "POST {expected} never arrived"
+                );
+                tokio::task::yield_now().await;
+            }
+        }
+    };
+    tokio::select! {
+        result = &mut preparation => panic!("ended before first warmup POST: {:?}", result.err()),
+        _ = wait_for_post(1) => {}
+    }
+    assert_eq!(started.elapsed(), Duration::ZERO);
+    tokio::time::advance(Duration::from_secs(5)).await;
+    tokio::select! {
+        result = &mut preparation => panic!("ended before second warmup POST: {:?}", result.err()),
+        _ = wait_for_post(2) => {}
+    }
+    assert_eq!(started.elapsed(), Duration::from_secs(5));
+    assert_eq!(f.local.status()["phase"], "warming");
+
+    // The second handler would return at 9 s, inside a fresh 7 s deadline.
+    // The shared preparation deadline expires at 7 s instead.
+    let expired = Duration::from_millis(7001);
+    tokio::time::advance(expired - started.elapsed()).await;
+    let error = preparation
+        .await
+        .err()
+        .expect("the shared preparation deadline must expire");
+    assert_eq!(
+        error.to_string(),
+        "Local speech preparation exceeded its total deadline"
     );
+    assert_eq!(started.elapsed(), expired);
     assert_eq!(f.service.posts.load(Ordering::SeqCst), 2);
+    let requests = f.service.requests.lock().unwrap();
+    assert_eq!(requests[0]["voice"], "vivian");
+    assert_eq!(requests[1]["voice"], "ryan");
     assert_eq!(f.local.status()["phase"], "degraded");
     assert_eq!(f.local.status()["warmup_completed"], false);
     Ok(())
