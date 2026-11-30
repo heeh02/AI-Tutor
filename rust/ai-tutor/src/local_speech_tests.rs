@@ -39,12 +39,19 @@ fn shared_gpu_profile_requires_managed_qwen_and_real_bilingual_warmup() -> Resul
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum ProbeAudio {
+    Playable,
+    Truncated,
+    Silent,
+}
+
 struct FakeService {
     posts: AtomicUsize,
     requests: Mutex<Vec<Value>>,
     delay: Duration,
     wrong_model: bool,
-    malformed_second: bool,
+    second_probe: ProbeAudio,
 }
 async fn models(State(state): State<Arc<FakeService>>) -> Json<Value> {
     Json(json!({"data":[{"id":if state.wrong_model {"other-model"} else {"tutor-qwen-tts"}}]}))
@@ -61,10 +68,21 @@ async fn speech(
     let sequence = state.posts.fetch_add(1, Ordering::SeqCst);
     state.requests.lock().unwrap().push(body);
     tokio::time::sleep(state.delay).await;
-    let bytes = if state.malformed_second && sequence == 1 {
-        vec![1]
+    let probe = if sequence == 1 {
+        state.second_probe
     } else {
-        vec![0; 2400]
+        ProbeAudio::Playable
+    };
+    let bytes: Vec<u8> = match probe {
+        // 50 ms of signed PCM16LE at 24 kHz. These bytes only reach the prepare consumer.
+        ProbeAudio::Playable => (0..1200)
+            .flat_map(|frame| {
+                let sample: i16 = if (frame / 12) % 2 == 0 { 2048 } else { -2048 };
+                sample.to_le_bytes()
+            })
+            .collect(),
+        ProbeAudio::Truncated => vec![1],
+        ProbeAudio::Silent => vec![0; 2400],
     };
     Response::builder()
         .header("content-type", "audio/pcm")
@@ -82,7 +100,7 @@ impl Fixture {
         enabled: bool,
         delay: Duration,
         wrong_model: bool,
-        malformed_second: bool,
+        second_probe: ProbeAudio,
     ) -> Result<Self> {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = listener.local_addr()?.port();
@@ -91,7 +109,7 @@ impl Fixture {
             requests: Mutex::new(vec![]),
             delay,
             wrong_model,
-            malformed_second,
+            second_probe,
         });
         let router = Router::new()
             .route("/health", get(|| async { "ok" }))
@@ -129,7 +147,7 @@ impl Drop for Fixture {
 
 #[tokio::test]
 async fn absent_policy_never_contacts_an_available_external_voice() -> Result<()> {
-    let f = Fixture::new(false, Duration::ZERO, false, false).await?;
+    let f = Fixture::new(false, Duration::ZERO, false, ProbeAudio::Playable).await?;
     assert!(f.local.prepare_external_tts().await.is_err());
     assert_eq!(f.local.status()["phase"], "disabled");
     assert_eq!(f.service.posts.load(Ordering::SeqCst), 0);
@@ -155,7 +173,7 @@ fn local_policy_requires_explicit_bounded_supported_warmup() -> Result<()> {
 #[tokio::test]
 async fn ready_model_gets_exactly_two_synthetic_probes_and_waits_for_explicit_installation()
 -> Result<()> {
-    let f = Fixture::new(true, Duration::ZERO, false, false).await?;
+    let f = Fixture::new(true, Duration::ZERO, false, ProbeAudio::Playable).await?;
     let prepared = f.local.prepare_external_tts().await?;
     assert_eq!(f.service.posts.load(Ordering::SeqCst), 2);
     let requests = f.service.requests.lock().unwrap();
@@ -177,19 +195,29 @@ async fn ready_model_gets_exactly_two_synthetic_probes_and_waits_for_explicit_in
 }
 #[tokio::test]
 async fn readiness_and_a_partial_warmup_cannot_claim_bilingual_warm_success() -> Result<()> {
-    let wrong = Fixture::new(true, Duration::ZERO, true, false).await?;
+    let wrong = Fixture::new(true, Duration::ZERO, true, ProbeAudio::Playable).await?;
     assert!(wrong.local.prepare_external_tts().await.is_err());
     assert_eq!(wrong.service.posts.load(Ordering::SeqCst), 0);
-    let invalid = Fixture::new(true, Duration::ZERO, false, true).await?;
-    assert!(invalid.local.prepare_external_tts().await.is_err());
-    assert_eq!(invalid.local.status()["ready"], true);
-    assert_eq!(invalid.local.status()["warmup_completed"], false);
-    assert_eq!(invalid.local.status()["phase"], "degraded");
+    for probe in [ProbeAudio::Truncated, ProbeAudio::Silent] {
+        let invalid = Fixture::new(true, Duration::ZERO, false, probe).await?;
+        let result = invalid.local.prepare_external_tts().await;
+        assert!(result.is_err());
+        if matches!(probe, ProbeAudio::Silent) {
+            assert_eq!(
+                result.err().unwrap().to_string(),
+                "Local TTS returned empty or silent PCM"
+            );
+        }
+        assert_eq!(invalid.service.posts.load(Ordering::SeqCst), 2);
+        assert_eq!(invalid.local.status()["ready"], true);
+        assert_eq!(invalid.local.status()["warmup_completed"], false);
+        assert_eq!(invalid.local.status()["phase"], "degraded");
+    }
     Ok(())
 }
 #[tokio::test]
 async fn both_languages_share_one_total_deadline() -> Result<()> {
-    let f = Fixture::new(true, Duration::from_millis(70), false, false).await?;
+    let f = Fixture::new(true, Duration::from_millis(70), false, ProbeAudio::Playable).await?;
     assert!(
         f.local
             .prepare_with_deadline(Duration::from_millis(110))
@@ -203,7 +231,7 @@ async fn both_languages_share_one_total_deadline() -> Result<()> {
 }
 #[tokio::test]
 async fn cancellation_interrupts_cold_headers_and_blocks_overlapping_preparation() -> Result<()> {
-    let f = Fixture::new(true, Duration::from_secs(2), false, false).await?;
+    let f = Fixture::new(true, Duration::from_secs(2), false, ProbeAudio::Playable).await?;
     let preparation = f.local.prepare_external_tts();
     tokio::pin!(preparation);
     tokio::select! {
@@ -225,7 +253,7 @@ async fn cancellation_interrupts_cold_headers_and_blocks_overlapping_preparation
 #[tokio::test]
 async fn cancellation_returning_before_owner_commit_rejects_the_queued_prepared_client()
 -> Result<()> {
-    let f = Fixture::new(true, Duration::ZERO, false, false).await?;
+    let f = Fixture::new(true, Duration::ZERO, false, ProbeAudio::Playable).await?;
     let prepared = f.local.prepare_external_tts().await?;
     let original = Arc::new(TtsClient::from_descriptor(
         &f._dir.path().join("runtime/tts-service.json"),
@@ -251,7 +279,7 @@ async fn cancellation_returning_before_owner_commit_rejects_the_queued_prepared_
 #[tokio::test]
 async fn owner_commit_before_cancellation_is_kept_even_before_the_installer_polls_its_receipt()
 -> Result<()> {
-    let f = Fixture::new(true, Duration::ZERO, false, false).await?;
+    let f = Fixture::new(true, Duration::ZERO, false, ProbeAudio::Playable).await?;
     let prepared = f.local.prepare_external_tts().await?;
     let (audio, owner) = AudioService::configuration_test_channel(7);
     let installation = f.local.install_prepared(&audio, &prepared, 7);
