@@ -1,0 +1,497 @@
+// CPU integration against production Three.js scene objects. The renderer
+// sink can hold or complete an individual fake fence. No GPU/Core is contacted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three/three.module.min.js';
+import { CompanionSceneHost, hide, mount } from './fixtures/companion-scene-host-harness.mjs';
+const { CompanionRoomGeometry } = await import('../home-environment.js');
+
+const identity = Object.freeze({ namespace: 'simulator', learner_id: 'child', learner_epoch: 1, session_id: 'room', generation: 2 });
+const initialPose = { x: -1.2, z: 0.55, yaw: 0 };
+const target = { id: 'red', kind: 'target', x: 1.2, z: 0.55, halfX: 0.06, halfZ: 0.06, height: 0.25,
+  collidable: true, interactions: ['approach_entity', 'face_entity'] };
+const tickPromises = () => new Promise(resolve => setImmediate(resolve));
+const grant = goal => ({ status: 'granted', version: 'b_scene_step_local_v1', goal, execution_id: 'execution.' + goal.step_id, deadline_ms: goal.deadline_ms });
+const ack = (goal, executionId) => ({ status: 'accepted', task_id: goal.task_id, step_id: goal.step_id, execution_id: executionId });
+
+function createHost(t, h, { authorize = grant, onState, onReport, ...options } = {}) {
+  const authorized = [], reports = [], cancels = [];
+  const authority = {
+    authorize: (goal, limits) => { authorized.push(goal); return authorize(goal, limits); },
+    isCurrent: (goal, permission) => permission?.execution_id === 'execution.' + goal.step_id,
+    report: result => {
+      reports.push(result);
+      onReport?.(result);
+      return ack(result.goal, result.execution_id);
+    },
+    cancel: tuple => { cancels.push(tuple); return ack(tuple, tuple.execution_id); },
+  };
+  const host = new CompanionSceneHost({ element: h.robot, runtimeId: 'classroom', initialPose,
+    entities: [{ ...target }], clock: () => h.clock.now, decorations: false, onState, authority, ...options });
+  t.after(() => host.dispose());
+  h.warm();
+  const goal = (stepId, kind = 'approach_entity') => {
+    const s = host.snapshot().world, t = s.entities.find(e => e.id === 'red');
+    return { task_id: 'greet', step_id: stepId, activity_scope: 'lesson', expected_identity: identity, generation: identity.generation,
+      kind, target_id: t.id, max_distance: 0.12, deadline_ms: h.clock.now + 14000,
+      dependencies: { runtime_id: s.runtime_id, target_id: t.id, target_revision: t.revision, collision_revision: s.collision_revision } };
+  };
+  return { host, goal, authorized, reports, cancels };
+}
+
+function lowLevel(h, callbacks = {}) {
+  return h.robot.attachSceneHost({
+    owner_id: 'low-level-fixture', initial_pose: initialPose,
+    create: () => ({ group: new THREE.Group(), dispose() {} }),
+    ...callbacks,
+  });
+}
+
+function getRoot(robot) {
+  const root = robot._scene.getObjectByName('xiaoyu_root');
+  assert.ok(root?.isObject3D);
+  return root;
+}
+
+function checkRoot(h, host) {
+  const state = host.snapshot(), root = getRoot(h.robot);
+  const pose = { x: root.position.x, y: root.position.y, z: root.position.z, yaw: root.rotation.y };
+  assert.deepEqual(state.actual_root, pose);
+  assert.deepEqual(state.world.robot, { ...pose, radius: state.world.footprint.radius });
+  return state;
+}
+
+function c1Owner(robot) {
+  const binding = robot.getMotionBinding();
+  assert.ok(binding);
+  return { owner_version: 'b_motion_owner_v1', owner_id: 'legacy-C1', rig_version: 'xiaoyu_wave_v1',
+    contract_version: 'companion_motion_c1_v1', binding: { ...binding, identity } };
+}
+
+test('one visible scene, camera and mounted canvas share measured feet and editable semantic meshes', t => {
+  const h = mount(t), renderer = h.robot._renderer, stage = h.robot.shadowRoot.querySelector('.stage');
+  const scene = h.robot._scene, camera = h.robot._camera, root = getRoot(h.robot);
+  const { host } = createHost(t, h);
+  const state = checkRoot(h, host);
+  assert.ok(scene.isScene && camera.isPerspectiveCamera);
+  const group = scene.getObjectByName('companion_semantic_world'), room = scene.getObjectByName('companion_room_geometry');
+  const mesh = scene.getObjectByName('scene_entity_red'), rug = scene.getObjectByName('companion_rug');
+  assert.equal(root.parent, scene);
+  assert.equal(group.parent, scene);
+  assert.equal(room.parent, group);
+  assert.equal(mesh.parent, group);
+  assert.equal(rug.parent, room);
+  assert.equal(renderer.lastScene, scene);
+  assert.equal(renderer.lastCamera, camera);
+  assert.deepEqual(stage.children, [renderer.domElement]);
+  assert.equal(h.robot._renderer, renderer);
+  assert.deepEqual(state.world.footprint.vertex_count, 25214);
+  assert.equal(state.world.footprint.mesh_count, 12);
+  assert.equal(state.world.footprint.source, 'actual_three_mesh_projection');
+  assert.equal(state.world.footprint.maxObstacleHeight, 0.5);
+  assert.ok(Math.abs(state.world.footprint.measured_radius - 1.0035693293413723) < 1e-12);
+  assert.equal(state.world.robot.radius, state.world.footprint.measured_radius + 0.01);
+  const box = new THREE.Box3().setFromObject(rug);
+  assert.deepEqual(state.world.walkable_bounds, { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z });
+  assert.equal(host.moveEntity('red', { x: 1.16, z: 0.8 }), true);
+  const edited = host.snapshot().world.entities.find(e => e.id === 'red');
+  assert.equal(scene.getObjectByName('scene_entity_red'), mesh);
+  assert.deepEqual(mesh.getWorldPosition(new THREE.Vector3()).toArray(), [edited.x, edited.height / 2, edited.z]);
+  assert.equal(mesh.userData.entityRevision, edited.revision);
+  let meshDisposals = 0;
+  mesh.geometry.addEventListener('dispose', () => meshDisposals++);
+  mesh.material.addEventListener('dispose', () => meshDisposals++);
+  assert.equal(host.removeEntity('red'), true);
+  assert.equal(meshDisposals, 2);
+  assert.equal(mesh.parent, null);
+});
+
+test('scene and legacy C1 cannot co-own the root; denied and late grants leave the successor intact', async t => {
+  const h = mount(t);
+  let lateResolve;
+  const s = createHost(t, h, { authorize: goal => {
+    if (goal.step_id === 'late') return new Promise(resolve => { lateResolve = resolve; });
+    if (goal.step_id === 'deny') return { status: 'denied' };
+    return grant(goal);
+  } });
+  const oldC1 = c1Owner(h.robot);
+  assert.equal(s.host.start(s.goal('deny')).status, 'rejected');
+  assert.equal(s.host.snapshot().resources.root_owner, false);
+  const late = s.goal('late');
+  assert.equal(s.host.start(late).status, 'authorizing');
+  assert.equal(h.robot.getMotionBinding(), null);
+  assert.equal(h.robot.acquireMotionOwner(oldC1).ok, false);
+  assert.equal(h.robot.bindMotion(oldC1.binding).ok, false);
+  assert.equal(s.host.stop('explicit_stop').status, 'cancelled');
+  const fresh = s.goal('successor');
+  assert.equal(s.host.start(fresh).status, 'running');
+  const pose = s.host.snapshot().actual_root;
+  lateResolve(grant(late));
+  await tickPromises();
+  assert.deepEqual(s.cancels.map(c => c.execution_id), ['execution.late']);
+  assert.equal(s.host.query('greet', fresh.step_id).status, 'running');
+  assert.equal(s.host.snapshot().resources.root_owner, true);
+  assert.deepEqual(s.host.snapshot().actual_root, pose);
+  s.host.stop();
+  const c1 = h.robot.acquireMotionOwner(c1Owner(h.robot));
+  assert.equal(c1.ok, true);
+  assert.equal(s.host.start(s.goal('while-legacy-owns')).reason, 'renderer_not_ready_or_owned');
+  assert.deepEqual(s.authorized.map(g => g.step_id), ['deny', 'late', 'successor']);
+  assert.equal(h.robot.ownsMotionOwner(c1.token), true);
+  assert.equal(h.robot.releaseMotionOwner(c1.token), true);
+});
+
+test('only registered teaching props occupy the shared floor while the legacy room retains its visual toys', t => {
+  const h = mount(t), legacy = new CompanionRoomGeometry({ renderer: h.robot._renderer, decorations: true });
+  t.after(() => legacy.dispose());
+  const s = createHost(t, h, { decorations: true });
+  const room = h.robot._scene.getObjectByName('companion_room_geometry');
+  const floorToys = group => group.children.filter(node => (
+    node.position.x === -2.55 && node.position.z === 1.45 || node.position.x === 2.45 && node.position.z === 1.42
+  ));
+  assert.equal(floorToys(legacy.root).length, 2);
+  assert.equal(floorToys(room).length, 0);
+  assert.ok(room.getObjectByName('companion_rug'));
+  const targetIds = s.host.snapshot().world.entities.map(e => e.id);
+  const meshes = h.robot._scene.getObjectByName('companion_semantic_world').children.filter(node => node.userData.entityId);
+  assert.deepEqual(meshes.map(node => node.userData.entityId), targetIds);
+});
+
+test('inspecting an adjacent low block measures real limbs, preserves every local joint and rejects an externally moved mesh', t => {
+  const h = mount(t);
+  const s = createHost(t, h, { initialPose: { x: 0.065, z: 0.55, yaw: Math.PI / 2 } });
+  const root = getRoot(h.robot), mesh = h.robot._scene.getObjectByName('scene_entity_red');
+  const state = s.host.snapshot();
+  const transforms = () => {
+    const local = [];
+    root.traverse(node => local.push([node.uuid, ...node.position.toArray(), ...node.quaternion.toArray(), ...node.scale.toArray()]));
+    return local;
+  };
+  const before = transforms();
+  for (const side of ['left', 'right']) {
+    const result = s.host.inspectTarget('red', { side, fingerIndex: 1 });
+    assert.equal(result.status, 'observed');
+    assert.equal(result.executed, false);
+    assert.equal(result.source, 'actual_three_scene_geometry');
+    assert.equal(result.entity_revision, state.world.entities[0].revision);
+    assert.equal(result.reach.status, 'unreachable');
+    assert.equal(result.reach.target_id, 'red');
+    assert.equal(result.reach.contact_verified, false);
+    const index = side === 'left' ? 0 : 1;
+    const shoulder = h.robot._characters.robot._arms[index].getWorldPosition(new THREE.Vector3());
+    assert.deepEqual(result.reach.shoulder_world, { x: shoulder.x, y: shoulder.y, z: shoulder.z });
+    const actualBounds = new THREE.Box3().setFromObject(mesh);
+    assert.ok(Math.abs(result.reach.target_distance_lower_bound - actualBounds.distanceToPoint(shoulder)) < 1e-10);
+    assert.ok(result.reach.target_distance_lower_bound > result.reach.arm_reach_upper_bound);
+    assert.equal(result.pointing.status, 'missed');
+  }
+  assert.deepEqual(transforms(), before);
+  assert.deepEqual(s.host.snapshot(), state);
+  assert.equal(s.authorized.length, 0);
+  assert.equal(s.reports.length, 0);
+  mesh.position.x += 0.05;
+  assert.deepEqual(s.host.inspectTarget('red'), { status: 'unsupported', reason: 'entity_mesh_mismatch', executed: false });
+  assert.equal(s.host.snapshot().world, state.world);
+  assert.equal(s.host.inspectTarget('missing').status, 'target_missing');
+});
+
+test('stopping synchronously inside motion-owner-state registration sends no authorization and frees the element', t => {
+  const h = mount(t), s = createHost(t, h);
+  const listener = event => {
+    if (event.detail.contract_version === 'b_scene_step_local_v1' && event.detail.phase === 'registering') {
+      h.robot.removeEventListener('motion-owner-state', listener);
+      s.host.stop('explicit_stop');
+    }
+  };
+  h.robot.addEventListener('motion-owner-state', listener);
+  const initial = s.host.snapshot().world.robot;
+  assert.equal(s.host.start(s.goal('stop-in-listener')).status, 'cancelled');
+  assert.equal(s.authorized.length, 0);
+  assert.equal(s.cancels.length, 0);
+  assert.equal(s.host.snapshot().resources.root_owner, false);
+  assert.deepEqual(s.host.snapshot().world.robot, initial);
+  assert.ok(h.robot.getMotionBinding());
+  assert.equal(s.host.start(s.goal('new-intent')).status, 'running');
+  assert.equal(s.authorized.length, 1);
+});
+
+test('attachment construction rejects reentry, cleans up its own interrupted group and preserves a foreign parent', t => {
+  const h = mount(t), oldRoot = getRoot(h.robot), outside = new THREE.Group(), foreign = new THREE.Group();
+  outside.add(foreign);
+  let foreignDisposals = 0, ownDisposals = 0, nested;
+  assert.equal(lowLevel(h, { create: () => ({ group: foreign, dispose: () => { foreignDisposals++; foreign.removeFromParent(); } }) }).ok, false);
+  assert.equal(foreign.parent, outside);
+  assert.equal(foreignDisposals, 0);
+  const draft = new THREE.Group();
+  const interrupted = lowLevel(h, { create: () => {
+    nested = lowLevel(h);
+    h.robot.disconnectedCallback();
+    h.robot.connectedCallback();
+    return { group: draft, dispose: () => ownDisposals++ };
+  } });
+  assert.equal(nested.ok, false);
+  assert.equal(interrupted.ok, false);
+  assert.equal(ownDisposals, 1);
+  assert.equal(draft.parent, null);
+  assert.notEqual(getRoot(h.robot), oldRoot);
+  h.robot._intersectionObserver.callback([{ isIntersecting: true }]);
+  const current = lowLevel(h);
+  assert.equal(current.ok, true);
+  assert.equal(current.isCurrent(), true);
+  assert.equal(current.dispose(), true);
+});
+
+test('invalid controller limits release installed room resources and permit a new host on the same element', t => {
+  const h = mount(t), scene = h.robot._scene;
+  let roomsAdded = 0, rugDisposals = 0;
+  const originalAdd = scene.add;
+  t.mock.method(scene, 'add', function (...objects) {
+    for (const object of objects) {
+      if (object.name !== 'companion_semantic_world') continue;
+      roomsAdded++;
+      const rug = object.getObjectByName('companion_rug');
+      for (const resource of [rug.geometry, rug.material, rug.material.map]) resource.addEventListener('dispose', () => rugDisposals++);
+    }
+    return originalAdd.apply(this, objects);
+  });
+  assert.throws(() => new CompanionSceneHost({ element: h.robot, runtimeId: 'invalid', initialPose, decorations: false, limits: { speed: 2 } }),
+    /Invalid scene step limit/);
+  assert.equal(roomsAdded, 1);
+  assert.equal(rugDisposals, 3);
+  assert.equal(scene.getObjectByName('companion_semantic_world'), undefined);
+  const fresh = createHost(t, h);
+  assert.equal(roomsAdded, 2);
+  assert.equal(fresh.host.snapshot().disposed, false);
+});
+
+test('synchronous unmount after the group was installed disposes that content exactly once', t => {
+  const h = mount(t), scene = h.robot._scene, group = new THREE.Group();
+  let retirements = 0, disposals = 0;
+  const unmount = () => {
+    if (group.parent !== scene) return;
+    h.robot.removeEventListener('renderer-readiness', unmount);
+    retirements++;
+    h.robot.disconnectedCallback();
+  };
+  h.robot.addEventListener('renderer-readiness', unmount);
+  const interrupted = lowLevel(h, { create: () => ({ group, dispose: () => disposals++ }) });
+  assert.equal(retirements, 1);
+  assert.equal(interrupted.ok, false);
+  assert.equal(disposals, 1);
+  assert.equal(group.parent, null);
+});
+
+test('after a reset, completion of an unrelated sink fence cannot present the previous scene submission', t => {
+  const h = mount(t), receipts = [];
+  const a = lowLevel(h, { onPresented: receipt => receipts.push(receipt) });
+  assert.equal(a.ok, true);
+  h.warm();
+  const submitted = h.frame(), meter = h.robot._presentation, renderer = h.robot._renderer;
+  const staleFence = meter.fence;
+  assert.ok(staleFence && renderer.fences.has(staleFence));
+  receipts.length = 0;
+  meter.reset();
+  assert.equal(renderer.fences.has(staleFence), false);
+  // The production meter accepts a different submission after reset. No
+  // scene draw accompanied it, so its successful poll cannot certify the old one.
+  meter.draw(h.clock.now, renderer, true, true, h.clock.now);
+  const unrelated = meter.fence;
+  assert.ok(unrelated && unrelated !== staleFence);
+  h.frame();
+  assert.equal(renderer.fences.has(unrelated), false);
+  assert.deepEqual(receipts, []);
+  const realSubmission = meter.fence;
+  h.frame();
+  assert.ok(receipts.some(r => r.fence === realSubmission && r.submitted_at_ms > submitted));
+});
+
+test('scene.onBeforeRender changing the actual root or root owner invalidates that individual submission', t => {
+  const h = mount(t), receipts = [];
+  const a = lowLevel(h, { onPresented: receipt => receipts.push(receipt) });
+  h.warm();
+  const root = getRoot(h.robot);
+  let port = a.acquireRoot({ owner_id: 'start', expected_identity: identity });
+  assert.ok(port?.isCurrent());
+  const scene = h.robot._scene;
+  for (const change of ['root', 'owner']) {
+    const priorHook = scene.onBeforeRender;
+    let calls = 0;
+    scene.onBeforeRender = function (...args) {
+      priorHook.apply(this, args);
+      calls++;
+      if (change === 'root') assert.ok(port.apply({ ...a.readRoot(), yaw: root.rotation.y + 0.1 }));
+      else {
+        assert.ok(port.release('superseded'));
+        port = a.acquireRoot({ owner_id: 'another-step', expected_identity: identity });
+        assert.ok(port?.isCurrent());
+      }
+      scene.onBeforeRender = priorHook;
+    };
+    const invalidTime = h.frame();
+    assert.equal(calls, 1);
+    const laterTime = h.frame();
+    h.frame();
+    assert.ok(!receipts.some(r => r.submitted_at_ms === invalidTime));
+    assert.ok(receipts.some(r => r.submitted_at_ms === laterTime && port.matchesPresentation(r)));
+  }
+});
+
+test('real root read-backs and a matching sink fence precede the step report; target edits invalidate handoff', async t => {
+  const h = mount(t), renderer = h.robot._renderer;
+  let held = false;
+  const s = createHost(t, h, { onState: state => {
+    if (state.status === 'reporting' && state.local_outcome === 'completed' && !held) {
+      held = true;
+      renderer.signaled = false;
+    }
+  } });
+  assert.equal(s.host.start(s.goal('approach')).status, 'running');
+  let moved = false;
+  for (let i = 0; i < 110 && !held; i++) {
+    h.frame();
+    const state = checkRoot(h, s.host);
+    moved ||= state.actual_root.x !== initialPose.x;
+  }
+  assert.ok(held && moved);
+  const waiting = s.host.snapshot();
+  assert.equal(waiting.controller.status, 'reporting');
+  assert.equal(waiting.resources.presentation_timers, 1);
+  h.frame(50);
+  await tickPromises();
+  assert.equal(s.reports.length, 0);
+  renderer.signaled = true;
+  h.frame(50);
+  await tickPromises();
+  const completed = checkRoot(h, s.host);
+  assert.equal(completed.controller.status, 'completed');
+  assert.equal(s.reports.length, 1);
+  const result = s.reports[0];
+  assert.equal(result.evidence.tick, completed.world.tick);
+  assert.deepEqual(result.evidence.robot, completed.actual_root);
+  assert.equal(result.evidence.presentation.source, 'webgl_gpu_completed');
+  assert.deepEqual(result.evidence.presentation.robot, completed.actual_root);
+  assert.equal(result.evidence.presentation.matches_current_world, true);
+  assert.equal(result.evidence.presentation.meshes_match_world, true);
+  assert.equal(completed.resources.presentation_timers, 0);
+  assert.equal(completed.resources.root_owner, false);
+  assert.equal(s.host.gestureHandoff()?.execution_permission, false);
+  s.host.moveEntity('red', { x: 1.18, z: 0.6 });
+  assert.equal(s.host.gestureHandoff(), null);
+  assert.equal(s.host.start(s.goal('face-current', 'face_entity')).status, 'running');
+  for (let i = 0; i < 20 && s.host.snapshot().controller.status !== 'completed'; i++) {
+    h.frame();
+    await tickPromises();
+  }
+  assert.equal(s.host.snapshot().controller.status, 'completed');
+  assert.ok(s.host.gestureHandoff());
+  s.host.removeEntity('red');
+  assert.equal(s.host.gestureHandoff(), null);
+});
+
+test('a target displaced in scene.onBeforeRender cannot certify arrival even when the root and sink fence agree', async t => {
+  const h = mount(t), scene = h.robot._scene;
+  let edited = false;
+  const s = createHost(t, h, { initialPose: { x: 0.065, z: 0.55, yaw: Math.PI / 2 },
+    onState: state => {
+      if (state.status !== 'reporting' || state.local_outcome !== 'completed' || edited) return;
+      const oldHook = scene.onBeforeRender;
+      scene.onBeforeRender = function (...args) {
+        oldHook.apply(this, args);
+        scene.getObjectByName('scene_entity_red').position.z += 0.25;
+        scene.onBeforeRender = oldHook;
+        edited = true;
+      };
+    } });
+  const goal = s.goal('false-render', 'face_entity');
+  goal.deadline_ms = h.clock.now + 450;
+  s.host.start(goal);
+  h.frame();
+  const waiting = checkRoot(h, s.host);
+  assert.equal(edited, true);
+  assert.equal(waiting.resources.presentation_timers, 1);
+  assert.notEqual(scene.getObjectByName('scene_entity_red').position.z, waiting.world.entities[0].z);
+  const completedFences = h.robot.getRendererDiagnostics().gpu_completed_draws;
+  for (let i = 0; i < 5; i++) {
+    h.frame();
+    await tickPromises();
+  }
+  assert.ok(h.robot.getRendererDiagnostics().gpu_completed_draws > completedFences);
+  assert.equal(s.reports.length, 0);
+  assert.equal(s.host.query('greet', goal.step_id).status, 'unknown');
+  assert.equal(s.host.query('greet', goal.step_id).local_outcome, 'completed');
+  assert.equal(s.host.snapshot().resources.presentation_timers, 0);
+  assert.equal(s.host.gestureHandoff(), null);
+});
+
+test('moving the target after the matching fence completes but before the transport continuation prevents a stale report', async t => {
+  const h = mount(t), renderer = h.robot._renderer;
+  const s = createHost(t, h, { initialPose: { x: 0.065, z: 0.55, yaw: Math.PI / 2 },
+    onState: state => {
+      if (state.status === 'reporting' && state.local_outcome === 'completed') renderer.signaled = false;
+    } });
+  assert.equal(s.host.start(s.goal('already-near', 'face_entity')).status, 'running');
+  h.frame();
+  const waiting = s.host.snapshot();
+  assert.equal(waiting.controller.status, 'reporting');
+  assert.equal(waiting.resources.presentation_timers, 1);
+  renderer.signaled = true;
+  h.frame();
+  assert.equal(s.host.snapshot().resources.presentation_timers, 0);
+  assert.equal(s.reports.length, 0);
+  s.host.moveEntity('red', { x: 1.2, z: 0.85 });
+  await tickPromises();
+  assert.equal(s.reports.length, 0);
+  const state = s.host.query('greet', 'already-near');
+  assert.equal(state.status, 'unknown');
+  assert.equal(state.confirmation, 'unknown');
+  assert.equal(s.host.gestureHandoff(), null);
+});
+
+test('hiding a presented mount stops the current step; unmount releases room, timer, root, RAF and sink fence', async t => {
+  const h = mount(t), renderer = h.robot._renderer;
+  const s = createHost(t, h, { onState: state => {
+    if (state.status === 'reporting' && state.local_outcome === 'completed') renderer.signaled = false;
+  } });
+  const group = h.robot._scene.getObjectByName('companion_semantic_world');
+  const mesh = group.getObjectByName('scene_entity_red'), rug = group.getObjectByName('companion_rug');
+  const disposed = [];
+  for (const resource of [mesh.geometry, mesh.material, rug.geometry, rug.material, rug.material.map]) {
+    resource.addEventListener('dispose', () => disposed.push(resource));
+  }
+  s.host.start(s.goal('pause'));
+  h.frame();
+  const pose = checkRoot(h, s.host).actual_root;
+  hide(true);
+  const stopped = s.host.snapshot();
+  assert.equal(stopped.controller.status, 'paused');
+  assert.equal(stopped.resources.root_owner, false);
+  assert.equal(h.pendingFrames(), 0);
+  h.frame(500);
+  assert.deepEqual(s.host.snapshot().actual_root, pose);
+  hide(false);
+  h.warm();
+  assert.deepEqual(s.host.snapshot().actual_root, pose);
+  assert.equal(s.authorized.length, 1);
+  assert.equal(s.host.start(s.goal('fresh-after-show')).status, 'running');
+  for (let i = 0; i < 110 && s.host.snapshot().controller.status === 'running'; i++) h.frame();
+  const waiting = s.host.snapshot();
+  assert.equal(waiting.controller.status, 'reporting');
+  assert.equal(waiting.resources.presentation_timers, 1);
+  assert.equal(waiting.resources.root_owner, true);
+  assert.equal(renderer.fences.size, 1);
+  h.robot.disconnectedCallback();
+  await tickPromises();
+  const final = s.host.snapshot();
+  assert.equal(final.disposed, true);
+  assert.equal(final.actual_root, null);
+  assert.equal(s.reports.length, 0);
+  assert.equal(final.controller.confirmation, 'unknown');
+  assert.deepEqual(final.resources, { entity_meshes: 0, presentation_timers: 0, root_owner: false });
+  assert.equal(group.parent, null);
+  assert.equal(disposed.length, 5);
+  assert.equal(new Set(disposed).size, 5);
+  assert.equal(h.pendingFrames(), 0);
+  assert.equal(renderer.fences.size, 0);
+  assert.ok(renderer.disposed && renderer.contextReleased);
+  assert.equal(renderer.domElement.parentNode, null);
+});

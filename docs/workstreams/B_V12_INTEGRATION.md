@@ -90,11 +90,17 @@ This does not block the implemented sampler or independent renderer tests.
 
 ## F: assets and acceptance entry points
 
-All new production logic lives in already listed modules and the existing
+At the original `7b0ab22` renderer checkpoint, all new production logic lives in already listed modules and the existing
 WASM component. The release asset graph remains 32 files. No new production
 import needs an asset-list patch. Keep the seven renderer modules already in
 `frontend/release_assets.json`; the new browser fixtures/runners are test inputs,
 not installed product assets.
+
+The subsequent PM simulation extension adds four explicit opt-in modules. Their
+minimal inventory patch is `B_SIM_F_ASSETS.patch`; the new scene handoff is
+`B_SIM_INTEGRATION.md`. Those modules are not silently included in the earlier
+32-file candidate or its acceptance results. The current normal product still
+loads the existing asset graph while F reviews the new entries.
 
 The first checkpoint was built in a separate clean detached worktree with the
 production `frontend/build.py`, pinned wasm-bindgen 0.2.100 and the three

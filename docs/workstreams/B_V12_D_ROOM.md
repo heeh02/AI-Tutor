@@ -1,5 +1,10 @@
 # Home 与 Voice 静态房间的按需绘制
 
+**后续状态：** PM 的 `12cbdb3` 仿真扩展已将 `home-environment.js`
+明确交给 B。本轮 B 已把下述按需绘制改动应用于真实源文件，并抽出可加入
+角色同一 Scene 的 `CompanionRoomGeometry`。本文及旧 patch 保留为历史对照；
+不要再向新源码重复应用该 patch。`home.css` 仍由 D / PM 接入。
+
 **交给 D / PM 的单文件补丁。** 复核源码为 `d36e303`，`frontend/home-environment.js` 的 Git blob 为 `9d5387f001d1090c02407f2c04f78df40b32a375`。B 分支只提供 [可应用补丁](B_V12_D_ROOM.patch)。适用范围为既有 `ai-tutor-room` 自定义元素。
 
 Home 的 `rust/tutor-ui/src/home.rs` 和 Voice 的 `rust/tutor-ui/src/view.rs` 都挂载房间与机器人两个独立的 WebGL 画布。机器人在透视相机改变时，通过 `robot-viewchange` 冒泡传递 `{azimuth: number, elevation: number}`，两项为相对默认视角的弧度偏移。房间用自己的宽高决定相机投影。双方各自的 `ResizeObserver` 观察元素宿主尺寸。机器人普通动作帧调用的是机器人的 `renderer.render`。房间的 `_syncPlayback()` 做一次同步绘制，当前连接路径没有安排持续房间 RAF。`_buildRoom()` 仅在连接时调用。
