@@ -7,6 +7,8 @@
 
 固定代码候选 `ceae791a61ac87eed9eb6ef779e4c8e6c378b85b` 的最终结果、原始日志和指纹见 [交付报告](e12_delivery_report.md) 与 [机器可读验证记录](e12_validation.json)。随后合入目标分支 `12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7`，合并提交为 `2346680e1ead45c22ae211d96bc3e691abb6245d`；392 个已测输入逐一保持一致。新引入的仿真实验台和 SIM-E 计划不计入本轮 E01–E08 的完成或通过范围。
 
+公开草稿 [PR #10](https://github.com/heeh02/AI-Tutor/pull/10) 已创建。原测试提交在公开仓库中的等内容副本为 `f3588f15d2b7b68543603794fd5be745c54693fe`，完整 tree 相同；在公开克隆中复跑时使用该 SHA，原测试日志仍保留原提交号。映射及原历史保留方式见 [发布记录](e12_publication.json)。
+
 ## 完成的实现
 
 | 工作包 | 实际代码与行为 | 接口与验证入口 |
@@ -56,7 +58,7 @@ E 的生产文件没有直接改写 PM 的 `server.rs`、C 的 `recording.rs`、
 
 ```sh
 python3 scripts/workstreams/run-e12-handoff.py \
-  --revision <本次代码候选SHA> --output <新的空目录>
+  --revision f3588f15d2b7b68543603794fd5be745c54693fe --output <新的空目录>
 ```
 
 未应用 PM 补丁的产品库中，两项 handoff HTTP 用例明确 ignored。脚本在副本中用 `--include-ignored` 真正运行它们，不能把普通构建的忽略项算通过。HTTP 使用真实本机 TCP/Axum/鉴权/临时 SQLite；只有教学模型传输被固定回复替换。录音票据回归使用真实工作台状态机和合成 capture owner/ASR final，不代表真实麦克风、ASR 准确率或听觉播放通过。
@@ -71,7 +73,7 @@ python3 rust/ai-tutor/tests/run_activity_domain_tests.py --test-threads 3
 cargo test --offline --locked -p ai-tutor --lib server::activity_history -- --test-threads=2
 
 # 两份跨组补丁的真实 Workstation、HTTP、录音票据验收。
-python3 scripts/workstreams/run-e12-handoff.py --revision <代码候选SHA> --output <新的空目录>
+python3 scripts/workstreams/run-e12-handoff.py --revision f3588f15d2b7b68543603794fd5be745c54693fe --output <新的空目录>
 
 # 数千行规模与人工可核对的模拟档案。
 python3 rust/ai-tutor/tests/run_activity_domain_tests.py --test-threads 1 --ignored --nocapture e12_scale

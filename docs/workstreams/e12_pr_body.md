@@ -32,4 +32,17 @@
 - **C/D/F**：真实权重、麦克风、播放与实际资源释放。
 - **PM/F**：七份历史冻结原件；保持原始指纹与原研究入口。
 
-完整说明：[交付报告](docs/workstreams/e12_delivery_report.md)、[接口与接线](docs/workstreams/e12_handoff.md)、[机器可读验证及原始日志索引](docs/workstreams/e12_validation.json)。
+完整说明：[交付报告](e12_delivery_report.md)、[接口与接线](e12_handoff.md)、[机器可读验证及原始日志索引](e12_validation.json)。
+
+
+## 发布与公开复验
+
+已发布草稿 [PR #10](https://github.com/heeh02/AI-Tutor/pull/10)。原本地代码、提交与 bundle 保留；GitHub 连接器生成新提交编号，五份完整文件树及父提交顺序均已核对。原测试候选 `ceae791a61ac87eed9eb6ef779e4c8e6c378b85b` 的公开等内容副本为 `f3588f15d2b7b68543603794fd5be745c54693fe`，两者 tree 均为 `0523a2b405b91d2512cf4944e2cd2ecc4c11e108`。测试结果仍属于原固定候选，发布元数据提交不继承新的测试标签。
+
+从公开克隆复跑隔离验收：
+
+```sh
+python3 scripts/workstreams/run-e12-handoff.py --revision f3588f15d2b7b68543603794fd5be745c54693fe --output <新的空目录>
+```
+
+完整逐提交对应见 [发布记录](e12_publication.json)。
