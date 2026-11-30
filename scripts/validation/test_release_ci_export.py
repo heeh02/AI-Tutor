@@ -1,6 +1,8 @@
 import contextlib
+import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -143,6 +145,46 @@ def install_receipt(bundle):
             "observation": CANARY}
 
 
+def uninstall_receipt(bundle):
+    expected = bundle.expected.copy()
+    prefix = "20261130-162000-"
+    def interrupted(point, state, n):
+        return {"interruption": {"point": point, "owned_driver_pid": 4100+n, "exit_code": 1, "owned_driver_reaped": True},
+                "recovery": {"schema_version": 1, "status": state, "transaction_id": prefix+str(n)*32}}
+    def command(status):
+        removed = status == "removed"
+        return {"uninstall_result_version": 1, "exit_code": 0,
+                "recovery": {"schema_version": 1, "status": "none", "transaction_id": None},
+                "bundle": {"candidate_manifest_sha256": bundle.manifest_sha256, "build_report_sha256": bundle.build_sha256},
+                "uninstallation": {"status": status, "phase": "complete", "reason": None,
+                    "removed_files": len(expected) if removed else 0,
+                    "backup": "D:/" + CANARY + "/runtime/program-backups/" + prefix + "3"*32 if removed else None}}
+    def process(pid, port):
+        return {"pid": pid, "port": port, "descriptor_bound": True, "owned_process_reaped": True,
+                "forced_owned_process_stop": False, "exit_code": 0, "executable_sha256": expected["bin/ai-tutor.exe"]}
+    protected = {"sqlite_integrity": "ok", "synthetic_rows": 1,
+                 "sha256": {key: hashlib.sha256(key.encode()).hexdigest() for key in
+                            ("database", "policy", "credential", "unknown_bin", "unknown_ui", "model", "log", "prior_backup")}}
+    fresh = install_receipt(bundle)
+    receipt = {key: fresh[key] for key in ("schema_version", "test_type", "run_id", "status", "reason", "git",
+               "executable_sha256", "candidate_manifest_sha256", "build_report_sha256", "source_input_attestation",
+               "scope", "clean_machine_observed", "fault", "cleanup")}
+    receipt.update(scenario="uninstall", case_id="manual_install_uninstall", prior_source="installed_current_release")
+    receipt["uninstall"] = {
+        "sequence": ["installed", "interrupted_replacing", "recovered_rollback", "interrupted_committed",
+                     "recovered_commit", "already_absent", "live_removed"],
+        "managed_before": expected.copy(), "protected_before": protected, "protected_after": json.loads(json.dumps(protected)),
+        "precommit": {**interrupted("first_uninstall_file_backed_up", "rolled_back", 1),
+                      "remaining": {k:v for k,v in expected.items() if k != "bin/ai-tutor.exe"}, "restored": expected.copy()},
+        "committed": {**interrupted("uninstall_committed_before_cleanup", "committed", 2), "remaining": {}, "backup": expected.copy()},
+        "repeated": command("already_absent"),
+        "live": {"receipt": command("removed"), "remaining": {}, "backup": expected.copy(),
+                 "owner": {**process(8471, 25001), "exited_during_uninstall": True, "descriptor_removed_before_cleanup": True},
+                 "witness": {**process(8472, 25002), "responded_after_uninstall": True, "serving_pid_after_uninstall": 8472,
+                             "serving_port_after_uninstall": 25002, "shutdown_http_accepted": True}}}
+    return receipt
+
+
 class ExportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -166,6 +208,136 @@ class ExportTests(unittest.TestCase):
                        build_pin=self.bundle.build_sha256, install_report=self.receipt, output=self.output)
         options.update(changes)
         return exporter.export(**options)
+
+    def test_uninstall_export_rechecks_pinned_files_and_only_publishes_counts_and_package_identity(self):
+        raw = uninstall_receipt(self.bundle)
+        raw["private_observation"] = CANARY
+        write(self.receipt, raw)
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            code = exporter.main(["--root", str(self.bundle.root), "--bundle", str(self.location),
+                                  "--manifest-sha256", self.bundle.manifest_sha256, "--build-report-sha256", self.bundle.build_sha256,
+                                  "--uninstall-report", str(self.receipt), "--output", str(self.output)])
+        self.assertEqual(code, 0)
+        self.assertEqual({p.name for p in self.output.iterdir()}, {"public-uninstall.json"})
+        body = (self.output/"public-uninstall.json").read_text(encoding="utf-8")
+        public = json.loads(body)
+        for private in (CANARY, "program-backups", "8471", "8472", "25001", "25002",
+                        raw["uninstall"]["protected_before"]["sha256"]["credential"]):
+            self.assertNotIn('"'+private+'"', body)
+            self.assertNotIn(private, stdout.getvalue())
+        self.assertNotIn(CANARY, body)
+        self.assertNotIn("program-backups", body)
+        self.assertNotIn("pid", body)
+        self.assertNotIn("port" + '"', body)
+        self.assertEqual(set(public), {"schema_version","kind","scenario","status","run_id","case_id","source_sha",
+            "source_input_attestation","source_inputs_sha256","candidate_manifest_sha256","build_report_sha256",
+            "executable_sha256","ui_manifest_sha256","uninstall_report_sha256","managed_inventory_sha256",
+            "clean_machine_observed","cleanup_confirmed","protected_files_verified","stages"})
+        self.assertEqual((public["kind"], public["scenario"], public["protected_files_verified"]), ("public_program_uninstall", "uninstall", 8))
+        inventory = json.dumps(self.bundle.expected, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(public["managed_inventory_sha256"], hashlib.sha256(inventory).hexdigest())
+        self.assertEqual(public["uninstall_report_sha256"], assets.hash_file(self.receipt))
+        n = len(self.bundle.expected)
+        self.assertEqual(public["stages"], [
+            {"operation":"recover_uncommitted_removal","status":"rolled_back","interrupted_after_files":1,"restored_files":n},
+            {"operation":"recover_committed_removal","status":"committed","remaining_files":0,"backup_files_verified":n},
+            {"operation":"repeat_uninstall","status":"already_absent","removed_files":0},
+            {"operation":"live_uninstall","status":"removed","removed_files":n,"backup_files_verified":n,
+             "owned_instances_stopped":1,"other_instances_still_serving":1}])
+
+    def test_uninstall_refuses_each_cross_candidate_incomplete_or_fabricated_measurement(self):
+        raw = uninstall_receipt(self.bundle)
+        subject = raw["uninstall"]
+        first = "bin/ai-tutor.exe"
+        for keys, value in (
+                (("managed_before", first), "0"*64), (("precommit", "remaining", first), self.bundle.expected[first]),
+                (("precommit", "restored"), {}), (("committed", "remaining"), {first: self.bundle.expected[first]}),
+                (("committed", "backup"), {}), (("live", "backup", "unknown/private"), CANARY),
+                (("live", "backup", first), "0"*64), (("live", "remaining"), {first: self.bundle.expected[first]}),
+                (("protected_after", "sha256", "unknown_bin"), "0"*64), (("protected_after", "synthetic_rows"), True),
+                (("protected_before", "sha256"), {}), (("precommit", "interruption", "owned_driver_reaped"), False),
+                (("precommit", "interruption", "exit_code"), False), (("committed", "interruption", "point"), "other"),
+                (("committed", "recovery", "transaction_id"), subject["precommit"]["recovery"]["transaction_id"]),
+                (("live", "receipt", "uninstallation", "backup"), "runtime/program-backups/"+CANARY),
+                (("repeated", "uninstallation", "backup"), CANARY), (("repeated", "uninstallation", "removed_files"), False),
+                (("repeated", "bundle", "candidate_manifest_sha256"), "0"*64), (("live", "receipt", "uninstall_result_version"), True),
+                (("live", "receipt", "bundle", "build_report_sha256"), "0"*64), (("sequence",), list(reversed(subject["sequence"]))),
+                (("live", "owner", "exit_code"), False), (("live", "witness", "forced_owned_process_stop"), True),
+                (("live", "owner", "descriptor_removed_before_cleanup"), False), (("live", "witness", "responded_after_uninstall"), False),
+                (("live", "witness", "pid"), 8471), (("live", "witness", "port"), 25001),
+                (("live", "witness", "serving_pid_after_uninstall"), 8471), (("live", "witness", "serving_port_after_uninstall"), 25001),
+                (("live", "witness", "executable_sha256"), "0"*64), (("live", "witness"), [CANARY])):
+            with self.subTest(keys=keys):
+                changed = json.loads(json.dumps(raw))
+                d = changed["uninstall"]
+                for key in keys[:-1]:
+                    d = d[key]
+                d[keys[-1]] = value
+                with self.assertRaises(exporter.ExportRejected):
+                    exporter.public_uninstall(changed, "f"*64, self.bundle)
+        for key, value in (("case_id", "f.windows.frozen_install"), ("status", "NOT_RUN"), ("scenario", "fresh"),
+                           ("build_report_sha256", "0"*64), ("candidate_manifest_sha256", "0"*64),
+                           ("git", {"dirty": False, "sha": "0"*40}), ("cleanup", {})):
+            with self.subTest(key=key), self.assertRaises(exporter.ExportRejected):
+                exporter.public_uninstall({**raw, key:value}, "f"*64, self.bundle)
+        # The existing fresh receipt in setUp cannot produce this independent artifact.
+        with self.assertRaises(exporter.ExportRejected):
+            self.export(uninstall=True)
+        self.assertFalse(self.output.exists())
+
+    def test_uninstall_binds_raw_bytes_and_does_not_publish_if_they_or_the_package_change(self):
+        for change in ("receipt", "package"):
+            with self.subTest(change=change):
+                write(self.receipt, uninstall_receipt(self.bundle))
+                real = exporter.public_uninstall
+                def changed(*args):
+                    result = real(*args)
+                    if change == "receipt":
+                        with self.receipt.open("ab") as out:
+                            out.write(b" ")
+                    else:
+                        (self.location/"bin/tutorctl.exe").write_bytes(b"changed")
+                    return result
+                with patch.object(exporter, "public_uninstall", side_effect=changed), self.assertRaises(ValueError):
+                    self.export(uninstall=True)
+                self.assertFalse(self.output.exists())
+
+    def test_export_rejects_protected_output_parents_before_reading_the_receipt(self):
+        for uninstall in (False, True):
+            for parent, message in ((self.bundle.root, "outside the checkout"), (self.location, "overlaps")):
+                with self.subTest(uninstall=uninstall, parent=parent), self.assertRaisesRegex(ValueError, message):
+                    self.export(output=parent/"new-export", uninstall=uninstall)
+                self.assertFalse((parent/"new-export").exists())
+        alias = self.work/"aliased output parent"
+        if os.name == "nt":
+            proc = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(self.work)],
+                                  capture_output=True)
+            self.assertEqual(proc.returncode, 0)
+            self.addCleanup(os.rmdir, alias)
+        else:
+            alias.symlink_to(self.work, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            self.export(output=alias/"outside", uninstall=True)
+        self.assertFalse((self.work/"outside").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows short path identity")
+    def test_export_normalizes_an_actual_windows_8dot3_output_parent_for_both_modes(self):
+        import ctypes
+        from ctypes import wintypes as w
+        short = ctypes.windll.kernel32.GetShortPathNameW
+        short.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
+        short.restype = w.DWORD
+        parent = self.bundle.root.resolve()
+        buf = ctypes.create_unicode_buffer(32768)
+        length = short(str(parent), buf, len(buf))
+        if not 0 < length < len(buf) or Path(buf.value) == parent:
+            self.skipTest("Volume has no distinct 8.3 alias for the checked source parent")
+        alias = Path(buf.value)
+        self.assertTrue(os.path.samefile(alias, parent))
+        for uninstall in (False, True):
+            with self.subTest(uninstall=uninstall), self.assertRaisesRegex(ValueError, "outside the checkout"):
+                self.export(output=alias/"new-export", uninstall=uninstall)
+        self.assertFalse((parent/"new-export").exists())
 
     def test_exports_only_verified_bytes_generates_sidecars_and_projects_private_receipt(self):
         for name in ("http/requests.json", ".source-check/paths.json", "runtime/children.raw",
