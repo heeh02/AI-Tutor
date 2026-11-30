@@ -68,10 +68,10 @@ impl LocalSpeechRuntime {
         let local = self.current.lock().unwrap().clone();
         if let Some(local) = &local {
             local.cancel_preparation();
-            if local.status()["linux_cleanup_confirmed"] == false {
-                local.update_lifecycle(json!({"phase":"cleanup_failed","retry_available":false}));
-            } else if self.running.load(Ordering::SeqCst) {
+            if self.running.load(Ordering::SeqCst) {
                 local.update_lifecycle(json!({"phase":"stopping","retry_available":false}));
+            } else if local.status()["linux_cleanup_confirmed"] == false {
+                local.update_lifecycle(json!({"phase":"cleanup_failed","retry_available":false}));
             }
         }
         (stop_nonce, local)
@@ -98,6 +98,19 @@ impl LocalSpeechRuntime {
             *self.fallback.lock().unwrap() = fields;
         }
     }
+    fn drain_pending(&self, stop_nonce: u64, local: &Option<Arc<LocalSpeech>>) {
+        if !self.matches_stop(stop_nonce, local) {
+            return;
+        }
+        // Timeout is a fact about this waiter, not the eventual cleanup. Do
+        // not overwrite a terminal receipt published at the deadline boundary.
+        let pending = json!({"cleanup_wait_timed_out":true});
+        if let Some(local) = local {
+            local.update_lifecycle(pending);
+        } else {
+            self.fallback.lock().unwrap()["cleanup_wait_timed_out"] = json!(true);
+        }
+    }
     async fn drain(&self, stop_nonce: u64) {
         let (task, local) = {
             let mut slot = self.task.lock().unwrap();
@@ -114,22 +127,10 @@ impl LocalSpeechRuntime {
                     self.drain_failed(stop_nonce, &local);
                 }
                 Err(_) => {
-                    let abort_owned = {
-                        let _slot = self.task.lock().unwrap();
-                        if self.matches_stop(stop_nonce, &local) {
-                            // Publish unconfirmed cleanup before abort can clear running.
-                            self.drain_failed(stop_nonce, &local);
-                            task.abort();
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if abort_owned {
-                        let _ = task.await;
-                    }
-                    // A superseding Stop can still wait for this old task's own
-                    // cleanup; dropping its handle does not abort another epoch.
+                    let _slot = self.task.lock().unwrap();
+                    self.drain_pending(stop_nonce, &local);
+                    // The bounded waiter retires, not the supervisor. Its task
+                    // and residency lease live until actual owned cleanup ends.
                 }
             }
         } else {
@@ -146,7 +147,7 @@ impl LocalSpeechRuntime {
             .is_ok();
             if !finished {
                 let _slot = self.task.lock().unwrap();
-                self.drain_failed(stop_nonce, &local);
+                self.drain_pending(stop_nonce, &local);
             }
         }
     }
@@ -528,6 +529,90 @@ impl Workstation {
 mod tests {
     use super::*;
     use crate::local_speech::{ManagedSpeechConfig, managed_prepare::managed_client};
+
+    #[tokio::test(start_paused = true)]
+    async fn bounded_stop_wait_keeps_owned_cleanup_and_residency_until_late_confirmation()
+    -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let runtime = Arc::new(LocalSpeechRuntime::default());
+        let local = Arc::new(LocalSpeech::new(root.path())?);
+        *runtime.current.lock().unwrap() = Some(local.clone());
+        runtime.epoch.store(1, Ordering::SeqCst);
+        runtime.running.store(true, Ordering::SeqCst);
+        let lease = resources::acquire(
+            root.path(),
+            ModelRole::QwenTts,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+            std::future::pending(),
+        )
+        .await?;
+        let (release, wait) = oneshot::channel::<()>();
+        let kept_runtime = runtime.clone();
+        let kept_local = local.clone();
+        *runtime.task.lock().unwrap() = Some(tokio::spawn(async move {
+            let _running = RunningVoice(kept_runtime);
+            wait.await.unwrap();
+            lease.finish(true);
+            kept_local.update_lifecycle(
+                json!({"phase":"stopped","linux_cleanup_confirmed":true,"active":false}),
+            );
+        }));
+        let stop = runtime.preempt();
+        let waiter = runtime.drain(stop);
+        tokio::pin!(waiter);
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_secs(31)).await;
+        waiter.await;
+        assert_eq!(runtime.status()["phase"], "stopping");
+        assert_eq!(runtime.status()["busy"], true);
+        assert_eq!(runtime.status()["cleanup_wait_timed_out"], true);
+        assert_eq!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        // The first waiter detached the JoinHandle. A repeated Stop still
+        // waits for the same owner and must neither abort it nor free its slot.
+        let repeated = runtime.preempt();
+        let waiter = runtime.drain(repeated);
+        tokio::pin!(waiter);
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_secs(31)).await;
+        waiter.await;
+        assert_eq!(runtime.status()["phase"], "stopping");
+        assert_eq!(runtime.status()["busy"], true);
+        assert_eq!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        release
+            .send(())
+            .expect("stop waiter must not abort the actual owner");
+        while runtime.running.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(runtime.status()["linux_cleanup_confirmed"], true);
+        // A timeout callback scheduled at the same deadline cannot undo the
+        // actual owner's later success or turn its terminal state into stopping.
+        {
+            let _slot = runtime.task.lock().unwrap();
+            runtime.drain_pending(repeated, &Some(local));
+        }
+        assert_eq!(runtime.status()["phase"], "stopped");
+        assert_eq!(runtime.status()["linux_cleanup_confirmed"], true);
+        assert!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        Ok(())
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn workstation_model_queue_cancel_does_not_launch_or_release_other_resident() -> Result<()>

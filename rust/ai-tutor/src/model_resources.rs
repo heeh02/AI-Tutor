@@ -93,13 +93,14 @@ fn domain(root: &Path) -> Result<Arc<Domain>> {
         .canonicalize()
         .map_err(|_| anyhow!("model_resource_root_invalid"))?;
     let mut registry = REGISTRY.get_or_init(Registry::default).lock().unwrap();
+    // A retry in the same project keeps its bounded history and monotone IDs.
+    if let Some(domain) = registry.get(&key) {
+        return Ok(domain.clone());
+    }
     registry.retain(|_, domain| {
         let state = domain.state.lock().unwrap();
         Arc::strong_count(domain) > 1 || !state.active.is_empty() || !state.queue.is_empty()
     });
-    if let Some(domain) = registry.get(&key) {
-        return Ok(domain.clone());
-    }
     ensure!(registry.len() < MAX_DOMAINS, "model_resource_domains_full");
     let domain = Arc::new(Domain::new());
     registry.insert(key, domain.clone());
@@ -452,6 +453,17 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+        let next = claim(root.path(), ModelRole::Omni).await?;
+        let status = snapshot(root.path());
+        assert_eq!(status["active"][0]["lease_id"], 2);
+        assert!(
+            status["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["lease_id"] == 1 && event["event"] == "released")
+        );
+        next.finish(true);
         Ok(())
     }
 }

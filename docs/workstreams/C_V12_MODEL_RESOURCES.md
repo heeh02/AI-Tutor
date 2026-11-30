@@ -25,6 +25,15 @@ occupied and blocks replacement models. The ordinary stop path calls
 application recovery and inspection of the original owner; there is no public
 force-release operation based only on a timeout or an idle-looking HTTP waiter.
 
+TTS and final-ASR Stop callers wait at most 30 and 45 seconds respectively.
+When that wait expires, the supervisor keeps running and retains the lease;
+the state remains busy with `cleanup_wait_timed_out`. Repeated Stop calls wait
+for the same retained owner. A later validated cleanup receipt can still publish
+the terminal state and release residency. A timeout callback cannot replace an
+already-published successful receipt with an unconfirmed one. TTS also stores
+its gated child owner before writing the bootstrap pipe, so a broken launch pipe
+still passes through the same owned cleanup path.
+
 This is process-local arbitration keyed by the canonical project directory. The
 application's exclusive project lock and existing WSL resource locks retain their
 own scope. It does not reserve the physical GPU against unrelated applications,
