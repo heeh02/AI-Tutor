@@ -1,0 +1,80 @@
+{
+  "scope": "standalone_node_kinematic_lab",
+  "controller": "deterministic_local",
+  "integrations": {
+    "productionCore": false,
+    "productRenderer": false,
+    "model": false
+  },
+  "scenarios": [
+    {
+      "scenario": "target_moved_during_approach",
+      "goal": "reach_and_face",
+      "status": "completed",
+      "taskTicks": 38,
+      "skillsStarted": 3,
+      "replans": 1,
+      "worldRevision": 2,
+      "observation": {
+        "source": "kinematic_world",
+        "revision": 2,
+        "tick": 36,
+        "robot": {
+          "x": 0.5958371916044238,
+          "z": 1.0461720084271733,
+          "yaw": 1.0325764365123629
+        },
+        "target": {
+          "id": "triangle",
+          "x": 0.82,
+          "z": 1.18
+        }
+      }
+    },
+    {
+      "scenario": "last_passage_closed",
+      "goal": "reach_and_face",
+      "status": "blocked",
+      "taskTicks": 6,
+      "skillsStarted": 1,
+      "replans": 1,
+      "worldRevision": 2,
+      "observation": null
+    },
+    {
+      "scenario": "target_removed",
+      "goal": "reach_and_face",
+      "status": "target_missing",
+      "taskTicks": 6,
+      "skillsStarted": 1,
+      "replans": 0,
+      "worldRevision": 2,
+      "observation": null
+    },
+    {
+      "scenario": "user_stopped_during_approach",
+      "goal": "reach_and_face",
+      "status": "stopped",
+      "taskTicks": 5,
+      "skillsStarted": 1,
+      "replans": 0,
+      "worldRevision": 1,
+      "observation": null
+    }
+  ],
+  "gestureExample": {
+    "beforeAdapter": "waiting_for_gesture",
+    "afterAdapter": "completed",
+    "evidence": {
+      "taskId": "adapter_example",
+      "generation": 1,
+      "targetId": "triangle",
+      "gesture": "wave",
+      "revision": 1,
+      "poseTick": 44,
+      "stepId": "5.3",
+      "source": "scripted_adapter",
+      "outcome": "presented"
+    }
+  }
+}
