@@ -47,7 +47,9 @@ export async function verifySuppressedPlanning(page, robot, trigger, requests) {
 
 export async function verifySuppressedClaim(page, robot, trigger, requests) {
   await armReentry(robot, 'claimed');
-  await trigger();
+  const cancelled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/companion/motion/execution/cancel'
+    && response.request().method() === 'POST' && typeof response.request().postDataJSON().request_id === 'string');
+  const [cancelResponse] = await Promise.all([cancelled, trigger()]);
   await page.waitForFunction(() => window.waveReentry?.after?.connected === false);
   const observed = await page.evaluate(() => window.waveReentry);
   assert.equal(observed.after.owner.phase, 'retired');
@@ -57,19 +59,54 @@ export async function verifySuppressedClaim(page, robot, trigger, requests) {
   assert.equal(plans.length, 1); assert.equal(claims.length, 1);
   assert.equal(claims[0].body.request_id, observed.request);
   assert.equal(plans[0].body.request_id, observed.request);
-  const status = await page.waitForFunction(async body => {
-    const r = await fetch('/api/companion/motion/execution/status', { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw Error('Core could not identify the claimed execution: ' + r.status);
-    const state = await r.json();
-    return ['revoked_unconfirmed', 'expired_unconfirmed'].includes(state.status) && state;
-  }, claims[0].body, { polling: 200, timeout: 8000 });
-  const core = await status.jsonValue();
+  const scope = claims[0].body;
+  const cancelledRecord = await cancelResponse.json();
+  assert.equal(cancelResponse.status(), 200);
+  assert.equal(cancelResponse.request().postDataJSON().request_id, observed.request);
+  assert.equal(cancelledRecord.request_id, observed.request);
+  assert.equal(cancelledRecord.execution_id, observed.pre_execution);
+  assert.deepEqual(cancelledRecord.identity, scope.expected_identity);
+  assert.deepEqual(cancelledRecord.renderer, scope.renderer);
+  assert.ok(['revoked_unconfirmed', 'expired_unconfirmed'].includes(cancelledRecord.status));
+  assert.equal(cancelledRecord.receipt_seq, 0); assert.equal(cancelledRecord.last_receipt, null);
+
+  const snapshot = await page.waitForFunction(async scope => {
+    const response = await fetch('/api/companion/motion/execution/status', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(scope) });
+    const reply = await response.json();
+    if (response.ok) {
+      return ['revoked_unconfirmed', 'expired_unconfirmed'].includes(reply.status)
+        && { route: 'execution/status', http: response.status, record: reply };
+    }
+    // The frozen Core rejects status on an entirely retired mount. Its
+    // authenticated world still projects that same mount's last execution.
+    if (response.status !== 400 || reply.detail !== 'motion_renderer_mismatch') {
+      throw Error('Unexpected Core status rejection: ' + response.status + ' ' + reply.detail);
+    }
+    const worldResponse = await fetch('/api/companion/world', { cache: 'no-store' });
+    if (worldResponse.status !== 200) throw Error('Authenticated world unavailable: ' + worldResponse.status);
+    const world = await worldResponse.json();
+    if (world.virtual?.mount_state !== 'retired') return false;
+    return { route: 'world', http: worldResponse.status, status_http: response.status, status_detail: reply.detail,
+      identity: world.identity, renderer: world.virtual.renderer_binding, record: world.virtual.active_plan };
+  }, scope, { polling: 200, timeout: 8000 });
+  const readback = await snapshot.jsonValue();
+  if (readback.route === 'world') {
+    assert.deepEqual(readback.identity, scope.expected_identity);
+    assert.deepEqual(readback.renderer, scope.renderer);
+  }
+  const core = readback.record;
+  assert.ok(core && ['revoked_unconfirmed', 'expired_unconfirmed'].includes(core.status));
   assert.equal(core.request_id, observed.request);
   assert.equal(core.execution_id, observed.pre_execution);
-  assert.equal(core.last_receipt, null); assert.equal(core.receipt_seq, 0); assert.equal(core.actuator_execution, false);
+  assert.deepEqual(core.identity, scope.expected_identity);
+  assert.deepEqual(core.renderer, scope.renderer);
+  assert.equal(core.receipt_seq, 0); assert.equal(core.last_receipt, null); assert.equal(core.actuator_execution, false);
   assert.deepEqual(await page.evaluate(() => window.waveLocal), []);
   assert.ok(!requests.some(r => r.path.endsWith('/motion/receipt')));
   return { phase: 'claimed', original_request: observed.request, callback_after: observed.after,
-    core: { state: core.status, source: core.source }, plans: plans.length, claims: claims.length, receipts: [] };
+    core: { state: core.status, source: core.source, request_id: core.request_id, execution_id: core.execution_id,
+      receipt_seq: core.receipt_seq, last_receipt: core.last_receipt, cancellation_http: cancelResponse.status(),
+      read_route: readback.route, read_http: readback.http, status_http: readback.status_http, status_detail: readback.status_detail },
+    plans: plans.length, claims: claims.length, receipts: [] };
 }

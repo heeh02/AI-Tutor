@@ -30,6 +30,36 @@
       "file": "production-build-3321f9e.log",
       "sha256": "ad25973e1c2d2025dfb029833a87454b32b9b5209082f85b37de1e355bb6bec4",
       "bytes": 4299
+    },
+    {
+      "file": "node-final-d36e303.log",
+      "sha256": "ae8db963ad95b8c15c28057e77e13bd414d6dfe31e30e7144417aa13bf1c0e7c",
+      "bytes": 56480
+    },
+    {
+      "file": "production-build-d36e303.log",
+      "sha256": "b39cc9138dcbf1b6bce4a9b4d7ef5761f46b9897dc41a3b20d6a8a28dd0211a2",
+      "bytes": 4299
+    },
+    {
+      "file": "node-final-7b0ab22.log",
+      "sha256": "efdd90dbebb1d357b9c0ea63c9b9d8159470e49a4b8e7f478bf617a7cfc35de9",
+      "bytes": 57304
+    },
+    {
+      "file": "rust-ui-final-7b0ab22.log",
+      "sha256": "7597b04e207109c0513661d75526294b73d35d83a053cf61a2c9bebb359a1233",
+      "bytes": 30027
+    },
+    {
+      "file": "production-build-7b0ab22.log",
+      "sha256": "7ef4c76c6006e8307a23c582efc3de3200aad0ffbcfe7699e167fd010f044a8c",
+      "bytes": 4299
+    },
+    {
+      "file": "production-build-compositor-trial.log",
+      "sha256": "65aefe45022c63f537dc569f6104bf7eac25bbb38f5d72e19e4a7b99fbfc715f",
+      "bytes": 4307
     }
   ]
 }
