@@ -1,6 +1,6 @@
 # 分别发给六个已有 Pro 对话
 
-每个对话只接收自己这一段。共同要求已经写进仓库，不需要再给六个对话一份同名任务。分支建立情况以 GitHub 实际 refs 为准；若已存在就 fetch/checkout，不覆盖它。每个对话首先记录最新集成起点的完整 SHA，再按任务书持续编码。
+每个对话只接收自己这一段。共同要求已经写进仓库，不需要再给六个对话一份同名任务。分支建立情况以 GitHub 实际 refs 为准；若已存在就 fetch/checkout，不覆盖它。每个对话首先记录最新集成起点的完整 SHA，再按任务书持续编码。D/F 优先读取 `12_CANDIDATE_FOLLOWUP.md` 的两项断言失败与一项窗口环境缺项，其他组按既定队列推进。
 
 ## Pro A
 
@@ -16,7 +16,7 @@
 
 ## Pro D
 
-你继续负责 D 组，分支 `work/v1.3-d-product-workflows`，PR base `integration/companion-next`。读取00、01、02和`06_PRO_D_PRODUCT.md`。10项队列先把已统一的C/E题目录音、v2恢复、问题/遗忘路由放入同一正式UI旅程，再完善Scene导航、停止/冷却、录音与动作抢占；后续做模型意图预览、场景变化和家长事实记录。D是App/View唯一写者，JS执行交B、路由交PM。用Astra6.2 max/xhigh子agent分工学习恢复、场景交互和可访问性，父负责整合Git。首批PR之后继续后续代码，不把模型/音频设备不足当全组暂停理由。
+你继续负责 D 组，分支 `work/v1.3-d-product-workflows`，PR base `integration/companion-next`。读取00、01、02和`06_PRO_D_PRODUCT.md`。10项队列先把已统一的C/E题目录音、v2恢复、问题/遗忘路由放入同一正式UI旅程，复用F已注册的题目录音/提交恢复/遗忘三个浏览器合同，不重复造入口，再完善Scene导航、停止/冷却、录音与动作抢占；后续做模型意图预览、场景变化和家长事实记录。D是App/View唯一写者，JS执行交B、路由交PM。用Astra6.2 max/xhigh子agent分工学习恢复、场景交互和可访问性，父负责整合Git。首批PR之后继续后续代码，不把模型/音频设备不足当全组暂停理由。
 
 ## Pro E
 

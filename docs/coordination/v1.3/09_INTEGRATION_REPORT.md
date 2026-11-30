@@ -19,6 +19,10 @@ PM 从 `integration/companion-next` 的 `12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c
 
 后续公开验证候选 `2687ed9eb696cc1791ec3935230caa3cf8c3995d`（树 `59878debdd6cfeb08d9c507f59ee6f83f4a2a113`，PR [#12](https://github.com/heeh02/AI-Tutor/pull/12)）累积 13 个测试、驱动和 CI 文件的修正，生产 Core/UI 源码未变。中间候选为 `f8f25d37941815c6179e2f9436e372d0e24bfe33`。修正后的驱动与原生产包组合、以及新 SHA 的完整 CI 各自记录；不同平台、不同编译 profile 的二进制摘要也独立保存。
 
+任务书与第一批证据以 `92f45adef0a82fb63d98e5f6de48116b18c5d2a8` 文档提交进入集成分支。之后的 **`f51d51c191532ec730db14cff16286bedc84822b`**（树 `618596b362bb833c645991296270ccf305a9a409`）加入 D 浏览器的可公开错误定位与题目录音时序修正。整个生产代码仍与 86 相同；新的代码候选在 [run 46489546518](https://github.com/heeh02/AI-Tutor/actions/runs/46489546518) 实际复验。
+
+最终代码候选 **`bf9c2dd0c9a99580c1dca94fa2a796e164e58a12`**（树 `57ff4c86b3ec1cf63d90f0ab16fdd1a0473e4121`）在 f51 上修正一项生产样式：仅在首页根元素预留滚动条空间。附带可独立复现的窄屏对照。此时 Core 源码仍未变，UI 样式已变；新候选启动 [run 46492832524](https://github.com/heeh02/AI-Tutor/actions/runs/46492832524)。之后的最终任务说明和证据归档是独立文档提交。
+
 较早的本地 `55fe07c` 与开发组合证据分别留档。最终验证不得以替换 build-manifest 中的 SHA、复用旧 WASM、拼装新旧 JS 的方式冒充干净候选。本轮新任务书和最终证据索引是之后的文档归档，报告明确区分其提交和受测代码提交。
 
 ## 2. 当前实现已经形成的主链
@@ -61,6 +65,7 @@ flowchart TD
 | 低档关闭光源 shadow map 被误判成没有接触阴影 | 检查独立接触平面的真实 onAfterRender 与跟随/支撑，不以无关配置开关充当绘制事实。 |
 | F 浏览器检查仍沿用旧清单版本/未透传独立摘要 | 兼容真实 manifest v2，向各浏览器驱动传入同一源码与 UI 摘要；新 Scene 五场进入便携 CI，保留 PNG 换图负例。 |
 | Windows 时间采样未来 1 ns 可能被时差 API 隐去 | 明确比较采样时间先后；不以加容差掩盖未来姿态，Windows 执行结果单独记录。 |
+| 经典滚动条占据内容宽度，首页两层仍以 100vw 居中 | 首页根元素使用稳定滚动条空间；390 px 下两层从 x=-7.5/宽390 恢复为 x=0/宽375，覆盖式滚动条与桌面保留原尺寸。生产修正是 bf9 的独立增量。 |
 
 两个需要拒绝的整合方式也已明确：不再应用 C 旧提案中的平行 `learning_submission_receipts_v1` 持久层；不整体覆盖 D 已有 App/View 来接 C 的媒体回执。前者会形成两份答案事实，后者会丢失 D 的输入恢复和交互状态。实际修改在现有事务与组件内完成。
 
@@ -83,11 +88,29 @@ flowchart TD
 | f8 修正后的 Windows 原生 CI | 后端 1,298 通过/0 失败，UI 354、仿真 20 通过 | 后端仍有 46 ignored、15 filtered。归档状态为 SOFTWARE_PASS_WITH_EXCLUSIONS；没有把该结果扩写成发布准入。 |
 | 86 Windows 集中矩阵 | 31 项：16 PASS、3 FAIL、12 NOT_RUN | 两个准入策略均为 BLOCKED_ASSERTION_FAILURE。失败为 WebGL 导航、wave 与故事浏览器路径；旧候选结论保留。 |
 
-最新完整软件回归来自 [2687 的 Actions run](https://github.com/heeh02/AI-Tutor/actions/runs/46483510765)：Linux 后端 **1,259 PASS、0 FAIL、20 ignored、14 filtered**；UI 354、Node 304、Python 284（另 9 skipped）、仿真 20 通过，真实 TLS/ASGI 七项与 WASM 通过。Windows 同一候选后端 **1,298 PASS、0 FAIL、46 ignored、15 filtered**，UI 354、仿真 20 通过。
+完整软件回归的中间候选来自 [2687 的 Actions run](https://github.com/heeh02/AI-Tutor/actions/runs/46483510765)：Linux 后端 **1,259 PASS、0 FAIL、20 ignored、14 filtered**；UI 354、Node 304、Python 284（另 9 skipped）、仿真 20 通过，真实 TLS/ASGI 七项与 WASM 通过。Windows 同一候选后端 **1,298 PASS、0 FAIL、46 ignored、15 filtered**，UI 354、仿真 20 通过。
 
-该次六条浏览器路径中，真实 C1/默认 wave、Scene、故事、提交恢复、遗忘五条 PASS；**题目录音 `de.question_voice` 为 FAIL，仍在定位**。现有公开包只记录分组失败和摘要，没有原始 Python 断点；下一次驱动将公开脱敏的异常类型、行号和 HTTP 状态计数，并保留所有原产品断言。Windows 本候选的发行构建与集中矩阵仍在运行。这里没有完整发布或内部试用准入结论。
+该次六条浏览器路径中，真实 C1/默认 wave、Scene、故事、提交恢复、遗忘五条 PASS；**题目录音 `de.question_voice` 为 FAIL**。原公开包只记录分组失败和摘要，没有原始 Python 断点；f51 驱动加入脱敏的异常类型、行号和 HTTP 状态计数，并保留所有原产品断言。原始失败不因本机对照通过而重写。
 
 Windows 集中矩阵的 WebGL 公共记录直接指出 `activities_navigation / unexpected_network_operation`。wave 和故事的 Windows 公共行只公开分组失败及摘要，没有完整 Windows 堆栈；本机同版产物已分别复现旧定位器歧义和遗忘文案失配。修正已在 f8/2687，Windows 是否全部关闭以新候选的矩阵为准，不能仅由跨平台复现替代。
+
+随后 f8 的 Windows 集中矩阵实际完成：**18 PASS、1 FAIL、12 NOT_RUN**。其中 `ab.m1.wave_stay` 与 `de.m1.story` 均通过，唯一失败是 f8 尚未加入修复的 WebGL 导航停止请求。两份准入仍保持阻止发布；2687 的更新矩阵独立记录。
+
+2687 的 Windows 发行构建、独立安装和导出均已通过；中央 31 项实际完成，仍为 **18 PASS、1 FAIL、12 NOT_RUN**。但失败位置已改变：导航停止请求检查已通过，WebGL 后续在 `narrow_layout / narrow_canvas_or_layout_clipped` 失败，不能将它归到已经修正的停止请求问题。两份准入仍是 `BLOCKED_ASSERTION_FAILURE`，执行器错误为零。下一候选必须分别核对窄屏实测和两份原始准入，不能由 Linux 390 px PASS 推定 Windows 通过。
+
+题目录音有单独的正反对照。在同一 86 正式 Core/UI 上，用进程私有 ALSA 合成 PCM 和忽略声音、只输出固定转写的测试权重通过生产 CPU Whisper 适配器。真实服务已签发题目票据并返回答案 200，SQLite 只写一条回执、一份答案、一条用户回合；原驱动因在 `route.fetch` 返回前检查计数而失败。修正仅在原点击外等候对应答案 POST 的真实 `requestfailed` 事件，原断言全部保留，一轮完整通过两次录音、只读恢复、同文换题和旧票清除。另一轮复跑在换题后浏览器返回首标签时 `Target crashed`，未算通过。原 2687 CI 没有公开内层 Python 断点，因此这里是同路本机复现；最终 CI 是否关闭原失败另看对应结果。
+
+[精简对照](evidence/question-voice-timing-comparison.json)与[可归档复现器](../../workstreams/diagnostics/question_voice_timing/README.md)保留三轮状态、驱动和产物摘要。模拟 PCM 与常量权重仅验证流程，不测物理麦克风或识别准确度。公开 CI 新诊断只含受控错误类别、已签入脚本行号和同源 HTTP 状态计数，不含请求正文、令牌或完整错误文本。
+
+**f51 的完整 Linux 软件回归已经完成并通过。** 后端 **1,259 PASS、0 FAIL、20 ignored、14 filtered**；UI **354**、Node **304**、Python **285**（另 9 skipped）、参考仿真 **20**；独立真实 TLS/ASGI **7/7**、WASM 和正式 UI 构建通过。六条浏览器路径——C1/默认 wave、Scene、故事、题目录音、提交恢复、遗忘——全部 PASS。对应七个命名 Rust 用例使用同一 `libtest` 宿主，源码实际调用生产 handler；本机独立生产 ELF 的 HTTP/SQLite/Scene 结果另存，不混称一份二进制。
+
+f51 的 Windows 原生回归也已实际通过：[公开原件](evidence/ci-windows-f51d51c-native.json)记录后端 **1,298 PASS、0 FAIL、46 ignored、15 filtered**，UI **354**、仿真 **20** 通过。该摘要归档时正式 Windows 包仍在构建；本次最新 Windows 发布判断以下述 bf9 的已完成中央矩阵为准，原生单测不能替代发布准入。
+
+题目录音 CI 实际完成两次合成捕获、两次 ASR 终稿，教学模型请求为零；恢复场景只发一次教学请求，遗忘场景零请求。UI 清单 SHA-256 为 `cfb1e808eb0dc452945d77cf812c687c69eccad78a8d03f84ef5c5f13924f871`。完整公开原件见 [Linux 原生](evidence/ci-linux-f51d51c-native.json)、[六条浏览器路径](evidence/ci-linux-f51d51c-browser.json)、[WASM](evidence/ci-linux-f51d51c-wasm.json)和 [TLS](evidence/ci-linux-f51d51c-managed-tls.json)。这些结论明确属于 f51，模型传输和 CI ASR 仍为合成输入。
+
+Windows 的窄屏缺陷在同版 86 Core/UI 上得到定向因果复现。390×844 下自然出现经典滚动条，`clientWidth=375`，房间和角色两层仍宽390并居中到 x=-7.5，原探针只有左边界断言失败。bf9 的 CSS 为首页根元素设置 `scrollbar-gutter: stable`，相同环境两层变为 x=0/宽375。覆盖式滚动条依旧 x=0/宽390，1280 桌面两种模式的位置与宽度都保持。四个隔离 Chromium 完成八次观测，均有真实 WebGL 绘制，两次 Core 正常退出；原 F 驱动与阈值未变。
+
+[窄屏原件](evidence/narrow-layout-css-comparison.json)和[复现方法](../../workstreams/diagnostics/narrow_layout/README.md)明确记录“旧正式产物＋仅修改一份 CSS”的组合，而非新候选构建证明。原 Windows 公开行没有几何细节，因此不能仅靠本机同类复现就关闭其候选级失败。bf9 的 Linux/Windows CI 随后已经结束。原生、WASM、Windows 发行构建、独立安装和导出通过；Linux 六条浏览器路径为 **5 PASS/1 FAIL**，唯一失败 `de.forget` 位于页面重载后等待 `.connection.connected` 的断言（D 驱动第 766 行），原因尚未分类。Windows 中央为 **17 PASS/1 FAIL/13 NOT_RUN**，唯一失败 `ab.m1.wave_stay`，公共索引没有内层断点；不能用同候选 Linux wave PASS 覆盖它。Windows WebGL 已越过窄屏检查，随后在 `hidden_tab_observation / browser_did_not_hide_background_tab` 记为 NOT_RUN/ENV_REQUIRED，整体探针不计 PASS。两份准入仍为 **BLOCKED_ASSERTION_FAILURE**。本轮完成代码与任务归档，这三项按 [候选收尾清单](12_CANDIDATE_FOLLOWUP.md) 分给 D/F，A/B 配合；其余组继续并行。
 
 鲸鱼第二次加载曾在主机内存紧张时发生 Page crashed，虚拟机 OOM 计数上升且 Chromium GPU 进程退出。释放本轮私有历史构建占用后，同一生产代码成功两次加载 12,926,848 字节 GLB 和对应真实纹理，OOM 计数不再上升。去掉内嵌图读取的试验并未独立消除内存压力下的崩溃，因此本轮没有据此改画质或宣称已找到生产代码泄漏。后续 B/F 的长期弱设备和生命周期任务保留。
 

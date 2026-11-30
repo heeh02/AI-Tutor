@@ -26,6 +26,12 @@
 
 新的场景意图将复用当前教学请求/活动来源，但模型只能提出有界语义目标。身份、当前场景版本、执行凭据和完成事实由 Core/renderer 决定。A/C/E 需先明确意图与教学事实的连接，不允许把模型输出直接当实际环境结果。
 
+### v1.3 首批的唯一任务创建者
+
+以下是本轮要实现的调用分工，当前 86 的按钮入口尚未具备教学建议幂等。C 产生只读 proposal，不创建执行任务；D 按当前活动模式和既有操作者配置决定接纳/拒绝；**B 的正式产品桥是唯一的 `/scene/create` HTTP 发起者**，A/Core 的现有 handler 核验并创建/回读。一个教学机会的稳定幂等键对应一个逻辑 task，不能让 C 先创建、B 的 `run()` 再无条件 `newId()` 创建第二个。
+
+预览和拒绝阶段 create/claim 为零。接纳后只有同一 renderer owner 的 B 控制器可申请执行；重复组件渲染、建议轮询和连接恢复不产生新 create/claim。已发而未知时先 status/recover 核对原任务，不能借重连重新执行。明确未接纳和新的用户意图仍按 A 的原合同处理，不能把 HTTP 请求计数与唯一逻辑任务混为一谈。A/C/D/B 的新 DTO、调用样例和反例均遵循这一分工。
+
 ## C3 学习、题目语音和选择性遗忘
 
 当前服务同时接入 `learning_submission_v2`、`question_lifecycle_v2`、`forget_confirmation_v2` 和 `learning_evidence_v2`。生产路由包含 submissions/status、问题当前/历史/详情及生命周期、answers、forget preview/commit/status、evidence。UI 以广告协商，遇到旧服务保留对应兼容分支。

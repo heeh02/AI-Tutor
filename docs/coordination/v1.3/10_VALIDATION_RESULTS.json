@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "pm_integration_evidence_ledger",
   "repository": "heeh02/AI-Tutor",
-  "updated_at": "2026-12-01T02:43:38.548369+08:00",
+  "updated_at": "2026-12-01T04:12:00.373649+08:00",
   "release_acceptance": false,
   "production_candidate": {
     "sha": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
@@ -10,11 +10,24 @@
     "pr": 11
   },
   "verification_candidate": {
-    "sha": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
-    "tree": "59878debdd6cfeb08d9c507f59ee6f83f4a2a113",
-    "pr": 12,
+    "sha": "f51d51c191532ec730db14cff16286bedc84822b",
+    "tree": "618596b362bb833c645991296270ccf305a9a409",
+    "pr": 4,
     "production_core_ui_unchanged_from": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
-    "changed_test_driver_ci_files": 13
+    "changed_test_driver_ci_files": 14
+  },
+  "presentation_candidate": {
+    "sha": "bf9c2dd0c9a99580c1dca94fa2a796e164e58a12",
+    "tree": "57ff4c86b3ec1cf63d90f0ab16fdd1a0473e4121",
+    "based_on": "f51d51c191532ec730db14cff16286bedc84822b",
+    "production_changes_from_verification": [
+      "frontend/layout.css"
+    ],
+    "core_source_unchanged": true,
+    "local_validation": "evidence/narrow-layout-css-comparison.json",
+    "new_candidate_ci_run": 46492832524,
+    "full_candidate_validation": "FAIL",
+    "open_issues_recorded_in": "ci.open_release_issues"
   },
   "delivery_heads": {
     "A": "b57c577c78f07366d6c05e4a0e2af61b45c63b8e",
@@ -192,117 +205,727 @@
       "original_report_sha256": "d08cca9a0e5fafbc0c73f37dd86d189ef23c645af613dcb918b9262c163bce2a",
       "bytes": 126628,
       "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-f8f25d3-central-index.json",
+      "sha256": "6f931cc64badf01a0b7d8ec1768ba4fd0bb7b042378e21f153cfa8b2c0415cd2",
+      "original_report_sha256": "6f931cc64badf01a0b7d8ec1768ba4fd0bb7b042378e21f153cfa8b2c0415cd2",
+      "bytes": 31428,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-f8f25d3-central-status.json",
+      "sha256": "639808a774ed4bfd852a9e89490d1a37bc62441d09d04fbaad09ed8f76b93adc",
+      "original_report_sha256": "639808a774ed4bfd852a9e89490d1a37bc62441d09d04fbaad09ed8f76b93adc",
+      "bytes": 832,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-f8f25d3-central-full-release.json",
+      "sha256": "1836949a2a835a57ca9e26aa8c2927350feb14d8afae00e3143748e3943b2553",
+      "original_report_sha256": "1836949a2a835a57ca9e26aa8c2927350feb14d8afae00e3143748e3943b2553",
+      "bytes": 2217,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-f8f25d3-central-internal-software-trial.json",
+      "sha256": "ea86f882ba88f1ade85c78bb6a8c475b68b71919951e94a992b64f21eac59e6c",
+      "original_report_sha256": "ea86f882ba88f1ade85c78bb6a8c475b68b71919951e94a992b64f21eac59e6c",
+      "bytes": 1473,
+      "projection": false
+    },
+    {
+      "file": "evidence/question-voice-timing-comparison.json",
+      "sha256": "c825db24a54a7943fb8ef079ab810c093b4380f0b98ad29bfeee3e2c5913b083",
+      "original_report_sha256": "c825db24a54a7943fb8ef079ab810c093b4380f0b98ad29bfeee3e2c5913b083",
+      "bytes": 4231,
+      "projection": false
+    },
+    {
+      "file": "evidence/question-voice-safe-diagnostic.json",
+      "sha256": "96d4d03060fbbbdfdf9ddfed099d859c910ffadbb2b0664ec335f2eae920da98",
+      "original_report_sha256": "96d4d03060fbbbdfdf9ddfed099d859c910ffadbb2b0664ec335f2eae920da98",
+      "bytes": 763,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-2687ed9-central-index.json",
+      "sha256": "8feeaa1765b2a480bd51d88ad281e2292473ba0784acd696c8fee3f85c9031e5",
+      "original_report_sha256": "8feeaa1765b2a480bd51d88ad281e2292473ba0784acd696c8fee3f85c9031e5",
+      "bytes": 31423,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-2687ed9-central-status.json",
+      "sha256": "4fb4a2a6f381e288d883e73306da07a4d7364bab8dd7b24b467f7a28fcd55457",
+      "original_report_sha256": "4fb4a2a6f381e288d883e73306da07a4d7364bab8dd7b24b467f7a28fcd55457",
+      "bytes": 832,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-2687ed9-central-full-release.json",
+      "sha256": "8555057b069122197856c8ebb154697fecaafe6a26d01bd8e92cffa6b9260de1",
+      "original_report_sha256": "8555057b069122197856c8ebb154697fecaafe6a26d01bd8e92cffa6b9260de1",
+      "bytes": 2217,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-2687ed9-central-internal-software-trial.json",
+      "sha256": "d6fa868b4fad8860b3e246e64fb03c83d860e92029f6f4be5109ec003d1b3c38",
+      "original_report_sha256": "d6fa868b4fad8860b3e246e64fb03c83d860e92029f6f4be5109ec003d1b3c38",
+      "bytes": 1473,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-linux-f51d51c-native.json",
+      "sha256": "fb53266d1e40554db72a9ee2d017492e7d821a070b5c0857a56fd84aca8d16aa",
+      "original_report_sha256": "fb53266d1e40554db72a9ee2d017492e7d821a070b5c0857a56fd84aca8d16aa",
+      "bytes": 136171,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-linux-f51d51c-wasm.json",
+      "sha256": "cb8f0dbf90bb5ac1c81fffcdc6713ff39fab253046bf182945feed709802840b",
+      "original_report_sha256": "cb8f0dbf90bb5ac1c81fffcdc6713ff39fab253046bf182945feed709802840b",
+      "bytes": 4914,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-linux-f51d51c-browser.json",
+      "sha256": "977b9361a03aa39d84c8719b109b72928021b0b5e6dba01f2835614c1180f703",
+      "original_report_sha256": "977b9361a03aa39d84c8719b109b72928021b0b5e6dba01f2835614c1180f703",
+      "bytes": 19000,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-linux-f51d51c-ui-manifest.json",
+      "sha256": "cfb1e808eb0dc452945d77cf812c687c69eccad78a8d03f84ef5c5f13924f871",
+      "original_report_sha256": "cfb1e808eb0dc452945d77cf812c687c69eccad78a8d03f84ef5c5f13924f871",
+      "bytes": 299210,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-linux-f51d51c-managed-tls.json",
+      "sha256": "cb77ab61c78e2f06575b67d70359448b81ec21e9e47a09be32df6a546088be51",
+      "original_report_sha256": "cb77ab61c78e2f06575b67d70359448b81ec21e9e47a09be32df6a546088be51",
+      "bytes": 831,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-2687ed9-observation.json",
+      "sha256": "7957318d4b5db1ba1fb53d8417cec0321753f25f22aafbeb22691d9a07e29dad",
+      "original_report_sha256": "7957318d4b5db1ba1fb53d8417cec0321753f25f22aafbeb22691d9a07e29dad",
+      "bytes": 5539,
+      "projection": false
+    },
+    {
+      "file": "evidence/narrow-layout-css-comparison.json",
+      "sha256": "9d6469123fa151fa69a9ccdb4b3248c6a4ca6a22b8c78fb80ceb65718720c51d",
+      "original_report_sha256": "9d6469123fa151fa69a9ccdb4b3248c6a4ca6a22b8c78fb80ceb65718720c51d",
+      "bytes": 10982,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-windows-f51d51c-native.json",
+      "sha256": "663d85c060de14187cfc63cd769e2d15f7ed25e0b031e0f5f195456d3448e0c6",
+      "original_report_sha256": "663d85c060de14187cfc63cd769e2d15f7ed25e0b031e0f5f195456d3448e0c6",
+      "bytes": 126629,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-bf9c2dd-central-full-release.json",
+      "sha256": "26e942f372ec1002083fd05583c67a4b190466e22ba64069549aedf44f881fd0",
+      "original_report_sha256": "26e942f372ec1002083fd05583c67a4b190466e22ba64069549aedf44f881fd0",
+      "bytes": 2240,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-bf9c2dd-central-index.json",
+      "sha256": "25d0894b8eea24df081ee24362623ea2a622a08396df55a058a123c915c1b9db",
+      "original_report_sha256": "25d0894b8eea24df081ee24362623ea2a622a08396df55a058a123c915c1b9db",
+      "bytes": 31526,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-bf9c2dd-central-internal-software-trial.json",
+      "sha256": "09fb647d2e4fe5ffdaa2e76d1f53f02e3d676cb957142bb0b9654da7c091560e",
+      "original_report_sha256": "09fb647d2e4fe5ffdaa2e76d1f53f02e3d676cb957142bb0b9654da7c091560e",
+      "bytes": 1496,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-bf9c2dd-central-status.json",
+      "sha256": "ba7dcfa72ee35ad78013ea2c503f8700daf6a11a0bb83901c172924203f85914",
+      "original_report_sha256": "ba7dcfa72ee35ad78013ea2c503f8700daf6a11a0bb83901c172924203f85914",
+      "bytes": 832,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-bf9c2dd-portable-browser.json",
+      "sha256": "5941b5c33693d2d468a5b64419a92fb746d3cc2f21ee5d082a13d425c4c41b41",
+      "original_report_sha256": "5941b5c33693d2d468a5b64419a92fb746d3cc2f21ee5d082a13d425c4c41b41",
+      "bytes": 19247,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-bf9c2dd-portable-native.json",
+      "sha256": "9a0fef2ea6bf687e07254a21219fd894ea769b4cb62bce28ec70abf6a71ee8b5",
+      "original_report_sha256": "9a0fef2ea6bf687e07254a21219fd894ea769b4cb62bce28ec70abf6a71ee8b5",
+      "bytes": 136155,
+      "projection": false
+    },
+    {
+      "file": "evidence/ci-bf9c2dd-portable-wasm.json",
+      "sha256": "72c6fea77dc308ac18d0d1c4642e96e5ac7cd9f75054d3d38b587da815c5d9c5",
+      "original_report_sha256": "72c6fea77dc308ac18d0d1c4642e96e5ac7cd9f75054d3d38b587da815c5d9c5",
+      "bytes": 4914,
+      "projection": false
     }
   ],
   "ci": {
-    "observed_at_utc": "2026-11-30T18:43:38.469846+00:00",
-    "latest_run_id": 46483510765,
-    "latest_run_url": "https://github.com/heeh02/AI-Tutor/actions/runs/46483510765",
-    "latest_source_sha": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
-    "linux": {
-      "job_id": 142076842249,
-      "job_conclusion": "failure",
-      "native": {
+    "observed_at_utc": "2026-11-30T20:10:49.338854+00:00",
+    "latest_requested_candidate": {
+      "source_sha": "bf9c2dd0c9a99580c1dca94fa2a796e164e58a12",
+      "run_id": 46492832524,
+      "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46492832524",
+      "status": "COMPLETED_WITH_FAILURES",
+      "scope": "The new CSS candidate completed its own CI. Native, WASM, Windows build/install/export passed; Linux forget and Windows wave assertions remain FAIL. Hidden-tab observation is NOT_RUN.",
+      "jobs": [
+        {
+          "id": 142109780442,
+          "name": "fixture-checks",
+          "status": "COMPLETED",
+          "conclusion": "success"
+        },
+        {
+          "id": 142109780764,
+          "name": "portable-software",
+          "status": "COMPLETED",
+          "conclusion": "failure"
+        },
+        {
+          "id": 142109781020,
+          "name": "windows-product",
+          "status": "COMPLETED",
+          "conclusion": "failure"
+        }
+      ],
+      "linux_native": {
         "backend": {
+          "status": "PASS",
           "counts": {
             "failed": 0,
             "filtered": 14,
             "ignored": 20,
             "passed": 1259
-          },
-          "status": "PASS"
+          }
         },
         "node": {
+          "status": "PASS",
           "counts": {
             "failed": 0,
             "filtered": 0,
             "ignored": 0,
             "passed": 304,
             "unknown": 0
-          },
-          "status": "PASS"
+          }
         },
         "python": {
+          "status": "PASS",
           "counts": {
             "failed": 0,
             "filtered": 0,
             "ignored": 9,
-            "passed": 284,
+            "passed": 285,
             "unknown": 0
-          },
-          "status": "PASS"
+          }
         },
         "simulation": {
+          "status": "PASS",
           "counts": {
             "failed": 0,
             "filtered": 0,
             "ignored": 0,
             "passed": 20
-          },
-          "status": "PASS"
+          }
         },
         "ui": {
+          "status": "PASS",
           "counts": {
             "failed": 0,
             "filtered": 0,
             "ignored": 0,
             "passed": 354
+          }
+        }
+      },
+      "linux_wasm": {
+        "artifact_sha256": "298b548ee5a296e0497b05b3fb55decd5dd7358f5546d01c5f1de590bd9e4698",
+        "execution_layer": "wasm_compile",
+        "status": "PASS"
+      },
+      "linux_browser": {
+        "status": "FAIL",
+        "counts": {
+          "PASS": 5,
+          "FAIL": 1
+        },
+        "cases": [
+          {
+            "case_id": "ab.m1.wave_stay",
+            "status": "PASS",
+            "reason": null,
+            "browser_failure": null,
+            "report_sha256": "28f0e24372019cebe4d65738ca96cafc369b3538abb7cb0eff9ac8d19bd911cd"
           },
-          "status": "PASS"
+          {
+            "case_id": "ab.scene_activity",
+            "status": "PASS",
+            "reason": null,
+            "browser_failure": null,
+            "report_sha256": "27e0d881ab9f09649494274c1a33e889e1192fc6925a2772beb474b8d3fbad01"
+          },
+          {
+            "case_id": "de.m1.story",
+            "status": "PASS",
+            "reason": null,
+            "browser_failure": null,
+            "report_sha256": "362a58cb9def32130311f5addd2c980d7ba65c8fb482a17445684c86ed5264a5"
+          },
+          {
+            "case_id": "de.question_voice",
+            "status": "PASS",
+            "reason": null,
+            "browser_failure": null,
+            "report_sha256": "3777e4f92474aeca3ea519f399f09e15d91db6f92b02863e6632d0eb56fe3d90"
+          },
+          {
+            "case_id": "de.turn_recovery",
+            "status": "PASS",
+            "reason": null,
+            "browser_failure": null,
+            "report_sha256": "26ab0aabd796d94c4f3707896b2a60903ddad89401ee0e511d81ff2dbab34146"
+          },
+          {
+            "case_id": "de.forget",
+            "status": "FAIL",
+            "reason": "PRODUCT_ASSERTION",
+            "browser_failure": {
+              "error_type": "AssertionError",
+              "frames": [
+                {
+                  "file": "scripts/workstreams/d12-browser-cases.py",
+                  "line": 1301
+                },
+                {
+                  "file": "scripts/workstreams/d12-browser-cases.py",
+                  "line": 1275
+                },
+                {
+                  "file": "scripts/workstreams/d12-browser-cases.py",
+                  "line": 766
+                }
+              ],
+              "http_status_counts": {
+                "200": 78,
+                "400": 3,
+                "409": 1
+              },
+              "stage": "browser_client"
+            },
+            "report_sha256": "737c0028f16e52da5a4b8481fa46ad475c26efca681e97be620fc2ed31100622"
+          }
+        ]
+      },
+      "windows_build_install_export": "PASS",
+      "windows_central": {
+        "counts": {
+          "FAIL": 1,
+          "NOT_RUN": 13,
+          "PASS": 17
+        },
+        "decisions": {
+          "full-release": "BLOCKED_ASSERTION_FAILURE",
+          "internal-software-trial": "BLOCKED_ASSERTION_FAILURE"
+        },
+        "outcome": "PRODUCT_FAILED",
+        "failure_details": [
+          {
+            "case_id": "f.release.webgl",
+            "status": "NOT_RUN",
+            "reason": "ENV_REQUIRED",
+            "browser_failure_stage": "hidden_tab_observation",
+            "browser_error_code": "browser_did_not_hide_background_tab"
+          },
+          {
+            "case_id": "ab.m1.wave_stay",
+            "status": "FAIL",
+            "reason": "PRODUCT_ASSERTION",
+            "browser_failure_stage": null,
+            "browser_error_code": null
+          }
+        ]
+      }
+    },
+    "completed_linux_verification": {
+      "source_sha": "f51d51c191532ec730db14cff16286bedc84822b",
+      "run_id": 46489546518,
+      "job_id": 142098128385,
+      "job_conclusion": "success",
+      "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46489546518",
+      "native_status": "SOFTWARE_PASS_WITH_EXCLUSIONS",
+      "native": {
+        "backend": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 14,
+            "ignored": 20,
+            "passed": 1259
+          }
+        },
+        "node": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 304,
+            "unknown": 0
+          }
+        },
+        "python": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 9,
+            "passed": 285,
+            "unknown": 0
+          }
+        },
+        "simulation": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 20
+          }
+        },
+        "ui": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 354
+          }
         }
       },
       "managed_tls_bootstrap": {
         "status": "PASS",
         "tests": 7,
-        "installed_from_candidate_requirements": true
+        "installed_from_candidate_requirements": true,
+        "elapsed_seconds": 1.348
       },
-      "wasm": "PASS",
+      "wasm": {
+        "artifact_sha256": "298b548ee5a296e0497b05b3fb55decd5dd7358f5546d01c5f1de590bd9e4698",
+        "execution_layer": "wasm_compile",
+        "status": "PASS"
+      },
+      "release_ui_status": "PASS",
+      "browser_status": "PASS",
+      "browser_inputs": {
+        "browser_executable_sha256": "0b20b130e7edd9dd51873be867761295fe0cfad490c2b9a64f95bd3cfc08fa71",
+        "ui_manifest_sha256": "cfb1e808eb0dc452945d77cf812c687c69eccad78a8d03f84ef5c5f13924f871",
+        "ui_source_inputs_sha256": "510b1db985fb167077f48c17fb683d8f21efda51ad571297f4f6cb5b12bbcba0",
+        "ui_wasm_sha256": "0eb36fc3c1b2898521cd3b57e9cbbac5d08d109bcb397d0d6c7e94206800727f"
+      },
       "browser_cases": [
         {
           "case_id": "ab.m1.wave_stay",
           "status": "PASS",
           "probe_status": "PASS",
           "reason": null,
-          "report_sha256": "1eb765e7050709c17a2e19c9118199d3395190a949b43a871edb91d39711e3ba"
+          "report_sha256": "0229b3830b2fc45b996aa07808c301b5efd4e39aa1c90ea6aaa7bc7cbbbc1826",
+          "substitution": "scripted model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "b52c2f5ecb598240b055b274af428cfb3ee32a9dd8071ef7af9f3c017fa4dd55",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::companion_motion::tests::http_tests::authenticated_http_c1_webgl_renderer": "ok",
+                "server::companion_motion::tests::product_voice_wave_reaches_the_core_and_the_visible_renderer": "ok"
+              }
+            }
+          ],
+          "browser_scenario": null
         },
         {
           "case_id": "ab.scene_activity",
           "status": "PASS",
           "probe_status": "PASS",
           "reason": null,
-          "report_sha256": "c4cb0cce04bab98f73e756a48ecf6d9e529a27c6a6a0d84e4c453b398bb33685"
+          "report_sha256": "2fe6377cfe7c5a907471934d223adcad93d0877d1f0c79b042438da600e6aa03",
+          "substitution": "no model; real Core, Yew and WebGL scene actions",
+          "test_results": [
+            {
+              "artifact_sha256": "b52c2f5ecb598240b055b274af428cfb3ee32a9dd8071ef7af9f3c017fa4dd55",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::companion_motion::tests::product_scene_activity_reaches_core_from_yew": "ok"
+              }
+            }
+          ],
+          "browser_scenario": null
         },
         {
           "case_id": "de.m1.story",
           "status": "PASS",
           "probe_status": "PASS",
           "reason": null,
-          "report_sha256": "092dba3112756e62b8d5d1024925953053f2a224f8794982546a6e526691ce03"
+          "report_sha256": "9823e681d78473a74d9c27a626ee49adc48d5127e4c18fb5503b6a2816308da4",
+          "substitution": "scripted model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "b52c2f5ecb598240b055b274af428cfb3ee32a9dd8071ef7af9f3c017fa4dd55",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::activity_history::evidence::tests::browser_story_to_visible_receipt_and_selective_forget": "ok"
+              }
+            }
+          ],
+          "browser_scenario": null
         },
         {
           "case_id": "de.question_voice",
-          "status": "FAIL",
-          "probe_status": "FAIL",
-          "reason": "PRODUCT_ASSERTION",
-          "report_sha256": "14ef00a01fb1bbc081eb54e73f42cec261c122a3dd8a333d65d262a311acff44"
+          "status": "PASS",
+          "probe_status": "PASS",
+          "reason": null,
+          "report_sha256": "b7c4e5cfdcd020d3b0921cd2a8697115f638018976c7d17e797877fef201ff4b",
+          "substitution": "synthetic PCM and ASR; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "b52c2f5ecb598240b055b274af428cfb3ee32a9dd8071ef7af9f3c017fa4dd55",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::integration_contract_tests::d12_browser_tests::d12_product_browser": "ok"
+              }
+            }
+          ],
+          "browser_scenario": {
+            "asr_finals": 2,
+            "browser_sha256": "f549f6d686a0d170c0f1f10eaa4fbf49aaae52e2421f743e848a59817cfa353b",
+            "browser_status": "PASS",
+            "capture_opens": 2,
+            "core_sha256": "deb476660b64a1928b0d89bdd1d5c7c69807053e3ae9307c542400d7de82e1ae",
+            "passed": true,
+            "scenario": "question-voice",
+            "teaching_model_requests": 0
+          }
         },
         {
           "case_id": "de.turn_recovery",
           "status": "PASS",
           "probe_status": "PASS",
           "reason": null,
-          "report_sha256": "bec842ab815fc1e06c299860bbbb5231e06136304e29c3f89a95eecd6fde2cab"
+          "report_sha256": "4e8c38b267c97bd191a09a7aae2a3e3189cc3eb575ba5c3fef31836213497d50",
+          "substitution": "scripted model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "b52c2f5ecb598240b055b274af428cfb3ee32a9dd8071ef7af9f3c017fa4dd55",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::integration_contract_tests::d12_browser_tests::d12_product_browser": "ok"
+              }
+            }
+          ],
+          "browser_scenario": {
+            "asr_finals": 0,
+            "browser_sha256": "2c8b8a86dfa3cb697512cdbce95ffc57702502d047bbc777ac03f31b470eb259",
+            "browser_status": "PASS",
+            "capture_opens": 0,
+            "core_sha256": "4c67fb899907e4f2acb193af47035c993aff23cbd78110b8497e39928d136830",
+            "passed": true,
+            "scenario": "turn-recovery",
+            "teaching_model_requests": 1
+          }
         },
         {
           "case_id": "de.forget",
           "status": "PASS",
           "probe_status": "PASS",
           "reason": null,
-          "report_sha256": "0b2b79edafec613ff5ea74826320bc4435fb3d4a0fe080e43b1df75ef6d87b5d"
+          "report_sha256": "5f4e391a9fb8f01ae14f9d7ff350975474446fd4f99485afc0319620427ef29b",
+          "substitution": "no model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "b52c2f5ecb598240b055b274af428cfb3ee32a9dd8071ef7af9f3c017fa4dd55",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::integration_contract_tests::d12_browser_tests::d12_product_browser": "ok"
+              }
+            }
+          ],
+          "browser_scenario": {
+            "asr_finals": 0,
+            "browser_sha256": "a85ccab5312a148f0a9c916f74c2a7d688e5a02a1411f508f1b12d83b755cbe3",
+            "browser_status": "PASS",
+            "capture_opens": 0,
+            "core_sha256": "0b80e22c8caefc91cdc4685cf85f181789ae6aa5bc18e6596481f891f3192569",
+            "passed": true,
+            "scenario": "forget",
+            "teaching_model_requests": 0
+          }
         }
-      ]
+      ],
+      "rust_browser_host_sha256": "b52c2f5ecb598240b055b274af428cfb3ee32a9dd8071ef7af9f3c017fa4dd55",
+      "attribution": "The seven named Rust cases exercise production handlers in one compiled libtest host. Independent native production ELF checks on 86 are archived separately. Model transport and CI ASR are synthetic."
     },
-    "windows": {
+    "f51_windows": {
+      "source_sha": "f51d51c191532ec730db14cff16286bedc84822b",
+      "run_id": 46489546518,
+      "job_id": 142098128722,
+      "status": "NATIVE_PASS_LATER_STAGES_NOT_REFRESHED",
+      "scope": "Same pre-CSS production source as 2687. No complete Windows admission result is asserted for this run.",
+      "native_status": "SOFTWARE_PASS_WITH_EXCLUSIONS",
+      "native": {
+        "backend": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 15,
+            "ignored": 46,
+            "passed": 1298
+          }
+        },
+        "simulation": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 20
+          }
+        },
+        "ui": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 354
+          }
+        }
+      },
+      "current_stage": "At the previous snapshot: Unicode build in progress. Use bf9 completed central result for the latest release decision."
+    },
+    "fixture_checks": {
+      "source_sha": "f51d51c191532ec730db14cff16286bedc84822b",
+      "status": "PASS"
+    },
+    "open_release_issues": [
+      {
+        "case_id": "de.forget",
+        "candidate": "bf9c2dd0c9a99580c1dca94fa2a796e164e58a12",
+        "platform": "Linux",
+        "status": "FAIL",
+        "reason": "PRODUCT_ASSERTION",
+        "stage": "browser_client",
+        "inner_location": "scripts/workstreams/d12-browser-cases.py:766",
+        "assertion": "After page reload, .connection.connected count did not reach one. Cause remains unclassified.",
+        "owner": "D leads; F reproduces on fixed candidate"
+      },
+      {
+        "case_id": "ab.m1.wave_stay",
+        "candidate": "bf9c2dd0c9a99580c1dca94fa2a796e164e58a12",
+        "platform": "Windows",
+        "status": "FAIL",
+        "reason": "PRODUCT_ASSERTION",
+        "details": "Public index exposes no inner assertion; Linux same-case PASS does not replace this failure.",
+        "owner": "F leads; A/B provide execution and rendering diagnosis"
+      },
+      {
+        "case_id": "f.release.webgl",
+        "candidate": "bf9c2dd0c9a99580c1dca94fa2a796e164e58a12",
+        "platform": "Windows",
+        "status": "NOT_RUN",
+        "reason": "ENV_REQUIRED",
+        "stage": "hidden_tab_observation",
+        "error_code": "browser_did_not_hide_background_tab",
+        "note": "Probe progressed beyond narrow_layout after the CSS change. Overall WebGL qualification is not PASS.",
+        "owner": "F with B"
+      },
+      {
+        "scope": "full_release_environment_requirements",
+        "status": "NOT_RUN",
+        "note": "Keep all thirteen pending Windows central cases and their recorded reasons; do not infer full-release or internal-software-trial admission."
+      }
+    ],
+    "closed_linux_issue": {
+      "case_id": "de.question_voice",
+      "failed_candidate": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
+      "passed_candidate": "f51d51c191532ec730db14cff16286bedc84822b",
+      "note": "The original CI lacked an inner traceback; a same-path local timing race was independently reproduced and fixed. The unchanged product passes the new complete CI scenario."
+    },
+    "artifact_receipts": [
+      {
+        "id": 15410115650,
+        "name": "portable-software-evidence-2687ed9",
+        "zip_sha256": "98d75aa4551ae10b1317c0d0b07283162fecb43335b2c01bcca86a8fcbff02c7"
+      },
+      {
+        "id": 15410420733,
+        "name": "windows-software-evidence-2687ed9",
+        "zip_sha256": "9d44bb4bedd54e1ca249aac8e2199cb4f208ad62523a0488b75fd508ca67239e"
+      },
+      {
+        "id": 15409270205,
+        "name": "windows-candidate-86c3f38",
+        "zip_sha256": "444bd082116dc4c30dfd96acdd2aaa1321bee71a7eff4cbb665b14da256176e9"
+      },
+      {
+        "id": 15409367113,
+        "name": "windows-central-evidence-86c3f38",
+        "zip_sha256": "17c41a4f09da2175882f1f42db80ad22b3101fdd3f144ed437ebca3336033642"
+      },
+      {
+        "id": 15412785659,
+        "name": "windows-central-evidence-2687ed9",
+        "zip_sha256": "6be771be97007cf928207cdd5d3032054aaa051765659cddbb2e8c3d03bd65f3"
+      },
+      {
+        "id": 15412747806,
+        "name": "portable-software-evidence-f51d51c",
+        "zip_sha256": "0191aa371704472960d67378001b75fca81d116436ecbf62bd42e69c3636935c"
+      },
+      {
+        "id": 15412364182,
+        "name": "windows-software-evidence-f51d51c",
+        "zip_sha256": "ed30b8087459d8424d7ce3f1f045b5b5624d1733f0d15d04809e87b7910a7c8b"
+      },
+      {
+        "id": 15413911699,
+        "name": "portable-software-evidence-bf9c2dd",
+        "zip_sha256": "508465b651eed0bc590a007de9a3493ae9f57e0ab76db870df216e6bc9c19425"
+      },
+      {
+        "id": 15417528508,
+        "name": "windows-central-evidence-bf9c2dd",
+        "zip_sha256": "3e005e7858258ca924174a920f1bda15dd6e4f45a0d8f5f0a88ad669344f0a9b"
+      }
+    ],
+    "historical_windows_verification": {
+      "source_sha": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
+      "run_id": 46483510765,
+      "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46483510765",
       "job_id": 142076841679,
       "native_status": "SOFTWARE_PASS_WITH_EXCLUSIONS",
       "native": {
@@ -334,37 +957,37 @@
           "status": "PASS"
         }
       },
-      "package_and_central_matrix": "IN_PROGRESS"
-    },
-    "fixture_checks": "PASS",
-    "open_software_issue": {
-      "case_id": "de.question_voice",
-      "status": "FAIL",
-      "attribution": "Pending exact browser assertion; public artifact does not contain the private traceback. Isolated reproduction and bounded failure diagnostics are in progress."
-    },
-    "artifact_receipts": [
-      {
-        "id": 15410115650,
-        "name": "portable-software-evidence-2687ed9",
-        "zip_sha256": "98d75aa4551ae10b1317c0d0b07283162fecb43335b2c01bcca86a8fcbff02c7"
-      },
-      {
-        "id": 15410420733,
-        "name": "windows-software-evidence-2687ed9",
-        "zip_sha256": "9d44bb4bedd54e1ca249aac8e2199cb4f208ad62523a0488b75fd508ca67239e"
-      },
-      {
-        "id": 15409270205,
-        "name": "windows-candidate-86c3f38",
-        "zip_sha256": "444bd082116dc4c30dfd96acdd2aaa1321bee71a7eff4cbb665b14da256176e9"
-      },
-      {
-        "id": 15409367113,
-        "name": "windows-central-evidence-86c3f38",
-        "zip_sha256": "17c41a4f09da2175882f1f42db80ad22b3101fdd3f144ed437ebca3336033642"
+      "package_and_central_matrix": "COMPLETED",
+      "release_build_install_export": "PASS",
+      "central": {
+        "source_sha": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
+        "counts": {
+          "PASS": 18,
+          "FAIL": 1,
+          "NOT_RUN": 12
+        },
+        "failed_cases": [
+          {
+            "case_id": "f.release.webgl",
+            "reason": "PRODUCT_ASSERTION",
+            "stage": "narrow_layout",
+            "error_code": "narrow_canvas_or_layout_clipped"
+          }
+        ],
+        "runner_error_count": 0,
+        "decisions": {
+          "full-release": "BLOCKED_ASSERTION_FAILURE",
+          "internal-software-trial": "BLOCKED_ASSERTION_FAILURE"
+        },
+        "navigation_stop_failure": "Resolved: actual Windows probe progressed beyond activities_navigation into narrow_layout; overall probe remains FAIL."
       }
-    ]
+    }
   },
+  "verification_history": [
+    "f8f25d37941815c6179e2f9436e372d0e24bfe33",
+    "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
+    "f51d51c191532ec730db14cff16286bedc84822b"
+  ],
   "historical_failures": [
     {
       "candidate": "55fe07cf683acd40f0189b8eaae5ac64512a95f3",
@@ -394,9 +1017,17 @@
       "followup": "After releasing owned temporary build/evidence memory, unchanged Core/UI mounted GLB and actual textures twice, oom_kill stayed 30. Overall old probe still failed on a legitimate navigation stop POST. The corrected exact-route guard yields six PASS and one headless NOT_RUN."
     }
   ],
+  "question_voice_local_proof": {
+    "production_source": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
+    "driver_sha256": "6cc3ab568699fb6d64017c7957a76679f3ba4d552e9837307d438a7f20380e8a",
+    "comparison_file": "evidence/question-voice-timing-comparison.json",
+    "reproducer": "../../workstreams/diagnostics/question_voice_timing/README.md",
+    "scope": "Real CPU adapter, Core ticket, HTTP, SQLite and browser. Synthetic PCM and constant-output test weights. One full PASS; a separate repeat crashed Chromium after the changed-question stage.",
+    "original_ci_attribution": "The original 2687 CI exported no inner traceback. This is a same-path local race reproduction; later CI is reported independently."
+  },
   "validation_limits": [
     "Local native Core uses the dev compilation profile; release UI is the official release builder output.",
-    "Local model responses are scripted TLS transport; no real model weights, remote credentials or real learner data were supplied.",
+    "Teaching model responses use scripted TLS transport. A separate question-voice proof uses constant-output synthetic Whisper weights and private ALSA PCM, not production weights, ASR accuracy, physical microphone evidence, remote credentials or real learner data.",
     "Local WebGL is real Chromium WebGL2 through SwiftShader, not target hardware-GPU performance certification.",
     "Headless hidden-tab visibility, real microphone/speaker and physical device checks require their actual environments.",
     "The CI Windows install receipt records clean_machine_observed=false; it is a real independent-directory Windows install, not a clean-machine acceptance claim.",

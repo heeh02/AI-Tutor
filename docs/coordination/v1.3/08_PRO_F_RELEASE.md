@@ -16,6 +16,7 @@ git rev-parse refs/remotes/origin/integration/companion-next
 - F 已有含 31 项命令的中央目录、独立的六层仿真目录、源码输入与构建清单 v2、可再验的实际编译回执，以及安装/回滚/程序卸载事务。按现有目录与脚本接通新入口。
 - 历史候选 `17f1514f` 的 Windows 中央 31 行为 16 PASS、3 FAIL、12 NOT_RUN。该家族也有分别绑定候选的真实双版本升级/回退/恢复证据及后来的 Windows 合成夹具结果。新统一候选需要自己的 Windows 构建、原生测试、安装和现场回执。具体覆盖查看相应原件。
 - v1.2 正式场景的首个干净包因挂载时序无法显示控件，随后的开发组合通过五场。公开验证候选 `86c3f38` 又用同源 Linux 原生 Core、37 项正式 UI 资产与 SwiftShader 独立通过五场。鲸鱼历史故障还揭示了“已收到正确 PNG”与“实际材质已解码该图”之间的差别。保留每次失败与各自独立的复验报告。
+- 本轮可直接接续的收口点：f51 的完整 Linux 原生、TLS、WASM 和六条浏览器路径已通过。2687 的 Windows 中央为 18 PASS/1 FAIL/12 NOT_RUN，唯一失败已推进到 `narrow_layout`。PM 在 bf9 仅修改首页 CSS，受控的经典/覆盖滚动条对照通过，新的 [run 46492832524](https://github.com/heeh02/AI-Tutor/actions/runs/46492832524) 已结束：Windows 窄屏通过后在后台隐藏检查 NOT_RUN，中央为 17 PASS/1 FAIL/13 NOT_RUN，唯一失败 wave；Linux 另有遗忘重载断言失败。F13-02/04/08 依据 [接续清单](12_CANDIDATE_FOLLOWUP.md) 收口 Windows wave、配合 D 定位重载，并为 F13-09 准备可信后台窗口环境，保留原始准入。不要再次修改已经关闭的导航停止守卫。
 
 主 Pro 调用的子 agent 使用 **GPT-6.2 Astra（`gpt-6.2-astra`），推理档 max**。无 max 则用 xhigh，记录实际配置。主动拆 2 至 3 个独占子任务，含父 agent 最多 4 个并发。每批跑小测、提交、更新目标为 `integration/companion-next` 的同一 draft PR，并为后续批次复用实际候选身份。
 

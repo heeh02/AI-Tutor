@@ -8,6 +8,10 @@
 
 后续验证修正候选为 **`2687ed9eb696cc1791ec3935230caa3cf8c3995d`**，树 **`59878debdd6cfeb08d9c507f59ee6f83f4a2a113`**，见 [#12](https://github.com/heeh02/AI-Tutor/pull/12)。它只修正 13 个测试、驱动和 CI 文件，生产 Core/UI 源码与 `86c3f38` 相同；增加题目录音、提交恢复、遗忘的独立浏览器验证，修正 v2 回执读取、真实 shown 夹具、TLS 依赖及导航语音停止守卫。本目录和证据归档保存于其后的文档提交，不能把文档提交的 SHA 追填进已构建产物。
 
+最近完整通过 Linux 软件回归的代码候选为 **`f51d51c191532ec730db14cff16286bedc84822b`**，树 **`618596b362bb833c645991296270ccf305a9a409`**。它加入上述任务书、受限的浏览器失败诊断，以及题目录音丢回应测试的真实请求失败事件屏障；相对 86 累积修改 14 个测试/驱动/CI 文件，生产 Core/UI 仍相同。后端 1,259、UI 354、Node 304、Python 285、仿真 20、TLS 7 项及 WASM 通过，六条正式浏览器路径全部通过；忽略和过滤项另列于总账。
+
+当前最新代码候选为 **`bf9c2dd0c9a99580c1dca94fa2a796e164e58a12`**，树 **`57ff4c86b3ec1cf63d90f0ab16fdd1a0473e4121`**，位于 `integration/companion-next`，总 PR 为 [#4](https://github.com/heeh02/AI-Tutor/pull/4)。它在 f51 上仅改变一项生产 CSS：首页预留经典滚动条空间，使 390 px 窗口的房间与角色不向左越界。旧产物与只改 CSS 的定向对照已验证，新的干净候选 [CI run 46492832524](https://github.com/heeh02/AI-Tutor/actions/runs/46492832524) 已完成：原生与 WASM 通过，Linux 浏览器 5 PASS/1 FAIL；Windows 中央 17 PASS/1 FAIL/13 NOT_RUN。窄屏检查已通过，后续可信后台标签检查缺环境；Linux 遗忘重载和 Windows 挥手仍有断言失败。三项明确的接续任务见 [候选收尾清单](12_CANDIDATE_FOLLOWUP.md)，由 D/F 牵头，其他组继续并行编程。精确验证状态见 [整合报告](09_INTEGRATION_REPORT.md)与[总账](10_VALIDATION_RESULTS.json)。
+
 阅读顺序：本页→[共同执行约定](01_COMMON_EXECUTION.md)→[已经整合的合同](02_FROZEN_CONTRACTS.md)→自己的任务书→[整合分析](09_INTEGRATION_REPORT.md)与[验证总账](10_VALIDATION_RESULTS.json)。不要重新应用旧交接中的提案补丁；是否已接入以集成代码和当前合同为准。
 
 所有下一轮工作以 `integration/companion-next` 上 PM 已公布的整合版为起点。fetch 后记录完整 SHA；本目录六个 `work/v1.3-*` 分支用于六个既有 Pro 对话，PR base 仍为集成分支。`main` 的正式合并和发布准入另行处理，不能因为有一个软件 PASS 就声称真实模型、GPU、麦克风和 Windows 安装包均通过。
@@ -23,7 +27,7 @@
 | E | [07_PRO_E_LEARNING.md](07_PRO_E_LEARNING.md) | `work/v1.3-e-learning-memory` | 10 项 | 并发/崩溃/迁移/撤回完整性；有来源的演示事实与作答分开 |
 | F | [08_PRO_F_RELEASE.md](08_PRO_F_RELEASE.md) | `work/v1.3-f-release-evidence` | 10 项 | 同一候选完整软件验证、Windows 生命周期、真实模型设备的集中补验 |
 
-共 **62 项**，按首批、随后批与设备批次组织。每个 Pro 主动调用 `gpt-6.2-astra` 的 max/xhigh 子 agent，按唯一文件写者拆 2—3 个独立任务；父 agent 负责整合和 Git。当前工具没有 `ultracode` 档，不伪报。一个对话最多四个活动 agent（含父），原六个 Pro 对话与各自子 agent 不是同一件事。
+共 **62 项**，按首批、随后批与设备批次组织。每个 Pro 主动调用 `gpt-6.2-astra` 的 max/xhigh 子 agent，按唯一文件写者拆 2—3 个独立任务；父 agent 负责整合和 Git。当前工具没有 `ultracode` 档，不伪报。本环境上限为四个活动 agent（含父）；各对话按实际可用槽位安排，原六个 Pro 对话与各自子 agent 不是同一件事。
 
 可直接复制到六个对话的分别说明见 [11_DISPATCH_MESSAGES.md](11_DISPATCH_MESSAGES.md)。PM 无法在本会话中直接操作其他已打开的 Pro 对话；仓库任务书、分支和 PR 是跨对话的共同交接依据。
 
