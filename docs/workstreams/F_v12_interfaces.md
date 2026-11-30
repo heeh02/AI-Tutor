@@ -125,3 +125,15 @@ The compiler-only Windows entry also resolves `RUSTC` in the project root before
 The public `f.release.webgl` row may add `browser_error_code`, for example `"alternating_footsteps_or_contact_shadow_missing"`. The value comes from the already pinned probe result and must match a fixed category declared by the browser probe. Asset names, exception text and other suffixes following `:` are not copied. An unrecognized value is represented only by `browser_error_unclassified:true`. The projection is limited to the frozen `browser_v1` case. It does not expose screenshots, DOM, addresses, user text or credentials, and does not change the original status, exit code, receipt hash or admission result. Historical indexes without this field retain their existing scope.
 
 The same projection applies to an already-started `NOT_RUN / ENV_REQUIRED` browser probe, for example `"browser_did_not_hide_background_tab"`. Its missing browser capability remains a missing test prerequisite; it is not relabeled as a product assertion failure. An unstarted or unauthorized probe does not acquire a diagnostic by inference.
+
+## Visual probe and existing renderer lifecycle
+
+The visual-only browser probe permits two existing same-origin POST paths without granting motion execution or model/device access: `/api/companion/renderer/register`, and mount retirement through `/api/companion/motion/execution/cancel`. Both must carry the exact `expected_identity` independently read from this probe's newly created simulator session. A synthetic identity example is:
+
+```json
+{"namespace":"simulator","learner_id":"fixture-learner","learner_epoch":2,"session_id":"fixture-session","generation":3}
+```
+
+The origin must be the owned loopback server, the query must be empty, and retirement must have no execution authorization and use one of `hidden`, `unmounted`, `reduced_motion`, `context_lost`, or `character_changed`. Core retains validation of the frozen identity, renderer epoch and rig. Planning, claiming execution, observation for a planned action, inference, devices and remote traffic retain their prior denial. Request bodies and simulator identity remain private. This adapts the probe to the existing PM contract; it does not add a product API.
+
+Both shipped optional adapters, `assets/companion-execution-bridge.js` and `assets/companion-c1-transport.js`, are checked by a same-origin distribution fetch if the app has not loaded them. Their receipts say `distribution_probe`, distinct from `application` requests. Fetching their bytes does not execute either adapter or certify its production integration. The seven visual assertions, asset hashes and existing report/CLI versions remain unchanged.
