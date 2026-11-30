@@ -73,6 +73,26 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(report["operator_occupancy"]["gpu"]["gpu_used_mib"], 640)
         self.assertNotIn("SECRET-CANARY", json.dumps(report))
 
+    def test_c6_borrows_only_explicitly_reserved_model_slot(self):
+        import hashlib
+        config = self.root / "private.json"
+        config.write_text("{}")
+        digest = hashlib.sha256(b"{}").hexdigest()
+        row = case()
+        row.update(case_id="c.real_omni_motion", resources=["omni_port"],
+                   argv=["{python}","scripts/validation/release_model_batch.py"])
+        site = {"config":str(config),"config_sha256":digest,"inventory":str(config),"inventory_sha256":digest,
+                "slot":"anonymous1","operator":"anonymous2"}
+        with patch.object(pre, "observe_host", return_value={"listening_project_ports":[18870]}):
+            self.assertTrue(pre.check_requirements(row, self.root, {"occupancy":{"omni_port":"free"}}))
+            context = {"occupancy":{"omni_port":"reserved"},"model_batch":site}
+            self.assertEqual(pre.check_requirements(row, self.root, context), [])
+            self.assertNotEqual(pre.check_requirements({**row,"case_id":"unrelated"}, self.root, context), [])
+            config.unlink()
+            self.assertTrue(pre.check_requirements(row, self.root, context))
+        with self.assertRaises(pre.PreflightError):
+            pre.validate_context({"occupancy":{"omni_port":"reserved"}})
+
     def test_missing_tools_files_platform_dependencies_and_permissions_stay_distinct(self):
         test = case(platform="windows_x64", tools=["chromium"], dependencies=["c.test_binary"],
                     authorizations=["physical_camera"], files=[{"path": "models/synthetic.bin"}])

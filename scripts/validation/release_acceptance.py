@@ -14,7 +14,6 @@ from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import signal
-import stat
 import string
 import subprocess
 import sys
@@ -88,10 +87,10 @@ def project_files(root, files):
     return result
 
 
-def native_provenance(location, expected_sha, candidate, manifest_sha, root):
+def native_provenance(location, expected_sha, candidate, manifest_sha, root, ui=None):
     require(bool(location) == bool(expected_sha), "supply --build-report and an independently recorded --build-report-sha256 together")
     if not location:
-        return {"status": "EXE_BYTES_ONLY"}
+        return {"status": "EXE_BYTES_ONLY", "source_input_attestation": "UNVERIFIED"}
     build, sha = read_json(location, expected_sha)
     exe = candidate["executable"]
     commands = build.get("commands", [])
@@ -106,14 +105,41 @@ def native_provenance(location, expected_sha, candidate, manifest_sha, root):
                                               "--target", "x86_64-pc-windows-msvc", "--bin", "ai-tutor"))
     frontend = step("/frontend/build.ps1", ("-OutputDirectory",))
     manifest = step("/scripts/validation/release_artifacts.py", ("create", "--exe", "--ui", "--manifest"))
-    require(build.get("schema_version") == 1 and build.get("git") == candidate["git"]
+    version = build.get("schema_version")
+    require(type(version) is int and version in (1, 2) and build.get("git") == candidate["git"]
             and build.get("status") in {"built_http_not_run", "verified_http"}
             and build.get("candidate_manifest_sha256") == manifest_sha
             and build.get("build_script_sha256") == hash_file(root / "scripts/build-release-candidate.ps1")
             and build.get("native_files", {}).get(exe["name"]) == exe["sha256"]
             and native < frontend < manifest,
             "native build report does not bind this candidate, Git revision and completed build")
-    return {"status": "BUILD_REPORT_LINKED", "sha256": sha}
+    result = {"status": "BUILD_REPORT_LINKED", "sha256": sha, "source_input_attestation": "LEGACY_BYTES_ONLY"}
+    if version == 2:
+        from release_source import validate_snapshot, validate_tools
+        snapshot = validate_snapshot(build.get("source_inputs"), git=candidate["git"], require_clean=True)
+        validate_tools(build.get("tools"), windows=True)
+        require(candidate.get("ui_build") == {"schema_version": 2, "build_mode": "release",
+                "source_inputs_sha256": snapshot["sha256"]}, "native/UI release source input snapshots do not match")
+        require(ui is not None, "v2 native provenance requires the pinned UI build manifest")
+        ui_build, _ = read_json(Path(ui) / "build-manifest.json", candidate["ui_manifest_sha256"])
+        shared_tools = validate_tools(ui_build.get("tools"))
+        require(all(build["tools"][name] == tool for name, tool in shared_tools.items()),
+                "native and UI build used different shared tools")
+        source_steps = [(i, c["arguments"]) for i, c in enumerate(commands)
+                        if c["arguments"] and str(c["arguments"][0]).replace("\\", "/").endswith("/scripts/validation/release_source.py")]
+        require(len(source_steps) == 3 and [a[1:2] for _, a in source_steps] == [["capture"], ["check"], ["check"]]
+                and source_steps[0][0] < native < frontend < source_steps[1][0] < manifest < source_steps[2][0],
+                "native release did not check its captured source before and after packaging")
+        for flag in ("--root", "--record", "--native-tools"):
+            values = []
+            for _, argv in source_steps:
+                require(argv.count(flag) == 1 and argv.index(flag) + 1 < len(argv), "incomplete source comparison arguments")
+                values.append(argv[argv.index(flag) + 1])
+            require(len(set(values)) == 1, "source checks use different inputs or workspaces")
+        require("--tool-paths" in source_steps[0][1] and "-Release" in commands[frontend]["arguments"]
+                and "-PythonExecutable" in commands[frontend]["arguments"], "UI was not built with the release toolchain")
+        result.update(source_input_attestation="MATCHED", source_inputs_sha256=snapshot["sha256"])
+    return result
 
 
 def prior_install_spec(path):
@@ -147,12 +173,12 @@ def frozen_state(paths, pin, build_pin=None):
             "executable_sha256": record["executable"]["sha256"], "ui_manifest_sha256": record["ui_manifest_sha256"],
             "wasm_sha256": record["files"][WASM_PATH], "ui_files": record["files"],
             "catalog_version": spec["catalog_version"], "catalog_sha256": catalog_sha,
-            "native_provenance": native_provenance(paths.get("build_report"), build_pin, record, pin, root),
+            "native_provenance": native_provenance(paths.get("build_report"), build_pin, record, pin, root, ui=ui),
             "previous_install": prior_install_spec(paths.get("previous_install")),
             "observations": field.frozen_spec(paths.get("observations"), snapshots),
             "executor_modules": {name: hash_file(Path(__file__).with_name(name))
                                  for name in ("release_acceptance.py", "release_preflight.py", "release_artifacts.py",
-                                              "release_field_observation.py")},
+                                              "release_field_observation.py", "release_evidence.py", "release_source.py")},
             "case_order": [c["case_id"] for c in cases], "cases": snapshots}
 
 
@@ -384,8 +410,9 @@ def linux_gate(control, argv):
 
 
 def linux_launch(argv, cwd, env, timeout, log):
+    import release_evidence as logs
     control = log.parent / "process-tree.json"
-    with log.open("xb") as out:
+    with logs.capture(log) as out:
         gate = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "_linux_child", str(control), *argv],
                                 cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
         error = None
@@ -411,12 +438,13 @@ def linux_launch(argv, cwd, env, timeout, log):
 
 
 def launch(argv, cwd, env, timeout, log):
+    import release_evidence as logs
     if sys.platform.startswith("linux"):
         return linux_launch(argv, cwd, env, timeout, log)
     cleanup = {"confirmed": False, "forced": False}
     error = None
     process, job, assigned = None, None, False
-    with log.open("xb") as out:
+    with logs.capture(log) as out:
         try:
             if os.name == "nt":
                 job = WindowsJob()
@@ -506,29 +534,72 @@ def release_locks(locks, run_id, cid):
 
 
 def log_record(path):
-    checked_path(path.parent, directory=True)
-    info = path.lstat()
-    require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
-            "probe log is not a regular file")
-    sha = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            sha.update(block)
-    return {"file": path.name, "bytes": info.st_size, "sha256": sha.hexdigest()}
+    import release_evidence as logs
+    return logs.file_record(path)
 
 
 def evidence_digest(work, name):
     path = work / safe_name(name)
     # No output from a compiler is itself an observation. Keep empty log files
     # distinguishable from missing evidence; other v1 artifacts are non-empty.
-    return log_record(path)["sha256"] if name.casefold().endswith(".log") else hash_file(path)
+    record = log_record(path)
+    require(record["bytes"] > 0 or name.casefold().endswith(".log"), "empty evidence attachment")
+    return record["sha256"]
 
 
-def parse_probe(case, work, binding, code):
+NODE_ASSERTIONS = (
+    "producer examples adapt register/plan/fresh observation/claim without crossing epochs",
+    "v2 refuses the default wave mount, changed capabilities and a foreign plan identity or action",
+    "extended named requests retain click action and use the same receipt path",
+    "guarded start failures retain their actual cancellation reason before a started receipt",
+    "each profile advertises only its named actions and mapped joint ranges",
+    "both single-arm reservations seal exact sparse angles and transfer once through positive presentation",
+    "same-session live data, stale hold, reconnect and demo exit preserve real pose",
+)
+
+
+def exit_observation(case, work, code):
+    cid = case["case_id"]
+    data = {"exit_code": code}
+    if code != 0:
+        return data
+    path = work / "probe.log"
+    require(log_record(path)["bytes"] > 0, "successful exit-only probe has no assertion log")
+    log = path.read_text(encoding="utf-8", errors="replace")
+    if cid == "f.release.python_fixtures":
+        summary = re.search(r"(?m)^Ran (\d+) tests? in [^\n]+\n\s*OK(?: \(skipped=(\d+)\))?\s*\Z", log)
+        require(summary and int(summary[1]) > int(summary[2] or 0), "no executed unittest assertions")
+        data.update(tests=int(summary[1]), passed=int(summary[1]) - int(summary[2] or 0), skipped=int(summary[2] or 0))
+    elif cid in {"b.renderer.node", "b.rig_interruption"}:
+        counts = {k: int(v) for k, v in re.findall(r"(?m)^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$", log)}
+        names = NODE_ASSERTIONS if cid == "b.rig_interruption" else NODE_ASSERTIONS[-1:]
+        require(set(counts) == {"tests", "pass", "fail", "cancelled", "skipped", "todo"}
+                and counts["tests"] == counts["pass"] >= len(names) and all(counts[k] == 0 for k in ("fail", "cancelled", "skipped", "todo"))
+                and all(re.search(r"(?m)^ok \d+ - " + re.escape(name) + r"\s*$", log) for name in names),
+                "missing, skipped or incomplete named Node assertions")
+        data.update(counts)
+    elif cid == "f.toolchain.fixtures":
+        total = re.search(r"(?m)^(\d+) toolchain fixture checks passed\.\s*$", log)
+        require(total and int(total[1]) > 0 and len(re.findall(r"(?m)^PASS .+", log)) >= int(total[1]),
+                "toolchain fixture exited without its assertion count")
+        data["passed"] = int(total[1])
+    elif cid in {"f.install.portable", "f.windows.ntfs_transactions"}:
+        total = re.search(r"(?m)^PASS (\d+) install receipts using synthetic SQLite", log)
+        require(total and int(total[1]) > 0 and "PASS project ownership, staged binary/UI/voice/ASR/retrieval assets" in log,
+                "installation fixture lacks its receipt count or final rollback checks")
+        data["install_receipts"] = int(total[1])
+        if cid == "f.windows.ntfs_transactions":
+            require("PASS four Windows locked-target transaction checks." in log, "missing Windows NTFS lock assertions")
+            data["locked_target_checks"] = 4
+    return data
+
+
+def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_identity=None, bounded=True):
+    import release_evidence as logs
     fmt = case["result_format"]
     if fmt == "exit_code":
         return ("PASS" if code == 0 else "FAIL", None if code == 0 else "PRODUCT_ASSERTION",
-                {"exit_code": code}, True, {})
+                (exit_observation(case, work, code) if bounded else {"exit_code": code}), True, {})
     path = work / ("probe/report.json" if fmt == "http_v1" else "probe-report.json")
     require(path.stat().st_size <= 16 * 1024 * 1024, "probe report is too large")
     data, sha = read_json(path)
@@ -558,7 +629,7 @@ def parse_probe(case, work, binding, code):
     used = {name.casefold() for name in evidence}
     for name, pin in extra.items():
         require(len(safe_name(name)) <= 255 and name.casefold() not in used
-                and name.casefold() not in {"result.json", "probe.log", "process-tree.json"},
+                and name.casefold() not in {"result.json", "probe.log", "process-tree.json", logs.CAPTURE_RECEIPT},
                 "invalid or duplicate probe evidence path")
         check_hash(name, pin, evidence_digest(work, name))
         evidence[name] = pin
@@ -604,6 +675,10 @@ def parse_probe(case, work, binding, code):
     else:
         require(fmt == "receipt_v1" and data.get("freeze_sha256") == binding["freeze_sha256"],
                 "unknown or stale acceptance probe receipt")
+    if "scripts/validation/release_model_batch.py" in case["argv"]:
+        from release_model_batch import recheck_receipt
+        require(snapshot is not None and window, "missing central model/device run context")
+        recheck_receipt(case["case_id"], work, data, binding, snapshot, *window, site_identity)
     if reason == "EXECUTOR_ERROR":
         require(status in {"NOT_RUN", "FAIL"} and code == 3, "executor-error receipt and exit code disagree")
         return "NOT_RUN", reason, {"reported_status": status, "detail": data.get("observation"),
@@ -652,8 +727,12 @@ def fresh_row(case, binding):
 
 
 def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
+    import release_evidence as logs
     cid, binding = case["case_id"], row["binding"]
     issues = missing(case, freeze["cases"][cid], root, context, freeze)
+    if (cid in {"c.real_omni_motion", "c.real_deepseek_fallback", "c.synthetic_voice"}
+            and "scripts/validation/release_model_batch.py" in case["argv"] and work.is_relative_to(root)):
+        issues.append({"reason": "ENV_REQUIRED", "detail": "C6 requires a new --output outside the source checkout."})
     if issues:
         row.update(reason=issues[0]["reason"], observed={"issues": issues})
         return
@@ -665,6 +744,13 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
         return
     try:
         env = {**os.environ, **{"AI_TUTOR_ACCEPTANCE_" + key.upper(): str(value) for key, value in binding.items()}}
+        env.pop("AI_TUTOR_ACCEPTANCE_MODEL_BATCH", None)
+        env.pop("AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS", None)
+        if "scripts/validation/release_model_batch.py" in case["argv"]:
+            scopes = set(case["requirements"].get("authorizations", ())).intersection(context.get("authorizations", ()))
+            env["AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS"] = json.dumps(sorted(scopes))
+            if cid != "c.field_microphone":
+                env["AI_TUTOR_ACCEPTANCE_MODEL_BATCH"] = json.dumps(context.get("model_batch"))
         env["AI_TUTOR_ACCEPTANCE_UI_MANIFEST_SHA256"] = freeze["ui_manifest_sha256"]
         overrides = context.get("tools", {})
         directories = [str(Path(overrides[k]).parent) for k in case["requirements"].get("tools", []) if k in overrides]
@@ -674,8 +760,21 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
         require(program is not None, f"case executable is unavailable: {argv[0]}")
         real_program = Path(program).resolve()
         row["launch_program"] = {"path": str(real_program), "sha256": hash_file(real_program)}
-        row.update(argv=argv, started_at=now(), cleanup={"confirmed": False, "forced": False})
-        code, cleanup, error = launch(argv, root, env, case["timeout_seconds"], work / "probe.log")
+        timeout = case["timeout_seconds"]
+        if cid in {"c.real_omni_motion", "c.real_deepseek_fallback", "c.synthetic_voice"} and context.get("model_batch"):
+            site = context["model_batch"]
+            require(checked_path(site["config"]).stat().st_size <= 65536, "oversize private C6 environment")
+            config, _ = read_json(site["config"], site["config_sha256"])
+            end = config.get("slot_window", {}).get("end_utc")
+            if end:
+                remaining = (logs.timestamp(end) - datetime.now(timezone.utc)).total_seconds()
+                if remaining <= 0:
+                    row.update(reason="ENV_REQUIRED", observed={"detail": "Reserved C6 slot has ended."},
+                               cleanup={"confirmed": True, "forced": False}, ended_at=now())
+                    return
+                timeout = min(remaining, timeout)
+        row.update(argv=argv, started_at=now(), timeout_seconds=timeout, cleanup={"confirmed": False, "forced": False})
+        code, cleanup, error = launch(argv, root, env, timeout, work / "probe.log")
         row.update(probe_started="pid" in cleanup, exit_code=code, cleanup=cleanup, ended_at=now())
         if error:
             row.update(reason="EXECUTOR_ERROR", observed={"process_error": error})
@@ -686,13 +785,18 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
             # Resource recovery needs the structured probe's receipt as well as
             # the OS process check. A broken report cannot free a GPU/device slot.
             cleanup["confirmed"] = False
-        row["log"] = log_record(work / "probe.log")
+        row["log"] = logs.captured_log(work / "probe.log")
+        tree_path = work / "process-tree.json"
+        if tree_path.exists():
+            row["process_tree_sha256"] = hash_file(tree_path)
         if case["result_format"] != "exit_code":
             raw_name = "probe/report.json" if case["result_format"] == "http_v1" else "probe-report.json"
             if (work / raw_name).exists():
-                row["evidence"][raw_name] = hash_file(work / raw_name)
-        if row["probe_started"] and code is not None and (not error or error == "probe_left_processes_or_cleanup_unconfirmed"):
-            status, reason, observed, probe_clean, evidence = parse_probe(case, work, binding, code)
+                row["evidence"][raw_name] = evidence_digest(work, raw_name)
+        if row["probe_started"] and code is not None and not error:
+            status, reason, observed, probe_clean, evidence = parse_probe(case, work, binding, code,
+                snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
+                site_identity=preflight.model_site_identity(context.get("model_batch")))
             row.update(status=status, reason=reason, executed=status in {"PASS", "FAIL"},
                        observed=observed, evidence=evidence)
             cleanup["confirmed"] = tree_confirmed and probe_clean
@@ -713,6 +817,7 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
 
 def audit_run(directory, freeze, sha, expected_run=None):
     """Re-open every required report, including its raw probe evidence, before counting it."""
+    import release_evidence as logs
     directory = checked_path(directory, directory=True)
     run, run_sha = read_json(directory / "run.json", expected_run)
     require(run.get("kind") == "acceptance_run" and run.get("schema_version") == 1
@@ -722,7 +827,7 @@ def audit_run(directory, freeze, sha, expected_run=None):
     require({**original, "paths": freeze["paths"]} == freeze, "run has a different freeze snapshot")
     for field in ("environment_sha256", "start_sha256"):
         require(isinstance(run.get(field), str) and re.fullmatch("[0-9a-f]{64}", run[field]), "missing run evidence digest")
-    read_json(directory / "environment.json", run["environment_sha256"])
+    environment, _ = read_json(directory / "environment.json", run["environment_sha256"])
     start, _ = read_json(directory / "run-start.json", run["start_sha256"])
     require(all(start.get(k) == run.get(k) for k in (
         "run_id", "source_sha", "freeze_sha256", "requested", "selected", "previous", "started_at",
@@ -731,6 +836,9 @@ def audit_run(directory, freeze, sha, expected_run=None):
     require(isinstance(run_id, str) and re.fullmatch("[0-9a-f]{32}", run_id), "missing or invalid run ID")
     requested, selected = selection(freeze, run.get("requested", []))
     require(run.get("selected") == selected, "run selection is inconsistent")
+    started, ended = logs.timestamp(run["started_at"]), logs.timestamp(run["finished_at"])
+    require(started <= ended, "run ends before it starts")
+    bounded = "release_evidence.py" in freeze.get("executor_modules", {})
     order = freeze["case_order"]
     errors = list(run.get("runner_errors", []))
     integrity_errors = []
@@ -748,21 +856,39 @@ def audit_run(directory, freeze, sha, expected_run=None):
                     "missing case receipt digest")
             row, receipt_sha = read_json(work / "result.json", expected_sha)
             require(row.get("schema_version") == 1 and row.get("binding") == binding
-                    and row.get("required") is case["required"] and row.get("expected") == case["expected"],
+                    and row.get("required") is case["required"] and row.get("expected") == case["expected"]
+                    and row.get("input_sha256") == freeze["cases"][cid]["inputs"]
+                    and row.get("probe_sha256") == freeze["cases"][cid]["probes"],
                     "stale case, candidate, input, run or expected assertion")
             require(isinstance(row.get("runner_errors"), list) and type(row.get("executed")) is bool
-                    and type(row.get("cleanup", {}).get("confirmed")) is bool, "invalid case receipt")
+                    and type(row.get("probe_started")) is bool and type(row.get("cleanup", {}).get("confirmed")) is bool, "invalid case receipt")
             if row.get("probe_started") or "log" in row:
-                require(row.get("log") == log_record(work / "probe.log"), "probe log digest mismatch")
+                read_log = logs.captured_log if bounded else log_record
+                require(row.get("log") == read_log(work / "probe.log"), "probe log digest mismatch")
+                require(started <= logs.timestamp(row["started_at"]) <= logs.timestamp(row["ended_at"]) <= ended,
+                        "case execution outside its run window")
+            if bounded and case["result_format"] != "exit_code":
+                report_name = "probe/report.json" if case["result_format"] == "http_v1" else "probe-report.json"
+                require(not (work / report_name).exists() or report_name in row["evidence"], "late or unregistered probe report")
+            if "process_tree_sha256" in row:
+                tree, _ = read_json(work / "process-tree.json", row["process_tree_sha256"])
+                require(tree.get("pid") == row["cleanup"].get("pid") and tree["exit_code"] == row["exit_code"]
+                        and tree["confirmed"] == row["cleanup"].get("process_tree_confirmed")
+                        and tree["forced"] == row["cleanup"]["forced"], "owned process tree receipt mismatch")
             status = row.get("status")
             require(status in {"PASS", "FAIL", "NOT_RUN"} and row["executed"] == (status in {"PASS", "FAIL"}),
                     "invalid case outcome")
             require((cid in selected or (status == "NOT_RUN" and row.get("reason") == "NOT_SELECTED"))
                     and (status != "NOT_RUN" or bool(row.get("reason"))), "selected case mismatch")
-            if status in {"PASS", "FAIL"} or row.get("probe_reported_executor_error") is True:
+            known_receipt = row.get("probe_started") and row["reason"] in {"ENV_REQUIRED", "DEP_REQUIRED", "NOT_AUTHORIZED"}
+            if status in {"PASS", "FAIL"} or row.get("probe_reported_executor_error") is True or known_receipt:
                 require(row.get("probe_started") and type(row.get("exit_code")) is int,
                         "tested case is missing execution evidence")
-                outcome, expected_reason, observation, clean, expected_evidence = parse_probe(case, work, binding, row["exit_code"])
+                require(set(case["requirements"].get("authorizations", ())) <= set(environment.get("authorizations", ())),
+                        "case executed without its recorded authorization")
+                outcome, expected_reason, observation, clean, expected_evidence = parse_probe(case, work, binding, row["exit_code"],
+                    snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
+                    site_identity=environment.get("model_site"), bounded=bounded)
                 require(outcome == status and expected_reason == row["reason"] and row.get("evidence") == expected_evidence
                         and row["observed"] == observation, "case outcome, observation or report digest mismatch")
                 require(status != "PASS" or (clean and row["cleanup"]["confirmed"]), "PASS without verified cleanup")
@@ -924,14 +1050,20 @@ def options():
     summary.add_argument("--freeze", type=Path, required=True)
     summary.add_argument("--run", type=Path, required=True)
     summary.add_argument("--run-sha256")
-    for cmd in (before, run, summary):
-        cmd.add_argument("--freeze-sha256", help="independently recorded acceptance freeze hash")
+    export = commands.add_parser("export", help="write an allowlisted public evidence index after a pinned audit")
+    export.add_argument("--freeze", type=Path, required=True)
+    export.add_argument("--run", type=Path, required=True)
+    export.add_argument("--run-sha256", required=True)
+    export.add_argument("--output", type=Path, required=True)
+    for cmd in (before, run, summary, export):
+        cmd.add_argument("--freeze-sha256", required=cmd is export, help="independently recorded acceptance freeze hash")
         cmd.add_argument("--at", action="append", default=[], metavar="KEY=PATH",
                          help="relocate identical root/exe/ui/manifest/catalog/build_report onto this host")
     return parser
 
 
 def main(argv=None):
+    import release_evidence as logs
     args = options().parse_args(argv)
     try:
         locations = {}
@@ -977,6 +1109,13 @@ def main(argv=None):
         else:
             freeze, sha = load_freeze(args.freeze, args.freeze_sha256, locations=locations)
             result = audit_run(args.run, freeze, sha, args.run_sha256)
+            if args.operation == "export":
+                index = logs.public_index(args.run, freeze, result)
+                payload = encoded(index)
+                require(len(payload) <= logs.PUBLIC_LIMIT, "public evidence index exceeds 1 MiB")
+                new_file(args.output, payload)
+                result = {"kind": index["kind"], "index_sha256": hash_file(args.output),
+                          "outcome": index["outcome"], "exit_code": index["exit_code"]}
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return result["exit_code"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:

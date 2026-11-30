@@ -1,0 +1,158 @@
+"""Bounded private command logs and an allowlisted public release evidence index."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import threading
+
+from release_artifacts import checked_path, read_json
+
+LOG_LIMIT = 1024 * 1024
+FILE_LIMIT = 16 * 1024 * 1024
+PUBLIC_LIMIT = 1024 * 1024
+CAPTURE_RECEIPT = "probe-log-capture.json"
+REASONS = {"PRODUCT_ASSERTION", "ENV_REQUIRED", "DEP_REQUIRED", "NOT_AUTHORIZED", "NOT_SELECTED",
+           "CANCELLED", "CLEANUP_UNCONFIRMED", "EXECUTOR_ERROR"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def timestamp(value):
+    require(isinstance(value, str), "missing evidence timestamp")
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(result.utcoffset() is not None, "evidence timestamp lacks timezone")
+    return result.astimezone(timezone.utc)
+
+
+def file_record(path):
+    path = Path(path)
+    checked_path(path.parent, directory=True)
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            "evidence is not a regular file")
+    require(info.st_size <= FILE_LIMIT, "evidence exceeds the per-file byte limit")
+    sha = hashlib.sha256()
+    size = 0
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(65536), b""):
+            size += len(block)
+            require(size <= FILE_LIMIT, "evidence grew beyond the per-file byte limit")
+            sha.update(block)
+        final = os.fstat(source.fileno())
+    require(size == info.st_size == final.st_size and info.st_mtime_ns == final.st_mtime_ns
+            and os.path.samestat(info, final) and os.path.samestat(final, path.lstat()),
+            "evidence changed while reading")
+    return {"file": path.name, "bytes": size, "sha256": sha.hexdigest()}
+
+
+@contextmanager
+def capture(log):
+    """Drain stdout+stderr to EOF, hashing every byte while retaining a bounded head and tail."""
+    read_fd, write_fd = os.pipe()
+    receipt = {}
+    errors = []
+
+    def drain():
+        try:
+            total = head_size = 0
+            tail = bytearray()
+            head_limit, tail_limit = LOG_LIMIT // 2, LOG_LIMIT - LOG_LIMIT // 2
+            raw, stored = hashlib.sha256(), hashlib.sha256()
+            with os.fdopen(read_fd, "rb", buffering=0) as source, log.open("xb") as out:
+                for chunk in iter(lambda: source.read(65536), b""):
+                    total += len(chunk)
+                    raw.update(chunk)
+                    part = chunk[:max(head_limit - head_size, 0)]
+                    if part:
+                        out.write(part)
+                        stored.update(part)
+                        head_size += len(part)
+                    tail.extend(chunk[len(part):])
+                    if len(tail) > tail_limit:
+                        del tail[:-tail_limit]
+                out.write(tail)
+                stored.update(tail)
+            receipt.update(schema_version=1, kind="full" if total <= LOG_LIMIT else "head_tail",
+                           limit_bytes=LOG_LIMIT, source_bytes=total, source_sha256=raw.hexdigest(),
+                           stored_bytes=head_size + len(tail), stored_sha256=stored.hexdigest())
+        except (OSError, ValueError) as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=drain, name="release-log-reader", daemon=True)
+    with os.fdopen(write_fd, "wb", buffering=0) as writer:
+        thread.start()
+        try:
+            yield writer
+        finally:
+            writer.close()
+            thread.join(timeout=5)
+            require(not thread.is_alive() and not errors and receipt, "incomplete bounded log capture")
+            with (log.parent / CAPTURE_RECEIPT).open("x", encoding="ascii") as output:
+                json.dump(receipt, output, sort_keys=True)
+
+
+def captured_log(path):
+    record = file_record(path)
+    cap, receipt_pin = read_json(path.parent / CAPTURE_RECEIPT)
+    total = cap.get("source_bytes")
+    require(cap.get("schema_version") == 1 and cap.get("limit_bytes") == LOG_LIMIT
+            and type(total) is int and total >= 0 and type(cap.get("stored_bytes")) is int
+            and cap["stored_bytes"] == record["bytes"] == min(total, LOG_LIMIT)
+            and cap.get("stored_sha256") == record["sha256"]
+            and isinstance(cap.get("source_sha256"), str) and re.fullmatch("[0-9a-f]{64}", cap["source_sha256"])
+            and cap.get("kind") == ("head_tail" if total > LOG_LIMIT else "full")
+            and (total > LOG_LIMIT or cap["source_sha256"] == record["sha256"]),
+            "probe log digest, byte count or capture receipt disagrees")
+    return {**record, "capture_receipt_sha256": receipt_pin, **cap}
+
+
+def public_index(directory, freeze, summary):
+    """The published derivative contains identities, counts and fixed outcomes only."""
+    require(not summary["integrity_errors"], "cannot export missing or corrupt evidence")
+    records = []
+    for item in summary["cases"]:
+        case = item["case_id"]
+        row, _ = read_json(directory / "cases" / case / "result.json", item["receipt_sha256"])
+        reason = row["reason"]
+        require(reason is None or reason in REASONS, "unrecognized public result category")
+        entry = {"case_id": case, "status": item["status"], "reason": reason, "required": item["required"],
+                 "probe_started": row["probe_started"], "executed": row["executed"],
+                 "receipt_sha256": item["receipt_sha256"], "case_snapshot_sha256": row["binding"]["case_snapshot_sha256"],
+                 "cleanup_confirmed": row["cleanup"]["confirmed"],
+                 "evidence_sha256": sorted(row["evidence"].values())}
+        if "argv" in row:
+            # Hash the local command including substitutions. Paths, arguments and free text stay private.
+            entry["command_sha256"] = hashlib.sha256(json.dumps(row["argv"], ensure_ascii=True,
+                                                       separators=(",", ":")).encode()).hexdigest()
+            entry["launch_program_sha256"] = row["launch_program"]["sha256"]
+        if row.get("started_at"):
+            entry["started_at"] = timestamp(row["started_at"]).isoformat()
+        if row.get("ended_at"):
+            entry["ended_at"] = timestamp(row["ended_at"]).isoformat()
+        if type(row.get("exit_code")) is int:
+            entry["exit_code"] = row["exit_code"]
+        if "log" in row:
+            entry["log"] = {k: row["log"][k] for k in ("bytes", "sha256", "source_bytes", "source_sha256",
+                            "capture_receipt_sha256", "kind") if k in row["log"]}
+        if "scripts/validation/release_model_batch.py" in freeze["cases"][case]["definition"]["argv"]:
+            from release_model_batch import DEPENDENCIES, SELECTED
+            detail = row["observed"].get("detail")
+            checks = detail.get("checks", []) if isinstance(detail, dict) else []
+            allowed = SELECTED.get(case, ("microphone.open_reopen",))
+            entry["measured_checks"] = [{"check": c["check"], "status": c["status"]} for c in checks
+                                        if c.get("check") in allowed and c.get("status") in {"PASS", "FAIL", "WAIT_ENV"}]
+            entry["pending_owner_evidence"] = list(DEPENDENCIES[case])
+        records.append(entry)
+    return {"schema_version": 1, "kind": "public_release_evidence_index", "derivative": "allowlisted_metadata_only",
+            **{k: summary[k] for k in ("run_id", "run_sha256", "freeze_sha256", "source_sha",
+               "candidate_manifest_sha256", "executable_sha256", "outcome", "exit_code", "counts")},
+            "catalog_sha256": freeze["catalog_sha256"], "ui_manifest_sha256": freeze["ui_manifest_sha256"],
+            "wasm_sha256": freeze["wasm_sha256"], "runner_error_count": len(summary["runner_errors"]),
+            "cases": records}

@@ -168,6 +168,16 @@ def validate_context(context):
         raise PreflightError("Expected an operator context object")
     for key in ("authorizations", "dependencies"):
         unique_list(context.get(key, []), identifier, key)
+    site = context.get("model_batch")
+    if site is not None:
+        if not isinstance(site, dict) or set(site) != {"config", "config_sha256", "inventory", "inventory_sha256", "slot", "operator"}:
+            raise PreflightError("Expected pinned C6 private config, inventory, anonymous slot and operator")
+        if not all(isinstance(site[k], str) and Path(site[k]).is_absolute() for k in ("config", "inventory")):
+            raise PreflightError("C6 config and inventory paths must be absolute")
+        if not all(isinstance(site[k], str) and SHA256.fullmatch(site[k]) for k in ("config_sha256", "inventory_sha256")):
+            raise PreflightError("C6 site inputs require independently recorded SHA-256")
+        if not all(isinstance(site[k], str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", site[k]) for k in ("slot", "operator")):
+            raise PreflightError("Expected anonymous C6 slot and operator")
     overrides = context.get("tools", {})
     if not isinstance(overrides, dict) or overrides.keys() - PROGRAMS:
         raise PreflightError("Unknown tool override")
@@ -181,8 +191,10 @@ def validate_context(context):
         if isinstance(record, str):
             record = {"state": record}
         if (not isinstance(record, dict) or record.keys() - {"state", "pids", "ports", "gpu_used_mib"}
-                or record.get("state") not in ("free", "busy", "unknown")):
+                or record.get("state") not in ("free", "busy", "unknown", "reserved")):
             raise PreflightError(f"Invalid resource observation: {resource}")
+        if record["state"] == "reserved" and (site is None or resource not in ("gpu", "omni_port", "audio_output")):
+            raise PreflightError("Only a configured C6 site can reserve its live model resources")
         for field, maximum in (("pids", 2**32-1), ("ports", 65535)):
             numbers = record.get(field, [])
             if not isinstance(numbers, list) or any(type(n) is not int or not 1 <= n <= maximum for n in numbers):
@@ -540,11 +552,20 @@ def observe_host(root):
     return snapshot
 
 
+def model_site_identity(site):
+    if not site:
+        return None
+    return {"config_sha256": site["config_sha256"], "inventory_sha256": site["inventory_sha256"],
+            "slot_label_sha256": hashlib.sha256(site["slot"].encode()).hexdigest(),
+            "operator_alias_sha256": hashlib.sha256(site["operator"].encode()).hexdigest()}
+
+
 def inspect_environment(root, context):
     context = validate_context(context)
     return {
         "system": platform.system(), "machine": platform.machine(), "python_version": platform.python_version(),
         "tools_found": {name: bool(resolve_tool(name, root, context)) for name in sorted(PROGRAMS | (CHECKS - {"deepseek_dpapi_file"}))},
+        "model_site": model_site_identity(context.get("model_batch")),
         "observed": observe_host(root), "operator_occupancy": context.get("occupancy", {}),
         "authorizations": context.get("authorizations", []), "dependencies": context.get("dependencies", []),
     }
@@ -584,6 +605,16 @@ def check_requirements(case, root, context):
             _check_file(root, item)
         except (FileNotFoundError, PermissionError) as exc:
             missing("ENV_REQUIRED", f"Required file {item['path']}: {type(exc).__name__}")
+    uses_c6 = (case.get("case_id") in ("c.real_omni_motion", "c.real_deepseek_fallback", "c.synthetic_voice")
+               and "scripts/validation/release_model_batch.py" in case["argv"])
+    site = context.get("model_batch")
+    if uses_c6:
+        if site is None:
+            missing("ENV_REQUIRED", "Provide a reserved C6 slot and pinned model_batch config and site inventory.")
+        else:
+            for key in ("config", "inventory"):
+                if not Path(site[key]).is_file():
+                    missing("ENV_REQUIRED", f"The pinned C6 {key} file is absent.")
     resources = case.get("resources", [])
     observed = observe_host(root) if resources else {}
     for resource in resources:
@@ -592,6 +623,10 @@ def check_requirements(case, root, context):
         if resource == "workstation" and observed.get("project_descriptor") != "absent":
             state = "busy" if observed["project_descriptor"] == "present" else "unknown"
         port = {"omni_port": 18870, "workstation": 8765}.get(resource)
+        # An explicitly reserved live service belongs to its slot owner and must already be listening.
+        # The C6 motion probe independently binds its workstation PID to the candidate executable.
+        if uses_c6 and site and state == "reserved":
+            continue
         if port is not None and port in (observed.get("listening_project_ports") or []):
             state = "busy"
         if state != "free":

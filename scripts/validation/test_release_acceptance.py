@@ -408,6 +408,98 @@ class AcceptanceRunnerTests(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
 
+    def test_export_indexes_only_pinned_hashes_and_omits_text_media_and_paths(self):
+        self.prepare([case("attachment", "attachment-good"), case("other")])
+        _, result = self.run_cases("--case", "attachment")
+        target = self.temp / "index.json"
+        argv = ["export", "--freeze", self.freeze, "--freeze-sha256", assets.hash_file(self.freeze), "--run", self.temp / "run",
+                "--run-sha256", result["run_sha256"], "--output", target]
+        self.assertEqual(self.call(argv)[0], 2)
+        data = target.read_bytes()
+        index = json.loads(data)
+        self.assertEqual(index["derivative"], "allowlisted_metadata_only")
+        self.assertEqual(index["counts"], {"PASS": 1, "FAIL": 0, "NOT_RUN": 1})
+        source = self.temp / "run/cases/attachment/raw-camera/report.json"
+        self.assertIn(assets.hash_file(source), index["cases"][0]["evidence_sha256"])
+        for private in (str(self.temp).encode(), b"raw-camera", source.read_bytes(), b"synthetic expected observation", b"attachment-good"):
+            self.assertNotIn(private, data)
+        self.assertEqual(self.call(argv)[0], 3)  # Cannot overwrite a previous export.
+        argv[-1] = self.temp / "corrupt-index.json"
+        source.unlink()
+        self.assertEqual(self.call(argv)[0], 3)
+        self.assertFalse(argv[-1].exists())
+
+    def test_late_report_after_preflight_and_same_candidate_run_reuse_fail_audit(self):
+        self.prepare([case("one"), case("external", requirements={"dependencies":["owner.unavailable"]})])
+        self.assertEqual(self.run_cases(name="earlier")[0], 2)
+        self.assertEqual(self.run_cases(name="later")[0], 2)
+        first = self.temp / "earlier/cases/one/probe-report.json"
+        later = self.temp / "later/cases"
+        shutil.copyfile(first, later / "external/probe-report.json")
+        shutil.copyfile(first, later / "one/probe-report.json")
+        code, result = self.audit("later")
+        self.assertEqual((code, result["counts"]["PASS"]), (3, 0))
+        self.assertTrue(any("late or unregistered" in s for s in result["integrity_errors"]))
+
+    def test_exit_zero_or_filtered_node_and_unittest_suites_cannot_claim_coverage(self):
+        work = self.temp / "checks"
+        work.mkdir()
+        log = work / "probe.log"
+        for cid, stdout in (("f.release.python_fixtures", "Ran 0 tests in 0.001s\n\nOK\n"),
+                             ("f.release.python_fixtures", "Ran 10 tests in 0.001s\n\nOK (skipped=10)\n"),
+                             ("b.rig_interruption", "# tests 100\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 100\n# todo 0\n"),
+                             ("f.windows.ntfs_transactions","PASS 5 install receipts using synthetic SQLite\n"
+                               "PASS project ownership, staged binary/UI/voice/ASR/retrieval assets\n"),
+                             ("other", "")):
+            with self.subTest(case=cid, stdout=stdout):
+                log.write_text(stdout)
+                with self.assertRaises(ValueError):
+                    runner.parse_probe(case(cid, result_format="exit_code"), work, {}, 0)
+        log.write_text("Ran 10 tests in 0.1s\n\nOK (skipped=2)\n")
+        _, _, observed, _, _ = runner.parse_probe(case("f.release.python_fixtures", result_format="exit_code"), work, {}, 0)
+        self.assertEqual((observed["tests"], observed["passed"], observed["skipped"]), (10, 8, 2))
+
+    def test_native_source_attestation_needs_v2_ordered_checks_and_pinned_matching_ui_tools(self):
+        import release_source as source
+        self.prepare([case("one")])
+        build_path = self.temp / "native.json"
+        git = {"sha": self.git("rev-parse", "HEAD"), "dirty": False}
+        snapshot_files = [{"path": name, "mode": "100644", "size": 1, "sha256": "a" * 64} for name in sorted(source.REQUIRED)]
+        snapshot = {"schema_version": 1, "kind": "build_source_inputs", "git": git, "files": snapshot_files,
+                    "sha256": source.inventory_digest(snapshot_files)}
+        tools = {name: {"version": {"cargo":"cargo 1.0","rustc":"rustc 1.0","wasm_bindgen":"wasm-bindgen " + assets.BINDGEN_VERSION,"node":"v22.8.0"}.get(name,"1.0"),
+                        "sha256":"f"*64} for name in source.UI_TOOLS | source.WINDOWS_TOOLS}
+        ui = self.temp / "v2-ui"
+        ui.mkdir()
+        write(ui / "build-manifest.json", {"tools":{k: tools[k] for k in source.UI_TOOLS}})
+        exe = {"name":self.exe.name, "sha256":assets.hash_file(self.exe)}
+        candidate = {"git":git,"executable":exe,"ui_manifest_sha256":assets.hash_file(ui/"build-manifest.json"),
+                     "ui_build":{"schema_version":2, "build_mode":"release","source_inputs_sha256":snapshot["sha256"]}}
+        manifest_pin = assets.hash_file(self.manifest)
+        build = self.synthetic_build_report({exe["name"]:exe["sha256"]})
+        def observe():
+            write(build_path, build)
+            return runner.native_provenance(build_path, assets.hash_file(build_path), candidate, manifest_pin, self.root, ui=ui)
+        self.assertEqual(observe()["source_input_attestation"], "LEGACY_BYTES_ONLY")
+        build.update(schema_version=2, tools=tools, source_inputs=snapshot)
+        native, frontend, manifest = build["commands"]
+        frontend["arguments"].extend(["-Release","-PythonExecutable","{python}"])
+        def step(op):
+            args = [str(self.root/"scripts/validation/release_source.py"), op, "--root", "{root}", "--record", "source.json",
+                    "--native-tools", "native.json"]
+            if op == "capture":
+                args.extend(["--tool-paths","tools.json"])
+            return {"exit_code":0, "arguments":args}
+        build["commands"] = [step("capture"),native,frontend,step("check"),manifest,step("check")]
+        self.assertEqual(observe()["source_input_attestation"], "MATCHED")
+        build["commands"].pop()
+        with self.assertRaisesRegex(ValueError,"before and after"):
+            observe()
+        build["commands"].append(step("check"))
+        tools["cargo"] = {"version":"cargo 2.0","sha256":"d"*64}
+        with self.assertRaisesRegex(ValueError,"different shared tools"):
+            observe()
+
     def test_targeted_retest_keeps_prior_failure_and_never_borrows_old_passes(self):
         self.prepare([case("prior-pass"), case("fixed", "fail")])
         code, old = self.run_cases(name="before")
