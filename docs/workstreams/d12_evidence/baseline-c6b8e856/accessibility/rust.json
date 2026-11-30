@@ -1,0 +1,10 @@
+{
+  "asr_finals": 0,
+  "asr_requests": 0,
+  "capture_opens": 0,
+  "capture_stops": 0,
+  "case": "accessibility",
+  "motion_model_requests": 0,
+  "source": "production Rust handlers + synthetic provider transports",
+  "teaching_model_requests": 0
+}

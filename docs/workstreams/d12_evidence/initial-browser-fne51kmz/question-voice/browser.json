@@ -1,0 +1,10 @@
+{
+  "case": "question-voice",
+  "browser": "151.0.7922.34",
+  "status": "WAIT_DEP",
+  "capability": {},
+  "disabled_button_verified": true,
+  "ordinary_turns": 0,
+  "answers": 0,
+  "teaching_streams": 0
+}

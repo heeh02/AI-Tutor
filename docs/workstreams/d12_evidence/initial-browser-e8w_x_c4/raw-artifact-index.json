@@ -1,0 +1,173 @@
+{
+  "source_root": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4",
+  "files": [
+    {
+      "relative_path": "accessibility/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/accessibility/case.log",
+      "bytes": 2431,
+      "sha256": "b8e0e3cbf8e1db7ad495e7f75ee953c99d078bc9b9446b2d7b24862b1f8ab834"
+    },
+    {
+      "relative_path": "accessibility/failure-1.png",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/accessibility/failure-1.png",
+      "bytes": 99882,
+      "sha256": "30d6fef65915e278239bcf594fb596985e5efcdddd77783e12acc1ffe68778b6"
+    },
+    {
+      "relative_path": "accessibility/failure.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/accessibility/failure.json",
+      "bytes": 5230,
+      "sha256": "3967bc3a53d917788f796a2de33e1b208da4f4c987616792c9ec7a6c14a91116"
+    },
+    {
+      "relative_path": "accessibility/failure.sqlite3",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/accessibility/failure.sqlite3",
+      "bytes": 425984,
+      "sha256": "7f00a408f5618fd654496e1fec7f00c6b2bd18320db83656e553b035e72c84f6"
+    },
+    {
+      "relative_path": "accessibility/run-error.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/accessibility/run-error.json",
+      "bytes": 65,
+      "sha256": "0a7bacfacea389676169b01136aac6297d99606d971c79b63ca0f721b64bda9b"
+    },
+    {
+      "relative_path": "accessibility/trace.zip",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/accessibility/trace.zip",
+      "bytes": 18765900,
+      "sha256": "d9595c09912095a3e83873009305b092a295c9f8da67018084cd179bb5fbf0ee"
+    },
+    {
+      "relative_path": "activity/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/activity/case.log",
+      "bytes": 8415,
+      "sha256": "d134c554e200696d166b2239fc0d83908145de879ccb6f5a13ec9dea8082e629"
+    },
+    {
+      "relative_path": "activity/failure-1.png",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/activity/failure-1.png",
+      "bytes": 424542,
+      "sha256": "b02ddacb84c36b0e0813db8ce5ee70ad8be0ee2e4221ff7dfd817b9c8cc1ee32"
+    },
+    {
+      "relative_path": "activity/failure.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/activity/failure.json",
+      "bytes": 8895,
+      "sha256": "6b1e554aa235faf6fe093fbd5c7e2b28b3bd084b9f3d03673fb82db92145b5f1"
+    },
+    {
+      "relative_path": "activity/failure.sqlite3",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/activity/failure.sqlite3",
+      "bytes": 425984,
+      "sha256": "34834b3f6802d28236b1ee748907577bd235c64380d9fbda78a5bc890dcefd06"
+    },
+    {
+      "relative_path": "activity/run-error.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/activity/run-error.json",
+      "bytes": 60,
+      "sha256": "cd3c8bc293ed7eeacfa2fffdf01d15190c0e0a98df63bb7a95b13ac7a95c085c"
+    },
+    {
+      "relative_path": "activity/trace.zip",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/activity/trace.zip",
+      "bytes": 20896138,
+      "sha256": "eeacc94c98e8062de15a6ff53cf1cc663a215507f7dc577f0316ded61514c227"
+    },
+    {
+      "relative_path": "motion/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion/case.log",
+      "bytes": 1363,
+      "sha256": "8854539dfe4e9ac4b40919f4d386193f16c73eeda4b96fe1156da370a44c1eb6"
+    },
+    {
+      "relative_path": "motion/failure-1.png",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion/failure-1.png",
+      "bytes": 239338,
+      "sha256": "0338a851996f9e0acbb1a239248480982ca07c7fdb44204200405abf3321d2a9"
+    },
+    {
+      "relative_path": "motion/failure.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion/failure.json",
+      "bytes": 8308,
+      "sha256": "15c724bcf02fd903431b637639afb276f43a2b3d78c2f1c4b245d4b582a3e8f7"
+    },
+    {
+      "relative_path": "motion/failure.sqlite3",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion/failure.sqlite3",
+      "bytes": 425984,
+      "sha256": "6b18c5730319be394e5d6945902952cca4009a6ae24bebc92a50e4e3db2ab244"
+    },
+    {
+      "relative_path": "motion/run-error.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion/run-error.json",
+      "bytes": 58,
+      "sha256": "11df55b9e01504d7553d72cb95f9f6a3432d6e2372b2e161494a17ea68d86690"
+    },
+    {
+      "relative_path": "motion/trace.zip",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion/trace.zip",
+      "bytes": 18866315,
+      "sha256": "e7588376ddc5cfcc1f192d74391fedeadd6c2552bc36017a2fa7ba0060aeb7a4"
+    },
+    {
+      "relative_path": "motion-preempt/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion-preempt/browser.json",
+      "bytes": 546,
+      "sha256": "8bcb21b797efdd5d027386d3c7f9f4e0fec5559c20f39a3fc6e2d0a5a69419c5"
+    },
+    {
+      "relative_path": "motion-preempt/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion-preempt/case.log",
+      "bytes": 319,
+      "sha256": "d6607d93062f94300705dc10b22dd252a8d5e97bdfbd7e6d0e8b5882250eabc6"
+    },
+    {
+      "relative_path": "motion-preempt/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/motion-preempt/rust.json",
+      "bytes": 248,
+      "sha256": "a9c6040d4fd4e6a728c9d80892ce9194e586ae2464576e26bbbdcc6df91e5f9a"
+    },
+    {
+      "relative_path": "question/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/question/case.log",
+      "bytes": 8144,
+      "sha256": "91cbe66036f579923bf522b0f6e496ec8ccffe1e16ccb2c3a34652a7f00e2f94"
+    },
+    {
+      "relative_path": "question/failure-1.png",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/question/failure-1.png",
+      "bytes": 432253,
+      "sha256": "1fb95c095c8544c9b7ae88b9eae102e55bbd3841344a1df15e8cc655b3f2cc55"
+    },
+    {
+      "relative_path": "question/failure.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/question/failure.json",
+      "bytes": 14306,
+      "sha256": "4b986ae7d67eebfd592aa81235a5f2c612ece448a2012adb0cd67ecddd4278c4"
+    },
+    {
+      "relative_path": "question/failure.sqlite3",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/question/failure.sqlite3",
+      "bytes": 425984,
+      "sha256": "f34e59bb284e7bca3988d9e17603b85e66021f4f2a1b716fa9b72e7229e33097"
+    },
+    {
+      "relative_path": "question/run-error.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/question/run-error.json",
+      "bytes": 60,
+      "sha256": "f4db896e7518e288d633c01715ba6ddf3690f649a5f1b2c93ecdab74dce99eae"
+    },
+    {
+      "relative_path": "question/trace.zip",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/question/trace.zip",
+      "bytes": 25351913,
+      "sha256": "aa4207b67c0316dd73abe1d9b15f927ed14a24f1dd4121dfe22eaffa43c0dc0b"
+    },
+    {
+      "relative_path": "summary.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/browser-real-e8w_x_c4/summary.json",
+      "bytes": 1601,
+      "sha256": "cb45489619029ebfe8c88e9e5bcea48b01980183a84c98b1dc316901026e82e1"
+    }
+  ]
+}

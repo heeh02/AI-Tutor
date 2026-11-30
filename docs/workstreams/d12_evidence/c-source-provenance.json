@@ -1,0 +1,43 @@
+{
+  "commit": "83d6cf1239275ec456d6ae631ffbbde6cb227bf7",
+  "tree": "31f5ea1a43dc8b3530545784c1fc0bf960d83944",
+  "all_production_inputs_tracked_at_commit": true,
+  "before": {
+    "rust/ai-tutor/src/store/learner_answer.rs": "90c64c1c6a145963319f7043f5a1c32c3f5a8e4c3fd5f84f83d6f050083ed9b4",
+    "rust/ai-tutor/src/store.rs": "32313ab54a1d4c514383c32c8d39f84d442fe2f3be5305680312876b2ab1ce21",
+    "rust/ai-tutor/src/server.rs": "6fb4b5628f9f100a40bdaad6b0953bf9e975b1fd38e79e3ac4eba1ee30b46781",
+    "rust/ai-tutor/src/recording.rs": "a9f12784f8351b2b547b224d005750e81863935007c831c79d5ca07ac04b70ab",
+    "rust/ai-tutor/src/recording_tests.rs": "3dcfe8f45a6ea29860853d87b53299a35b3c55bb6b6cd75efe4c2c33719527ad",
+    "rust/ai-tutor/src/tutor_delivery.rs": "1848dfaacd4c9aeb680d0ed9428bf26b0051181808a330dbca8a248a0e0b252c"
+  },
+  "C_V12_E_PM_VOICE_ANSWER_PROPOSED.patch": {
+    "sha256": "c11209dafcf9207e489b697636ac2e69415a86fc49803e9a24059ec2e87053c9",
+    "check": 0,
+    "diagnostic": ""
+  },
+  "after": {
+    "rust/ai-tutor/src/store/learner_answer.rs": "b2b1b8b5f3d8226a3ff46f77a0adae9830ae21bc987857376ebfc7e100d17d33",
+    "rust/ai-tutor/src/store.rs": "309c26a081e2b7f5f2569dc08894be07f2facacdfb3b5ade4aa884be0b48e407",
+    "rust/ai-tutor/src/server.rs": "62092220a0a3b01104c194d3dcb00ece687c3c00ecc31d30267aa617a4fa8748",
+    "rust/ai-tutor/src/recording.rs": "a9f12784f8351b2b547b224d005750e81863935007c831c79d5ca07ac04b70ab",
+    "rust/ai-tutor/src/recording_tests.rs": "68117d6451fd424f8e681b0eb7e0a14893f328e14b77d132c81fb0abf2e3bc7d",
+    "rust/ai-tutor/src/tutor_delivery.rs": "1848dfaacd4c9aeb680d0ed9428bf26b0051181808a330dbca8a248a0e0b252c"
+  },
+  "d_test_sources": {
+    "scripts/workstreams/d12-product-browser.py": "6431a127d667c328e216a08cc7d37f38a279603e094bca1cb93ce44bf13ab016",
+    "scripts/workstreams/d12-browser-cases.py": "08d937ff8a0f4b7609d4cbc1027bd3647e792a22872f83cf31422a6331ba1e03",
+    "scripts/workstreams/d12-browser-runner-test.py": "4f885394f278abf287f2b65319c4f875cfd9dc34110610813e5a14cfe4b3f2c0",
+    "rust/ai-tutor/src/d12_browser_tests.rs": "b7a04c861aa4ce98a418bdc1db38d97a653154f43a5f18f3758aa8f080ba0b27"
+  },
+  "d12_browser_test_registration.patch": {
+    "sha256": "336a73c275639b5f88172d762953fea67d8a0dcf8f191cc182908cb65c46a30f",
+    "check": 0,
+    "diagnostic": ""
+  },
+  "d12_browser_audio_fixture.patch": {
+    "sha256": "b1ccad625238cd3c6f4ac5c02a2353856174986db523705bbec7d799595b16d0",
+    "check": 0,
+    "diagnostic": ""
+  },
+  "source_inventory_sha256": "d9e5f8cd1fc24e5740f143ebcff4b9d7fed7c713a49a2a199e1213ec25307590"
+}

@@ -18,7 +18,7 @@
 
 普通输入另核对原请求的传输结果。客户端在调用 POST 之前撤销发送许可，或当前 v2 服务对原请求返回恰好两字段的 HTTP 409（`schema_version:2` 与 `code`）时，只有四个已知事前拒绝码可还稿：`local_action_required`、`submission_rate_limited`、`recording_in_progress`、`recording_receipt_unavailable`。E 工作台首先检查已存回执，随后才进行这四项检查。返回其他冲突或丢失回包仍只查原意图。未再编辑时，明确未提交的文字逐字回到原编辑器。若孩子已写了新稿，则单独保留未提交备份供替换、追加或放弃，替换时亦保留新稿。
 
-E 于 `3238ba7932a649cfd13d680cbf441e447baf77d9` 发布 Store、工作台处理函数和面向 PM 的路由补丁。D 根据补丁分别检查 `learning_submission_v2` 和 `forget_confirmation_v2` 两个能力。旧服务可继续运行 v1。下表以 Git blob 固定核对的版本。
+E 的本地实现固定于 `3238ba7932a649cfd13d680cbf441e447baf77d9`，包含 Store、工作台处理函数和供 PM 接入的路由补丁。此次核对时，E 的远端分支固定于契约提交 `0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9`。D 根据候选补丁分别检查 `learning_submission_v2` 和 `forget_confirmation_v2`，旧服务继续使用 v1。下表列出本地实现的 Git blob。
 
 | E 候选源 | Git blob |
 |---|---|
@@ -35,4 +35,4 @@ cargo test --locked -p tutor-ui recording_draft
 cargo test --locked -p tutor-ui activity_start
 ```
 
-D1 使用一个独立 native harness 引入实际 activity_start、recording_draft、submission_recovery、model、活动卡和遗忘状态模块，HTTP 替身遇到意外写入会直接 panic。对齐 E 已发布路由补丁后，独立测试重跑 98/98 通过。覆盖两项广告的独立开关、三份公开示例的摘要、遗忘确认编号上限、独立输入与教学任务的撤回，以及同会话换 epoch 的旧命令回包、同 nonce 不同正文的清理和本机清理失败后的写许可。新增重载小测曾捕获“刷新前与刷新后局部 attempt 同号”的错误，已在比较真实 dispatch permit 后复验。上述证据不覆盖生产 HTTP、真实麦克风、录音质量或设备排空。E/PM 未部署 v2 事务路由与广告前，丢回包后不能把 v1 未知结果显示为成功；真实 HTTP/SQLite/浏览器跨包验证仍须使用已合并的相同候选。
+D1 使用一个独立 native harness 引入实际 activity_start、recording_draft、submission_recovery、model、活动卡和遗忘状态模块，HTTP 替身遇到意外写入会直接 panic。按 E 本地固定候选的路由补丁适配后，独立测试重跑 98/98 通过。覆盖两项广告的独立开关、三份公开示例的摘要、遗忘确认编号上限、独立输入与教学任务的撤回，以及同会话换 epoch 的旧命令回包、同 nonce 不同正文的清理和本机清理失败后的写许可。新增重载小测曾捕获“刷新前与刷新后局部 attempt 同号”的错误，已在比较真实 dispatch permit 后复验。这 98 项验证覆盖客户端状态与编码。D `f28f8ebe163267255f89e9183e18d783437a5b6f` 的独立 D+E 组合另以真实 HTTP、临时 SQLite 和 Chromium 验证了回读。生产基线的普通输入丢失回包后仍待核对。v1 作答还可依据原标签保存的本次提交与当前题读回的完整同一答案核实结果。[各固定候选的浏览器记录](d12_browser_acceptance.md)

@@ -1,0 +1,27 @@
+{
+  "case": "motion",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "graphics": {
+    "renderer": "WebKit WebGL"
+  },
+  "recovery_graphics": {
+    "renderer": "WebKit WebGL"
+  },
+  "explicit_cancel_http": 200,
+  "interruption_receipt_http": 400,
+  "cancel_authority": "revoked_unconfirmed",
+  "first_core_source": "server_revocation",
+  "first_core_reason": "explicit_cancel",
+  "first_core_result": "revoked_unconfirmed",
+  "first_execution": "wave-1962183887401107-wave-471c37714750983dfd31e6e6ccb752de",
+  "new_core_result": "completed",
+  "new_execution": "wave-1962183887401108-wave-f335d0fffab9dd3e46abfe6501968cf3",
+  "unchanged_learning_counts": {
+    "user_turns": 0,
+    "answers": 0,
+    "teaching_streams": 0,
+    "provider_runs": 0
+  },
+  "actuator_execution": false
+}

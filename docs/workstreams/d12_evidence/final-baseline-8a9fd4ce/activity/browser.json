@@ -1,0 +1,59 @@
+{
+  "case": "activity",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "start_post_to_visible_voice_ms": 6493,
+  "unseen_stream_read": {
+    "samples": 2,
+    "session_id": "session_4a90c7a663ab4b7d845af241ede95b5a",
+    "request_id": "request_2d6e2fdb52c0489096d2cfc793fcebe9",
+    "generation": 2,
+    "phase": "final_pending",
+    "shown_through": null
+  },
+  "transparent_in_viewport": {
+    "computed_opacity": 0,
+    "display_posts": 0,
+    "stored_shown": 0
+  },
+  "folded_sqlite": {
+    "phase": "final_pending",
+    "shown_through": -1,
+    "shown": 0
+  },
+  "scope": {
+    "namespace": "simulator",
+    "learner_id": "sim_ee1a1dc2b235456d9ec8e94f09115b91",
+    "client_submission_id": "activity-18bb505a713abec07ffa0d8b439e5eeb",
+    "learner_epoch": 0,
+    "expected_current_session_id": "session_68e0ba7219e842ca933283f8d0a9da48",
+    "expected_generation": 0,
+    "activity_kind": "story",
+    "session_id": "session_4a90c7a663ab4b7d845af241ede95b5a",
+    "activity_id": "activity_00aea01c9e4048b19920ba2bdf048867",
+    "created_at": "2026-11-30T13:20:57.031982171+00:00"
+  },
+  "input": {
+    "session_id": "session_4a90c7a663ab4b7d845af241ede95b5a",
+    "learner_id": "sim_ee1a1dc2b235456d9ec8e94f09115b91",
+    "words": "  让小鲸鱼去找月亮\n",
+    "source": {
+      "input_source": "typed",
+      "text": "  让小鲸鱼去找月亮\n"
+    },
+    "kind": "learner_statement",
+    "namespace": "simulator",
+    "status": "active",
+    "turn_id": "turn_4087d918010a47309d8161c5a336c33e",
+    "event_id": "event_b0354c8ae2f74a78934f8a670fc28dc5"
+  },
+  "stream": {
+    "request_id": "request_2d6e2fdb52c0489096d2cfc793fcebe9",
+    "generation": 2,
+    "shown_through": 0,
+    "phase": "completed"
+  },
+  "parent_words": "  让小鲸鱼去找月亮\n",
+  "collapsed_display_posts": 0,
+  "visible_display_posts": 1
+}

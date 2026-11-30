@@ -1,0 +1,19 @@
+{
+  "command": [
+    "python3",
+    "-B",
+    "scripts/validation/release_preflight.py",
+    "--root",
+    ".",
+    "--case",
+    "f.windows.backend_integration",
+    "--case",
+    "c.field_microphone"
+  ],
+  "source_parent": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+  "source_script_blob": "c26cdd76509400ffa29e9fdd85d6cd5b01b3db6d",
+  "start_utc": "2026-11-30T13:47:45.831265+00:00",
+  "end_utc": "2026-11-30T13:47:45.946750+00:00",
+  "actual_exit": 2,
+  "note": "New read-only evidence capture after the earlier unsaved terminal inspection. No model or device cases executed."
+}

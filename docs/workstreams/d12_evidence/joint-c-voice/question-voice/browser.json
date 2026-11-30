@@ -1,0 +1,28 @@
+{
+  "case": "question-voice",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "answer_source": {
+    "session_id": "session_550689077a174a089564ff76c5491e75",
+    "learner_id": "sim_ede1cf47cffa4d1599641c308979a07d",
+    "words": "  Edited 海豚\n",
+    "source": {
+      "answer_record_version": 1,
+      "asr_edit": "corrected",
+      "asr_transcript": "最终 editable text",
+      "input_source": "asr_confirmed",
+      "support_level": "unknown",
+      "text": "  Edited 海豚\n"
+    },
+    "kind": "learner_answer",
+    "namespace": "simulator",
+    "status": "active",
+    "turn_id": "turn_a8b9d878edd6415fa8e6f0672e53c149",
+    "event_id": "event_5678bc0ed5b84498824e05df3f41b6e3"
+  },
+  "replacement_question_id": "event_bdb80f260b3247dcab243a3dc1ae6b45",
+  "ordinary_turns": 0,
+  "answers": 1,
+  "teaching_streams": 0,
+  "discarded_old_recording": true
+}

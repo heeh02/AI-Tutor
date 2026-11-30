@@ -4,7 +4,7 @@
 
 ## 题目录音与确认
 
-C 在 `77df268e0bb8860ce076b8a5330cf0fabc49e89e` 提供了录音 DTO、带绑定的运行时和夹具。C 在 `83d6cf1239275ec456d6ae631ffbbde6cb227bf7` 交付的 PM 补丁使用 `capabilities.learning_answers.voice_input_contract = "voice_answer_v1"`。D 还核对同一 `learning_answers` 条目的 `available:true, contract_version:"learning_answers_v1"` 和 `confirmed_input` 条目的 `available:true, contract_version:"confirmed_input_v1"`。基线缺少题目录音广告时，录音按钮禁用，键入继续可用。[C 的真实夹具](https://github.com/heeh02/AI-Tutor/blob/9eecadad8cbcf640771100d59a582a3119ebc3f4/rust/ai-tutor/tests/fixtures/voice_answer_v1.json) · [C 的公开路由与广告补丁](https://github.com/heeh02/AI-Tutor/blob/83d6cf1239275ec456d6ae631ffbbde6cb227bf7/docs/workstreams/C_V12_E_PM_VOICE_ANSWER_PROPOSED.patch)
+题目录音的浏览器验收使用 C 本地固定提交 `83d6cf1239275ec456d6ae631ffbbde6cb227bf7`。它与 C 已发布固定点 `d3564aa04876f2581b979922819f0964d870d7d8` 的完整 Git tree 都是 `31f5ea1a43dc8b3530545784c1fc0bf960d83944`。该树的 PM 补丁 SHA-256 为 `c11209dafcf9207e489b697636ac2e69415a86fc49803e9a24059ec2e87053c9`。D 核对 `capabilities.learning_answers.voice_input_contract = "voice_answer_v1"`，并要求 `learning_answers_v1` 和 `confirmed_input_v1` 两项能力均为 `available:true`。基线缺少题目录音广告时，录音按钮禁用，键入继续可用。[C 的录音夹具](https://github.com/heeh02/AI-Tutor/blob/d3564aa04876f2581b979922819f0964d870d7d8/rust/ai-tutor/tests/fixtures/voice_answer_v1.json) · [C 提供给 PM 的路由与广告补丁](https://github.com/heeh02/AI-Tutor/blob/d3564aa04876f2581b979922819f0964d870d7d8/docs/workstreams/C_V12_E_PM_VOICE_ANSWER_PROPOSED.patch)
 
 表中 `id(g)` 表示同一 namespace、learner_id、learner_epoch、session_id、activity_id 和所注代次的完整 identity。`q` 为准确的 `{event_id,event_version}`。以下以开始前 generation=3、实际取得的录音号为 12 为例。
 
@@ -29,11 +29,11 @@ C 在 `77df268e0bb8860ce076b8a5330cf0fabc49e89e` 提供了录音 DTO、带绑定
 }
 ```
 
-原转写来自录音 owner。答案请求只携带服务端票号和孩子接受的文字；放弃录音保留独立的键入稿。再次思考选择 `knowledge_revision`，纠正前次录音的识别文字选择 `transcript_correction`，两种都引用前答版本。改答只有显式选择一个确已显示的整段或分段回执才关联提示。服务端在事务内核对前答、问题、票据、帮助关系和来源，作答保持未评分。[C 的录音端实现](https://github.com/heeh02/AI-Tutor/blob/77df268e0bb8860ce076b8a5330cf0fabc49e89e/rust/ai-tutor/src/recording.rs)
+原转写来自录音 owner。答案请求只携带服务端票号和孩子接受的文字；放弃录音保留独立的键入稿。再次思考选择 `knowledge_revision`，纠正前次录音的识别文字选择 `transcript_correction`，两种都引用前答版本。改答只有显式选择一个确已显示的整段或分段回执才关联提示。服务端在事务内核对前答、问题、票据、帮助关系和来源，作答保持未评分。[C 的录音端实现](https://github.com/heeh02/AI-Tutor/blob/d3564aa04876f2581b979922819f0964d870d7d8/rust/ai-tutor/src/recording.rs)
 
 ## 问题生命周期与历史
 
-E 在 `0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9` 发布了 v2 请求契约。D 按 E 的 `apply_question_lifecycle`、`list_question_history`、`learning_question_detail` 适配其返回值。E 的 `3238ba7932a649cfd13d680cbf441e447baf77d9` 候选补丁将三项统一广告为 `capabilities.question_lifecycle = {"available":true,"contract_version":"question_lifecycle_v2"}`。HTTP 请求和响应各自携带 schema_version=2。生产路由由 PM 合入。[E 的 v2 契约](https://github.com/heeh02/AI-Tutor/blob/0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9/docs/workstreams/e12_recovery_contract_v2.md)
+E 在 `0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9` 发布了 v2 请求契约。D 按 E 的 `apply_question_lifecycle`、`list_question_history`、`learning_question_detail` 适配其返回值。E 的本地固定实现 `3238ba7932a649cfd13d680cbf441e447baf77d9` 附带 PM 路由补丁，三项共用能力广告 `capabilities.question_lifecycle = {"available":true,"contract_version":"question_lifecycle_v2"}`。HTTP 请求和响应各自携带 schema_version=2。生产路由由 PM 合入。[E 的 v2 契约](https://github.com/heeh02/AI-Tutor/blob/0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9/docs/workstreams/e12_recovery_contract_v2.md)
 
 | 路由 | 请求 | 回执及展示 |
 |---|---|---|
@@ -47,10 +47,10 @@ E 在 `0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9` 发布了 v2 请求契约。D �
 
 服务在 `capabilities.learning_evidence` 发布 `available:true, contract_version:"learning_evidence_v2"` 时，家长中心及成长记录提供“查看跨活动学习记录”。点击后调用 `POST /api/learning/evidence`，请求为 `{schema_version:2,identity,before,limit:16}`。D 使用 E 投影中的同一孩子、原始来源版本、逐字内容、答题时的真实历史会话和活动。对已核对作答可展开题目、前次作答和提示依据。来源仍有效而解释失效的记录按实际支持缺口显示；模拟来源明确标注。
 
-同页重复观察只在组内的原始版本都在本页、活动和逐字内容相符、至少有两个不同记录时间时展示。文案保留 E 的独立观察“未核实”和学习趋势“未评估”。页面重新加载时先移除旧来源文字，保留可复核的游标与选中版本。[E 的模型无关投影](https://github.com/heeh02/AI-Tutor/blob/3238ba7932a649cfd13d680cbf441e447baf77d9/rust/ai-tutor/src/store/learning_projection.rs) · [E 提供的公开路由及广告补丁](https://github.com/heeh02/AI-Tutor/blob/3238ba7932a649cfd13d680cbf441e447baf77d9/scripts/workstreams/e12-route-integration.patch)
+同页重复观察只在组内的原始版本都在本页、活动和逐字内容相符、至少有两个不同记录时间时展示。文案保留 E 的独立观察“未核实”和学习趋势“未评估”。页面重新加载时先移除旧来源文字，保留可复核的游标与选中版本。在持有 E 本地固定实现的检出中，运行 `git show 3238ba7932a649cfd13d680cbf441e447baf77d9:rust/ai-tutor/src/store/learning_projection.rs` 可核对投影，Git blob 为 `fab3dff516c51a781aadf62b6867d72af9ba2c99`。路由补丁的位置与校验值见回读契约。[E 的候选路由与能力协商](d12_recovery_contract_proposal.md)
 
 ## 提交及遗忘回读
 
-D1 的共用模块管理每条意图的 nonce、作用域、严格请求摘要和只读查验。E 的 PM 补丁为普通提交与作答查询发布 `capabilities.submission_recovery = {"available":true,"contract_version":"learning_submission_v2"}`，为遗忘确认与回读独立发布 `capabilities.forget_confirmation = {"available":true,"contract_version":"forget_confirmation_v2"}`。键入作答升级为 `client_submission_id` 和 `input_origin` 的 E DTO，成功回执核验 `teaching.state=not_requested`。C 题目票单独走带 `contract_version:"voice_answer_v1"` 的答案入口。开启 E typed v2 不会改变 C 的写入格式；通用于普通输入的终稿解析器要求票没有题目绑定。跨两种协议的题目语音持久只读查询仍需要 C/E 在同一事务与路由协商后集成。[D1 回读、摘要和样例](d12_recovery_contract_proposal.md)
+D1 的共用模块管理每条意图的 nonce、作用域、严格请求摘要和只读查验。E 的本地候选 PM 补丁为普通提交与键入作答查询提供 `capabilities.submission_recovery = {"available":true,"contract_version":"learning_submission_v2"}`，为遗忘确认与回读单独提供 `capabilities.forget_confirmation = {"available":true,"contract_version":"forget_confirmation_v2"}`。键入作答升级为 `client_submission_id` 和 `input_origin` 的 E DTO，成功回执核验 `teaching.state=not_requested`。C 题目票单独走带 `contract_version:"voice_answer_v1"` 的答案入口。开启 E typed v2 不会改变 C 的写入格式；通用于普通输入的终稿解析器要求票没有题目绑定。跨两种协议的题目语音持久只读查询仍需要 C/E 在同一事务与路由协商后集成。[D1 回读、摘要和样例](d12_recovery_contract_proposal.md)
 
 遗忘写入沿用 `/api/learning/forget/commit`。在 E v2 下，将同一份原始 `{schema_version:2,confirmation_id,identity,mode,target_id,preview_digest}` 送入只读 `POST /api/learning/forget/status`。客户端核对完整回显和影响图，有原预览时还要逐项相等。目标消失、另一标签提交和服务器 `not_found` 均保留“本次结果未知”。当前 E 提供自己的 committed 和原确认未找到两种事实；如需显示具体另一意图已完成，仍等待 E 提供同时绑定本确认与另一确认的正向凭据。收到直接 `409 stale_preview` 需要重新获得完整预览并再次点击确认。[E 的遗忘确认契约](https://github.com/heeh02/AI-Tutor/blob/0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9/docs/workstreams/e12_recovery_contract_v2.md)

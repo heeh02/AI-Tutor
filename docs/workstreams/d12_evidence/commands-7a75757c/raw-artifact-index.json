@@ -1,0 +1,35 @@
+{
+  "source_root": "/workspace/scratch/ec36e808e301/d12-tools/official-7a75757c-q8wo_6ml",
+  "files": [
+    {
+      "relative_path": "default-nine.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-7a75757c-q8wo_6ml/default-nine.json",
+      "bytes": 1470,
+      "sha256": "8a0414031212e8ec1afe091a61b1e75ba359e9af780840864c05cf61ac1f452e"
+    },
+    {
+      "relative_path": "default-nine.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-7a75757c-q8wo_6ml/default-nine.log",
+      "bytes": 263,
+      "sha256": "60374af2e254a10707f72b215138ff3fdbee0b3bb368d4a6e9b3c325108c57de"
+    },
+    {
+      "relative_path": "headed-background.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-7a75757c-q8wo_6ml/headed-background.json",
+      "bytes": 1315,
+      "sha256": "ebd1968fe70d2d2093c0bec9300bf935de893c7115be3bdd5f7d695fe106d686"
+    },
+    {
+      "relative_path": "headed-background.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-7a75757c-q8wo_6ml/headed-background.log",
+      "bytes": 231,
+      "sha256": "ba781c2dd3660ddeef2a83f9befff1c0369d0a1b123fa4d3edce2ea95f9450e0"
+    },
+    {
+      "relative_path": "motion-lease-race.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-7a75757c-q8wo_6ml/motion-lease-race.json",
+      "bytes": 5419,
+      "sha256": "76c7d894abfa50b4c65657eef94a0a1bf8397115dd810258cfa666621ed22e43"
+    }
+  ]
+}

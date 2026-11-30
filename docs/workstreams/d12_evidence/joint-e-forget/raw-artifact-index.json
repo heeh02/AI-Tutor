@@ -1,0 +1,25 @@
+{
+  "root": "/workspace/scratch/ec36e808e301/d12-tools/final-e-recovery-u5kzgfj7",
+  "files": [
+    {
+      "path": "summary.json",
+      "bytes": 3790,
+      "sha256": "321df64b4a64f453d53513f8db35f81c4c44777479a079a43d7c31e693348ed0"
+    },
+    {
+      "path": "forget/browser.json",
+      "bytes": 2235,
+      "sha256": "9ffed89e74cf265a79d2cf3836846a929ccd38a00a7df8a55fab41e14bd44f04"
+    },
+    {
+      "path": "forget/case.log",
+      "bytes": 202,
+      "sha256": "d4f82d50f7f16daf4f8fcf21fb6e960c0e83c52ab76fc769ba0d04393e1eb4d3"
+    },
+    {
+      "path": "forget/rust.json",
+      "bytes": 240,
+      "sha256": "0b80e22c8caefc91cdc4685cf85f181789ae6aa5bc18e6596481f891f3192569"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "case": "question",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "question_id": "event_5bd25269a6774abc854de23fc972d292",
+  "original": " 2/5 ",
+  "revision": "5/6",
+  "selected_hint": {
+    "turn_id": "turn_9a81619b597f426ca9f48d812ad6aa10",
+    "generation": 2,
+    "sequence": 0,
+    "text": "Try a common denominator.",
+    "evidence": "[\"event_60325ec1603d4ea18130e0e25341dedb\"]",
+    "shown": 1
+  },
+  "stored_relationship": {
+    "hint_turn_id": "turn_9a81619b597f426ca9f48d812ad6aa10",
+    "hint_sequence": 0,
+    "hint_generation": 2,
+    "previous_event_id": "event_60325ec1603d4ea18130e0e25341dedb",
+    "question_event_id": "event_5bd25269a6774abc854de23fc972d292"
+  },
+  "explicit_hint_requests": 1,
+  "read_aloud_enabled": false,
+  "parent_evidence_projection": "PASS"
+}

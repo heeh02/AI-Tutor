@@ -1,0 +1,53 @@
+{
+  "source_root": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09",
+  "files": [
+    {
+      "relative_path": "compile.log",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/compile.log",
+      "bytes": 2441,
+      "sha256": "cbb0833a125655d511f914ed57ce210bb7f284a070ff768b7f660c94e59e6bfe"
+    },
+    {
+      "relative_path": "motion/browser.json",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/motion/browser.json",
+      "bytes": 788,
+      "sha256": "fa676512f4ef6dc77692054fecf51c7e9f4307c11767b02a80b60a729c36504b"
+    },
+    {
+      "relative_path": "motion/case.log",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/motion/case.log",
+      "bytes": 202,
+      "sha256": "e45646ad40abac380994e1b32bde451fc8f8920d0cb91b942bf7db33b405fe24"
+    },
+    {
+      "relative_path": "motion/rust.json",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/motion/rust.json",
+      "bytes": 240,
+      "sha256": "2a298bead959dfec814b8545cc7587fdda86e08029cdc44f316d3d4fcd374ac3"
+    },
+    {
+      "relative_path": "motion-preempt/browser.json",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/motion-preempt/browser.json",
+      "bytes": 546,
+      "sha256": "7dd43ab62cbcf8130295e1845a7f80bf33c8232a76072417ce28b94addef0681"
+    },
+    {
+      "relative_path": "motion-preempt/case.log",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/motion-preempt/case.log",
+      "bytes": 202,
+      "sha256": "bb47ab989a47259c92ce8ff177bb32668756c5e8462beaea82f4d04e510ce547"
+    },
+    {
+      "relative_path": "motion-preempt/rust.json",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/motion-preempt/rust.json",
+      "bytes": 248,
+      "sha256": "a9c6040d4fd4e6a728c9d80892ce9194e586ae2464576e26bbbdcc6df91e5f9a"
+    },
+    {
+      "relative_path": "summary.json",
+      "source_path": "/tmp/d12-motion-recheck-b1p3d2qt/results/20261130T122522Z-9ln97x09/summary.json",
+      "bytes": 2065,
+      "sha256": "fd02ebc63d661dd6a90bea63ccb3574f4a7296735a0cd311e86b8de73f3c156d"
+    }
+  ]
+}

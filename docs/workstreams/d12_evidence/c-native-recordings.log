@@ -1,0 +1,21 @@
+
+running 16 tests
+test server::recording::tests::answer_sources_reject_client_original_and_ticket_bearing_mixed_text ... ok
+test server::recording::tests::answer_ticket_replays_committed_sqlite_receipt_before_live_ticket_and_preserves_exact_words ... ok
+test server::recording::tests::current_question_version_and_all_identity_fields_gate_capture_before_side_effects ... ok
+test server::recording::tests::exact_discard_can_clean_its_capture_after_teaching_generation_changed ... ok
+test server::recording::tests::final_rechecks_session_language_epoch_and_owner_after_unlocked_asr ... ok
+test server::recording::tests::invalid_stable_device_binding_never_cancels_teaching_or_reserves_audio ... ok
+test server::recording::tests::invalidated_binding_does_not_block_next_recording_start ... ok
+test server::recording::tests::legacy_recording_stop_uses_registered_context_without_inventing_it ... ok
+test server::recording::tests::old_recording_controls_and_final_cannot_consume_or_clear_new_binding ... ok
+test server::recording::tests::proposed_answer_receipt_two_sqlite_connections_commit_one_fact_and_reject_ticket_reuse ... ok
+test server::recording::tests::proposed_answer_route_durable_restart_redaction_and_reviewed_text ... ok
+test server::recording::tests::recording_partial_or_mismatched_context_never_consumes_capture ... ok
+test server::recording::tests::recording_start_binds_actual_context_and_bumps_only_once ... ok
+test server::recording::tests::shared_voice_answer_fixture_pins_exact_unicode_payload_digest_and_rejected_sources ... ok
+test server::recording::tests::stale_start_and_text_submit_do_not_cancel_or_change_input_debounce ... ok
+test server::recording::tests::verified_final_receipt_binds_store_words_and_rejects_replaced_or_stale_recordings ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 843 filtered out; finished in 2.95s
+

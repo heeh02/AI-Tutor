@@ -1,0 +1,32 @@
+{
+  "git": {
+    "sha": "7a75757cffbc91fa63a4e51075c04fc4d37d1f2d",
+    "dirty": false
+  },
+  "dist_file_count": 32,
+  "manifest_sha256": "6bd75c948118c914679f1f85be99a771ff7d16c530d5cee9d01cf4f262a8e1bc",
+  "command": [
+    "python3",
+    "-B",
+    "scripts/workstreams/d12-product-browser.py",
+    "--dist",
+    "frontend/dist",
+    "--case",
+    "background-visibility"
+  ],
+  "environment_script_sha256": "5807cc1e9e8fc84c77521f80dd770f1db87f3f3c9f0d06f2909486f03dcc246e",
+  "environment_script": "/workspace/scratch/ec36e808e301/d12-tools/run-official.sh",
+  "start_utc": "2026-11-30T12:38:25.044+00:00",
+  "source_sha256": {
+    "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+    "scripts/workstreams/d12-browser-cases.py": "00764089210b1586f98996ea966f494c961b636fa1de54bc5ba6565441543a50",
+    "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0"
+  },
+  "summary": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T123825Z-vl2mv59r/summary.json",
+  "exit_code": 2,
+  "end_utc": "2026-11-30T12:38:25.161+00:00",
+  "summary_sha256": "62a46468877fc653189c64a13890eb2bc1e97047ccafe30f1e2d10eca36cd5e2",
+  "cases": {
+    "background-visibility": "WAIT_ENV"
+  }
+}

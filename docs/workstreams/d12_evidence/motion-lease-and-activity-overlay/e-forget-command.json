@@ -1,0 +1,31 @@
+{
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "-u",
+    "/workspace/scratch/ec36e808e301/d12-tools/candidate-results.py",
+    "--backend",
+    "e-recovery",
+    "--executable",
+    "/tmp/d12-e-recovery-wb8upzbj/e-d12-lib-test",
+    "forget"
+  ],
+  "start_utc": "2026-11-30T13:15:47.953775+00:00",
+  "fixed_e_executable_sha256": "8f1ff609052ece56708e988003cadfd2f901919a76c5263a277d0df3e97c2d06",
+  "client": {
+    "browser_client_run_sha256": "bf6e9f258c94a47054e36bede446f6da44b992b9a7a3d3c4ccf81d4caabbd117",
+    "source_inventory_sha256": "0af5b3cdade911257967dce4196d2af8888ef2b2d249d1e0491b615da15e8d84",
+    "test_patch_sha256": "bbe43ba8da30ea2e2c6aeee3b0c7eade362340de896b66a9869c06e13a9f4147",
+    "previous_client_sha256": "657dc904a137d448caf99d2e8b5e22c3b693b984ef332acbe6456ef1842d7d75",
+    "validation_candidate": "c6b8e856643895ad54039be39551a135c48ee4b1",
+    "coverage": "forget receipt readback from parent records after reload"
+  },
+  "summary": "/workspace/scratch/ec36e808e301/d12-tools/final-e-recovery-ufeljsf8/summary.json",
+  "subprocess_exit": 0,
+  "end_utc": "2026-11-30T13:16:25.066794+00:00",
+  "cases": {
+    "forget": "PASS"
+  },
+  "summary_sha256": "cca090ebf42690a731719768ebb3e85b7bf2a907785dd8c4aeaf8f9eca1e807c",
+  "restored_original_client": true
+}

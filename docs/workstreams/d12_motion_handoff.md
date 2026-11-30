@@ -48,3 +48,7 @@ A 的 `execution_runtime.recovery` 明确 `read_only:true`、`automatic_replay:f
 `WAIT_DEP`：B 负责唯一产品桥的选择、协商及状态归属；PM 负责冻结产品 v2 标识与合并；A 负责确认能力目录与选择语义。D 负责取得这些具体接口后的 App/View 最小接线。验收应包括两个不同动作、选定侧手臂、旧端降级、远程许可默认关闭、同意图至多执行一次，以及停止/录音/换活动后的旧身份拒绝与新意图恢复。
 
 真实 v1 App → Axum → WebGL 与录音/活动抢占由 `d12-product-browser.py` 的 `motion`、`motion-preempt` 验证；实际运行结果、候选与环境边界见 D 的验证总账。此文的 v2 部分是固定提交源码审核及交接要求，不计为 v2 产品浏览器通过。
+
+## 最终自然恢复的开放失败
+
+D 的租约门限在正式 8a 候选及定向复验中得到实测：旧执行剩余 4764 ms（受控回执时序）或 4622 ms（自然时序）时均保持禁用、零额外计划，Core 归零后才允许显式新动作。受控场景新动作完成；最后自然场景的新执行已获授权并 started，随后约 725 ms 出现 preempted，缺少 completed，仍为真实 FAIL。现有时序和最终 unconfirmed 相位收窄到 B MotionSession 的 fail 处理，具体本地事件未观测。B/F 的定位材料、禁止改变的验收边界及被动事件采集范围见 [自然动作失败交接](d12_natural_motion_handoff.md)。

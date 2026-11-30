@@ -56,7 +56,25 @@ python3 scripts/workstreams/d12-product-browser.py --dist frontend/dist --case b
 
 退出码 0 表示本次所选用例均通过，1 表示断言、清单、源码或编译失败，2 表示所选用例有环境/接口待验且无失败。旧服务的题目录音按钮禁用检查不能代替成功的录音作答。临时源码中的两份纯测试接线补丁由入口自动应用，原检出无需修改。PM/C 已集成两处测试接口时直接使用现有源码。已有带注册的测试检出可传 `--fixture-workspace`。运行前会列出实际 Rust 已注册的 ignored 测试并要求完整名称，零用例执行不会产生通过记录。
 
-## 本轮核验记录
+## 固定候选的实跑结果
+
+本节保留早期候选历史。最终整批候选为 `8a9fd4ce4ee04fe608954ace5f65e6880501f3be`，结果是 **7 PASS / 1 FAIL / 1 WAIT_DEP，退出 1**。`question-voice` 缺少基线服务广告；其余已通过场景中的 E v2 子能力仍按各自 `WAIT_DEP` 记录。最终单独 C/E 候选、干净构建、原生测试与原始退出码见 [完整总账](d12_evidence/validation-ledger.json)。
+
+同一正式 UI 的受控终端回执时序用例通过：旧执行剩余租期 4764 ms 时按钮禁用、零额外规划，租约归零后显式点击产生的新执行完成。自然场景先暴露验收只接受 `renderer_replaced`、遗漏真实 `unmounted` 退役回执的断言问题。补齐原身份与退役证明后，一次定向复验仍实际失败：旧租约 4622 ms 时门限正确，新执行取得授权和 started，约 725 ms 后出现 preempted，缺少 completed。这个真实失败仍由 B/F 接续定位，不由受控场景的通过覆盖。详见 [自然动作失败交接](d12_natural_motion_handoff.md)。
+
+最后提交的用例客户端 SHA-256 为 `5294abaf4b5a1e7c2374ecafb9148341297078b3e9caac9a0ac0ba794cb1e012`。它增加最多 128 条的被动 `motion-receipt`、`motion-binding-change`、可信可见性及 UI 相位记录，退出时移除监听器。仅保存受限动作标识和状态，不改变 renderer 控制或时钟。该修订通过 Python/JavaScript 语法检查和 10 项入口测试；新增观察器没有再次实跑，最后真实自然场景仍对应客户端 `f0e3668477b153772aab54bd3988adc439aee6cd93858f40b5a3bcc601ecd754` 的失败记录。
+
+| 检出与服务 | 浏览器结果 |
+|---|---|
+| D `7a75757cffbc91fa63a4e51075c04fc4d37d1f2d`，冻结基线服务 | 九项中七项通过，`motion` 失败，`question-voice` 为 `WAIT_DEP`。正式 dist 清单 SHA-256 为 `6bd75c948118c914679f1f85be99a771ff7d16c530d5cee9d01cf4f262a8e1bc`。同一检出的补充 `background-visibility` 用例因缺少 DISPLAY 或 WAYLAND_DISPLAY 记录 `WAIT_ENV`。 |
+| D `f28f8ebe163267255f89e9183e18d783437a5b6f`，单独组合 C 题目录音服务 | `question-voice` 通过。真实录音票写入一条 `answers`，普通回合和教学均为零。同文新题出现后旧录音被丢弃。C 本地提交 `83d6cf1239275ec456d6ae631ffbbde6cb227bf7` 和已发布固定点 `d3564aa04876f2581b979922819f0964d870d7d8` 的完整树相同。测试时另外应用 PM 补丁 `c11209da…`。 |
+| 同一 D `f28f8ebe` 正式 dist，单独组合 E 的本地实现 `3238ba7932a649cfd13d680cbf441e447baf77d9` 与 PM 路由补丁 `e9448cf3…` | `turn-recovery`、`question` 通过，家长过程证据读回通过。首次 `forget` 在第二标签页等待首页按钮超时。测试客户端改为直接打开该标签的目标页面后，`forget` 复测通过，实际发生一次确认状态读取、零次自动重提。 |
+
+旧 D `f28f8ebe` 的遗忘复测使用原页面查验。另一项定向实跑使用 D `c6b8e856643895ad54039be39551a135c48ee4b1` 的正式 dist（清单 SHA-256 为 `507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b`）、D `8a9fd4ce4ee04fe608954ace5f65e6880501f3be` 的浏览器用例脚本（SHA-256 为 `bf6e9f258c94a47054e36bede446f6da44b992b9a7a3d3c4ccf81d4caabbd117`）及复用的 E 服务端测试程序（SHA-256 为 `8f1ff609052ece56708e988003cadfd2f901919a76c5263a277d0df3e97c2d06`）。本次在原标签真实刷新后进入成长记录，目标已经消失，按原确认编号完成一次只读恢复，零额外预览、零自动再次提交。
+
+两次供应方组合使用的 D `f28f8ebe` UI 清单 SHA-256 为 `188563e30d2aa0872c10e34ae722ba204e476c9bc5a9b1de789ba624d6cf7615`。C 语音和 E 首轮的浏览器用例脚本 SHA-256 为 `08d937ff8a0f4b7609d4cbc1027bd3647e792a22872f83cf31422a6331ba1e03`。E 遗忘复测使用的脚本 SHA-256 为 `657dc904a137d448caf99d2e8b5e22c3b693b984ef332acbe6456ef1842d7d75`。E 的已发布固定契约为 `0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9`，表中的事务代码来自 E 本地交付。两份服务端路由补丁修改同一处分派，三方联合部署仍待 PM/C/E 集成验证。[题目录音接口](d12_learning_contract_proposal.md) · [提交及遗忘回读](d12_recovery_contract_proposal.md)
+
+## 早期候选与调试记录
 
 首份正式 UI 清单 SHA-256 为 `c3dd3097050c23d3ce859e4a6151e6723129e1ee6eef0ec7289cae5294f3e00d`，包含 32 个文件。该工作树的 Git 记录是 `3901939260c1858939af793da3928b2b2717d775`，构建时有未提交的源码。Linux 容器使用 Chromium 151.0.7922.34 与 SwiftShader。实际通过的流程包括普通录音审阅、丢回包后保留旧端输入待核对状态、两标签遗忘竞争，以及录音和更换活动分别抢占旧动作。旧端的题目录音控件已核验禁用，零作答、零普通输入、零教学；其成功录音作答仍列为该候选的 `WAIT_DEP`。
 

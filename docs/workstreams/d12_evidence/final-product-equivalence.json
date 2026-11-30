@@ -1,0 +1,21 @@
+{
+  "product_implementation_sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+  "acceptance_candidate_sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+  "acceptance_candidate_tree": "102d077229f9af10ce63096c5c8073881a22091a",
+  "production_paths_compared": [
+    "rust/tutor-ui/src",
+    "frontend",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust/tutor-ui/Cargo.toml"
+  ],
+  "production_diff_empty": true,
+  "asset_count": 32,
+  "all_asset_hashes_equal": true,
+  "c6b8e856_manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+  "8a9fd4ce_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+  "changed_files": [
+    "docs/workstreams/d12_browser_acceptance.md",
+    "scripts/workstreams/d12-browser-cases.py"
+  ]
+}
