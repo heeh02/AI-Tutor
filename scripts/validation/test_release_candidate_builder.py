@@ -1,8 +1,11 @@
 """Check real candidate path guards and Windows checkout bytes without a build."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -122,6 +125,119 @@ Assert-CandidateDirectoryPath $env:F_RELEASE_DIRECTORY
         self.assertIn("redirected", result.stdout)
         self.assertEqual(list(external.iterdir()), [marker])
         self.assertEqual(git(repository, "status", "--porcelain"), b"")
+
+
+@unittest.skipUnless(POWERSHELL, "PowerShell is required to execute candidate orchestration")
+class CandidateBuildTransaction(unittest.TestCase):
+    def setUp(self):
+        from test_release_artifacts import fixture_tools
+        from test_release_source import prepare_checkout, put
+        temp = tempfile.TemporaryDirectory(prefix="candidate transaction ")
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        self.root = self.work / "课程 代码"
+        prepare_checkout(self.root)
+        self.builder = self.root / "scripts/build-release-candidate.ps1"
+        script = SCRIPT.read_text(encoding="utf-8")
+        if os.name != "nt":
+            # Run the production orchestration and file operations on Unix. Only
+            # the Windows admission check and native executables are substituted.
+            guard = "if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {"
+            self.assertEqual(script.count(guard), 1)
+            script = script.replace(guard, "if ($false) {")
+        put(self.root, "scripts/build-release-candidate.ps1", script)
+        self.tools = self.work / "替代 工具"
+        self.env = fixture_tools(self.tools, self.root)
+        for key in ("AI_TUTOR_BUILD_CARGO", "AI_TUTOR_WASM_BINDGEN", "RUSTC"):
+            self.env.pop(key, None)
+        if os.name != "nt":
+            shim = self.tools / "powershell.exe"
+            shim.symlink_to(POWERSHELL)
+        put(self.root, "scripts/build-rust.ps1", r"""
+$ErrorActionPreference='Stop'
+$target=$args[[Array]::IndexOf($args,'--target-dir')+1]
+if ($args -contains 'wasm32-unknown-unknown') { & $env:AI_TUTOR_BUILD_CARGO @args; exit $LASTEXITCODE }
+if ($args -notcontains 'x86_64-pc-windows-msvc' -or $args -notcontains '--locked') { exit 7 }
+$bin=Join-Path $target 'x86_64-pc-windows-msvc/release'
+[void][IO.Directory]::CreateDirectory($bin)
+foreach ($name in 'ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-calibrate-probe.exe') {
+    [IO.File]::WriteAllText((Join-Path $bin $name), 'synthetic '+$name)
+}
+if ($env:F_CANDIDATE_CHANGE_INPUT) {
+    [IO.File]::AppendAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'Cargo.lock'), "`n")
+}
+exit 0
+""")
+        put(self.root, "scripts/install-rust.ps1", r"""
+param([switch]$FunctionsOnly)
+function Test-ManagedProgramDestination([string]$Relative) { return $Relative -ceq 'bin/omni-service/engine.py' }
+function Get-ManagedProgramFiles { [PSCustomObject]@{Source='scripts/omni-service/engine.py'; Relative='bin/omni-service/engine.py'} }
+""")
+        put(self.root, "scripts/omni-service/engine.py", "# Synthetic bundled service")
+        put(self.root, "scripts/windows-toolchain.ps1", r"""
+function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture='synthetic selected Windows tools'} }
+""")
+        helper = self.root / "scripts/validation/release_source.py"
+        contents = helper.read_text(encoding="utf-8")
+        # The production helper hashes and rechecks the real Git inputs, Rust
+        # tools and WASM assets. No MSVC/SDK/clang installation exists in this fixture.
+        fixture_observation = '''def observe_windows_tools(root, description):
+    assert description == {"fixture":"synthetic selected Windows tools"}
+    binary = selected_binary("cargo", root)
+    return ({name: {"version":"1.0 synthetic", "sha256":hash_file(binary)} for name in WINDOWS_TOOLS},
+            {name:binary for name in WINDOWS_TOOLS})
+
+'''
+        main_guard = 'if __name__ == "__main__":'
+        self.assertEqual(contents.count(main_guard), 1)
+        helper.write_text(contents.replace(main_guard,fixture_observation+main_guard), encoding="utf-8")
+        init_repository(self.root)
+
+    def run_candidate(self, destination, **env):
+        return subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.builder),
+                               "-OutputDirectory", str(destination), "-PythonExecutable", sys.executable, "-NoHttpSmoke"],
+                              cwd=self.work, env={**self.env, **env}, capture_output=True, timeout=100)
+
+    def test_unicode_candidate_is_published_only_after_both_source_checks(self):
+        destination = self.work / "已构建 候选"
+        completed = self.run_candidate(destination)
+        self.assertEqual(completed.returncode, 0, (completed.stdout,completed.stderr))
+        record = json.loads((destination / "release-build.json").read_bytes())
+        manifest = json.loads((destination / "candidate-manifest.json").read_bytes())
+        self.assertEqual(record["status"], "built_http_not_run")
+        self.assertEqual(record["source_inputs"]["sha256"], manifest["ui_build"]["source_inputs_sha256"])
+        self.assertEqual(record["schema_version"], 2)
+        self.assertFalse((destination / ".source-check").exists())
+        self.assertEqual(len(record["native_files"]), 4)
+        for name, digest in record["program_files"].items():
+            self.assertEqual(hashlib.sha256((destination / "program-files" / name).read_bytes()).hexdigest(), digest)
+        self.assertEqual(len(record["program_files"]), 1)
+        commands = [row["arguments"] for row in record["commands"]]
+        self.assertEqual(sum("check" in cmd for cmd in commands), 2)
+        public = json.dumps(record, ensure_ascii=False)
+        self.assertNotIn(str(self.work), public)
+        self.assertEqual(git(self.root, "status", "--porcelain"), b"")
+        saved = (destination / "release-build.json").read_bytes()
+        repeated = self.run_candidate(destination)
+        self.assertNotEqual(repeated.returncode, 0)
+        self.assertEqual((destination / "release-build.json").read_bytes(), saved)
+
+    def test_changed_compile_input_leaves_failed_evidence_without_publishing(self):
+        old = self.work / "旧 候选"
+        old.mkdir()
+        saved = b"previous release retained"
+        (old / "previous").write_bytes(saved)
+        destination = self.work / "未完成 候选"
+        result = self.run_candidate(destination,F_CANDIDATE_CHANGE_INPUT="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(destination.exists())
+        self.assertEqual((old / "previous").read_bytes(), saved)
+        stages = list(self.work.glob("." + destination.name + ".build-*"))
+        self.assertEqual(len(stages), 1, (result.stdout,result.stderr))
+        failure = json.loads((stages[0]/"release-build.json").read_bytes())
+        self.assertEqual(failure["status"], "failed")
+        self.assertEqual(failure["failed_phase"], "building_ui")
+        self.assertFalse((stages[0]/".source-check").exists())
 
 
 class CandidateCheckoutBytes(unittest.TestCase):

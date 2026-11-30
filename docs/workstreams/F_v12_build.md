@@ -1,0 +1,41 @@
+# F1 · v1.2 构建与源码证据
+
+本轮分支 `work/v1.2-f-release-evidence`，集成基线 `011ae88cba0b880bcb41c6d48bdb3986037d6953`。发布者从干净 checkout 运行候选入口，编译、复制程序、逐件核验和最终源码复查完成后，才将同卷的暂存目录移动到指定的新目录。构建失败时保留独立的失败报告和此前的候选。并发者已占用最终目录时，目录移动失败，已有内容保留。
+
+## 操作
+
+在 Windows x64 准备 Windows PowerShell、Python、Node.js、Rust 的 `wasm32-unknown-unknown` 标准库、x64 MSVC 和 Windows SDK、CMake、libclang，以及 `models/companion/whale-child.json` 登记的三个正式资源。按仓库固定工具策略准备 wasm-bindgen，或用 `AI_TUTOR_WASM_BINDGEN` 指向已安装的同一可执行文件。候选命令支持非默认目录、空格和 Unicode。libclang 可用 `LIBCLANG_PATH` 指定，未指定时用 Python 3.11+ 读取仓库 Cargo 配置。Python 解释器可通过 `-PythonExecutable` 指定。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candidate.ps1 -OutputDirectory 'target/候选 v1.2'
+```
+
+成功的输出包含 `bin/`、`ui/`、`program-files/`、候选清单、构建报告及各自的 `.sha256`。默认运行实际 CLI/HTTP 探针。`-NoHttpSmoke` 明确写入 `built_http_not_run`。独立保留 `candidate-manifest.sha256` 和 `release-build.sha256`，供后续签收核对。新目录或工具不可用时修复环境，选择一个新目的地再运行。
+
+单独 UI 构建可执行 `python frontend/build.py --output frontend/dist` 或 `powershell -File frontend/build.ps1`。默认在 v2 清单标为 `development`，有 Git 时记录 SHA 与 dirty；源码发行目录也可开发构建。传 `--release` 或 `-Release` 才请求干净源码和发行工具策略。无 Python 的现有 Windows 安装路径保留 PowerShell 开发构建；也可用 `-NativeDevelopment` 明确执行。此入口比较构建前后内容，生成历史 v1 字节清单。
+
+## 记录的输入
+
+| 项目 | 实际观测 |
+|---|---|
+| 工程文件 | 逐件读取 Git 索引所列的工作区文件。覆盖 Cargo 工作区/锁文件、Rust、外部 `include_str!`/`include_bytes!`、JS、清单、教学文件及打包脚本。为避免漏掉仓库外层的编译输入，会一并记录该提交的其他已跟踪文件。 |
+| 下载与生成文件 | 依照正式清单读取、核验被 Git 忽略的 GLB 和 PNG。检查源码目录的新增源码/配置，发行模式拒绝无提交或无固定摘要的新增输入、隐藏索引标志、重定向和歧义路径。编译目标、旧 dist、Python 缓存和运行时私有目录不作为源码输入。生成的 JS/WASM 与四个原生二进制另有输出摘要。 |
+| 清单行 | 每行记录规范相对路径、Git 风格模式 `100644`/`100755`、实际字节数及 SHA-256。UTF-8 文件名可包含空格或中文。检测目录前缀大小写冲突、非 NFC、设备名、路径别名、缺失文件及 symlink/reparse point。空的已跟踪文件也有行。规范排序和摘要算法见 [F v1.2 接口约定](F_v12_interfaces.md)。 |
+| 工具 | 解析 rustup 选中的真实 cargo/rustc，记录版本和可执行文件哈希，并记录构建时运行模块解析器的 Node 版本和二进制哈希。仓库有工具策略时，发行模式在运行 wasm-bindgen 前核对相应平台的可执行文件 SHA，并核对 Rust 版本。Windows 构建还观察实际 cl、目标 linker、kernel32.lib、CMake 和 libclang。SDK 版本取实际选中的库，libclang 版本来自 DLL 的 C API。选择文件的本机绝对路径只在构建期间用于调用，公开成功报告保存工具身份与相对命令参数。 |
+| 同次构建 | 在原生编译前保存输入和工具快照，UI 自身也在编译前后比较。打包检查 UI 和原生的输入摘要、四项共享工具，逐件比较打包源和此前快照。整个候选在 UI 构建后、HTTP 阶段结束后分别复查。v1 仍可验既有字节；v2 独立构建报告与候选摘要是签收原生构建来源所需的证据。 |
+
+两次快照支持查出观测时仍存在的内容差异。中途改动后在下一次观测前完全还原、第三方编译器内部行为和外部主机状态超出这项证据的覆盖范围。跨系统重现需要相同签出字节；同一 SHA 的换行转换差异会如实反映在输入摘要中。
+
+## 本轮验证
+
+在 Linux 和 PowerShell 7.4.6 运行。合成构建替换了 Cargo/bindgen 的编译动作、Windows 原生工具和程序体。Git、文件哈希、UI 分阶段发布、候选制单、输出目录移动和失败证据持久化走实际代码。
+
+| 命令 | 观测 |
+|---|---|
+| `python -B -m unittest discover -s scripts/validation -p test_release_source.py -v` | 11 项。覆盖已脏时 Rust/JS import/清单/锁/编译期 JSON 的变化、Git 隐藏输入、固定模型替换、Unicode、空文件和路径歧义、rustup 代理、工具 pin，以及 Rust 在流程中被改动后原 UI 仍保留。含真实 PowerShell 无 Python 开发路径的内容回归。 |
+| `python -B -m unittest discover -s scripts/validation -p test_release_candidate_builder.py -v` | 6 项通过，1 项完整 Windows junction 入口仅在 Windows 实跑。成功夹具核对原生/UI 同摘要、四个程序、打包程序、两次复查、报告无本机目录；注入 Cargo.lock 变化时没有发布新目录，旧候选保持原字节，失败阶段为 `building_ui`。 |
+| `python -B -m unittest discover -s scripts/validation -p test_release_module_parser.py -v` | 3 项通过。真实解析包含注释外观的正则、模板替换内的字面动态 import、静态 import/re-export 和 import.meta，拒绝计算路径或混淆转义。替换解析器字节后在加载前失败。 |
+| `pwsh -NoProfile -File scripts/test-build-rust.ps1` | 15 条通过。多个 VS/SDK、x86 shadow、缺库/头文件、非默认和中文路径、PE 版本、独立指定 Cargo、目标级 CMake 优先级、调用参数/失败码和环境恢复均被实际断言。Linux 上 VS 初始化的外部进程使用夹具。 |
+| 实际工作树只读观测 | 工具返回 Cargo/Rust 1.100.1、wasm-bindgen 0.2.100、libclang 18.1.1。`Cargo.lock` 的 SHA-256 为 `27b64c3297a5777e5f92cc1441b81eafde2e56fe71d30acea2b9dc1f8ef6dac1`。当前开发工作树存在改动，因此此次为开发态观测。 |
+
+Windows x64 全套编译、Windows 真实 SDK/NTFS 候选安装和独立运行仍需同一发行提交及对应机位，执行本页首条命令后，将两份独立摘要交给集中 freeze；真实模型、音频和设备另有验收行。Linux 真实编译和其他组的独立验证以本轮总报告为准。

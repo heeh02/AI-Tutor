@@ -22,7 +22,9 @@ PY_TOOL = '''import base64, os, sys, time
 from pathlib import Path
 args = (base64.b64decode(os.environ["F3_TEST_ARGV"]).decode().split("\\0")
         if "F3_TEST_ARGV" in os.environ else sys.argv)
-if Path(args[0]).stem == "cargo":
+if Path(args[0]).stem in ("cargo", "rustc") and args[1:] == ["--version"]:
+    print(Path(args[0]).stem + " 1.100.1 (synthetic fixture)")
+elif Path(args[0]).stem == "cargo":
     target = Path(args[6])
     assert args[1:] == ["build","--locked","-p","tutor-ui","--target-dir", str(target),
                         "--target","wasm32-unknown-unknown","--release"], args
@@ -111,6 +113,7 @@ def fixture_tools(directory, root):
         cargo.write_text("#!" + sys.executable + "\n" + PY_TOOL, encoding="utf-8")
         cargo.chmod(0o755)
     shutil.copy2(cargo, bindgen)
+    shutil.copy2(cargo, directory / ("rustc.exe" if os.name == "nt" else "rustc"))
     return {**os.environ, "PATH": str(directory) + os.pathsep + os.environ["PATH"],
             "F3_TEST_TOOL": str(tool), "F3_TEST_PYTHON": sys.executable}
 
@@ -142,7 +145,9 @@ class ReleaseArtifactsTest(unittest.TestCase):
         policy = json.loads((ROOT / "frontend/release_assets.json").read_bytes())
         sources = ["frontend/" + name for name in policy["static"]]
         sources += [".gitignore", "frontend/build.ps1", "frontend/build.py", "frontend/release_assets.json",
-                    "scripts/validation/release_artifacts.py", "models/companion/whale-child.json"]
+                    "scripts/validation/release_artifacts.py", "scripts/validation/release_source.py", "scripts/validation/release_module_graph.mjs",
+                    "scripts/vendor/es-module-lexer/lexer.mjs",
+                    "models/companion/whale-child.json", "Cargo.toml", "Cargo.lock"]
         for name in sources:
             target = cls.template / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -350,7 +355,7 @@ class ReleaseArtifactsTest(unittest.TestCase):
         with self.assertRaisesRegex(release.ArtifactError, "fresh release manifest"):
             release.create_candidate(*self.args)
         write_json(self.ui / release.BUILD_MANIFEST, self.candidate["files"])
-        with self.assertRaisesRegex(release.ArtifactError, "schema_version 1"):
+        with self.assertRaisesRegex(release.ArtifactError, "schema_version"):
             release.verify_candidate(*self.args)
 
     def test_manifest_tampering_is_rejected(self):

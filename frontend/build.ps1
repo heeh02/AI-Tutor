@@ -1,4 +1,4 @@
-param([string]$OutputDirectory)
+param([string]$OutputDirectory, [string]$PythonExecutable, [switch]$Release, [switch]$NativeDevelopment)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 # Windows PowerShell launched through Python can inherit another edition's
@@ -8,6 +8,27 @@ foreach ($module in @('Microsoft.PowerShell.Management','Microsoft.PowerShell.Ut
     $manifest = [IO.Path]::Combine($PSHOME, 'Modules', $module, ($module + '.psd1'))
     Import-Module -Name $manifest -Scope Local -ErrorAction Stop
 }
+# The same Python implementation emits version 2 on both platforms. Existing
+# installations without Python retain the PowerShell-only development packager.
+if ($Release -and $NativeDevelopment) { throw 'Release builds require the version 2 builder.' }
+if (-not $NativeDevelopment) {
+    $taskPythonNames = if ($PythonExecutable) { @($PythonExecutable) } else { @('python','python3') }
+    foreach ($name in $taskPythonNames) {
+        $python = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $python) { continue }
+        # An uninstalled Windows Store alias is a reparse point and starts an
+        # interactive installer when invoked. Allow a real configured interpreter.
+        if ($python.Source -match '[\\/]Microsoft[\\/]WindowsApps[\\/]python3?\.exe$' -and
+            ([IO.File]::GetAttributes($python.Source) -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $out = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'dist' }
+        $arguments = @((Join-Path $PSScriptRoot 'build.py'), '--output', $out)
+        if ($Release) { $arguments += '--release' }
+        & $python.Source @arguments
+        exit $LASTEXITCODE
+    }
+    if ($Release -or $PythonExecutable) { throw 'The requested Python interpreter is required for a version 2 build.' }
+}
+Write-Warning 'PowerShell-only development build uses the version 1 byte inventory.'
 Add-Type -AssemblyName System.Runtime.Serialization
 
 function Assert-AssetName([string]$Name) {
@@ -19,10 +40,10 @@ function Assert-AssetName([string]$Name) {
     }
 }
 
-function Assert-PlainPath([string]$Path, [switch]$Directory) {
+function Assert-PlainPath([string]$Path, [switch]$Directory, [switch]$AllowEmpty) {
     $item = Get-Item -LiteralPath $Path -Force
     if ($item.PSIsContainer -ne [bool]$Directory) { throw "Unexpected file type: $Path" }
-    if (-not $Directory -and $item.Length -eq 0) { throw "Empty file: $Path" }
+    if (-not $Directory -and -not $AllowEmpty -and $item.Length -eq 0) { throw "Empty file: $Path" }
     $current = $item.FullName
     while ($current) {
         if ([IO.File]::GetAttributes($current) -band [IO.FileAttributes]::ReparsePoint) {
@@ -56,8 +77,8 @@ function Read-Inventory([string]$Path) {
     return $data
 }
 
-function Get-Sha([string]$Path) {
-    Assert-PlainPath $Path
+function Get-Sha([string]$Path, [switch]$AllowEmpty) {
+    Assert-PlainPath $Path -AllowEmpty:$AllowEmpty
     $stream = [IO.File]::OpenRead($Path)
     try {
         $sha = [Security.Cryptography.SHA256]::Create()
@@ -186,6 +207,59 @@ function Get-CheckoutGit([string]$Root, [string]$Staging) {
     return [ordered]@{sha=$sha; dirty=($status.Count -ne 0)}
 }
 
+function Get-DevelopmentInputs([string]$Root, $Assets) {
+    # Fallback evidence never claims a compiler provenance version. Still catch
+    # changed compiled source, ignored declared models, or config while dirty.
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($name in 'Cargo.toml','Cargo.lock','frontend/release_assets.json','models/companion/whale-child.json') {
+        [void]$names.Add($name)
+    }
+    foreach ($asset in $Assets.Values) { if ($asset.Source) { [void]$names.Add($asset.Source) } }
+    if ((Test-Path -LiteralPath (Join-Path $Root '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+        $start.Arguments = 'ls-files -z --cached'
+        $start.WorkingDirectory = $Root
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false,$true)
+        $process = [Diagnostics.Process]::Start($start)
+        try {
+            $list = $process.StandardOutput.ReadToEnd()
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw 'Cannot enumerate tracked build inputs.' }
+            foreach ($name in $list.Split([char]0)) { if ($name) { [void]$names.Add($name) } }
+        } finally { $process.Dispose() }
+    }
+    $dirs = [Collections.Generic.Stack[string]]::new()
+    foreach ($relative in 'rust','vendor','.cargo','frontend','scripts','configs','prompts','implementation-package/AI_Tutor_Codex_Implementation_Package/schemas') {
+        $path = Join-Path $Root $relative
+        if ([IO.Directory]::Exists($path)) { $dirs.Push($path) }
+    }
+    while ($dirs.Count) {
+        $dir = $dirs.Pop()
+        Assert-PlainPath $dir -Directory
+        foreach ($entry in [IO.DirectoryInfo]::new($dir).GetFileSystemInfos()) {
+            $name = $entry.FullName.Substring($Root.Length + 1).Replace('\','/')
+            if ($entry.Name -in '.git','__pycache__','.pytest_cache','node_modules','.venv','target','dist' -or $name -ceq 'prompts/private') { continue }
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Redirected build input: $name" }
+            if ($entry.Attributes -band [IO.FileAttributes]::Directory) { $dirs.Push($entry.FullName) }
+            elseif ($entry.Extension -in '.rs','.toml','.lock','.js','.mjs','.html','.css','.svg','.webmanifest','.json','.jinja','.md','.txt','.ps1','.py','.sh','.yaml','.yml','.h','.c','.hpp','.cpp','.cmake','.in','.rc','.s','.inc' -or $entry.Name -in 'config','Makefile') {
+                [void]$names.Add($name)
+            }
+        }
+    }
+    foreach ($name in 'rust-toolchain','rust-toolchain.toml') {
+        if ([IO.File]::Exists((Join-Path $Root $name))) { [void]$names.Add($name) }
+    }
+    $hashes = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in $names) {
+        if ($hashes.ContainsKey($name)) { throw "Duplicate build source path: $name" }
+        $hashes.Add($name, (Get-Sha (Join-Path $Root $name) -AllowEmpty))
+    }
+    return $hashes
+}
+
 function Publish-Ui([string]$Stage, [string]$OutputPath) {
     $parent = [IO.Path]::GetDirectoryName($OutputPath)
     $name = [IO.Path]::GetFileName($OutputPath)
@@ -286,6 +360,7 @@ foreach ($inputName in $taskInputs) {
     }
 }
 $taskGit = Get-CheckoutGit $taskRoot
+$taskInputsBefore = Get-DevelopmentInputs $taskRoot $taskAssets
 $taskVersion = '0.2.100'
 $taskBindgen = Join-Path $taskRoot "runtime/tools/wasm-bindgen/wasm-bindgen-$taskVersion-x86_64-pc-windows-msvc/wasm-bindgen.exe"
 if (-not (Test-Path -LiteralPath $taskBindgen) -and [Environment]::OSVersion.Platform -ne 'Win32NT') {
@@ -340,6 +415,13 @@ try {
     }
     foreach ($name in $taskAssets.Keys) {
         if ($taskAssets[$name].Source) { Assert-Hash $name $taskAssets[$name].Hash $taskHashes[$name] }
+    }
+    $taskInputsAfter = Get-DevelopmentInputs $taskRoot $taskAssets
+    if ($taskInputsAfter.Count -ne $taskInputsBefore.Count) { throw 'Source checkout changed during the UI build.' }
+    foreach ($name in $taskInputsBefore.Keys) {
+        if (!$taskInputsAfter.ContainsKey($name) -or $taskInputsAfter[$name] -cne $taskInputsBefore[$name]) {
+            throw "Source checkout changed during the UI build: $name"
+        }
     }
     $taskAfter = Get-CheckoutGit $taskRoot $taskTemp
     if ((ConvertTo-Json -InputObject $taskAfter -Compress) -cne (ConvertTo-Json -InputObject $taskGit -Compress)) {

@@ -25,7 +25,7 @@ UI `build-manifest.json` version 2 retains git, wasm_bindgen_version and files a
 
 The row above is a synthetic empty-file schema example, not a real candidate. Production includes the complete selected input inventory, including Cargo.toml, Cargo.lock, frontend/release_assets.json and models/companion/whale-child.json. Paths use canonical relative NFC form, rows sort by path, and case collisions, missing files, symlinks/reparse points and duplicate names fail. Modes are 100644/100755. The digest is SHA-256 of `json.dumps(files,sort_keys=True,separators=(",", ":"),ensure_ascii=True).encode("ascii")`.
 
-Tools map cargo/rustc/wasm_bindgen to `{version, sha256}`; bindgen identity is exactly `wasm-bindgen 0.2.100`. Native Windows evidence also identifies msvc_cl, msvc_link, windows_sdk, cmake and libclang. The SDK marker is the selected kernel32.lib. Tool hashes refer to the actual selected implementation, not merely a rustup launcher when resolvable.
+Tools map cargo/rustc/wasm_bindgen/node to `{version, sha256}`; bindgen identity is exactly `wasm-bindgen 0.2.100`. Native Windows evidence also identifies msvc_cl, msvc_link, windows_sdk, cmake and libclang. The SDK marker is the selected kernel32.lib. Tool hashes refer to the actual selected implementation, not merely a rustup launcher when resolvable.
 
 Before/after snapshots compare content, not a dirty boolean. This proves the bracketed observations and detects changed inputs; it is not a claim of a hermetic build or arbitrary transient-change monitoring. Release mode requires clean Git and matching native/UI source digests. Development/source-distribution builds remain distinguishable. v1 reports remain readable as byte identity only and never gain v2 source provenance by inference. An independently retained native build-report hash is still required.
 
@@ -52,5 +52,7 @@ The existing central receipt_v1 binding supplies case ID/run ID/freeze/source/ex
 ## Evidence and admission
 
 New public evidence exports contain bounded, redacted derivatives and their hashes; the original local evidence identity is retained. Missing raw evidence is not replaced by an asserted PASS. Candidate admission must audit actual run files, match exact source and package/freeze identities, include every required case, and expose failed, unavailable, skipped and unknown counts. New commits/packages cannot inherit acceptance from an older candidate. Separate internal-software and complete-release policies make remaining model/device checks visible.
+
+V2 module verification uses the pinned build-only ES lexer under Node, including HTML roots and template-interpolated imports. Node is an explicit v2 tool dependency. V1 inspection retains its previous byte-only scope.
 
 Implementation and final examples will be updated in this same branch. This checkpoint records compatibility before shared consumers are changed.

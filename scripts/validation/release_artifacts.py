@@ -7,9 +7,11 @@ the checkout observed during packaging, not the compiler history of an exe.
 import argparse
 from dataclasses import dataclass
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shutil
 import stat
@@ -247,7 +249,7 @@ def asset_contract(root, ui=None):
     return assets
 
 
-def collect_files(ui, assets, has_manifest=False, recorded=None):
+def collect_files(ui, assets, has_manifest=False, recorded=None, check_modules=True):
     """Walk the actual tree, including hidden files; never follow redirects."""
     ui = checked_path(ui, directory=True)
     paths = {}
@@ -284,7 +286,128 @@ def collect_files(ui, assets, has_manifest=False, recorded=None):
     for name, asset in assets.items():
         if asset.pin:
             check_hash(name, asset.pin, files[name])
+    if check_modules:
+        validate_module_graph(ui, files)
     return files
+
+
+def parse_module_sources(sources):
+    """A pinned build-only ES lexer parses syntax; it never evaluates project JS."""
+    node = os.environ.get("AI_TUTOR_BUILD_NODE") or shutil.which("node")
+    if not node:
+        raise ArtifactError("Node is required for v2 module-closure verification")
+    helper = Path(__file__).with_name("release_module_graph.mjs")
+    env = {k: v for k, v in os.environ.items() if k not in
+           {"NODE_OPTIONS", "NODE_PATH", "NODE_V8_COVERAGE", "NODE_COMPILE_CACHE"}}
+    try:
+        result = subprocess.run([str(Path(node).resolve()), "--disallow-code-generation-from-strings", str(helper)],
+                                input=json.dumps(sources), encoding="utf-8", capture_output=True,
+                                check=False, timeout=30, env=env)
+        if result.returncode:
+            raise ArtifactError("module parser rejected input: " + result.stderr.strip()[:600])
+        parsed = json.loads(result.stdout)
+        if (not isinstance(parsed, list) or len(parsed) != len(sources)
+                or any(not isinstance(row, list) or len(row) != 2 or row[0] != source[0]
+                       or not isinstance(row[1], list) or any(not isinstance(x, str) for x in row[1])
+                       for row, source in zip(parsed, sources))):
+            raise ArtifactError("invalid module parser output")
+        return dict(parsed)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        raise ArtifactError(f"module parser unavailable or invalid: {error}") from error
+
+
+def javascript_imports(text):
+    return parse_module_sources([["module.js", text]])["module.js"]
+
+
+class HtmlModules(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.sources, self.inline = [], []
+        self.body = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "base":
+            raise ArtifactError("base URL overrides are outside the frozen module closure")
+        if tag not in ("script", "link"):
+            return
+        if len(attrs) != len({name for name, _ in attrs}):
+            raise ArtifactError("duplicate HTML resource attributes")
+        values = dict(attrs)
+        if tag == "script":
+            kind = (values.get("type") or "").strip().lower()
+            if kind == "importmap":
+                raise ArtifactError("import maps require an explicit versioned inventory")
+            if values.get("src"):
+                self.sources.append(values["src"])
+            elif kind == "module":
+                self.body = []
+        elif "modulepreload" in (values.get("rel") or "").lower().split():
+            if not values.get("href"):
+                raise ArtifactError("module preload has no path")
+            self.sources.append(values["href"])
+
+    def handle_data(self, data):
+        if self.body is not None:
+            self.body.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self.body is not None:
+            self.inline.append("".join(self.body))
+            self.body = None
+
+
+def validate_module_graph(ui, files):
+    """Check HTML roots and all transitive static/literal dynamic module edges."""
+    graph, names = {}, set(files)
+    sources = [[name, checked_path(Path(ui)/name).read_text(encoding="utf-8-sig")]
+               for name in sorted(n for n in names if n.endswith((".js", ".mjs")))]
+    html = HtmlModules()
+    if "index.html" in names:
+        html.feed(checked_path(Path(ui)/"index.html").read_text(encoding="utf-8-sig"))
+        html.close()
+        if html.body is not None:
+            raise ArtifactError("unterminated inline module")
+    sources += [[f"index.html:inline:{i}", code] for i, code in enumerate(html.inline)]
+    edges = parse_module_sources(sources) if sources else {}
+    if "index.html" in names:
+        edges["index.html"] = html.sources
+    for name, specifiers in edges.items():
+        imports = []
+        for specifier in specifiers:
+            path = re.split(r"[?#]", specifier, maxsplit=1)[0]
+            if (not path.startswith(("./", "../", "/assets/")) or "%" in path
+                    or "\\" in path or path.startswith("//")):
+                raise ArtifactError(f"{name}: external, bare or ambiguous module import {specifier!r}")
+            base = "" if name.startswith("index.html") else posixpath.dirname(name)
+            target = (posixpath.normpath(path.lstrip("/")) if path.startswith("/assets/")
+                      else posixpath.normpath(posixpath.join(base, path)))
+            safe_name(target)
+            if not target.startswith("assets/") or target not in names or not target.endswith((".js", ".mjs")):
+                raise ArtifactError(f"{name}: module dependency {specifier!r} is absent from the frozen dist")
+            imports.append(target)
+        graph[name] = sorted(set(imports))
+    return graph
+
+
+def validate_ui_build(build):
+    """v1 is byte-only evidence; v2 explicitly binds observed build inputs/tools."""
+    version = build.get('schema_version')
+    if type(version) is not int or version not in (1, 2):
+        raise ArtifactError(f'{BUILD_MANIFEST}: unsupported schema_version')
+    fields = {'schema_version', 'git', 'wasm_bindgen_version', 'files'}
+    if version == 2:
+        fields |= {'build_mode', 'source_inputs', 'tools'}
+    check_names(BUILD_MANIFEST, fields, build)
+    if build['wasm_bindgen_version'] != BINDGEN_VERSION:
+        raise ArtifactError(f'{BUILD_MANIFEST}: expected wasm-bindgen {BINDGEN_VERSION}')
+    if version == 2:
+        from release_source import validate_snapshot, validate_tools
+        if build['build_mode'] not in ('development', 'release'):
+            raise ArtifactError('invalid UI build mode')
+        validate_snapshot(build['source_inputs'], git=build['git'], require_clean=build['build_mode'] == 'release')
+        validate_tools(build['tools'])
+    return build
 
 
 def compare_files(label, recorded, actual):
@@ -324,19 +447,19 @@ def _candidate(root, exe, ui, require_source_match):
     exe = checked_path(exe)
     assets = asset_contract(root, ui)
     build, build_sha = read_json(ui / BUILD_MANIFEST)
-    check_version(build, BUILD_MANIFEST)
-    check_names(BUILD_MANIFEST, ("schema_version", "git", "wasm_bindgen_version", "files"), build)
-    if build["wasm_bindgen_version"] != BINDGEN_VERSION:
-        raise ArtifactError(f"{BUILD_MANIFEST}: expected wasm-bindgen {BINDGEN_VERSION}")
+    validate_ui_build(build)
     git = validate_git(build["git"])
     checkout = validate_git(checkout_git(root))
     if git["sha"] != checkout["sha"] or (require_source_match and git != checkout):
         raise ArtifactError(f"UI build Git {git} differs from checkout {checkout}")
-    files = collect_files(ui, assets, has_manifest=True, recorded=build["files"])
+    files = collect_files(ui, assets, has_manifest=True, recorded=build["files"], check_modules=build["schema_version"] == 2)
     if require_source_match:
         for name, asset in assets.items():
             if asset.source and not asset.pin:
                 check_hash(name, hash_file(root / asset.source), files[name])
+        if build['schema_version'] == 2:
+            from release_source import capture_snapshot, check_unchanged
+            check_unchanged(build['source_inputs'], capture_snapshot(root, require_clean=build['build_mode'] == 'release'))
     candidate = {
         "schema_version": 1,
         "git": git,
@@ -344,6 +467,9 @@ def _candidate(root, exe, ui, require_source_match):
         "ui_manifest_sha256": build_sha,
         "files": files,
     }
+    if build['schema_version'] == 2:
+        candidate['ui_build'] = {'schema_version': 2, 'build_mode': build['build_mode'],
+                                 'source_inputs_sha256': build['source_inputs']['sha256']}
     names = teaching_file_names(root)
     if names:
         source = teaching_asset_source(root, exe)
@@ -405,6 +531,8 @@ def verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=None):
     compare_files("candidate files", record["files"], actual["files"])
     if "teaching_runtime_files" in actual:
         compare_files("teaching runtime files", record["teaching_runtime_files"], actual["teaching_runtime_files"])
+    if record.get('ui_build') != actual.get('ui_build'):
+        raise ArtifactError('candidate source-input identity differs from the UI build manifest')
     return record
 
 
