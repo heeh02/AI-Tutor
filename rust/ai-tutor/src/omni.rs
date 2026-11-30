@@ -130,12 +130,16 @@ async fn bounded_response(mut response: reqwest::Response, limit: usize) -> Resu
     Ok(bytes)
 }
 
-const SERVICE_PROGRAMS: [&str; 5] = [
+const SERVICE_FILES: [&str; 9] = [
     "server.py",
     "engine.py",
     "contract.py",
     "inference_lifecycle.py",
     "managed_owner.py",
+    "vendor/__init__.py",
+    "vendor/modeling_qwen2_5_omni_low_VRAM_mode.py",
+    "vendor/source.json",
+    "vendor/QWEN_LICENSE",
 ];
 
 fn service_entry(root: &Path) -> Result<PathBuf> {
@@ -145,7 +149,7 @@ fn service_entry(root: &Path) -> Result<PathBuf> {
         false => root.join("scripts/omni-service"),
     };
     ensure!(
-        SERVICE_PROGRAMS
+        SERVICE_FILES
             .iter()
             .all(|name| directory.join(name).is_file()),
         "omni_program_bundle_incomplete"
@@ -648,6 +652,14 @@ impl OmniRuntime {
 mod tests {
     use super::*;
 
+    fn write_service_bundle(directory: &Path, contents: &[u8]) -> Result<()> {
+        fs::create_dir_all(directory.join("vendor"))?;
+        for name in SERVICE_FILES {
+            fs::write(directory.join(name), contents)?;
+        }
+        Ok(())
+    }
+
     #[cfg(any(unix, windows))]
     impl OmniRuntime {
         async fn run(self: Arc<Self>, owner: OwnedProcess, stop: watch::Receiver<bool>) {
@@ -690,11 +702,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(path, b"")?;
         }
-        let programs = folder.path().join("scripts/omni-service");
-        fs::create_dir_all(&programs)?;
-        for name in SERVICE_PROGRAMS {
-            fs::write(programs.join(name), b"")?;
-        }
+        write_service_bundle(&folder.path().join("scripts/omni-service"), b"")?;
         fs::write(
             folder
                 .path()
@@ -713,27 +721,26 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let checkout = dir.path().join("scripts/omni-service");
         let installed = dir.path().join("bin/omni-service");
-        fs::create_dir_all(&checkout)?;
-        for name in SERVICE_PROGRAMS {
-            fs::write(checkout.join(name), b"# source")?;
-        }
+        write_service_bundle(&checkout, b"# source")?;
         assert_eq!(
             service_entry(dir.path())?,
             checkout.join("managed_owner.py")
         );
-        fs::create_dir_all(&installed)?;
-        for name in SERVICE_PROGRAMS {
-            fs::write(installed.join(name), b"# installed")?;
-        }
+        write_service_bundle(&installed, b"# installed")?;
         assert_eq!(
             service_entry(dir.path())?,
             installed.join("managed_owner.py")
         );
-        fs::remove_file(installed.join("inference_lifecycle.py"))?;
-        assert_eq!(
-            service_entry(dir.path()).unwrap_err().to_string(),
-            "omni_program_bundle_incomplete"
-        );
+        for name in SERVICE_FILES {
+            let file = installed.join(name);
+            fs::remove_file(&file)?;
+            assert_eq!(
+                service_entry(dir.path()).unwrap_err().to_string(),
+                "omni_program_bundle_incomplete",
+                "accepted missing {name} despite the incomplete installed directory"
+            );
+            fs::write(file, b"# installed")?;
+        }
         Ok(())
     }
 
@@ -1187,10 +1194,7 @@ mod tests {
             serde_json::to_vec(&json!({"repository":MODEL_CHECKPOINT,"metadata_only":false}))?,
         )?;
         let bundle = root.join("bin/omni-service");
-        fs::create_dir_all(&bundle)?;
-        for name in SERVICE_PROGRAMS {
-            fs::write(bundle.join(name), b"")?;
-        }
+        write_service_bundle(&bundle, b"")?;
         let scripts = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../scripts/omni-service")
             .canonicalize()?;

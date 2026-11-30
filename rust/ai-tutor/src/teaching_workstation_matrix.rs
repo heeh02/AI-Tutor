@@ -584,13 +584,17 @@ async fn failed_workstation_provider_setup_cannot_orphan_an_omni_start() -> Resu
         br#"{"repository":"Qwen/Qwen2.5-Omni-7B-GPTQ-Int4","metadata_only":false}"#,
     )?;
     let bundle = root.join("bin/omni-service");
-    std::fs::create_dir_all(&bundle)?;
+    std::fs::create_dir_all(bundle.join("vendor"))?;
     for file in [
         "server.py",
         "engine.py",
         "managed_owner.py",
         "contract.py",
         "inference_lifecycle.py",
+        "vendor/__init__.py",
+        "vendor/modeling_qwen2_5_omni_low_VRAM_mode.py",
+        "vendor/source.json",
+        "vendor/QWEN_LICENSE",
     ] {
         std::fs::write(bundle.join(file), b"")?;
     }

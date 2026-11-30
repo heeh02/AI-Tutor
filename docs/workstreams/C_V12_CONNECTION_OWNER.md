@@ -5,7 +5,7 @@
 ## 属于哪一个进程
 
 1. 同一项目的资源 owner 先认领 Omni 的常驻租约。等待时不派生解释器。默认独占策略及具名 Qwen TTS/Final ASR 组合都不能与 Omni 并行占用。
-2. Rust 从同一完整程序目录启动 `managed_owner.py`，保留子进程、匿名管道和 Windows Job/解释器句柄。它在随机实例、实际 PID 和一次性随机挑战通过后才通过私有管道下发新的 bearer 和传输版本。
+2. Rust 在同一程序目录确认五个服务模块和四个 vendor 文件，随后启动 `managed_owner.py`，保留子进程、匿名管道和 Windows Job/解释器句柄。vendor 目录包含实际加载的低显存模型实现、包初始化、上游来源和许可证。它在随机实例、实际 PID 和一次性随机挑战通过后才通过私有管道下发新的 bearer 和传输版本。
 3. 已归属的解释器绑定 IPv4 回环地址，激活 venv，创建本次独立的 P‑256 CA 和服务密钥。叶证书声明服务器用途和 `127.0.0.1` IP SAN。CA 私钥只用于签发此叶证书。标准库加载密钥所需的临时 PEM 使用 256 位随机口令加密，加载后删除，口令不写入文件。标准输出在任何 venv hook 之前与协议描述符分离。
 4. Rust 只从已挑战解释器的受限管道读取公开 CA，保留 1024 字节含换行的帧上限。专属 reqwest/rustls 客户端仅信任该 CA，使用 HTTPS、TLS 1.3、HTTP/1.1，禁用代理、重定向和应用重试。锁定版本 reqwest 0.12.28 的 HTTP/1 构造使用 rustls 默认关闭的早期数据。Python 不发会话票据。长连接沿用同一 TLS 会话，每条新 TCP 连接都须在写入 Authorization 或正文前重新证明密钥持有权。
 5. 主动 stop、观察到解释器退出或监控发现新的连接被拒绝时，该代次的 endpoint 失效，正在等待的调用收到停止信号。成功响应还须核对实例、模型、终态及所需音频。新启动重新生成实例、bearer、CA 和服务密钥。失败加载完成清理后，重启工作台可按现有选择再次准备 Omni。
@@ -51,9 +51,18 @@ python -c 'import json,managed_owner as m; i="11111111111141118111111111111111";
 ~~~bash
 cargo test --locked -p ai-tutor --lib foreground_provider::omni::tests -- --test-threads=2
 python -m unittest discover -s scripts/omni-service -p 'test_*.py' -q
+python -m unittest discover -s scripts/validation -p 'test_c_release_provenance.py' -v
 ~~~
 
-Linux/Python 3.12.14 已实跑全部 36 项服务测试，零失败、零跳过。包括实际 `-S`/venv 启动、FastAPI、Uvicorn、系统 TLS、同端口轮换、慢上传、真实 TCP 断开及底层线程退出。首次全套运行因本机缺少 librosa 而有两项旧 WAV 用例环境失败；在隔离的验证目录补齐 librosa 0.11.0、soundfile 0.13.1 后全部通过。解释器自带 cryptography 50.0.0；候选验收依赖也以 50.0.2 运行。Rust 第一份本轮 libtest 的上述组实跑 20 项，20 通过，替代监听器观察到零 HTTP 字节，原进程退出和 stop waiter 取消均有独立断言。最新源码另含正常 prepare/start 的项目租约回归和 TLS 已接收请求头时持住待发正文的退出回归；最终候选二进制的实跑计数以同轮总交接为准。
+Linux/Python 3.12.14 已实跑全部 36 项服务测试，零失败、零跳过。包括实际 `-S`/venv 启动、FastAPI、Uvicorn、系统 TLS、同端口轮换、慢上传、真实 TCP 断开及底层线程退出。首次全套运行因缺少 librosa 有两项旧 WAV 用例环境失败，补齐验证环境的 librosa 0.11.0、soundfile 0.13.1 后全部通过。已用候选固定的 cryptography 50.0.2 运行。Rust 的 22 项 Omni 软件用例包括替代监听器零 HTTP 字节、原进程退出、stop 等待者取消、正常 prepare/start 的项目租约和 TLS 已接收请求头时持住待发正文的退出回归。最终候选重新编译的结果见本轮总交接。
+
+集中发布探针读取一次工作台描述符，把 PID、端口和可执行文件散列与探针实际启动并保留句柄的工作台匹配。每次连接在发送 cookie 及请求正文前核对已建立 TCP 连接的服务端四元组和归属 PID。Windows 使用 IP Helper，Linux 软件夹具使用 procfs。11 项来源测试在 Linux 通过，包括真实套接字的归属匹配、替换监听器只收到零字节、描述符换写、已退出进程、Windows 表格二进制解析和模型程序缺失。
+
+操作方取得可信 Windows 模型环境时，以以下命令记录启动器 SHA‑256 和运行环境清单 SHA‑256，并将两项写入候选固定的 slot 文件。清单覆盖 venv 与配置所指的基础 CPython，包含解释器、导入钩子、字节码及原生库。发布执行器会与独立记录的值比对，并将实际安装的九个程序资产逐一与候选源文件核对。该检查需要独占且内容稳定的候选环境。
+
+~~~powershell
+python scripts/validation/c_release_provenance.py --omni-runtime .\runtime\omni-runtime
+~~~
 
 Windows 专用脚本校验实际 venv redirector 抢先派生、解释器句柄、进程树计数和已认领端点 HTTPS。另有跨平台 Rust 连接用例在 Windows 显式绑定候选解释器执行。两项命令都要求候选包匹配的 venv。
 
@@ -65,15 +74,4 @@ cargo test --locked -p ai-tutor --lib foreground_provider::omni::tests -- --igno
 
 **WAIT_ENV** Windows Job/解释器、候选安装包冷启动、真实模型权重与 CUDA 显存/推理验收；运行时应记录候选 SHA、包 hash 和模型 hash。
 
-**WAIT_DEP · F 安装清单** 受管服务沿用现有五个 Python 程序文件。F 在候选 Windows venv 安装清单应用以下单行补丁，随后运行原安装及冷目录验收。此版本与仓库 `scripts/speech-lab/requirements-omni-linux.txt` 内既有固定版本一致。缺少 TLS 依赖时受管服务返回 `omni_transport_setup_failed`，不提供明文运行路径。
-
-~~~diff
-diff --git a/scripts/omni-service/requirements-win32.txt b/scripts/omni-service/requirements-win32.txt
---- a/scripts/omni-service/requirements-win32.txt
-+++ b/scripts/omni-service/requirements-win32.txt
-@@ -9,3 +9,4 @@ qwen-omni-utils==0.0.9
- soundfile==0.13.1
- fastapi==0.115.12
- uvicorn==0.34.2
-+cryptography==50.0.2
-~~~
+**WAIT_DEP · F 安装清单** 当前冻结清单仅含五个入口模块。`engine.py` 加载模型时导入 `vendor.modeling_qwen2_5_omni_low_VRAM_mode`。F 需应用九资产和 `cryptography==50.0.2` 提案，重新构建候选包，并以独立冷目录安装、Windows venv 和实际模型运行验收。C 的准备阶段在解释器启动前以 `omni_program_bundle_incomplete` 报告缺少的程序资产。完整补丁同时包含事务安装路径白名单、发布检查及夹具更新。[F 候选补丁](C_V12_F_OMNI_RUNTIME_PROPOSED.patch)
