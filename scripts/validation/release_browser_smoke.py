@@ -72,15 +72,24 @@ def missing(code):
 # Observe the actual decoded texture source. The product revokes blob URLs after
 # decoding. Retain only digests and associate them with the displayed material's
 # image.src; leave the native loader, URL and bytes intact.
-OBSERVERS = """(() => {
+OBSERVERS = """(textureSizes => {
   const urls = new Map(), loaded = new WeakSet(), errors = [];
+  const sizes = new Set(textureSizes), png = [137,80,78,71,13,10,26,10];
+  // Both embedded and external images can be decoded on the initial mount and remount.
+  let remainingBytes = 8 * textureSizes.reduce((total, size) => total + size, 0);
+  async function pngDigest(blob) {
+    const header = new Uint8Array(await blob.slice(0, png.length).arrayBuffer());
+    if (!png.every((value, index) => header[index] === value) || blob.size > remainingBytes) return null;
+    remainingBytes -= blob.size;
+    const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+  }
   const create = URL.createObjectURL;
   URL.createObjectURL = function(blob) {
     const url = create.call(this, blob);
-    if (blob instanceof Blob && blob.type === 'image/png' && urls.size < 128) {
-      urls.set(url, blob.arrayBuffer().then(bytes => crypto.subtle.digest('SHA-256', bytes))
-        .then(hash => Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join(''))
-        .catch(() => null));
+    // The release HTTP server also serves PNG bytes as application/octet-stream.
+    if (blob instanceof Blob && sizes.has(blob.size) && urls.size < 128) {
+      urls.set(url, pngDigest(blob).catch(() => null));
     }
     return url;
   };
@@ -104,7 +113,12 @@ OBSERVERS = """(() => {
     }));
   }, true);
   window.__releaseProbe = {urls, loaded, errors, visibility};
-})()"""
+})"""
+
+
+def texture_observers(ui):
+    sizes = [(ui / "assets" / name).stat().st_size for name in ("whale-full.png", "whale-lips.png")]
+    return OBSERVERS + "(" + json.dumps(sizes) + ");"
 
 SNAPSHOT = """el => {
   const r = el._renderer, canvas = el.shadowRoot.querySelector('canvas');
@@ -445,7 +459,7 @@ def wait_observation(page, callback, check, seconds, code):
 def scene_checks(context, page, origin, candidate, args, report):
     checks = report["checks"]
     report["active_check"] = "desktop_webgl"
-    page.add_init_script(OBSERVERS)
+    page.add_init_script(texture_observers(args.ui))
     page.set_default_timeout(15000)
     report["_browser_stage"] = "home_navigation"
     page.goto(origin + "/#/home", wait_until="domcontentloaded", timeout=30000)

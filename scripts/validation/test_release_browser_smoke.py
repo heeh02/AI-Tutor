@@ -485,9 +485,60 @@ class BrowserEvidence(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"),"Node needed for browser observer syntax check")
     def test_injected_observers_and_readers_parse_as_javascript(self):
-        for script in (probe.OBSERVERS,probe.SNAPSHOT,probe.TEXTURES):
+        for script in (probe.texture_observers(self.ui),probe.SNAPSHOT,probe.TEXTURES):
             result = subprocess.run(["node","--check"],input=script,text=True,capture_output=True)
             self.assertEqual(result.returncode,0,result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed for native Blob and Web Crypto")
+    def test_texture_observation_binds_real_blob_bytes_to_displayed_images_with_bounded_reads(self):
+        script = """
+        const assert = require('node:assert/strict'), input = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+        globalThis.crypto ??= require('node:crypto').webcrypto;
+        globalThis.window = globalThis; globalThis.document = {addEventListener() {}};
+        eval(input.observer);
+        const readMaterials = eval(input.reader), urls = window.__releaseProbe.urls;
+        let total = 0;
+        class Counted extends Blob {
+          slice(a,b) { assert.equal(a,0); assert.equal(b,8); this.headers = (this.headers || 0)+1; return super.slice(a,b); }
+          arrayBuffer() { this.full = (this.full || 0)+1; total += this.size; return super.arrayBuffer(); }
+        }
+        async function observe(bytes,type) {
+          const blob = new Counted([Buffer.from(bytes)],{type}), url = URL.createObjectURL(blob);
+          const digest = await urls.get(url);
+          URL.revokeObjectURL(url);
+          return {blob,url,digest};
+        }
+        (async () => {
+          const full = await observe(input.full,'application/octet-stream'), lips = await observe(input.lips,'image/png');
+          assert.equal(full.digest,input.fullPin); assert.equal(lips.digest,input.lipsPin);
+          assert.equal(full.blob.headers,1); assert.equal(full.blob.full,1);
+          const image = src => ({width:1,height:1,src});
+          const material = (name,src) => ({name,map:{image:image(src)}});
+          const mats = [material('GLTF_MAT_C02_Skin_Full',full.url), material('GLTF_MAT_C02_Projected_Lips',lips.url)];
+          const el = {_characters:{whale:{root:{visible:true,traverse(fn){fn({material:mats});}}},robot:{root:{visible:false}}}};
+          window.__releaseProbe.loaded.add(el);
+          assert.deepEqual(await readMaterials(el), {full:[input.fullPin],lips:[input.lipsPin],shown:true,imported:true});
+          mats[0].map.image.src = lips.url;
+          assert.deepEqual((await readMaterials(el)).full,[input.lipsPin]);
+          mats[0].map.image.src = 'blob:unobserved';
+          assert.equal((await readMaterials(el)).full[0], undefined);
+
+          const badHeader = input.full.slice(); badHeader[7] ^= 1;
+          const disguised = await observe(badHeader,'image/png');
+          assert.equal(disguised.digest,null); assert.equal(disguised.blob.headers,1); assert.equal(disguised.blob.full,undefined);
+          const wrongSize = await observe([...input.full,1,2,3,4,5,6,7,8,9],'application/octet-stream');
+          assert.equal(wrongSize.digest,undefined); assert.equal(wrongSize.blob.headers,undefined); assert.equal(wrongSize.blob.full,undefined);
+          const altered = input.full.slice(); altered[altered.length-1] ^= 1;
+          assert.notEqual((await observe(altered,'application/octet-stream')).digest,input.fullPin);
+          for (let i=0; i<140; ++i) await observe(input.full,'application/octet-stream');
+          assert.ok(total <= 8*(input.full.length+input.lips.length)); assert.ok(urls.size<=128);
+        })().catch(error => { console.error(error); process.exitCode=1; });
+        """
+        full, lips = (self.bodies["assets/whale-"+name+".png"] for name in ("full", "lips"))
+        data = {"observer":probe.texture_observers(self.ui), "reader":probe.TEXTURES, "full":list(full), "lips":list(lips),
+                "fullPin":digest(full), "lipsPin":digest(lips)}
+        result = subprocess.run(["node", "-e", script], input=json.dumps(data), text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":
