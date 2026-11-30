@@ -76,10 +76,14 @@ fn readiness_label(state: &Value, english: bool) -> &'static str {
         (_, Some("reduced_motion"), false) => "已根据减少动态效果的偏好暂停动作",
         (_, Some("voice"), true) => "Movement will be available after listening or speaking",
         (_, Some("voice"), false) => "聆听或说话结束后可以做动作",
-        (_, Some("hidden" | "offscreen" | "zero_area"), true) => {
+        (_, Some("slow_renderer"), true) => "Movement is paused because rendering is too slow",
+        (_, Some("slow_renderer"), false) => "当前设备暂不能流畅播放动作，动作已暂停",
+        (_, Some("hidden" | "offscreen" | "zero_area" | "element_hidden"), true) => {
             "Movement pauses while your companion is out of view"
         }
-        (_, Some("hidden" | "offscreen" | "zero_area"), false) => "伙伴不在可见区域时暂停动作",
+        (_, Some("hidden" | "offscreen" | "zero_area" | "element_hidden"), false) => {
+            "伙伴不在可见区域时暂停动作"
+        }
         (_, _, true) => "Movement is temporarily unavailable",
         (_, _, false) => "暂时无法做动作",
     }
@@ -522,7 +526,7 @@ impl Component for RobotCompanion {
                 <div class="robot-canvas-wrap"><ai-tutor-robot ref={self.node.clone()} pose={pose.to_string()} mood={mood} character={self.character.clone()} lang={if en {"en"} else {"zh"}} aria-label={if en {"3D companion showing camera orientation"} else {"显示摄像头转动姿态的3D伙伴"}}/></div>
                 <div class="robot-view-hint">{if en {"Drag to look around · double-click to reset"} else {"拖动看看小宇 · 双击恢复视角"}}</div>
                 {if ctx.props().motion_identity.is_some() && self.character == "robot" {
-                    html!{<p class="robot-source-note robot-readiness-status" role="status" aria-live="polite" style="pointer-events:none"
+                    html!{<p class="robot-source-note robot-readiness-status" role="status" aria-live="polite" style="pointer-events:none;font-size:0.8rem;color:#284a66"
                         data-renderer-state={self.renderer_state["state"].as_str().unwrap_or("unavailable").to_owned()}
                         data-motion-owner-phase={self.owner_state["phase"].as_str().unwrap_or("retired").to_owned()}>
                         {readiness_label(&self.renderer_state, en)}

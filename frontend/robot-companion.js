@@ -46,6 +46,13 @@ const OWNER_PHASES = ['registering', 'ready', 'planning', 'claimed', 'executing'
 const OWNER_STATUS_FIELDS = ['phase', 'request_id', 'execution_id', 'outcome', 'reason'];
 const STABLE_PRESENTATION_MS = 1200;
 const SLOW_RENDERER_MS = 10000;
+const GPU_HEADROOM_MS = 150;
+const GRAPHICS_TIERS = [
+  { name: 'standard', hz: 60, scale: 1, ratio: 1.75, pixels: Infinity, shadow: 1024 },
+  { name: 'low', hz: 24, scale: 0.8, ratio: 0.8, pixels: 192000, shadow: 512 },
+  { name: 'economy', hz: 20, scale: 0.55, ratio: 0.5, pixels: 80000, shadow: 0 },
+  { name: 'minimal', hz: 16, scale: 0.4, ratio: 0.4, pixels: 40000, shadow: 0 },
+];
 const GAP_HISTORY = 120;
 const MAX_VISIBILITY_ANCESTORS = 32;
 const CSS_VISIBILITY = { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true,
@@ -72,6 +79,8 @@ class PresentationReadiness {
     this.longGaps = 0;
     this.slowGpuSamples = 0;
     this.lastGpuWait = null;
+    this.lastSubmitCost = null;
+    this.lastPresentationCost = null;
     this.gaps = new Float64Array(GAP_HISTORY);
     this.gapCount = 0;
     this.reset();
@@ -85,6 +94,7 @@ class PresentationReadiness {
     this.lastComplete = null;
     this.stableSince = null;
     this.stableDraws = 0;
+    this.budgetPressure = 0;
     this.reason = 'gpu_pending';
   }
 
@@ -103,6 +113,11 @@ class PresentationReadiness {
     this.ready = false;
     this.stableSince = null;
     this.stableDraws = 0;
+  }
+
+  updateReason(now) {
+    this.reason = this.ready ? null : this.warmingSince !== null && now - this.warmingSince >= SLOW_RENDERER_MS
+      ? 'slow_renderer' : this.stableDraws ? 'stabilizing' : 'gpu_pending';
   }
 
   // Poll BEFORE submitting more scene work, including during execution. A
@@ -124,6 +139,8 @@ class PresentationReadiness {
     if (complete) {
       this.clearFence();
       this.lastGpuWait = wait;
+      const completionGap = this.fenceEligible && this.lastComplete !== null ? now - this.lastComplete : 0;
+      this.lastPresentationCost = Math.max(this.lastSubmitCost + wait, completionGap);
       this.completedDraws++;
       if (this.fenceEligible) {
         if (this.lastComplete !== null && (now < this.lastComplete || now - this.lastComplete > MAX_PRESENTATION_GAP_MS)) {
@@ -137,12 +154,11 @@ class PresentationReadiness {
         }
       }
     }
-    this.reason = this.ready ? null : this.warmingSince !== null && now - this.warmingSince >= SLOW_RENDERER_MS
-      ? 'slow_renderer' : this.stableDraws ? 'stabilizing' : 'gpu_pending';
+    this.updateReason(now);
     return complete;
   }
 
-  draw(now, renderer, pace, eligible = pace) {
+  draw(now, renderer, pace, eligible, renderStarted) {
     const previous = this.previousDraw;
     const gap = previous === null ? null : now - previous;
     const interrupted = this.stale(now);
@@ -153,10 +169,11 @@ class PresentationReadiness {
       if (eligible && (gap < 0 || gap > MAX_PRESENTATION_GAP_MS)) {
         this.longGaps++;
         this.restartWindow(now);
-        this.reason = 'gpu_pending';
+        this.updateReason(now);
       }
     }
     this.previousDraw = now;
+    this.lastSubmitCost = Math.max(0, now - renderStarted);
     this.count++;
     this.firstDraw ??= now - this.mountedAt;
     if (pace) {
@@ -168,7 +185,7 @@ class PresentationReadiness {
       this.fenceAt = now;
       this.fenceLate = false;
       this.fenceEligible = eligible;
-      this.warmingSince ??= now;
+      this.warmingSince ??= this.count === 1 ? this.mountedAt : now;
       gl.flush();
     }
     return interrupted;
@@ -182,6 +199,7 @@ class PresentationReadiness {
       last_gap_ms: this.lastGap, max_gap_ms: this.maxGap, stable_draws: this.stableDraws,
       stable_ms: this.stableSince === null ? 0 : this.lastComplete - this.stableSince, gpu_completed_draws: this.completedDraws,
       long_draw_gaps: this.longGaps, gpu_wait_ms: this.lastGpuWait, slow_gpu_samples: this.slowGpuSamples,
+      render_submit_ms: this.lastSubmitCost, presentation_cost_ms: this.lastPresentationCost,
       frame_gaps_ms: Array.from({ length }, (_, i) => this.gaps[(first + i) % GAP_HISTORY]),
     };
   }
@@ -388,7 +406,13 @@ class AiTutorRobot extends HTMLElement {
     this._hasArea = false;
     this._cssVisible = true;
     this._loading = true;
-    this._lowGraphics = false;
+    this._graphicsTier = 0;
+    this._renderWidth = 0;
+    this._renderHeight = 0;
+    this._pixelRatio = null;
+    this._roomViewAzimuth = 0;
+    this._roomViewElevation = 0;
+    this.dataset.graphicsQuality = GRAPHICS_TIERS[0].name;
     this._mountFailed = false;
     this._presentation = new PresentationReadiness(performance.now());
     this._rendererInstanceId = newRendererInstance();
@@ -441,6 +465,7 @@ class AiTutorRobot extends HTMLElement {
       this._loading = false;
       if (this._hasArea && !document.hidden && this._visible && this._cssVisible) {
         this._motionRig?.beforePresentation();
+        const renderStarted = performance.now();
         this._renderer.render(this._scene, this._camera);
         if (generation !== this._mountGeneration || this._disposed) return;
         if (this._renderer.getContext?.()?.isContextLost?.()) {
@@ -452,7 +477,7 @@ class AiTutorRobot extends HTMLElement {
         this._lastRenderEnd = performance.now();
         this._motionRig?.rememberPresentation();
         this._presentation.draw(this._lastRenderEnd, this._renderer,
-          Boolean(this._motionRig) && this._character === 'robot' && !this._reducedMotion, false);
+          Boolean(this._motionRig) && this._character === 'robot' && !this._reducedMotion, false, renderStarted);
       }
       this._fallback.hidden = true;
       this.dataset.renderState = 'ready';
@@ -561,6 +586,7 @@ class AiTutorRobot extends HTMLElement {
 
   getRendererDiagnostics() {
     const info = this._renderer?.info;
+    const quality = GRAPHICS_TIERS[this._graphicsTier ?? 0];
     let status = this._readiness;
     if (status.state === 'ready') {
       const { width, height } = this.getBoundingClientRect();
@@ -569,8 +595,9 @@ class AiTutorRobot extends HTMLElement {
       else if (this._presentation.stale(performance.now())) status = { state: 'warming', reason: 'frame_gap' };
     }
     return { version: 'b_renderer_diagnostics_v1', ...status, ...this._presentation.snapshot(),
-      graphics_quality: this._lowGraphics ? 'low' : 'standard', motion_target_hz: this._lowGraphics ? 24 : 60,
-      pixel_ratio: this._renderer ? this._pixelRatio : null, shadow_map_size: this._keyLight?.shadow.mapSize.x ?? 0,
+      graphics_quality: quality.name, motion_target_hz: quality.hz,
+      pixel_ratio: this._renderer ? this._pixelRatio : null, shadow_map_size: this._keyLight?.castShadow ? this._keyLight.shadow.mapSize.x : 0,
+      buffer_width: this._renderer?.domElement.width ?? 0, buffer_height: this._renderer?.domElement.height ?? 0,
       last_release: this._lastRelease ?? null,
       resources: { listeners: this._listeners.length,
         observers: [this._resizeObserver, this._intersectionObserver, this._styleObserver].filter(Boolean).length,
@@ -1100,7 +1127,6 @@ class AiTutorRobot extends HTMLElement {
       : new THREE.OrthographicCamera(-2.5, 2.5, 2.2, -2.2, 0.1, 30);
     this._renderer = renderer;
     this._renderer.setClearColor(0x000000, 0);
-    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this._renderer.toneMappingExposure = 1.03;
@@ -1360,6 +1386,7 @@ class AiTutorRobot extends HTMLElement {
       new THREE.ShadowMaterial({ color: 0x4d6475, opacity: 0.075 }), 0, 0.055, 0);
     floor.rotation.x = -Math.PI / 2;
     floor.castShadow = false;
+    this._shadowFloor = floor;
     const shadow = addMesh(this._scene, new THREE.PlaneGeometry(3.4, 2.65), new THREE.MeshBasicMaterial({
       map: makeSoftTexture('70,93,110', [[0, 0.19], [0.32, 0.12], [0.65, 0.03], [1, 0]]),
       transparent: true, depthWrite: false, toneMapped: false,
@@ -1861,6 +1888,11 @@ class AiTutorRobot extends HTMLElement {
         elevation: elevation - DEFAULT_VIEW.elevation,
       };
       applyRoomCamera(this._camera, this._camera.aspect < 0.85, roomView.azimuth, roomView.elevation);
+      // The room owns a separate static WebGL scene. Resizing the companion's
+      // drawing buffer must not wake that renderer for an unchanged view.
+      if (this._roomViewAzimuth === roomView.azimuth && this._roomViewElevation === roomView.elevation) return;
+      this._roomViewAzimuth = roomView.azimuth;
+      this._roomViewElevation = roomView.elevation;
       this.dispatchEvent(new CustomEvent('robot-viewchange', {
         bubbles: true, composed: true, detail: roomView,
       }));
@@ -1878,9 +1910,19 @@ class AiTutorRobot extends HTMLElement {
     const hadArea = this._hasArea;
     this._hasArea = width > 0 && height > 0;
     if (!this._hasArea) { this._updateVisibility(); return; }
-    this._pixelRatio = Math.min(window.devicePixelRatio || 1, this._lowGraphics ? 0.8 : 1.75);
-    this._renderer.setPixelRatio(this._pixelRatio);
-    this._renderer.setSize(width, height, false);
+    const quality = GRAPHICS_TIERS[this._graphicsTier];
+    const ratio = Math.min((window.devicePixelRatio || 1) * quality.scale, quality.ratio, Math.sqrt(quality.pixels / (width * height)));
+    const layoutChanged = !hadArea || width !== this._renderWidth || height !== this._renderHeight;
+    if (!layoutChanged && ratio === this._pixelRatio) return;
+    this._pixelRatio = ratio;
+    this._renderWidth = width;
+    this._renderHeight = height;
+    if (this._renderer.setDrawingBufferSize) this._renderer.setDrawingBufferSize(width, height, ratio);
+    else {
+      this._renderer.setPixelRatio(ratio);
+      this._renderer.setSize(width, height, false);
+    }
+    if (!layoutChanged) { this._requestFrame(); return; }
     const aspect = width / height;
     if (this._camera.isPerspectiveCamera) {
       this._camera.aspect = aspect;
@@ -2016,19 +2058,56 @@ class AiTutorRobot extends HTMLElement {
     this._frame = requestAnimationFrame(this._boundTick);
   }
 
-  _reduceGraphics() {
-    // Switch once per mount, between executions. Keep the camera, real mesh
-    // hierarchy, render binding, motion clock and speed bounds intact.
-    this._lowGraphics = true;
+  _reduceGraphics(tier, now) {
+    const quality = GRAPHICS_TIERS[tier];
+    this._graphicsTier = tier;
+    this._presentation.budgetPressure = 0;
+    this.dataset.graphicsQuality = quality.name;
     if (this._keyLight) {
       const shadow = this._keyLight.shadow;
-      shadow.map?.dispose();
-      shadow.map = null;
-      shadow.mapSize.set(512, 512);
-      shadow.needsUpdate = true;
+      const hadShadows = this._keyLight.castShadow;
+      if (hadShadows) {
+        shadow.dispose();
+        shadow.map = null;
+        shadow.mapPass = null;
+      }
+      this._keyLight.castShadow = this._renderer.shadowMap.enabled = quality.shadow > 0;
+      this._shadowFloor.visible = quality.shadow > 0;
+      if (quality.shadow) {
+        shadow.mapSize.set(quality.shadow, quality.shadow);
+        shadow.needsUpdate = true;
+      } else if (hadShadows) {
+        for (const material of this._shadowMaterials ?? []) material.dispose();
+        this._simplifyRobotMaterials();
+      }
     }
-    this._presentation.reset();
+    // Every tier must prove its own complete draw window. Keep wall-clock
+    // startup time and the actual gaps across transitions in diagnostics.
+    this._presentation.restartWindow(now);
+    this._presentation.lastComplete = null;
+    this._presentation.updateReason(now);
     this._resize();
+  }
+
+  _simplifyRobotMaterials() {
+    const character = this._characters.robot;
+    const replacements = new Map();
+    character.root.traverse(mesh => {
+      const old = mesh.material;
+      if (!old?.isMeshPhysicalMaterial) return;
+      if (!replacements.has(old)) {
+        replacements.set(old, new THREE.MeshLambertMaterial({ color: old.color, emissive: old.emissive,
+          emissiveIntensity: old.emissiveIntensity, side: old.side }));
+      }
+      mesh.material = replacements.get(old);
+    });
+    for (const key of ['_chestMaterial', '_antennaMaterial']) {
+      if (replacements.has(character[key])) {
+        character[key] = replacements.get(character[key]);
+        if (this._character === 'robot') this[key] = character[key];
+      }
+    }
+    for (const old of replacements.keys()) old.dispose();
   }
 
   _updateRoaming(delta) {
@@ -2292,10 +2371,18 @@ class AiTutorRobot extends HTMLElement {
     const meter = this._presentation;
     const wasReady = meter.ready;
     const previousReason = meter.reason;
+    const completed = meter.completedDraws;
     if (this._poseHold) this._poseGuard.expire(now);
     const free = meter.poll(now);
-    if (free && !this._lowGraphics && !meter.ready && !this._motionRig?.motion
-        && meter.longGaps + meter.slowGpuSamples >= 2) this._reduceGraphics();
+    if (meter.completedDraws !== completed && !meter.ready && !this._motionRig?.motion && !this._poseHold
+        && this._graphicsTier < GRAPHICS_TIERS.length - 1) {
+      const cost = meter.lastPresentationCost;
+      meter.budgetPressure = cost > GPU_HEADROOM_MS ? meter.budgetPressure + 1 : 0;
+      if (cost > MAX_PRESENTATION_GAP_MS || meter.budgetPressure >= 3) {
+        const steps = cost > 4 * MAX_PRESENTATION_GAP_MS ? 2 : 1;
+        this._reduceGraphics(Math.min(this._graphicsTier + steps, GRAPHICS_TIERS.length - 1), now);
+      }
+    }
     if (wasReady !== meter.ready || previousReason !== meter.reason) {
       this._refreshMotionAvailability(wasReady && !meter.ready ? 'frame_gap' : meter.reason ?? 'renderer_ready');
     }
@@ -2329,8 +2416,8 @@ class AiTutorRobot extends HTMLElement {
     const executing = Boolean(this._motionRig?.motion);
     const exercisingCadence = !this._presentation.ready && this._intersectionKnown && !this._reducedMotion
       && this._character === 'robot' && !this._motionBarriers.size;
-    const motionHz = this._lowGraphics ? 24 : 60;
-    const frameInterval = 1 / (executing || this._motionRig?.recovering || exercisingCadence ? motionHz : engaged ? 24 : 12);
+    const motionHz = GRAPHICS_TIERS[this._graphicsTier].hz;
+    const frameInterval = 1 / (executing || this._motionRig?.recovering || exercisingCadence ? motionHz : engaged ? Math.min(motionHz, 24) : 12);
     if (this._lastFrame && delta + 1e-7 < frameInterval && !this._reducedMotion) { this._requestFrame(); return; }
     if (!this._isCssVisible()) {
       this._cssVisible = false;
@@ -2362,6 +2449,7 @@ class AiTutorRobot extends HTMLElement {
         else this._motion.cancel('rig_unavailable');
       }
       rig?.beforePresentation();
+      const renderStarted = performance.now();
       renderer.render(this._scene, this._camera);
       const confirmedAt = performance.now();
       this._drawing = false;
@@ -2382,7 +2470,7 @@ class AiTutorRobot extends HTMLElement {
         && !this._reducedMotion && !this._renderBlock && !this._motionBarriers.size && this._character === 'robot'
         && Boolean(rig);
       const pace = Boolean(rig) && this._character === 'robot' && !this._reducedMotion && !this._motionBarriers.size;
-      const gap = this._presentation.draw(confirmedAt, renderer, pace, eligible);
+      const gap = this._presentation.draw(confirmedAt, renderer, pace, eligible, renderStarted);
       if (gap || this._motionBlock !== this._motionBlockReason()) {
         const reason = this._motionBlockReason();
         this._refreshMotionAvailability(gap ? 'frame_gap' : reason === 'unsupported_rig' ? 'rig_unavailable' : reason ?? 'renderer_ready');
@@ -2464,6 +2552,7 @@ class AiTutorRobot extends HTMLElement {
     this._smile = null;
     this._camera = null;
     this._keyLight = null;
+    this._shadowFloor = null;
     this._eyeMaterial = null;
     this._chestMaterial = null;
     this._antennaMaterial = null;

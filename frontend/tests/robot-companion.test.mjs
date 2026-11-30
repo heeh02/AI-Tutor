@@ -101,6 +101,12 @@ class RendererSink {
   getContext() { return this.gl; }
   setPixelRatio(value) { this.pixelRatio = value; }
   setSize(width, height) { this.size = [width, height]; }
+  setDrawingBufferSize(width, height, ratio) {
+    this.setPixelRatio(ratio);
+    this.setSize(width, height);
+    this.domElement.width = Math.floor(width * ratio);
+    this.domElement.height = Math.floor(height * ratio);
+  }
   render() { this.renderCount++; }
   compile() {}
   getRenderTarget() { return this.target ?? null; }
@@ -2288,9 +2294,9 @@ test('cold and expired rendering require a completed GPU fence and a new uninter
   signaled = true;
   advanceFrames(clock, 5, 100);
   advanceFrames(clock, 1, 549);
-  assert.equal(robot.getRendererDiagnostics().graphics_quality, 'low');
-  assert.equal(robot.getRendererDiagnostics().shadow_map_size, 512);
-  assert.equal(robot.getRendererDiagnostics().pixel_ratio, 0.8);
+  assert.equal(robot.getRendererDiagnostics().graphics_quality, 'minimal');
+  assert.equal(robot.getRendererDiagnostics().shadow_map_size, 0);
+  assert.equal(robot.getRendererDiagnostics().pixel_ratio, Math.sqrt(40000 / (600 * 420)));
   advanceFrames(clock, 11, 100);
   assert.equal(robot.getMotionBinding(), null);
   warmRenderer(robot);
@@ -2317,6 +2323,110 @@ test('cold and expired rendering require a completed GPU fence and a new uninter
   assert.equal(robot.getRendererDiagnostics().frame_gaps_ms.length, 120);
   robot.disconnectedCallback();
   assert.ok(Object.values(robot.getRendererDiagnostics().resources).every(value => value === 0));
+});
+
+test('measured GPU pressure reduces the real product buffer below native DPR and keeps the same articulated mesh', t => {
+  const { clock } = motionHarness(t);
+  const priorDpr = window.devicePixelRatio;
+  window.devicePixelRatio = 0.65;
+  t.after(() => { window.devicePixelRatio = priorDpr; });
+  const robot = new SceneRobot(), roomViews = [];
+  robot.room = true;
+  active.add(robot);
+  t.mock.method(robot, 'getBoundingClientRect', () => ({ width: 1024, height: 594 }));
+  robot.addEventListener('robot-viewchange', e => roomViews.push(e.detail));
+  robot.connectedCallback();
+  intersect(robot, true);
+  const root = robot._characters.robot.root, originalMeshes = [];
+  root.traverse(n => { if (n.isMesh) originalMeshes.push([n, n.geometry, n.parent]); });
+  const originalShell = robot._torso.material, originalEmitter = robot._chestMaterial;
+  const disposedShell = t.mock.fn(), disposedEmitter = t.mock.fn();
+  originalShell.addEventListener('dispose', disposedShell);
+  originalEmitter.addEventListener('dispose', disposedEmitter);
+  assert.equal(robot.getRendererDiagnostics().graphics_quality, 'standard');
+  const expectTier = (name, hz, shadow, ratio) => {
+    const d = robot.getRendererDiagnostics();
+    assert.deepEqual([d.graphics_quality, robot.dataset.graphicsQuality, d.motion_target_hz, d.shadow_map_size], [name, name, hz, shadow]);
+    assert.equal(d.pixel_ratio, ratio);
+    assert.deepEqual([d.buffer_width, d.buffer_height], [Math.floor(1024 * ratio), Math.floor(594 * ratio)]);
+    assert.deepEqual(robot._renderer.size, [1024, 594]);
+    assert.equal(robot.getMotionBinding(), null);
+  };
+  advanceFrames(clock, 3, 155);
+  expectTier('low', 24, 512, 0.65 * 0.8);
+  advanceFrames(clock, 1, 300);
+  expectTier('economy', 20, 0, 0.65 * 0.55);
+  assert.equal(robot._renderer.shadowMap.enabled, false);
+  assert.equal(robot._shadowFloor.visible, false);
+  assert.equal(robot._contactShadow.visible, true);
+  assert.equal(robot._torso.material.isMeshLambertMaterial, true);
+  assert.deepEqual(robot._torso.material.color, originalShell.color);
+  assert.equal(robot._chestMaterial, robot._characters.robot._chestMaterial);
+  assert.notEqual(robot._chestMaterial, originalEmitter);
+  advanceFrames(clock, 1, 300);
+  expectTier('minimal', 16, 0, Math.sqrt(40000 / (1024 * 594)));
+  assert.equal(disposedShell.mock.callCount(), 1);
+  assert.equal(disposedEmitter.mock.callCount(), 1);
+  assert.ok(originalMeshes.length > 70);
+  for (const [mesh, geometry, parent] of originalMeshes) {
+    assert.equal(mesh.geometry, geometry);
+    assert.equal(mesh.parent, parent);
+  }
+  assert.equal(robot._characters.robot.root, root);
+  assert.deepEqual(roomViews, [], 'adapting the GPU buffer does not redraw the separate static room');
+  const key = Object.assign(new Event('keydown', { cancelable: true }), { key: 'ArrowRight' });
+  robot._renderer.domElement.dispatchEvent(key);
+  robot._resize();
+  assert.equal(roomViews.length, 1, 'a genuine view change still reaches the room');
+  warmRenderer(robot);
+  const binding = registerMotion(robot);
+  const receipts = [];
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail.status));
+  assert.equal(robot.executeMotion(grantFor(binding)).ok, true);
+  advanceFrames(clock, 12, 100);
+  assert.deepEqual(receipts, ['started', 'completed']);
+  robot._readMood('speaking');
+  assert.equal(robot._chestMaterial.color.getHex(), 0xd7ad57);
+  assert.equal(robot._chestMaterial.emissive.getHex(), 0xd7ad57);
+});
+
+test('a persistently slow mount reports one unavailable state across budget changes until real GPU recovery', t => {
+  const { clock } = motionHarness(t);
+  const robot = createSceneRobot(false), events = [];
+  intersect(robot, true);
+  robot.addEventListener('renderer-readiness', e => events.push(e.detail));
+  advanceFrames(clock, 7, 2100);
+  const status = robot.getRendererDiagnostics();
+  assert.equal(status.graphics_quality, 'minimal');
+  assert.equal(status.first_ready_ms, null);
+  assert.deepEqual([status.state, status.reason], ['unavailable', 'slow_renderer']);
+  const firstUnavailable = events.findIndex(e => e.state === 'unavailable');
+  assert.ok(firstUnavailable >= 0);
+  assert.deepEqual(events.slice(firstUnavailable), [{ state: 'unavailable', reason: 'slow_renderer' }]);
+  assert.equal(robot.getMotionBinding(), null);
+  advanceFrames(clock, 14, 100);
+  assert.equal(robot.getRendererDiagnostics().state, 'ready');
+  assert.ok(robot.getMotionBinding());
+});
+
+test('a blocking render call can reduce quality when its fenced GPU work completes on the next short RAF', t => {
+  const { clock } = motionHarness(t);
+  const robot = createSceneRobot(false);
+  intersect(robot, true);
+  const nativeRender = robot._renderer.render.bind(robot._renderer);
+  let block = true;
+  t.mock.method(robot._renderer, 'render', () => { nativeRender(); if (block) clock.now += 320; });
+  advanceFrames(clock, 2, 20);
+  const measured = robot.getRendererDiagnostics();
+  assert.equal(measured.gpu_wait_ms, 20);
+  assert.equal(measured.render_submit_ms, 320);
+  assert.equal(measured.presentation_cost_ms, 340);
+  assert.equal(measured.graphics_quality, 'low');
+  assert.ok(measured.frame_gaps_ms.includes(340));
+  block = false;
+  advanceFrames(clock, 18, 100);
+  assert.equal(robot.getRendererDiagnostics().state, 'ready');
+  assert.equal(robot.getRendererDiagnostics().graphics_quality, 'economy');
 });
 
 test('ResizeObserver revokes a zero-width mount once and only fresh warm frames permit a new execution', t => {
