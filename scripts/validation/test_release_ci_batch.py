@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import release_ci_batch as batch
+from release_preflight import MODEL_DEVICE_SCOPES
 from test_release_acceptance import PROBE, case, write
 from test_release_ci_export import attested_bundle
 
@@ -28,8 +29,18 @@ def fixture(path, mode):
     write(root/"probe.py", 'print("'+CANARY+'")\n'+PROBE)
     write(root/"sample.txt", "controlled synthetic input")
     canonical = json.loads((HERE/"release_cases_v1.json").read_bytes())
-    rows = [case(row["case_id"], mode, requirements=({"tools": ["python"]} if i == 0 else
-                 {"dependencies": ["missing_fixture_input"]})) for i, row in enumerate(canonical["cases"])]
+    rows = []
+    frozen_files = set()
+    for i, row in enumerate(canonical["cases"]):
+        if row["case_id"] in MODEL_DEVICE_SCOPES:
+            row["requirements"].setdefault("dependencies", []).append("missing_fixture_input")
+            frozen_files.update(row["probe_files"] + row["input_files"])
+            rows.append(row)
+        else:
+            requirements = {"tools": ["python"]} if i == 0 else {"dependencies": ["missing_fixture_input"]}
+            rows.append(case(row["case_id"], mode, requirements=requirements))
+    for name in sorted(frozen_files):
+        write(root/name, (HERE.parents[1]/name).read_bytes())
     write(root/"scripts/validation/release_cases_v1.json",
           {"schema_version": 1, "catalog_version": "ci.batch.fixture", "cases": rows})
     return attested_bundle(path)
@@ -61,6 +72,11 @@ class BatchTests(unittest.TestCase):
         self.assertIn(CANARY.encode(), (out/"private/run/cases/f.toolchain.fixtures/probe.log").read_bytes())
         index = json.loads((out/"public/index.json").read_bytes())
         self.assertEqual(index["run_sha256"], result["run_sha256"])
+        device_rows = {row["case_id"]:row for row in index["cases"] if row["case_id"] in MODEL_DEVICE_SCOPES}
+        self.assertEqual(set(device_rows), set(MODEL_DEVICE_SCOPES))
+        for row in device_rows.values():
+            self.assertEqual((row["status"], row["reason"], row["probe_started"], row["executed"], row["measured_checks"]),
+                             ("NOT_RUN", "NOT_AUTHORIZED", False, False, []))
         raw, pin = batch.read_json(out/"private/full-release.json")
         for invalid in ({"PASS": True, "NOT_RUN": 30}, {"PASS": 1, "NOT_RUN": 30, "UNKNOWN": 0}, {"PASS": -1}):
             with self.subTest(counts=invalid), self.assertRaises(ValueError):
