@@ -5,22 +5,30 @@
 // No model, production HTTP route, camera or physical device is used.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './companion-webgl-fixture.mjs';
+import { fixtureDpr, inspectDist, sha256, webglInfo } from './companion-v12-browser-evidence.mjs';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
+const sourceDist = process.env.AI_TUTOR_TEST_WEB_DIST ? resolve(process.env.AI_TUTOR_TEST_WEB_DIST) : null;
 const evidenceDir = resolve(process.env.B_RENDERER_EVIDENCE_DIR ?? 'target/b-renderer-browser');
 const runId = new Date().toISOString().replaceAll(':', '-') + '-' + process.pid;
 const runPath = resolve(evidenceDir, runId);
 const upperProfile = 'xiaoyu_upper_body_v2';
 const actions = ['wave', 'v2-wave', 'rest', 'nod', 'listen', 'think', 'left-keyframes', 'right-keyframes',
   'guarded-left-keyframes', 'guarded-right-keyframes'];
-const barriers = ['voice', 'offscreen', 'hidden-tab', 'reduced-motion', 'character', 'profile', 'remount', 'webgl-context-loss'];
+const barriers = ['voice', 'offscreen', 'zero-area', 'css-visibility', 'css-opacity', 'hidden-tab', 'reduced-motion',
+  'character', 'profile', 'remount', 'webgl-context-loss'];
+const allCases = [...actions, ...barriers, 'late-claim', 'pending-pose-expiry', 'cold-ready', 'resource-cycles',
+  'cold-disposal', 'resize', 'owner-reentry', 'webgl-unavailable'];
+const requested = process.env.B_RENDERER_CASES?.split(',') ?? allCases;
+assert.ok(requested.length && new Set(requested).size === requested.length && requested.every(name => allCases.includes(name)),
+  'Unknown or duplicate B_RENDERER_CASES');
 const report = { run_id: runId, scope: 'Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter',
   node: process.version, browser: null, webgl: null, status: 'NOT_RUN', started_at: new Date().toISOString(),
-  cases: [...actions, ...barriers, 'late-claim', 'pending-pose-expiry'].map(name => ({ name, status: 'NOT_RUN', screenshots: [] })) };
+  selected: requested, served_sha256: {}, source_changes: [], cases: requested.map(name => ({ name, status: 'NOT_RUN', screenshots: [] })) };
 const unavailable = message => Object.assign(new Error(message), { category: 'ENV_REQUIRED' });
 const errorText = error => String(error?.stack ?? error);
 
@@ -30,11 +38,18 @@ function fileServer() {
     '.glb': 'model/gltf-binary', '.png': 'image/png' };
   return http.createServer(async (request, response) => {
     try {
-      const path = resolve(frontend, '.' + decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
-      if (!path.startsWith(frontend.endsWith(sep) ? frontend : frontend + sep) || !mime[extname(path)]) {
+      const uri = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+      const packaged = sourceDist && !uri.startsWith('/tests/');
+      const base = packaged ? resolve(sourceDist, 'assets') : frontend;
+      const name = packaged && uri.startsWith('/assets/') ? uri.slice('/assets'.length) : uri;
+      const path = resolve(base, '.' + name);
+      if (!path.startsWith(base.endsWith(sep) ? base : base + sep) || !mime[extname(path)]) {
         response.writeHead(404).end(); return;
       }
       const content = await readFile(path);
+      const hash = sha256(content);
+      if (report.served_sha256[uri] && report.served_sha256[uri] !== hash) report.source_changes.push(uri);
+      report.served_sha256[uri] = hash;
       response.writeHead(200, { 'Content-Type': mime[extname(path)], 'Cache-Control': 'no-store' });
       response.end(content);
     } catch { response.writeHead(404).end(); }
@@ -134,6 +149,15 @@ function checkReservation(trace, side) {
   assert.deepEqual(held.scene[side], trace.before[side]);
   const { joints, ownership_epoch } = reservation.joint_pose;
   assert.ok(Number.isSafeInteger(ownership_epoch) && ownership_epoch > 0);
+  const coordinates = trace.guard.coordinates;
+  assert.equal(coordinates.version, 'xiaoyu_joint_coordinates_v1');
+  assert.equal(coordinates.side, side); assert.equal(coordinates.space, 'parent_local');
+  assert.equal(coordinates.euler_order, 'XYZ'); assert.equal(coordinates.wire_angle_unit, 'degree');
+  assert.ok(coordinates.path.length >= 3);
+  for (const [i, node] of coordinates.path.entries()) {
+    assert.equal(node.parent, i ? coordinates.path[i - 1].node : null);
+    assert.ok([node.position, node.rotation_rad, node.scale].every(parts => parts.length === 3 && parts.every(Number.isFinite)));
+  }
   const arm = trace.before[side], sign = side === 'left' ? -1 : 1;
   const measured = {
     ['shoulder_' + side]: { lift: sign * arm.shoulder_z, swing: arm.shoulder_x, twist: sign * arm.shoulder_y },
@@ -144,7 +168,10 @@ function checkReservation(trace, side) {
   for (const [joint, axes] of Object.entries(measured)) {
     assert.equal(joints[joint].owner, 'motion');
     assert.deepEqual(Object.keys(joints[joint].axes).sort(), Object.keys(axes).sort());
-    for (const [axis, degrees] of Object.entries(axes)) closeTo(joints[joint].axes[axis], degrees);
+    for (const [axis, degrees] of Object.entries(axes)) {
+      assert.equal(joints[joint].axes[axis], coordinates.joints[joint][axis].degrees, 'coordinate descriptor must preserve the measured value');
+      closeTo(joints[joint].axes[axis], degrees);
+    }
   }
 }
 
@@ -195,9 +222,8 @@ async function completedCase(page, entry) {
   await page.waitForFunction(id => rendererHarness.elapsed(id) >= 360 || rendererHarness.terminal(id), id);
   const midway = await page.evaluate(id => ({ elapsed_ms: rendererHarness.elapsed(id), active: rendererHarness.robot.getMotionSnapshot().active }), id);
   entry.at_midpoint = midway;
-  // The screenshot may span more than one draw. Record its bordering actual
-  // timestamps; numerical assertions use separately recorded presented poses.
-  await screenshot(page, entry, 'motion');
+  // Screenshots issue a compositor capture and can stall a software GPU.
+  // Actual presented joints and receipt times are recorded in-page throughout.
   await page.waitForFunction(id => rendererHarness.terminal(id), id);
   const trace = await page.evaluate(id => rendererHarness.trace(id), id);
   assert.equal(trace.grant.rig_version, entry.name === 'wave' ? 'xiaoyu_wave_v1' : upperProfile);
@@ -208,6 +234,7 @@ async function completedCase(page, entry) {
     const prime = (await page.evaluate(() => rendererHarness.traces())).find(r => r.key === 'prime-rest');
     checkTrace(prime, 'completed');
   }
+  await screenshot(page, entry, 'completed');
 }
 
 async function interrupt(page, name) {
@@ -216,6 +243,23 @@ async function interrupt(page, name) {
     case 'offscreen':
       await page.locator('#offscreen-target').evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }));
       await page.waitForFunction(() => rendererHarness.robot.getBoundingClientRect().bottom <= 0);
+      return 'offscreen';
+    case 'zero-area':
+      await page.locator('ai-tutor-robot').evaluate(node => {
+        node.style.cssText = 'width:0!important;height:0!important;min-width:0!important;min-height:0!important';
+        const rect = node.getBoundingClientRect();
+        if (rect.width || rect.height) throw Error('Element still has area');
+      });
+      return 'offscreen';
+    case 'css-visibility':
+    case 'css-opacity':
+      await page.locator('#robot-stage').evaluate((stage, name) => {
+        const key = name === 'css-opacity' ? 'opacity' : 'visibility';
+        const value = key === 'opacity' ? '0' : 'hidden';
+        stage.style[key] = value;
+        const rect = stage.getBoundingClientRect();
+        if (getComputedStyle(stage)[key] !== value || rect.width === 0 || rect.height === 0) throw Error('CSS-hidden stage must retain its size');
+      }, name);
       return 'offscreen';
     case 'reduced-motion': await page.emulateMedia({ reducedMotion: 'reduce' }); return 'reduced_motion';
     case 'character': await page.evaluate(() => rendererHarness.robot.setAttribute('character', 'whale')); return 'character_changed';
@@ -228,6 +272,9 @@ async function restore(page, name) {
   switch (name) {
     case 'voice': await page.click('#voice'); break;
     case 'offscreen': await page.locator('#robot-stage').evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' })); break;
+    case 'zero-area': await page.locator('ai-tutor-robot').evaluate(node => node.removeAttribute('style')); break;
+    case 'css-visibility':
+    case 'css-opacity': await page.locator('#robot-stage').evaluate(node => node.removeAttribute('style')); break;
     case 'reduced-motion': await page.emulateMedia({ reducedMotion: 'no-preference' }); break;
     case 'character': await page.evaluate(() => rendererHarness.robot.setAttribute('character', 'robot')); break;
     case 'remount': await page.evaluate(() => document.querySelector('#robot-stage').append(rendererHarness.robot)); break;
@@ -284,8 +331,21 @@ async function interruptedCase(page, entry) {
   }
   const trace = await page.evaluate(id => rendererHarness.trace(id), id);
   checkTrace(trace, 'interrupted', reason);
+  const retired = await page.evaluate(grant => rendererHarness.events.filter(e => e.kind === 'owner_state' && e.phase === 'retired'
+    && e.binding?.renderer_instance_id === grant.renderer_instance_id && e.binding.execution_epoch === grant.execution_epoch), trace.grant);
+  assert.equal(retired.length, 1, 'each invalidation must retire its owner exactly once');
+  entry.retired_owner = { epoch: retired[0].binding.execution_epoch, reason: retired[0].reason };
   if (name === 'character') assert.equal(await page.evaluate(() => rendererHarness.robot.getMotionCapabilities()), null);
   assert.equal(await page.evaluate(() => rendererHarness.robot.getMotionSnapshot().active), null);
+  if (['zero-area', 'offscreen', 'css-visibility', 'css-opacity', 'reduced-motion', 'webgl-context-loss', 'remount'].includes(name)) {
+    const before = await diagnostics(page);
+    await twoFrames(page);
+    const after = await diagnostics(page);
+    assert.equal(after.frame_count, before.frame_count, 'blocked renderer must stop drawing');
+    assert.equal(Number(after.resources.raf_pending), 0);
+    if (name.startsWith('css-')) assert.equal(after.reason, 'element_hidden');
+    entry.blocked = { state: after.state, reason: after.reason, frames: after.frame_count };
+  }
   await screenshot(page, entry, 'interrupted');
   await restore(page, name);
   const rebound = await page.evaluate(() => rendererHarness.bindCurrent());
@@ -297,6 +357,11 @@ async function interruptedCase(page, entry) {
   await twoFrames(page);
   assert.equal((await page.evaluate(id => rendererHarness.trace(id).local.length, id)), 2);
   entry.restored_binding = rebound.binding;
+  const fresh = await request(page, 'wave');
+  await page.waitForFunction(id => rendererHarness.terminal(id), fresh);
+  checkTrace(await page.evaluate(id => rendererHarness.trace(id), fresh), 'completed');
+  assert.equal((await page.evaluate(id => rendererHarness.trace(id).local.length, id)), 2);
+  entry.restored_execution = fresh;
 }
 
 async function lateClaimCase(page, entry) {
@@ -359,9 +424,147 @@ async function pendingPoseExpiryCase(page, entry) {
   await screenshot(page, entry, 'fresh-request-completed');
 }
 
+const diagnostics = page => page.evaluate(() => rendererHarness.robot.getRendererDiagnostics());
+
+async function disposeMountedRenderer(page) {
+  await page.evaluate(() => rendererHarness.robot.remove());
+  await twoFrames(page);
+  const detached = await diagnostics(page);
+  assert.deepEqual(detached.last_release, { geometries: 0, textures: 0, programs: 0, context_lost: true },
+    'disposal must release the actual Three.js renderer and lose its context');
+  for (const key of ['geometries', 'textures', 'programs', 'draw_calls', 'listeners', 'observers', 'timers', 'raf_pending', 'gpu_fences']) {
+    assert.equal(Number(detached.resources[key]), 0, 'detached renderer resource: ' + key);
+  }
+  assert.equal(await page.evaluate(() => rendererHarness.robot.shadowRoot.querySelectorAll('canvas').length), 0);
+  return detached;
+}
+
+async function coldDisposal(page, entry) {
+  entry.cycles = [];
+  for (let i = 0; i < 6; i++) {
+    await page.waitForFunction(() => {
+      const d = rendererHarness.robot.getRendererDiagnostics();
+      return d.frame_count > 0 && d.resources.geometries > 0 && d.resources.draw_calls > 0;
+    });
+    const mounted = await diagnostics(page);
+    const detached = await disposeMountedRenderer(page);
+    entry.cycles.push({ mount: i + 1, state_at_disposal: mounted.state, allocated: mounted.resources,
+      released: detached.last_release, detached: detached.resources });
+    if (i < 5) await page.evaluate(() => document.querySelector('#robot-stage').append(rendererHarness.robot));
+  }
+  assert.deepEqual(await page.evaluate(() => rendererHarness.traces()), []);
+}
+
+async function coldReadyCase(page, entry) {
+  const first = await page.evaluate(() => window.fixtureReadiness);
+  assert.ok(first.some(row => row.state === 'warming' && !row.can_bind), 'cold mount must withhold the executable descriptor');
+  assert.ok(first.some(row => row.state === 'ready' && row.can_bind), 'renderer did not expose its stable descriptor');
+  // Reconnect the same real element. Invoke the coordinator synchronously in the
+  // warming event, before the browser can present any more frames.
+  const cold = await page.evaluate(() => {
+    const { robot } = rendererHarness;
+    robot.remove();
+    let attempt;
+    const probe = event => {
+      if (event.detail.state !== 'warming' || attempt) return;
+      attempt = { result: rendererHarness.bindCurrent(), descriptor: robot.getMotionBinding(), frames: robot.getRendererDiagnostics().frame_count };
+    };
+    robot.addEventListener('renderer-readiness', probe);
+    document.querySelector('#robot-stage').append(robot);
+    robot.removeEventListener('renderer-readiness', probe);
+    return attempt;
+  });
+  assert.equal(cold?.descriptor, null);
+  assert.equal(cold.result.status, 'rejected');
+  assert.deepEqual(await page.evaluate(() => rendererHarness.traces()), []);
+  await waitForRig(page);
+  const ready = await diagnostics(page);
+  entry.cold = { readiness: first, attempt: cold, ready };
+  assert.equal(ready.state, 'ready');
+  assert.ok(Number.isFinite(ready.first_draw_ms) && ready.first_ready_ms >= ready.first_draw_ms);
+  assert.ok(ready.stable_draws >= 2 && ready.stable_ms > 0);
+  const id = await request(page, 'wave');
+  await page.waitForFunction(id => rendererHarness.terminal(id), id);
+  checkTrace(await page.evaluate(id => rendererHarness.trace(id), id), 'completed');
+  entry.cold.execution = id;
+}
+
+async function ownerReentry(page, entry) {
+  const state = await page.evaluate(() => rendererHarness.reenterOnClaim());
+  entry.handoff = state;
+  assert.equal(state.old.status, 'bound');
+  assert.equal(state.competing.status, 'rejected');
+  assert.equal(state.replacement.status, 'bound');
+  assert.ok(state.replacement.binding.execution_epoch > state.old.binding.execution_epoch);
+  assert.equal(state.staleControl?.ok ?? state.staleControl, false);
+  assert.equal(state.interrupted.status, 'rejected');
+  assert.equal(state.fresh.status, 'accepted');
+  const traces = await page.evaluate(() => rendererHarness.traces());
+  assert.equal(traces.length, 2);
+  assert.deepEqual(traces[0].local, []);
+  assert.deepEqual(traces[0].delivered, []);
+  checkTrace(traces[1], 'completed');
+  const events = await page.evaluate(() => rendererHarness.events);
+  assert.equal(events.filter(e => e.kind === 'owner_state' && e.phase === 'retired').length, 1);
+  assert.ok(!events.some(e => e.kind === 'authorized' && e.request_id === traces[0].grant.request_id));
+}
+
+async function resizeCase(page, entry) {
+  const id = await request(page, 'wave');
+  await page.waitForFunction(id => rendererHarness.elapsed(id) > 0, id);
+  const before = await page.evaluate(() => rendererHarness.robot.getMotionBinding());
+  await page.locator('#robot-stage').evaluate(node => { node.style.width = '440px'; node.style.height = '300px'; });
+  await page.waitForFunction(() => rendererHarness.robot.getBoundingClientRect().width === 440);
+  await page.waitForFunction(id => rendererHarness.terminal(id), id);
+  checkTrace(await page.evaluate(id => rendererHarness.trace(id), id), 'completed');
+  assert.deepEqual(await page.evaluate(() => rendererHarness.robot.getMotionBinding()), before);
+  entry.same_binding = before;
+}
+
+async function resourceCycles(page, entry) {
+  entry.cycles = [];
+  const baseline = new Map();
+  for (let i = 0; i < 6; i++) {
+    await waitForRig(page);
+    const id = await request(page, 'wave');
+    const interrupt = i % 2 === 1;
+    if (interrupt) {
+      await page.waitForFunction(id => rendererHarness.elapsed(id) > 0, id);
+      await page.click('#voice');
+    }
+    await page.waitForFunction(id => rendererHarness.terminal(id), id);
+    checkTrace(await page.evaluate(id => rendererHarness.trace(id), id), interrupt ? 'interrupted' : 'completed',
+      interrupt ? 'preempted_voice' : null);
+    const active = await diagnostics(page);
+    assert.ok(active.frame_count > 1 && active.frame_gaps_ms.length > 0 && active.frame_gaps_ms.length <= 120);
+    assert.ok(active.resources.geometries > 0 && active.resources.draw_calls > 0 && active.resources.observers > 0);
+    const counts = ['geometries', 'textures', 'programs', 'listeners', 'observers'].map(key => active.resources[key]);
+    // The production software-GPU budget can legitimately change shadows or
+    // material programs. Compare like-for-like mounted quality between cycles.
+    const quality = active.graphics_quality ?? 'standard';
+    if (baseline.has(quality)) assert.deepEqual(counts, baseline.get(quality), 'mounted counts drifted at the same quality');
+    else baseline.set(quality, counts);
+    if (interrupt) await page.click('#voice');
+    const detached = await disposeMountedRenderer(page);
+    const times = [...active.frame_gaps_ms].sort((a, b) => a - b);
+    entry.cycles.push({ index: i + 1, outcome: interrupt ? 'interrupted' : 'completed', execution: id,
+      first_ready_ms: active.first_ready_ms, frames: active.frame_count, samples: times.length,
+      p50_ms: times[Math.floor((times.length - 1) * 0.5)], p95_ms: times[Math.floor((times.length - 1) * 0.95)],
+      max_ms: active.max_gap_ms, quality, pixel_ratio: active.pixel_ratio, target_hz: active.motion_target_hz,
+      mounted: active.resources, detached: detached.resources, disposed_renderer: detached.last_release });
+    if (i < 5) await page.evaluate(() => document.querySelector('#robot-stage').append(rendererHarness.robot));
+  }
+  assert.equal(new Set(entry.cycles.map(cycle => cycle.execution)).size, 6);
+}
+
 let server, browser, context;
 await mkdir(runPath, { recursive: true });
 try {
+  if (sourceDist) report.assets = await inspectDist(sourceDist);
+  else {
+    assert.ok(!process.env.B_RENDERER_CANDIDATE && !process.env.B_RENDERER_UI_MANIFEST_SHA256, 'Pinned runs require AI_TUTOR_TEST_WEB_DIST');
+    report.assets = { mode: 'source_modules' };
+  }
   const playwright = await playwrightPackage();
   server = fileServer();
   await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
@@ -369,14 +572,21 @@ try {
     browser = await playwright.chromium.launch(chromiumLaunchOptions);
   } catch (error) { throw unavailable('A compatible Chromium executable and its runtime libraries are required: ' + error); }
   report.browser = browser.version();
-  context = await browser.newContext({ viewport: { width: 920, height: 760 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+  context = await browser.newContext({ viewport: { width: 920, height: 760 }, deviceScaleFactor: fixtureDpr, reducedMotion: 'no-preference' });
   const url = 'http://127.0.0.1:' + server.address().port + '/tests/companion-motion-browser.html';
   for (const entry of report.cases) {
-    const page = await context.newPage();
+    const disabled = entry.name === 'webgl-unavailable'
+      ? await playwright.chromium.launch({ ...chromiumLaunchOptions, args: [...chromiumLaunchOptions.args, '--disable-webgl'] }) : null;
+    const page = disabled ? await disabled.newPage() : await context.newPage();
     page.setDefaultTimeout(12000);
     entry.api_requests = []; entry.page_errors = [];
     await page.addInitScript(() => {
       window.fixtureRendererErrors = [];
+      window.fixtureReadiness = [];
+      document.addEventListener('renderer-readiness', event => {
+        if (window.fixtureReadiness.length < 128) window.fixtureReadiness.push({ ...event.detail, at_ms: performance.now(),
+          can_bind: Boolean(event.target.getMotionBinding?.()) });
+      }, true);
       document.addEventListener('error', e => {
         if (e.detail?.code) window.fixtureRendererErrors.push({ code: e.detail.code, fatal: e.detail.fatal, message: e.detail.message });
       }, true);
@@ -388,6 +598,22 @@ try {
     try {
       await page.goto(url);
       await page.waitForFunction(() => window.rendererHarness && ['ready', 'error'].includes(rendererHarness.robot.dataset.renderState));
+      if (disabled) {
+        const fallback = await page.evaluate(() => {
+          const robot = rendererHarness.robot;
+          const status = robot.shadowRoot.querySelector('[role=status]');
+          return { state: robot.dataset.renderState, binding: robot.getMotionBinding(), diagnostics: robot.getRendererDiagnostics(),
+            message: status?.innerText.trim(), visible: Boolean(status?.getClientRects().length) && !status?.hidden };
+        });
+        assert.equal(fallback.state, 'error');
+        assert.equal(fallback.binding, null);
+        assert.equal(fallback.diagnostics.state, 'unavailable');
+        assert.ok(fallback.visible && fallback.message);
+        assert.deepEqual(entry.api_requests, []);
+        assert.deepEqual(entry.page_errors, []);
+        entry.fallback = fallback; entry.status = 'PASS';
+        continue;
+      }
       if (await page.evaluate(() => rendererHarness.robot.dataset.renderState === 'error')) {
         const hasWebgl = await page.evaluate(() => {
           const gl = document.createElement('canvas').getContext('webgl2');
@@ -397,16 +623,18 @@ try {
         if (!hasWebgl) throw unavailable('The browser/driver cannot create a WebGL2 context.');
         throw new Error('The production renderer failed to initialize on a WebGL2-capable browser. See renderer_errors.');
       }
-      await waitForRig(page);
-      await twoFrames(page);
-      entry.initial_scene = await finishInitialDraw(page);
-      if (!report.webgl) report.webgl = await page.evaluate(() => {
-        const gl = rendererHarness.robot.shadowRoot.querySelector('canvas').getContext('webgl2');
-        return { version: gl.getParameter(gl.VERSION), renderer: gl.getParameter(gl.RENDERER) };
-      });
+      if (entry.name !== 'cold-disposal') await waitForRig(page);
+      entry.initial_scene = await page.evaluate(() => rendererHarness.robot.getRendererDiagnostics?.() ?? null);
+      if (!entry.initial_scene) entry.legacy_fixture_prewarm = await finishInitialDraw(page);
+      if (!report.webgl) report.webgl = await webglInfo(page);
       if (actions.includes(entry.name)) await completedCase(page, entry);
       else if (barriers.includes(entry.name)) await interruptedCase(page, entry);
       else if (entry.name === 'pending-pose-expiry') await pendingPoseExpiryCase(page, entry);
+      else if (entry.name === 'cold-ready') await coldReadyCase(page, entry);
+      else if (entry.name === 'resource-cycles') await resourceCycles(page, entry);
+      else if (entry.name === 'cold-disposal') await coldDisposal(page, entry);
+      else if (entry.name === 'resize') await resizeCase(page, entry);
+      else if (entry.name === 'owner-reentry') await ownerReentry(page, entry);
       else await lateClaimCase(page, entry);
       assert.deepEqual(entry.page_errors, []);
       assert.deepEqual(entry.api_requests, [], 'virtual execution must not send PTZ or other product API requests');
@@ -423,8 +651,14 @@ try {
         entry.traces = await page.evaluate(() => window.rendererHarness?.traces() ?? []);
         entry.bridge_events = await page.evaluate(() => window.rendererHarness?.events ?? []);
         entry.renderer_errors = await page.evaluate(() => window.fixtureRendererErrors ?? []);
+        entry.final_diagnostics = await page.evaluate(() => window.rendererHarness?.robot.getRendererDiagnostics?.() ?? null);
       } catch { /* failed pages may have no live renderer */ }
       await page.close();
+      await disabled?.close();
+      const result = { name: entry.name, status: entry.status, reason: entry.reason, error: entry.error?.split('\n')[0],
+        first_ready_ms: entry.initial_scene?.first_ready_ms, last_gap_ms: entry.final_diagnostics?.last_gap_ms };
+      await appendFile(resolve(runPath, 'progress.ndjson'), JSON.stringify(result) + '\n');
+      console.log(JSON.stringify(result));
     }
     if (entry.status === 'NOT_RUN' && !report.webgl) break;
   }
@@ -441,7 +675,7 @@ try {
     if (entry.status === 'NOT_RUN' && !entry.reason) entry.reason = blocker ?? 'SETUP_INCOMPLETE';
   }
   const failed = report.cases.some(e => e.status === 'FAIL') || (report.error && report.reason !== 'ENV_REQUIRED');
-  if (failed || report.cleanup_error) report.status = 'FAIL';
+  if (failed || report.cleanup_error || report.source_changes.length) report.status = 'FAIL';
   else if (report.cases.every(e => e.status === 'PASS')) report.status = 'PASS';
   else if (report.cases.some(e => e.status === 'PASS')) report.status = 'INCOMPLETE';
   report.finished_at = new Date().toISOString();

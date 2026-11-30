@@ -57,23 +57,24 @@ function holdReadback() {
   return { at_ms: performance.now(), rendered_at_ms: robot._lastRenderEnd, active, owners, scene: scenePose() };
 }
 
-function reservePose(entry, side) {
+function reservePose(entry, side, owner) {
   const { grant } = entry;
   entry.guard = { side, scope: 'real_renderer_reservation_synthetic_producer', held_draws: [] };
   const result = robot.reserveMotionPose({ guard_version: POSE_GUARD_VERSION, binding: normalizeBinding(grant),
-    request_id: grant.request_id, plan: grant.plan });
+    request_id: grant.request_id, plan: grant.plan }, owner);
   if (!result.ok) {
     entry.guard.reserve_rejection = result;
     throw new Error('Renderer rejected pose reservation: ' + result.reason);
   }
   entry.guard.reservation = result.reservation;
+  entry.guard.coordinates = robot.getMotionRigCoordinates(side);
   entry.guard.held = holdReadback();
 }
 
 // Synthetic producer proof built from the actual reserved angles on this page.
 // No server observation, authorization response or receipt is being simulated
 // as evidence of a live C1 service.
-function confirmPose(entry) {
+function confirmPose(entry, owner) {
   const { grant, guard } = entry, { reservation, side } = guard;
   const start_angles = {};
   for (const frame of grant.plan.keyframes) {
@@ -92,7 +93,7 @@ function confirmPose(entry) {
   guard.start_deadline_ms = Math.min(reservation.expires_at_ms, sent + remaining);
   const confirmed = robot.confirmMotionPose({ guard_version: POSE_GUARD_VERSION, binding: reservation.binding,
     request_id: grant.request_id, reservation_id: reservation.reservation_id, execution_id: grant.execution_id,
-    start_deadline_ms: guard.start_deadline_ms, pose_binding: proof });
+    start_deadline_ms: guard.start_deadline_ms, pose_binding: proof }, owner);
   guard.confirmed = confirmed;
   if (!confirmed.ok) throw new Error('Renderer rejected synthetic proof: ' + confirmed.reason);
 }
@@ -114,8 +115,8 @@ const bridge = new CompanionExecutionBridge({ robot,
       const entry = newTrace(key, normalizeBinding(request), plan);
       const { grant } = entry;
       if (Object.hasOwn(guardedSides, key)) {
-        reservePose(entry, guardedSides[key]);
-        confirmPose(entry);
+        reservePose(entry, guardedSides[key], request.owner_token);
+        confirmPose(entry, request.owner_token);
       }
       if (pauseNextClaim) {
         pauseNextClaim = false;
@@ -125,7 +126,7 @@ const bridge = new CompanionExecutionBridge({ robot,
       return grant;
     },
     cancel: async () => ({ cancelled: true }),
-    receipt: async ({ signal, contract, ...receipt }) => {
+    receipt: async ({ signal, contract, owner_token, ...receipt }) => {
       const copy = structuredClone(receipt);
       receipts.push(copy);
       records.get(receipt.execution_id).delivered.push(copy);
@@ -197,14 +198,35 @@ const harness = window.rendererHarness = {
   traces: () => structuredClone([...records.values()]),
   snapshot: () => ({ motion: robot.getMotionSnapshot(), pose: robot.getPoseSnapshot(), scene: scenePose(),
     bridge: bridge.snapshot(), receipts: structuredClone(receipts) }),
-  selectProfile: profile => robot.setMotionProfile(profile),
-  replay: id => robot.executeMotion(records.get(id).grant),
+  selectProfile: profile => robot.setMotionProfile(profile, bridge.ownerToken ?? undefined),
+  replay: id => robot.executeMotion(records.get(id).grant, bridge.ownerToken ?? undefined),
+  reenterOnClaim: async () => {
+    const old = bridge.bind(identity);
+    const oldToken = bridge.ownerToken;
+    const next = new CompanionExecutionBridge({ robot, transport: bridge.transport, contract: bridge.contract });
+    const competing = next.bind(identity);
+    let replacement, staleControl;
+    const replace = event => {
+      if (event.detail?.phase !== 'claimed') return;
+      robot.removeEventListener('motion-owner-state', replace);
+      bridge.dispose();
+      replacement = next.bind(identity);
+      staleControl = robot.cancelMotion('stop', oldToken);
+    };
+    robot.addEventListener('motion-owner-state', replace);
+    try {
+      const interrupted = await bridge.requestWave({ instruction: 'wave' });
+      const fresh = await next.requestWave({ instruction: 'wave' });
+      if (fresh.ok) await waitTerminal(fresh.execution_id);
+      return { old, competing, replacement, staleControl, interrupted, fresh, current: next.snapshot() };
+    } finally { robot.removeEventListener('motion-owner-state', replace); next.dispose(); }
+  },
   reserveUnsealed: () => {
     const bound = bridge.bind(identity);
     if (!bound.ok) throw new Error('Cannot bind pending-pose fixture: ' + bound.reason);
     const plan = { ...structuredClone(plans['left-keyframes']), plan_id: 'unsealed-' + crypto.randomUUID() };
     const entry = newTrace('pending-pose-expiry', bound.binding, plan);
-    reservePose(entry, 'left');
+    reservePose(entry, 'left', bridge.ownerToken);
     pendingHold = entry;
     return entry.grant.execution_id;
   },

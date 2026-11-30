@@ -1,19 +1,22 @@
 // Run from any directory with Node. Repository sources, Cargo config and lockfiles are read-only.
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, appendFileSync, renameSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync, appendFileSync, renameSync } from 'node:fs';
 import { arch, homedir, platform, release } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const usage = 'node frontend/tests/companion-renderer.acceptance.mjs --candidate <40-hex-git-SHA> [--suite local|browser|all] [--output directory]';
+const usage = 'node frontend/tests/companion-renderer.acceptance.mjs --candidate <40-hex-git-SHA> [--suite local|browser|http|product|all] [--dist directory --ui-manifest-sha256 SHA256] [--output directory]';
 let options;
 try {
   ({ values: options } = parseArgs({ options: { candidate: { type: 'string' }, suite: { type: 'string', default: 'local' },
+    dist: { type: 'string' }, 'ui-manifest-sha256': { type: 'string' },
     output: { type: 'string', default: join(root, 'target', 'b-renderer-acceptance') }, help: { type: 'boolean' } } }));
   if (options.help) { console.log(usage); process.exit(0); }
-  if (!/^[a-fA-F0-9]{40}$/.test(options.candidate ?? '') || !['local', 'browser', 'all'].includes(options.suite) || !options.output) {
+  if (!/^[a-fA-F0-9]{40}$/.test(options.candidate ?? '') || !['local', 'browser', 'http', 'product', 'all'].includes(options.suite) || !options.output
+      || Boolean(options.dist) !== Boolean(options['ui-manifest-sha256'])
+      || (options.dist && !/^[0-9a-f]{64}$/.test(options['ui-manifest-sha256']))) {
     throw new Error('Invalid candidate SHA, suite or output directory.');
   }
 } catch (error) { console.error(error.message + '\n' + usage); process.exit(2); }
@@ -23,11 +26,11 @@ function probe(command, args, env = process.env) {
 }
 const sha = options.candidate.toLowerCase();
 const head = probe('git', ['rev-parse', '--verify', 'HEAD']);
-const tracked = probe('git', ['status', '--porcelain=v1', '--untracked-files=no']);
+const tracked = probe('git', ['status', '--porcelain=v1', '--untracked-files=normal']);
 let gate = null;
 if (head.status !== 0 || tracked.status !== 0) gate = 'GIT_VERIFICATION_FAILED';
 else if (head.stdout.trim() !== sha) gate = 'CANDIDATE_MISMATCH';
-else if (tracked.stdout.trim()) gate = 'DIRTY_TRACKED_WORKTREE';
+else if (tracked.stdout.trim()) gate = 'DIRTY_WORKTREE';
 
 const out = resolve(options.output);
 const runId = new Date().toISOString().replaceAll(':', '-') + '-' + process.pid;
@@ -37,11 +40,12 @@ const env = { ...process.env, CARGO_INCREMENTAL: process.env.CARGO_INCREMENTAL ?
   CARGO_PROFILE_TEST_DEBUG: process.env.CARGO_PROFILE_TEST_DEBUG ?? '0', CARGO_PROFILE_DEV_DEBUG: process.env.CARGO_PROFILE_DEV_DEBUG ?? '0' };
 const targetDir = resolve(process.env.B_RENDERER_CARGO_TARGET || process.env.CARGO_TARGET_DIR || join(root, 'target', 'b-renderer-cargo'));
 const report = { run_id: runId, candidate_sha: sha, actual_head: head.stdout?.trim() || null, suite: options.suite,
-  preflight: { status: gate ? 'FAIL' : 'PASS', reason: gate, tracked_clean: tracked.status === 0 ? !tracked.stdout.trim() : null,
-    tracked_changes: tracked.stdout?.trimEnd() || null }, platform: { os: platform(), release: release(), arch: arch(),
+  preflight: { status: gate ? 'FAIL' : 'PASS', reason: gate, worktree_clean: tracked.status === 0 ? !tracked.stdout.trim() : null,
+    changes: tracked.stdout?.trimEnd() || null }, platform: { os: platform(), release: release(), arch: arch(),
     node: process.version, git: probe('git', ['--version']).stdout?.trim() || null, cargo: null, rustc: null },
   cargo_target: targetDir, cases: [], release_acceptance: 'INCOMPLETE',
-  production_route: { status: 'NOT_RUN', reason: 'WAIT_DEP', requires: 'PM-frozen C1, A/PM authorization, D Home/Voice entry and F packaged assets' },
+  dist: options.dist ? { path: resolve(options.dist), manifest_sha256: options['ui-manifest-sha256'] } : null,
+  production_route: { status: 'NOT_RUN', reason: 'NOT_SELECTED' },
   windows_release: { status: 'NOT_RUN', reason: 'ENV_REQUIRED', requires: 'Windows release candidate and a configured authorized Omni/DeepSeek provider' } };
 
 let cargo = process.platform === 'win32' ? 'cargo.exe' : 'cargo';
@@ -66,18 +70,34 @@ if (!gate && options.suite !== 'browser') {
 
 const node = process.execPath;
 const commands = [];
-for (const name of ['companion-motion-plan', 'companion-motion-controller', 'companion-pose-guard', 'robot-companion', 'companion-execution-bridge', 'companion-c1-transport', 'companion-c1-v2-transport']) {
-  commands.push({ id: name, kind: 'node_test', command: [node, '--test', '--test-reporter=tap', 'frontend/tests/' + name + '.test.mjs'] });
+for (const file of readdirSync(join(root, 'frontend/tests')).filter(n => /^(companion-.*|robot-companion)\.test\.mjs$/.test(n)).sort()) {
+  commands.push({ id: file.replace('.test.mjs', ''), kind: 'node_test', command: [node, '--test', '--test-reporter=tap', 'frontend/tests/' + file] });
 }
 commands.push({ id: 'tutor-ui-native', kind: 'cargo_test', command: [cargo, 'test', '--locked', '--offline', '-p', 'tutor-ui', '--target-dir', targetDir] },
   { id: 'tutor-ui-wasm', kind: 'cargo_check', command: [cargo, 'check', '--locked', '--offline', '-p', 'tutor-ui',
     '--target', 'wasm32-unknown-unknown', '--target-dir', targetDir] });
-for (const script of ['companion-motion.browser.mjs', 'companion-motion-browser-fixture.js']) {
+for (const script of ['companion-motion.browser.mjs', 'companion-motion-browser-fixture.js', 'companion-c1-http.browser.mjs',
+  'companion-product-wave.browser.mjs', 'companion-v12-browser-evidence.mjs', 'companion-v12-c1-faults.mjs']) {
   commands.push({ id: 'syntax-' + script, kind: 'syntax', command: [node, '--check', 'frontend/tests/' + script] });
 }
 commands.push({ id: 'chromium-synthetic-renderer', kind: 'browser',
   scope: 'Production JS renderer in real Chromium with synthetic local grants and receipts',
   command: [node, 'frontend/tests/companion-motion.browser.mjs'] });
+const coreTest = name => [cargo, 'test', '--locked', '--offline', '-p', 'ai-tutor', '--lib', '--target-dir', targetDir,
+  name, '--', '--ignored', '--nocapture'];
+for (const [suffix, cases] of Object.entries({ actions: 'wave,nod,left,right', recovery: 'register-drop,observe-drop,claim-drop,terminal-drop',
+  retirement: 'cancel-drop,started-revoked',
+  refusals: 'register-401,claim-409,claim-503,offline,wrong-rig', guard: 'pose-delay,pose-one-ulp,late-cancel' })) {
+  commands.push({ id: 'c1-http-' + suffix, group: 'http', kind: 'cargo_test', env: { B_C1_HTTP_CASES: cases },
+    command: coreTest('authenticated_http_c1_webgl_renderer') });
+}
+for (const [key, surface, input, scenario, stale] of [
+  ['voice-pointer', 'voice', 'pointer', 'complete', '0'], ['home-keyboard', 'home', 'keyboard', 'complete', '0'],
+  ['voice-stale', 'voice', 'keyboard', 'complete', '1'], ['reduced-motion', 'voice', 'keyboard', 'reduced-motion', '0'],
+  ['activity-change', 'home', 'pointer', 'activity-change', '0'], ['record-start', 'voice', 'keyboard', 'record-start', '0'],
+]) commands.push({ id: 'product-' + key, group: 'product', kind: 'cargo_test', env: { B_PRODUCT_WAVE_PAGE: surface,
+  B_PRODUCT_WAVE_INPUT: input, B_PRODUCT_WAVE_SCENARIO: scenario, B_PRODUCT_WAVE_STALE_STATE: stale },
+  command: coreTest('product_voice_wave_reaches_the_core_and_the_visible_renderer') });
 
 function testCounts(type, output) {
   if (type === 'node_test') {
@@ -104,7 +124,8 @@ function missingBuildInput(kind, output) {
 }
 
 for (const item of commands) {
-  const group = item.kind === 'browser' ? 'browser' : 'local';
+  const group = item.group ?? (item.kind === 'browser' ? 'browser' : 'local');
+  const needsDist = group === 'http' || group === 'product';
   const selected = options.suite === 'all' || options.suite === group;
   const isCargo = item.kind.startsWith('cargo_');
   const log = item.id + '.log';
@@ -114,6 +135,7 @@ for (const item of commands) {
   writeFileSync(logPath, JSON.stringify({ cwd: root, command: item.command, candidate_sha: sha }) + '\n');
   if (!selected) c.reason = 'NOT_SELECTED';
   else if (gate) c.reason = gate;
+  else if (needsDist && !report.dist) { c.reason = 'WAIT_DEP'; c.detail = 'Pass --dist and --ui-manifest-sha256 for this build'; }
   else if (isCargo && missingCargo) { c.reason = 'ENV_REQUIRED'; c.detail = 'Cargo executable was absent from PATH and user Cargo locations'; }
   else {
     c.timeout_ms = item.kind === 'browser' ? 600000 : isCargo ? 180000 : 60000;
@@ -122,8 +144,16 @@ for (const item of commands) {
     let child;
     const browserDir = join(runDir, 'browser');
     try {
-      child = spawnSync(item.command[0], item.command.slice(1), { cwd: root, env: group === 'browser'
-        ? { ...env, B_RENDERER_EVIDENCE_DIR: browserDir } : env, stdio: ['ignore', fd, fd],
+      const childEnv = { ...env, ...item.env };
+      if (group === 'browser') {
+        delete childEnv.B_RENDERER_CASES;
+        childEnv.B_RENDERER_EVIDENCE_DIR = browserDir;
+        delete childEnv.AI_TUTOR_TEST_WEB_DIST; delete childEnv.B_RENDERER_CANDIDATE; delete childEnv.B_RENDERER_UI_MANIFEST_SHA256;
+      }
+      if (needsDist || (group === 'browser' && report.dist)) Object.assign(childEnv, { AI_TUTOR_TEST_WEB_DIST: report.dist.path,
+        B_RENDERER_CANDIDATE: sha, B_RENDERER_UI_MANIFEST_SHA256: report.dist.manifest_sha256 });
+      if (needsDist) childEnv.B_RENDERER_EVIDENCE_DIR = join(runDir, item.id);
+      child = spawnSync(item.command[0], item.command.slice(1), { cwd: root, env: childEnv, stdio: ['ignore', fd, fd],
         timeout: c.timeout_ms, windowsHide: true, killSignal: 'SIGKILL' });
     } finally { closeSync(fd); }
     c.duration_ms = Date.now() - started;
@@ -141,6 +171,19 @@ for (const item of commands) {
     if (item.kind === 'node_test' || item.kind === 'cargo_test') {
       c.tests = testCounts(item.kind, output);
       if (c.status === 'PASS' && (!c.tests || !c.tests.pass)) { c.status = 'FAIL'; c.reason = 'NO_PASSING_TESTS_REPORTED'; }
+    }
+    if (needsDist && c.status === 'PASS') {
+      try {
+        const dir = join(runDir, item.id);
+        const runs = readdirSync(dir);
+        if (runs.length !== 1) throw Error('Expected exactly one child browser report');
+        c.browser_report = join(item.id, runs[0], 'report.json');
+        const b = JSON.parse(readFileSync(join(runDir, c.browser_report), 'utf8'));
+        if (b.status !== 'PASS' || b.assets?.mode !== 'pinned_dist' || b.assets.git.sha !== sha
+            || b.assets.manifest_sha256 !== report.dist.manifest_sha256 || !b.webgl?.version) throw Error('Missing candidate browser evidence');
+        if (group === 'http' && (b.cases.length !== item.env.B_C1_HTTP_CASES.split(',').length
+            || !b.cases.every(scenario => scenario.status === 'PASS'))) throw Error('Incomplete C1 case set');
+      } catch (error) { c.status = 'FAIL'; c.reason = 'INVALID_CANDIDATE_BROWSER_EVIDENCE'; c.detail = error.message; }
     }
     if (group === 'browser') {
       c.browser_report = 'browser/report.json';
@@ -160,6 +203,9 @@ for (const item of commands) {
   console.log(c.status, c.id, c.reason ?? '');
 }
 const selected = report.cases.filter(c => c.selected);
+const product = selected.filter(c => c.group === 'product');
+if (product.length) report.production_route = { status: product.every(c => c.status === 'PASS') ? 'PASS'
+  : product.some(c => c.status === 'FAIL') ? 'FAIL' : 'INCOMPLETE', cases: product.map(c => [c.id, c.status, c.reason]) };
 report.test_totals = {};
 for (const kind of ['node_test', 'cargo_test']) {
   const totals = {};
