@@ -1,4 +1,6 @@
+import ctypes
 import hashlib
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -241,6 +243,10 @@ class PortableResults(unittest.TestCase):
         session = SimpleNamespace(root=root, output=root/'evidence', commands=[
             {'compiler_lifecycle': {'receipt_sha256': 'f'*64}}])
         session.output.mkdir()
+        crate = root/'rust/ai-tutor'
+        (crate/'src/bin').mkdir(parents=True)
+        (crate/'Cargo.toml').write_text('[package]\nname="ai-tutor"\n', encoding='utf-8')
+        (crate/'src/bin/io-fixture.rs').write_text('fn main() {}', encoding='utf-8')
         harness = root/'target/debug'/('deps' if original_layout else 'build/package/fingerprint/out')/'libtest.exe'
         fixture = root/'target/debug/io-fixture.exe'
         harness.parent.mkdir(parents=True)
@@ -277,6 +283,9 @@ class PortableResults(unittest.TestCase):
     def test_unknown_fixture_wrong_hash_or_interrupted_harness_cannot_leave_a_private_copy(self):
         with tempfile.TemporaryDirectory() as directory:
             session, harness, _, programs, event = self.io_fixture_setup(directory)
+            (session.root/'another').mkdir()
+            (session.root/'another/Cargo.toml').write_text('[package]', encoding='utf-8')
+            (session.root/'foreign.rs').write_text('fn main() {}', encoding='utf-8')
             for change in ({'profile': {'test': True}},
                            {'manifest_path': str(session.root/'another/Cargo.toml')},
                            {'target': {**event['target'], 'src_path': str(session.root/'foreign.rs')}}):
@@ -298,49 +307,126 @@ class PortableResults(unittest.TestCase):
 
     def test_windows_backend_lists_original_and_retains_a_failing_kimi_case_after_staging(self):
         with tempfile.TemporaryDirectory() as directory:
-            session, harness, _, _, event = self.io_fixture_setup(directory)
-            root = session.root
-            source = root/'rust/ai-tutor/src/lib.rs'
-            source.parent.mkdir(parents=True)
-            source.write_text('// test harness source', encoding='utf-8')
-            floating = 'server::companion_motion::tests::http_tests::measured_virtual_elbow_survives_authenticated_http_json_exactly'
-            names = sorted(portable.KIMI_IO_TESTS | {floating})
-            failed = names[0]
-            listing = ''.join(f'{name}: test\n' for name in names)
-            results = ''.join(f"test {name} ... {'FAILED' if name == failed else 'ok'}\n" for name in names)
-            results += 'test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n'
+            self.assert_staged_kimi_failure(Path(directory))
 
-            def run(argv, label, cwd=None, compile_kind=None):
-                if label == 'backend-build':
-                    self.assertEqual(compile_kind, 'test_no_run')
-                    row = {**event, 'target': {'src_path': str(source)}, 'executable': str(harness),
-                           'profile': {'test': True}}
-                    return 0, json.dumps(row)
-                if label == 'backend-io-fixture-build':
-                    self.assertEqual(compile_kind, 'build')
-                    return 0, json.dumps(event)
-                self.assertEqual(cwd, root/'rust/ai-tutor')
-                if label.endswith('-list'):
-                    self.assertEqual(argv, [str(harness), '--list', '--format', 'terse'])
-                    return 0, listing
-                self.assertEqual(label, 'backend-000-tests')
-                self.assertEqual(argv[1:], ['--format', 'pretty', '--test-threads=2'])
-                executed = Path(argv[0])
-                self.assertNotEqual(executed, harness)
-                self.assertTrue((executed.parent.parent/'io-fixture.exe').is_file())
-                log = session.output/'commands'/label/'machine.log'
-                log.parent.mkdir(parents=True)
-                log.write_text(results, encoding='utf-8')
-                return 101, results
+    @unittest.skipUnless(os.name == 'nt', 'requires the Windows GetShortPathNameW API')
+    def test_windows_short_root_matches_long_cargo_paths_and_cannot_write_into_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            long_root = Path(directory).resolve()/'Portable source directory with a long name'
+            long_root.mkdir()
+            short_name = ctypes.WinDLL('kernel32', use_last_error=True).GetShortPathNameW
+            short_name.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            short_name.restype = ctypes.c_uint32
+            size = short_name(str(long_root), None, 0)
+            if not size:
+                raise ctypes.WinError(ctypes.get_last_error())
+            buffer = ctypes.create_unicode_buffer(size)
+            written = short_name(str(long_root), buffer, size)
+            if not written:
+                raise ctypes.WinError(ctypes.get_last_error())
+            self.assertLess(written, size)
+            alias = Path(buffer.value)
+            if alias == long_root:
+                self.skipTest('the Windows temporary volume supplies no distinct 8.3 name for this directory')
+            self.assertTrue(alias.samefile(long_root))
+            self.assert_staged_kimi_failure(alias)
 
-            session.call = Mock(side_effect=run)
-            with patch.object(portable, 'cargo_base', return_value=['cargo']), patch.object(sys, 'platform', 'win32'):
-                result = portable.run_rust(session, 'backend', {'exclusions': []})
-            self.assertEqual(result['status'], 'FAIL')
-            self.assertEqual(result['counts'], {'passed': 4, 'failed': 1, 'ignored': 0, 'filtered': 0})
-            self.assertEqual(result['groups'][0]['counts']['failed_tests'], [failed])
-            self.assertTrue(result['windows_io_fixture']['private_copy_removed'])
-            self.assertFalse(Path(result['groups'][0]['execution_executable']).exists())
+            manifest = long_root/'rust/tutor-ui/Cargo.toml'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('[package]', encoding='utf-8')
+            wasm = long_root/'target/tutor-ui.wasm'
+            wasm.write_bytes(b'\x00asm\x01\x00\x00\x00')
+            info = {'reason': 'compiler-artifact', 'manifest_path': str(manifest), 'filenames': [str(wasm)]}
+            session = SimpleNamespace(root=alias, call=Mock(return_value=(0, json.dumps(info))))
+            with patch.object(portable, 'cargo_base', return_value=['cargo']):
+                result = portable.run_mode(session, 'wasm', {}, None, None)
+            self.assertEqual(result['artifact_sha256'], portable.hash_file(wasm))
+
+            output = alias/'would-change-source'
+            with self.assertRaisesRegex(ArtifactError, 'must not alter source inputs'):
+                portable.run(SimpleNamespace(root=long_root, output=output))
+            self.assertFalse(output.exists())
+
+    def test_cargo_source_outside_root_and_reparse_parent_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory).resolve()
+            root = parent/'source'
+            root.mkdir()
+            session, harness, _, _, event = self.io_fixture_setup(root)
+            outside = parent/'outside.rs'
+            outside.write_text('fn main() {}', encoding='utf-8')
+            real = root/'real'
+            real.mkdir()
+            (real/'inside.rs').write_text('fn main() {}', encoding='utf-8')
+            alias = root/'linked-directory'
+            if os.name == 'nt':
+                env = {**os.environ, 'AI_TUTOR_TEST_JUNCTION': str(alias), 'AI_TUTOR_TEST_DIRECTORY': str(real)}
+                subprocess.run('cmd.exe /d /v:off /c mklink /j "%AI_TUTOR_TEST_JUNCTION%" "%AI_TUTOR_TEST_DIRECTORY%"',
+                               env=env, check=True, capture_output=True)
+            else:
+                alias.symlink_to(real, target_is_directory=True)
+            for path, error in ((outside, 'outside the checked source root'),
+                                (alias/'inside.rs', 'symlink or reparse point')):
+                with self.subTest(path=path), patch.object(portable, 'cargo_base', return_value=['cargo']):
+                    row = {**event, 'target': {'src_path': str(path)}, 'profile': {'test': True},
+                           'executable': str(harness)}
+                    session.call.return_value = (0, json.dumps(row))
+                    with self.assertRaisesRegex(ArtifactError, error):
+                        portable.run_rust(session, 'backend', {'exclusions': []})
+            output = alias/'forbidden'
+            with self.assertRaisesRegex(ArtifactError, 'symlink or reparse point'):
+                portable.run(SimpleNamespace(root=root, output=output))
+            self.assertFalse(output.exists())
+
+    def assert_staged_kimi_failure(self, directory):
+        session, harness, _, _, event = self.io_fixture_setup(directory)
+        root = session.root
+        source = root/'rust/ai-tutor/src/lib.rs'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text('// test harness source', encoding='utf-8')
+        floating = 'server::companion_motion::tests::http_tests::measured_virtual_elbow_survives_authenticated_http_json_exactly'
+        names = sorted(portable.KIMI_IO_TESTS | {floating})
+        failed = names[0]
+        listing = ''.join(f'{name}: test\n' for name in names)
+        results = ''.join(f"test {name} ... {'FAILED' if name == failed else 'ok'}\n" for name in names)
+        results += 'test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n'
+
+        # Cargo may spell the manifest and source using resolved long names while
+        # the caller supplied an NTFS short alias for the same checkout.
+        event['manifest_path'] = str(Path(event['manifest_path']).resolve(strict=True))
+        event['target']['src_path'] = str(Path(event['target']['src_path']).resolve(strict=True))
+
+        def run(argv, label, cwd=None, compile_kind=None):
+            if label == 'backend-build':
+                self.assertEqual(compile_kind, 'test_no_run')
+                row = {**event, 'target': {'src_path': str(source.resolve(strict=True))}, 'executable': str(harness),
+                       'profile': {'test': True}}
+                return 0, json.dumps(row)
+            if label == 'backend-io-fixture-build':
+                self.assertEqual(compile_kind, 'build')
+                return 0, json.dumps(event)
+            self.assertEqual(cwd, (root/'rust/ai-tutor').resolve(strict=True))
+            if label.endswith('-list'):
+                self.assertEqual(argv, [str(harness), '--list', '--format', 'terse'])
+                return 0, listing
+            self.assertEqual(label, 'backend-000-tests')
+            self.assertEqual(argv[1:], ['--format', 'pretty', '--test-threads=2'])
+            executed = Path(argv[0])
+            self.assertNotEqual(executed, harness)
+            self.assertTrue((executed.parent.parent/'io-fixture.exe').is_file())
+            log = session.output/'commands'/label/'machine.log'
+            log.parent.mkdir(parents=True)
+            log.write_text(results, encoding='utf-8')
+            return 101, results
+
+        session.call = Mock(side_effect=run)
+        with patch.object(portable, 'cargo_base', return_value=['cargo']), patch.object(sys, 'platform', 'win32'):
+            result = portable.run_rust(session, 'backend', {'exclusions': []})
+        self.assertEqual(result['status'], 'FAIL')
+        self.assertEqual(result['counts'], {'passed': 4, 'failed': 1, 'ignored': 0, 'filtered': 0})
+        self.assertEqual(result['groups'][0]['counts']['failed_tests'], [failed])
+        self.assertTrue(result['windows_io_fixture']['private_copy_removed'])
+        self.assertFalse(Path(result['groups'][0]['execution_executable']).exists())
 
     def test_fixed_baseline_exclusions_name_all_thirteen_original_failures(self):
         root = Path(__file__).resolve().parents[2]
