@@ -445,24 +445,30 @@ def teaching_asset_source(root, exe):
     return Path(root)
 
 
-def _candidate(root, exe, ui, require_source_match):
+def _candidate(root, exe, ui, require_source_match, *, recheck_source_inputs=False):
     root, ui = Path(root), Path(ui)
     exe = checked_path(exe)
     assets = asset_contract(root, ui)
     build, build_sha = read_json(ui / BUILD_MANIFEST)
     validate_ui_build(build)
+    v2 = build["schema_version"] == 2
+    match_checkout = require_source_match or (v2 and recheck_source_inputs)
     git = validate_git(build["git"])
     checkout = validate_git(checkout_git(root))
-    if git["sha"] != checkout["sha"] or (require_source_match and git != checkout):
+    if git["sha"] != checkout["sha"] or (match_checkout and git != checkout):
         raise ArtifactError(f"UI build Git {git} differs from checkout {checkout}")
-    files = collect_files(ui, assets, has_manifest=True, recorded=build["files"], check_modules=build["schema_version"] == 2)
-    if require_source_match:
-        for name, asset in assets.items():
-            if asset.source and not asset.pin:
-                check_hash(name, hash_file(root / asset.source), files[name])
-        if build['schema_version'] == 2:
+    files = collect_files(ui, assets, has_manifest=True, recorded=build["files"], check_modules=v2)
+    if match_checkout:
+        if v2:
             from release_source import capture_snapshot, check_unchanged
-            check_unchanged(build['source_inputs'], capture_snapshot(root, require_clean=build['build_mode'] == 'release'))
+            observed = capture_snapshot(root, require_clean=build["build_mode"] == "release")
+            check_unchanged(build["source_inputs"], observed)
+            sources = {row["path"]: row["sha256"] for row in observed["files"]}
+        for name, asset in assets.items():
+            if v2 and asset.source:
+                check_hash(name, sources[asset.source], files[name])
+            elif asset.source and not asset.pin:
+                check_hash(name, hash_file(root / asset.source), files[name])
     candidate = {
         "schema_version": 1,
         "git": git,
@@ -477,7 +483,7 @@ def _candidate(root, exe, ui, require_source_match):
     if names:
         source = teaching_asset_source(root, exe)
         pins = {name: hash_file(source/name) for name in names}
-        if require_source_match:
+        if match_checkout:
             for name, pin in pins.items():
                 check_hash(name, hash_file(root/name), pin)
         candidate["teaching_runtime_files"] = pins
@@ -511,7 +517,8 @@ def create_candidate(root, exe, ui, manifest):
     return candidate
 
 
-def verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=None):
+def verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=None, *, recheck_source_inputs=False):
+    """Re-read the installed bytes, optionally comparing the complete v2 checkout inventory as well."""
     path = external_manifest(ui, manifest)
     if expected_manifest_sha256 is not None:
         if not isinstance(expected_manifest_sha256, str):
@@ -519,7 +526,7 @@ def verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=None):
         expected_manifest_sha256 = expected_manifest_sha256.lower()
     record, _ = read_json(path, expected_manifest_sha256)
     check_version(record, path)
-    actual = _candidate(root, exe, ui, require_source_match=False)
+    actual = _candidate(root, exe, ui, require_source_match=False, recheck_source_inputs=recheck_source_inputs)
     check_names("candidate fields", actual, record)
     if validate_git(record["git"]) != actual["git"]:
         raise ArtifactError("candidate Git evidence differs from the UI build manifest")
@@ -547,15 +554,18 @@ def main():
     parser.add_argument("--ui", type=Path, required=True, help="built UI directory")
     parser.add_argument("--manifest", type=Path, required=True, help="external candidate record")
     parser.add_argument("--manifest-sha256", help="independently recorded manifest hash (verify)")
+    parser.add_argument("--recheck-source-inputs", action="store_true",
+                        help="also require exact v2 checkout input bytes in the supplied directory (verify)")
     args = parser.parse_args()
     inputs = (args.root, args.exe, args.ui, args.manifest)
     try:
         if args.operation == "create":
-            if args.manifest_sha256 is not None:
-                parser.error("--manifest-sha256 applies to verify")
+            if args.manifest_sha256 is not None or args.recheck_source_inputs:
+                parser.error("--manifest-sha256 and --recheck-source-inputs apply to verify")
             result = create_candidate(*inputs)
         else:
-            result = verify_candidate(*inputs, expected_manifest_sha256=args.manifest_sha256)
+            result = verify_candidate(*inputs, expected_manifest_sha256=args.manifest_sha256,
+                                      recheck_source_inputs=args.recheck_source_inputs)
         print(json.dumps({"manifest": str(args.manifest), "manifest_sha256": hash_file(args.manifest),
                           "git": result["git"], "ui_files": len(result["files"])}))
     except (ArtifactError, OSError) as error:

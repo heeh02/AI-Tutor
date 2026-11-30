@@ -204,17 +204,25 @@ def selected_binary(name, root):
     program = shutil.which(name)
     if not program:
         raise ArtifactError(f"build tool is missing: {name}")
-    rustup = shutil.which("rustup")
     tool_name = Path(program).stem
+    if os.name == "nt":
+        # Inspect the supplied path before expanding aliases. Windows accepts
+        # alternate case on the rustup proxies as well as DOS short names.
+        program = checked_path(program).resolve(strict=True)
+        tool_name = program.stem.casefold()
+    rustup = shutil.which("rustup")
     proxy = False
     if tool_name in ("cargo", "rustc") and rustup:
+        if os.name == "nt":
+            checked_path(rustup)
         proxy = os.path.samefile(program, rustup)
         # Some Windows volumes cannot hard-link rustup proxies and use copies.
         if not proxy and os.name == "nt" and os.path.getsize(program) == os.path.getsize(rustup):
             proxy = hash_file(Path(program).resolve()) == hash_file(Path(rustup).resolve())
     if proxy:
-        actual = subprocess.check_output([rustup, "which", tool_name], cwd=root, text=True, encoding="utf-8").strip()
-        program = checked_path(Path(actual).resolve(strict=True))
+        program = subprocess.check_output([rustup, "which", tool_name], cwd=root, text=True, encoding="utf-8").strip()
+        if os.name == "nt":
+            checked_path(program)
     return checked_path(Path(program).resolve(strict=True))
 
 
@@ -357,8 +365,8 @@ def observe_windows_tools(root, description):
     return {name: {"version": versions[name], "sha256": hash_file(path)} for name, path in paths.items()}, paths
 
 
-def compiler_receipts(directory, tools):
-    from release_acceptance import RunnerError, checked_compile_receipt
+def compiler_receipts(directory, tools, *, arguments_directory=None):
+    from release_acceptance import RunnerError, cargo_argv_digest, checked_compile_receipt
 
     directory = checked_path(directory, directory=True)
     receipts = {}
@@ -374,6 +382,15 @@ def compiler_receipts(directory, tools):
     native, ui = (receipts[role]["receipt"] for role in ("native", "ui"))
     if native["invocation_id"] == ui["invocation_id"]:
         raise ArtifactError("native and UI reused the same compiler invocation")
+    if arguments_directory is not None:
+        for role, entry in receipts.items():
+            request, _ = read_json(arguments_directory / (role + "-argv.json"))
+            arguments = request.get("arguments")
+            if (set(request) != {"arguments"} or not isinstance(arguments, list) or arguments[:1] != ["build"]
+                    or not all(isinstance(arg, str) and arg for arg in arguments)):
+                raise ArtifactError(f"invalid {role} Cargo launch arguments")
+            check_hash(f"{role} Windows compiler receipt cargo_argv_sha256", cargo_argv_digest(arguments),
+                       entry["receipt"]["cargo_argv_sha256"])
     return receipts
 
 
@@ -385,11 +402,15 @@ def main():
     parser.add_argument("--native-tools", type=Path, help="MSVC, SDK, CMake and libclang observations from discovery")
     parser.add_argument("--tool-paths", type=Path, help="private, temporary selections used to invoke these exact tools")
     parser.add_argument("--compile-receipts", type=Path, help="directory containing the native and UI Cargo lifecycle receipts")
+    parser.add_argument("--check-compile-arguments", action="store_true",
+                        help="compare each receipt to its Cargo argument vector from this candidate build")
     args = parser.parse_args()
     if args.tool_paths and args.operation != "capture":
         parser.error("--tool-paths applies to capture")
     if args.compile_receipts and (args.operation != "check" or not args.native_tools):
         parser.error("--compile-receipts requires a Windows source check")
+    if args.check_compile_arguments and not args.compile_receipts:
+        parser.error("--check-compile-arguments requires --compile-receipts")
     try:
         root = checked_path(args.root, directory=True)
         binaries = ui_binaries(root)
@@ -411,7 +432,8 @@ def main():
             if baseline["tools"] != current["tools"]:
                 raise ArtifactError("selected tools changed during the candidate build")
             if args.compile_receipts:
-                receipts = compiler_receipts(args.compile_receipts, baseline["tools"])
+                receipts = compiler_receipts(args.compile_receipts, baseline["tools"],
+                                             arguments_directory=args.record.parent if args.check_compile_arguments else None)
                 if receipts["native"]["receipt"]["cargo_argv_sha256"] == receipts["ui"]["receipt"]["cargo_argv_sha256"]:
                     raise ArtifactError("candidate native and UI compilations must have different cargo target arguments")
                 with (args.record.parent / "compiler-receipts.json").open("x", encoding="ascii") as file:

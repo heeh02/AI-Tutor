@@ -85,6 +85,12 @@ function Assert-CandidateDirectoryPath([string]$Path) {
         $taskInspect = [IO.Path]::GetDirectoryName($taskInspect)
     }
 }
+function Get-CandidatePhysicalDirectory([string]$Directory) {
+    # Installation and publication use the same existing-ancestor checks and
+    # GetLongPathNameW expansion. Scope the dot-source to this function.
+    . (Join-Path $PSScriptRoot 'install-rust.ps1') -FunctionsOnly
+    Get-FrozenPhysicalPath $Directory 'target'
+}
 function Publish-CandidateDirectory([string]$Stage, [string]$Destination) {
     Assert-CandidateDirectoryPath $Stage
     Assert-CandidateDirectoryPath $Destination
@@ -102,15 +108,20 @@ function New-CandidateNativeTarget([string]$RequestedParent) {
     $targetPrefix = [IO.Path]::Combine($taskRoot, 'target') + $separator
     foreach ($parent in $parents) {
         if (!$parent -or ![IO.Path]::IsPathRooted($parent) -or ![IO.Directory]::Exists($parent)) { continue }
-        $path = [IO.Path]::Combine([IO.Path]::GetFullPath($parent), 'f1-' + [IO.Path]::GetRandomFileName())
-        # The observed MSBuild tracking suffix was 174 characters. Leave room
-        # below its 260-character Windows limit on the selected native volume.
-        if ($path.Length -gt 80 -or $path -cmatch '[^\x20-\x7E]') { continue }
-        if ($path.StartsWith($sourcePrefix,[StringComparison]::OrdinalIgnoreCase) -and
-            !$path.StartsWith($targetPrefix,[StringComparison]::OrdinalIgnoreCase)) { continue }
         try {
+            $physicalParent = Get-CandidatePhysicalDirectory $parent
+            $path = [IO.Path]::Combine($physicalParent, 'f1-' + [IO.Path]::GetRandomFileName())
+            # MSBuild can expand DOS aliases. Apply the 80-character bound to
+            # the physical path, with room for the observed 174-character suffix.
+            if ($path.Length -gt 80 -or $path -cmatch '[^\x20-\x7E]') { continue }
+            if ($path.StartsWith($sourcePrefix,[StringComparison]::OrdinalIgnoreCase) -and
+                !$path.StartsWith($targetPrefix,[StringComparison]::OrdinalIgnoreCase)) { continue }
             Assert-CandidateDirectoryPath $path
-            return (New-Item -ItemType Directory -Path $path -ErrorAction Stop).FullName
+            # mkdir is an exclusive filesystem operation. A competing creator
+            # cannot turn an already-allocated path into this build's workspace.
+            & $taskPython.Source -I -c 'import os, sys; os.mkdir(sys.argv[1], 0o700)' $path
+            if ($LASTEXITCODE -ne 0) { throw 'Could not reserve the native compilation directory.' }
+            return $path
         } catch {
             if ($RequestedParent) { throw }
         }
@@ -131,10 +142,10 @@ function Invoke-CandidateSourceCheck([string]$Operation, [switch]$CheckCompilerR
     Get-ChildItem Env: | ForEach-Object { $environment[$_.Name] = $_.Value }
     $native = Get-WindowsNativeBuildTools $environment
     [IO.File]::WriteAllText($taskToolInfo, ($native | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
-    $arguments = @((Join-Path $PSScriptRoot 'validation\release_source.py'),$Operation,'--root',$taskRoot,
+    $arguments = @((Join-Path $taskRoot 'scripts/validation/release_source.py'),$Operation,'--root',$taskRoot,
         '--record',$taskCapture,'--native-tools',$taskToolInfo)
     if ($Operation -eq 'capture') { $arguments += @('--tool-paths',$taskToolPaths) }
-    if ($CheckCompilerReceipts) { $arguments += @('--compile-receipts',$taskCompilerReceipts) }
+    if ($CheckCompilerReceipts) { $arguments += @('--compile-receipts',$taskCompilerReceipts,'--check-compile-arguments') }
     Invoke-CandidateCommand $taskPython.Source $arguments
 }
 try {
@@ -145,13 +156,16 @@ try {
     $taskDestination = if ($OutputDirectory) {
         [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))
     } else { Join-Path $taskRoot ('target\rc-' + $taskRunId) }
-    $taskRepoPrefix = $taskRoot.TrimEnd('\') + '\'
-    $taskTargetPrefix = (Join-Path $taskRoot 'target').TrimEnd('\') + '\'
+    Assert-CandidateDirectoryPath $taskDestination
+    $taskRoot = Get-CandidatePhysicalDirectory $taskRoot
+    $taskDestination = Get-CandidatePhysicalDirectory $taskDestination
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $taskRepoPrefix = $taskRoot.TrimEnd($sep) + $sep
+    $taskTargetPrefix = (Join-Path $taskRoot 'target').TrimEnd($sep) + $sep
     if ($taskDestination.StartsWith($taskRepoPrefix, [StringComparison]::OrdinalIgnoreCase) -and
         -not $taskDestination.StartsWith($taskTargetPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Within the checkout, put candidate output below target so release evidence cannot dirty its own source.'
     }
-    Assert-CandidateDirectoryPath $taskDestination
     if (Test-Path -LiteralPath $taskDestination) { throw 'Candidate output must be a new directory; previous candidates are retained.' }
     $taskPython = Get-Command $PythonExecutable -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $taskPowerShell = Join-Path $PSHOME 'powershell.exe'
@@ -200,16 +214,21 @@ try {
     Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_PYTHON' $taskPython.Source
     Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_RECEIPT' (Join-Path $taskCompilerReceipts 'native.json')
     $taskNativeRelease = Join-Path $taskNativeBuild 'x86_64-pc-windows-msvc\release'
-    Invoke-CandidateCommand $taskPowerShell @('-NoProfile','-ExecutionPolicy','Bypass','-File',
-        (Join-Path $PSScriptRoot 'build-rust.ps1'),'build','--locked','--release','-p','ai-tutor',
+    $taskNativeArguments = @('build','--locked','--release','-p','ai-tutor',
         '--features','windows-diagnostics',
         '--target-dir',$taskNativeBuild,'--target','x86_64-pc-windows-msvc',
         '--bin','ai-tutor','--bin','ptz-read-probe','--bin','tutorctl','--bin','ptz-calibrate-probe')
+    $taskNativeRequest = @{arguments=$taskNativeArguments} | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText((Join-Path $taskPrivate 'native-argv.json'),$taskNativeRequest,[Text.UTF8Encoding]::new($false))
+    Invoke-CandidateCommand $taskPowerShell (@('-NoProfile','-ExecutionPolicy','Bypass','-File',
+        (Join-Path $taskRoot 'scripts/build-rust.ps1')) + $taskNativeArguments)
     $taskReport.status = 'building_ui'
     Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_RECEIPT' (Join-Path $taskCompilerReceipts 'ui.json')
+    Set-CandidateBuildVariable 'AI_TUTOR_UI_COMPILE_ARGUMENTS' (Join-Path $taskPrivate 'ui-argv.json')
     $taskUi = Join-Path $taskOutput 'ui'
     Invoke-CandidateCommand $taskPowerShell @('-NoProfile','-ExecutionPolicy','Bypass','-File',
         (Join-Path $taskRoot 'frontend\build.ps1'),'-OutputDirectory',$taskUi,'-Release','-PythonExecutable',$taskPython.Source)
+    Set-CandidateBuildVariable 'AI_TUTOR_UI_COMPILE_ARGUMENTS' $null
     $taskUiManifest = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $taskUi 'build-manifest.json')))
     if ($taskUiManifest.schema_version -ne 2 -or $taskUiManifest.build_mode -cne 'release' -or
         $taskUiManifest.source_inputs.sha256 -cne $captured.source_inputs.sha256) { throw 'Native and release UI build source inventories differ.' }
@@ -250,7 +269,7 @@ try {
     $taskNativeBuild = $null
     $taskExe = Join-Path $taskBin 'ai-tutor.exe'
     $taskManifest = Join-Path $taskOutput 'candidate-manifest.json'
-    Invoke-CandidateCommand $taskPython.Source @((Join-Path $PSScriptRoot 'validation\release_artifacts.py'),
+    Invoke-CandidateCommand $taskPython.Source @((Join-Path $taskRoot 'scripts/validation/release_artifacts.py'),
         'create','--root',$taskRoot,'--exe',$taskExe,'--ui',$taskUi,'--manifest',$taskManifest)
     $taskDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskManifest).Hash.ToLowerInvariant()
     $taskReport.candidate_manifest_sha256 = $taskDigest
@@ -259,13 +278,19 @@ try {
     $taskReport.status = 'built_http_not_run'
     if (-not $NoHttpSmoke) {
         $taskReport.status = 'running_http'
-        Invoke-CandidateCommand $taskPython.Source @((Join-Path $PSScriptRoot 'validation\release_http_smoke.py'),
+        Invoke-CandidateCommand $taskPython.Source @((Join-Path $taskRoot 'scripts/validation/release_http_smoke.py'),
             '--root',$taskRoot,'--exe',$taskExe,'--ui',$taskUi,'--manifest',$taskManifest,
             '--manifest-sha256',$taskDigest,'--output',(Join-Path $taskOutput 'http'),'--no-browser')
         $taskReport.status = 'verified_http'
     }
+    $taskCompletionStatus = $taskReport.status
+    $taskReport.status = 'verifying_candidate_bytes'
+    Invoke-CandidateCommand $taskPython.Source @((Join-Path $taskRoot 'scripts/validation/release_artifacts.py'),
+        'verify','--root',$taskRoot,'--exe',$taskExe,'--ui',$taskUi,'--manifest',$taskManifest,'--manifest-sha256',$taskDigest)
+    $taskReport.status = 'verifying_source_and_compiler_receipts'
     Invoke-CandidateSourceCheck 'check' -CheckCompilerReceipts
     $taskReport.compiler_receipts = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $taskPrivate 'compiler-receipts.json')))
+    $taskReport.status = $taskCompletionStatus
     $taskReady = $true
 } catch {
     $taskReport.failed_phase = $taskReport.status

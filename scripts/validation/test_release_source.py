@@ -13,8 +13,9 @@ import unittest
 from unittest import mock
 
 import release_source as source
+from release_artifacts import create_candidate, verify_candidate
 from test_release_artifacts import ROOT, build_command, fixture_tools
-from test_release_candidate_builder import git, init_repository
+from test_release_candidate_builder import git, init_repository, link_directory, short_path
 
 
 def put(root, name, data):
@@ -73,6 +74,45 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertEqual(before, source.validate_snapshot(before, git=before["git"], require_clean=True))
         self.assertNotIn(str(self.work), json.dumps(before, ensure_ascii=False))
 
+    def test_relocated_release_rechecks_inputs_drivers_ui_and_core_at_equal_length(self):
+        names = ("scripts/validation/scenario.json", "scripts/validation/driver.py")
+        put(self.root, ".gitattributes", "*.json text\n*.py text\n")
+        # Both spellings encode identical Git text. Only the actual captured
+        # checkout bytes distinguish these same-length inputs after relocation.
+        original, replacement = b"1\r\n2\n", b"1\n2\r\n"
+        for name in names:
+            put(self.root, name, original)
+        init_repository(self.root)
+        env = fixture_tools(self.work / "synthetic tools", self.root)
+        bundle = self.work / "original bundle"
+        ui = bundle / "ui"
+        built = subprocess.run(build_command(self.root, ui) + ["--release"], env=env, cwd=self.root,
+                               capture_output=True, timeout=60)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        exe = put(bundle, "bin/ai-tutor.exe", b"core candidate A")
+        manifest = bundle / "candidate-manifest.json"
+        expected = create_candidate(self.root, exe, ui, manifest)
+        pin = source.hash_file(manifest)
+        root = self.root.rename(self.work / "第二位置 源码")
+        bundle = bundle.rename(self.work / "第二位置 包")
+        args = (root, bundle / "bin/ai-tutor.exe", bundle / "ui", bundle / manifest.name, pin)
+        self.assertEqual(verify_candidate(*args, recheck_source_inputs=True), expected)
+        for name in names:
+            with self.subTest(source=name):
+                put(root, name, replacement)
+                self.assertFalse(source.checkout_git(root)["dirty"])
+                self.assertEqual(verify_candidate(*args), expected)
+                with self.assertRaisesRegex(source.ArtifactError, name):
+                    verify_candidate(*args, recheck_source_inputs=True)
+                put(root, name, original)
+        for path in (bundle / "ui/assets/bootstrap.js", bundle / "bin/ai-tutor.exe"):
+            with self.subTest(artifact=path.name):
+                before = path.read_bytes()
+                path.write_bytes(before[:-1] + b"B")
+                with self.assertRaisesRegex(source.ArtifactError, path.name):
+                    verify_candidate(*args, recheck_source_inputs=True)
+                path.write_bytes(before)
+
     def test_dirty_to_dirty_content_changes_identified_by_file(self):
         put(self.root, "unclean-note.txt", "ordinary developer edit")
         before = source.capture_snapshot(self.root)
@@ -124,6 +164,22 @@ class SourceInventoryTests(unittest.TestCase):
             self.skipTest(f"cannot create file symlink: {exc}")
         with self.assertRaisesRegex(source.ArtifactError, "symlink|redirected"):
             source.capture_snapshot(self.root)
+
+    @unittest.skipUnless(os.name == "nt", "requires real Windows junctions")
+    def test_explicit_windows_tool_must_not_traverse_a_junction(self):
+        binary = put(self.work, "编译 工具/wasm-bindgen.exe", b"tool bytes")
+        redirected = self.work / "alternate tools"
+        link_directory(binary.parent, redirected)
+        with self.assertRaisesRegex(source.ArtifactError, "reparse point"):
+            source.selected_binary(str(redirected / binary.name), self.root)
+
+    @unittest.skipUnless(os.name == "nt", "requires real Windows 8.3 aliases")
+    def test_explicit_short_windows_tool_resolves_to_the_same_regular_file(self):
+        binary = put(self.work, "编译 工具/wasm-bindgen.exe", b"tool bytes")
+        alias = short_path(binary)
+        if alias == binary:
+            self.skipTest("the temporary volume does not expose a distinct DOS alias")
+        self.assertEqual(source.selected_binary(str(alias), self.root), binary.resolve(strict=True))
 
     def test_record_checks_digest_order_modes_duplicate_and_portable_paths(self):
         snapshot = source.capture_snapshot(self.root)
