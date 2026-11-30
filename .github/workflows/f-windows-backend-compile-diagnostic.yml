@@ -1,0 +1,69 @@
+name: Windows backend compile diagnostic
+
+on:
+  push:
+    branches: [work/v1.2-f-compile-diagnostic]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-compile:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: source
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8a5626dd952f26ae1e7f3e9066c56b89104c57d2
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the pinned build toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default 1.100.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install cmake==4.4.5 libclang==18.1.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $clangDirectory = python -c "import clang,pathlib; print(pathlib.Path(clang.__file__).parent/'native')"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "LIBCLANG_PATH=$clangDirectory" >> $env:GITHUB_ENV
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Compile backend test programs with Cargo JSON diagnostics
+        id: compile
+        run: |
+          $env:AI_TUTOR_BUILD_CARGO = (rustup which cargo)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:AI_TUTOR_COMPILE_PYTHON = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+          $env:AI_TUTOR_COMPILE_RECEIPT = Join-Path $env:RUNNER_TEMP ('backend-compile-' + [guid]::NewGuid().ToString('N') + '.json')
+          "receipt=$env:AI_TUTOR_COMPILE_RECEIPT" >> $env:GITHUB_OUTPUT
+          $shell = (Get-Command powershell.exe -CommandType Application | Select-Object -First 1).Source
+          & $shell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-rust.ps1 test --locked --offline -p ai-tutor --tests --no-run --message-format=json
+          $ownerExit = $LASTEXITCODE
+          Write-Host "Build entry exit code: $ownerExit"
+          if (Test-Path -LiteralPath $env:AI_TUTOR_COMPILE_RECEIPT -PathType Leaf) {
+            $receipt = Get-Content -Raw -LiteralPath $env:AI_TUTOR_COMPILE_RECEIPT | ConvertFrom-Json
+            Write-Host "Cargo child exit code: $($receipt.cargo_exit_code). Compile lifecycle: $($receipt.status) $($receipt.reason)."
+          }
+          exit $ownerExit
+      - name: Retain the compiler lifecycle receipt
+        if: ${{ !cancelled() && steps.compile.outputs.receipt != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-backend-compile-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.compile.outputs.receipt }}
+          if-no-files-found: error
+          retention-days: 14
