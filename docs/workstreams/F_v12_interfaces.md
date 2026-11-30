@@ -217,3 +217,35 @@ The `39386e13` WebGL failure's generic timeout category spans several waits, so 
 Stage values belong to a fixed allowlist describing code locations: initial navigation and mounting, pose/render readiness, gait, reduced-motion and visibility checks, character switching, navigation/remounting, narrow layout, screenshots, and optional distribution fetches. They are assigned around the actual operation and never derived from an exception, selector, URL, DOM, returned request value or user text. Unknown values are not copied. The existing timeout, seven visual assertions, network scope, original error category, cleanup proof and verdict remain unchanged.
 
 Compatibility: records without the new declaration keep their existing observed structure when audited; no stage is inferred from a later implementation. A later public index cannot retroactively explain the `39386e13` failure. The new field is bounded diagnostic evidence, not proof of its ultimate product root cause and not a change to PM contracts or `browser_v1`.
+
+## Program-only uninstall and recovery (F-owned extension)
+
+A frozen candidate may be removed with the additive, mutually exclusive command `scripts/install-rust.ps1 -UninstallProgram -ProjectRoot D -SourceCheckout S -BundleDirectory B -CandidateManifestSha256 H1 -BuildReportSha256 H2 [-PythonExecutable P]`. The candidate and native build pins, source verification and trusted install-plan validation are the same as installation. This does not change PM's C1–C4/C6 or the meaning of the existing install/recover flags.
+
+The removal inventory is exactly the verified candidate's native files, registered program resources, UI files and UI build manifest. Each existing managed file must match that candidate before any move and again under the project/service locks. Unknown files and directories are not recursively deleted. SQLite, policy, credentials, models, logs, prior backups and empty directories remain. Any installer-owned state record must truthfully describe removal without changing unrelated runtime state; its exact transaction treatment is documented with the implementation.
+
+Removal moves verified files into the current transaction's own backup directory and rechecks every backup hash. Existing schema-1 removal entries (`remove=true,new=null`) and transaction durability rules remain authoritative. A crash before commit is recovered by `-RecoverOnly` to the previous bytes; a committed removal stays removed and retains its verified backup. An active product may be stopped only through the existing directory/descriptor/PID/connected-listener ownership checks. A second installed instance must remain usable.
+
+Synthetic successful response (the count is an example, not an observed result):
+
+```json
+{
+  "uninstall_result_version": 1,
+  "uninstallation": {
+    "status": "removed", "phase": "complete", "removed_files": 68,
+    "backup": "<private transaction backup path>", "reason": null
+  },
+  "bundle": {
+    "candidate_manifest_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "build_report_sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "recovery": {"schema_version": 1, "status": "none", "transaction_id": null},
+  "exit_code": 0
+}
+```
+
+If every managed file is already absent, the checked result is `already_absent/complete`, zero removed files, null backup, exit 0. Partial absence, altered bytes or redirected paths fail before removal. No synthetic successful install/verification field is added to an uninstall result.
+
+Failure status/phase pairs are `not_removed/candidate_validation`, `not_removed/preflight`, `not_removed/lock`, `not_removed/normal_stop`, `not_removed/recovery`, `rolled_back/replace`, and `rollback_incomplete/replace`, all exit 1. Fixed reason labels are `invalid_bundle`, `inventory_mismatch`, `install_locked`, `service_busy`, `replace_failed`, or `recovery_required`. Private diagnostic detail is not automatically public evidence. A present file with a wrong hash is an integrity failure, never `already_absent`.
+
+The additive `uninstall` smoke scenario is separate from the existing fresh/upgrade/rollback/recovery scenarios and the frozen 31-row central batch. Its private receipt must bind the current source/package/build pins, actually compare all removed and backed-up files, preserve measured protected-state hashes, record normal process ownership/cleanup, and exercise interrupted recovery and idempotent repetition. Public projection may expose only reverified hashes, fixed labels and measured counts. Historical receipts do not gain this new coverage. Test fixture data and real candidate/process results remain distinct.
