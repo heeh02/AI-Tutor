@@ -252,12 +252,26 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
 fn data_flows(props: &ParentCenterProps) -> Html {
     let en = props.ui_language == "en";
     let t = |zh, english| if en { english } else { zh };
-    let owner = props.privacy_owner.as_ref().filter(|owner| props.online && owner.valid());
-    let permission = if owner.is_some() { &props.teaching_fallback } else { &Value::Null };
-    let transport = props.teaching_request.as_ref().map_or(Transport::Unverified, |request|
-        request.transport(owner, permission, &props.teaching_provider_request));
-    let shadow = crate::memory_review::shadow_notice(&props.memory_schedule,
-        owner.map(|o| o.namespace.as_str()), &props.ui_language);
+    let owner = props
+        .privacy_owner
+        .as_ref()
+        .filter(|owner| props.online && owner.valid());
+    let permission = if owner.is_some() {
+        &props.teaching_fallback
+    } else {
+        &Value::Null
+    };
+    let transport = props
+        .teaching_request
+        .as_ref()
+        .map_or(Transport::Unverified, |request| {
+            request.transport(owner, permission, &props.teaching_provider_request)
+        });
+    let shadow = crate::memory_review::shadow_notice(
+        &props.memory_schedule,
+        owner.map(|o| o.namespace.as_str()),
+        &props.ui_language,
+    );
     html! {<details class="parent-data-flows">
         <summary>{t("查看教学请求与记忆的使用情况","Teaching requests and memory use")}</summary>
         <dl>
@@ -295,7 +309,7 @@ fn parent_answers(
         <LearningQuestion owner={owner.clone()} teacher={false} read_only={true} english={english} writable={false} online={online}
             refresh={refresh} capabilities={capabilities.clone()} on_saved={Callback::noop()}/>
         {if online {parent_evidence_history(owner,english,refresh,capabilities)}else{Html::default()}}
-        <RecoveryRecords owner={owner.clone()} operation={Operation::Forget} on_applied={on_applied} english={english} online={online} available={submission_recovery::forget_available(&capabilities["forget_confirmation"])}/>
+        <RecoveryRecords owner={owner.clone()} operation={Operation::Forget} refresh={refresh} on_applied={on_applied} english={english} online={online} available={submission_recovery::forget_available(&capabilities["forget_confirmation"])}/>
         <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} refresh={refresh} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
     </>}
 }
@@ -319,9 +333,26 @@ pub(crate) enum RecordMsg {
     Dismiss,
     Result(Attempt, Result<(u16, Value), String>),
 }
+
+#[derive(Debug, PartialEq)]
+enum RecordRefresh {
+    LocalDirectory,
+    AcceptedAnswer,
+    None,
+}
+impl RecordRefresh {
+    fn for_selection(operation: Operation, status: Option<Status>, open: bool) -> Self {
+        match (operation, status, open) {
+            (_, None, _) => Self::LocalDirectory,
+            (Operation::Answer, Some(Status::Accepted), true) => Self::AcceptedAnswer,
+            _ => Self::None,
+        }
+    }
+}
+
 pub(crate) struct RecoveryRecords {
     recovery: Recovery,
-    entries: Vec<SavedIntent>,
+    entries: Result<Vec<SavedIntent>, RecoveryError>,
     reading: Option<Attempt>,
     open: bool,
     error: Option<RecoveryError>,
@@ -330,7 +361,7 @@ impl RecoveryRecords {
     fn new(p: &RecoveryRecordProps) -> Self {
         let mut recovery = Recovery::new(p.operation);
         let error = recovery.restore(&p.owner).err();
-        let entries = recovery.saved_intents(&p.owner).unwrap_or_default();
+        let entries = recovery.saved_intents(&p.owner);
         Self {
             recovery,
             entries,
@@ -339,15 +370,25 @@ impl RecoveryRecords {
             error,
         }
     }
+    fn refresh(&mut self, ctx: &Context<Self>) {
+        let p = ctx.props();
+        match RecordRefresh::for_selection(p.operation, self.recovery.status(), self.open) {
+            RecordRefresh::LocalDirectory => {
+                // Another tab can add or remove a reference while this page is mounted.
+                self.entries = self.recovery.saved_intents(&p.owner);
+            }
+            RecordRefresh::AcceptedAnswer => {
+                self.check(ctx, true);
+            }
+            RecordRefresh::None => {}
+        }
+    }
     fn check(&mut self, ctx: &Context<Self>, accepted_only: bool) -> bool {
         let p = ctx.props();
         if !p.online || self.reading.is_some() {
             return false;
         }
         let attempt = if accepted_only {
-            if !self.open || p.operation != Operation::Answer {
-                return false;
-            }
             self.recovery.begin_accepted_read(&p.owner, p.available)
         } else {
             self.recovery.begin_read(&p.owner, p.available)
@@ -375,7 +416,7 @@ impl Component for RecoveryRecords {
         if old.owner != p.owner || old.operation != p.operation {
             *self = Self::new(p);
         } else if old.refresh != p.refresh || (!old.online && p.online) {
-            self.check(ctx, true);
+            self.refresh(ctx);
         }
         true
     }
@@ -386,8 +427,7 @@ impl Component for RecoveryRecords {
                 self.open = !self.open;
                 if self.open {
                     self.error = self.recovery.restore(&p.owner).err();
-                    self.entries = self.recovery.saved_intents(&p.owner).unwrap_or_default();
-                    self.check(ctx, true);
+                    self.refresh(ctx);
                 }
             }
             RecordMsg::Select(item)
@@ -401,7 +441,7 @@ impl Component for RecoveryRecords {
             RecordMsg::Check => return self.check(ctx, false),
             RecordMsg::Dismiss if self.reading.is_none() => {
                 self.error = self.recovery.dismiss().err();
-                self.entries = self.recovery.saved_intents(&p.owner).unwrap_or_default();
+                self.entries = self.recovery.saved_intents(&p.owner);
             }
             RecordMsg::Result(a, result) if self.reading.as_ref() == Some(&a) => {
                 self.reading = None;
@@ -425,12 +465,10 @@ impl Component for RecoveryRecords {
         let p = ctx.props();
         let t = |zh, en| if p.english { en } else { zh };
         let forget = p.operation == Operation::Forget;
+        let entries = self.entries.as_deref().unwrap_or_default();
+        let error = self.error.or_else(|| self.entries.as_ref().err().copied());
         // Fresh tabs have no write claim. Reveal a saved intent only after an explicit choice.
-        if self.entries.is_empty()
-            && self.recovery.status().is_none()
-            && self.error.is_none()
-            && !self.open
-        {
+        if entries.is_empty() && self.recovery.status().is_none() && error.is_none() && !self.open {
             return Html::default();
         }
         let status = self.recovery.status();
@@ -439,7 +477,7 @@ impl Component for RecoveryRecords {
             <button type="button" class="text-button" aria-expanded={self.open.to_string()} onclick={ctx.link().callback(|_|RecordMsg::Open)}>{
                 if forget{t("核对以前的遗忘确认","Check a previous forget confirmation")}else{t("核对以前的作答提交","Check a previous answer submission")}}</button>
             {if self.open{html!{<>
-                {self.error.map(|e|html!{<p role="status">{e.message(p.english)}</p>}).unwrap_or_default()}
+                {error.map(|e|html!{<p role="status">{e.message(p.english)}</p>}).unwrap_or_default()}
                 {if let Some(status)=status{let msg=match status{
                     Status::Accepted=>t("服务已核实，这次提交已完成。","The service verified that this submission was completed."),
                     Status::Changed=>t("服务已核实，另一份确认改变了该目标，本次未执行。","The service verified that another confirmation changed the target. This one was not applied."),
@@ -449,8 +487,9 @@ impl Component for RecoveryRecords {
                 };html!{<><p role="status">{if busy{t("正在只读核对…","Checking the receipt…")}else{msg}}</p>
                     {if status.unresolved() && p.available{html!{<button type="button" class="secondary" disabled={busy || !p.online || !self.recovery.can_read()} onclick={ctx.link().callback(|_|RecordMsg::Check)}>{t("查询原提交","Check original submission")}</button>}}else{Html::default()}}
                     <button type="button" class="text-button" disabled={busy} onclick={ctx.link().callback(|_|RecordMsg::Dismiss)}>{t("移除此设备的核对记录","Remove this recovery record from this device")}</button></>}}
-                else if self.entries.is_empty(){html!{<p>{t("此设备没有需要核对的提交。","There are no saved submissions to check on this device.")}</p>}}
-                else{html!{<ul>{for self.entries.iter().enumerate().map(|(i,item)|{
+                else if entries.is_empty() && error.is_some(){Html::default()}
+                else if entries.is_empty(){html!{<p>{t("此设备没有需要核对的提交。","There are no saved submissions to check on this device.")}</p>}}
+                else{html!{<ul>{for entries.iter().enumerate().map(|(i,item)|{
                     let item=item.clone();let when=local_time(item.created_ms());
                     html!{<li><button type="button" class="text-button" disabled={busy || !p.online} onclick={ctx.link().callback(move |_|RecordMsg::Select(item.clone()))}>{format!("{} {} · {}",t("核对记录","Check record"),i+1,when)}</button></li>}
                 })}</ul>}}}
@@ -479,15 +518,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn refreshing_parent_records_lists_local_choices_and_checks_only_an_open_accepted_answer() {
+        use RecordRefresh::{AcceptedAnswer, LocalDirectory};
+        for open in [false, true] {
+            for operation in [Operation::Answer, Operation::Forget] {
+                assert_eq!(
+                    RecordRefresh::for_selection(operation, None, open),
+                    LocalDirectory
+                );
+                for status in [
+                    Status::Pending,
+                    Status::Unknown,
+                    Status::Revoked,
+                    Status::Changed,
+                ] {
+                    assert_eq!(
+                        RecordRefresh::for_selection(operation, Some(status), open),
+                        RecordRefresh::None
+                    );
+                }
+            }
+            assert_eq!(
+                RecordRefresh::for_selection(Operation::Forget, Some(Status::Accepted), open),
+                RecordRefresh::None
+            );
+        }
+        assert_eq!(
+            RecordRefresh::for_selection(Operation::Answer, Some(Status::Accepted), true),
+            AcceptedAnswer
+        );
+        assert_eq!(
+            RecordRefresh::for_selection(Operation::Answer, Some(Status::Accepted), false),
+            RecordRefresh::None
+        );
+    }
+
+    #[test]
     fn teaching_permission_is_reported_without_an_answer_api_and_clears_offline() {
         let mut props = yew::props!(ParentCenterProps {
-            parent_digest: Value::Null, ui_language: "en".to_owned(), help_style: String::new(),
-            reading_level: String::new(), speech_speed: String::new(), privacy_notice: String::new(),
-            settings_disabled: false, clear_disabled: false, on_close: Callback::noop(),
-            on_help_style: Callback::noop(), on_reading_level: Callback::noop(), on_speech_speed: Callback::noop(),
-            on_clear_data: Callback::noop(), on_records: Callback::noop(),
-            privacy_owner: Some(ForgetOwner { namespace:"simulator".into(), learner_id:"learner".into(),
-                session_id:"session".into(), activity_id:"story".into(), generation:2, learner_epoch:0 }),
+            parent_digest: Value::Null,
+            ui_language: "en".to_owned(),
+            help_style: String::new(),
+            reading_level: String::new(),
+            speech_speed: String::new(),
+            privacy_notice: String::new(),
+            settings_disabled: false,
+            clear_disabled: false,
+            on_close: Callback::noop(),
+            on_help_style: Callback::noop(),
+            on_reading_level: Callback::noop(),
+            on_speech_speed: Callback::noop(),
+            on_clear_data: Callback::noop(),
+            on_records: Callback::noop(),
+            privacy_owner: Some(ForgetOwner {
+                namespace: "simulator".into(),
+                learner_id: "learner".into(),
+                session_id: "session".into(),
+                activity_id: "story".into(),
+                generation: 2,
+                learner_epoch: 0
+            }),
             teaching_fallback: serde_json::json!({"version":"teaching_fallback_permission_v1",
                 "purpose":"ordinary_teaching_omni_to_deepseek","configuration_checked":true,
                 "current_session":{"all_future_requests_in_session":false,"unexpired_request_grants":1}}),

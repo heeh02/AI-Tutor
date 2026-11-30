@@ -76,3 +76,8 @@ PM 的 bf9 Linux `de.forget` 在重载后等待 `.connection.connected` 失败�
 Windows 挥手断言仍由 F/A/B 在相同候选定向复验；窄屏历史修复与新增四项导航布局分别记录。可信后台标签原结果为环境条件不足。
 
 首个实现检查点实际运行：Rust UI 376 通过、0 失败、0 忽略；WASM 目标 `cargo check` 通过（4 条 unused/dead-code 警告）；Python runner 14/14 通过。WASM check 不产生完整 UI，也不能替代浏览器验收。UI 源码内容 SHA-256 为 `4de61f5c25dc363a2699ff3ce2348de7d55b2c0588f215852dd6a3c958a3eebc`，编译前后已核对未变化。完整命令、逐文件指纹、退出码、构建失败及日志摘要见 [d13-validation.json](d13-validation.json)。任何构建受阻、断言失败和未运行的用例均不记为 PASS。
+
+
+## 后续实现检查点
+
+首批提交后继续修复两处已确认边界：已打开的家长页现在按原刷新节拍发现其他标签新增的本机 Answer/Forget 核对条目，仍须明确选择才读取；Kimi 空或未知 worker 指标不再宣称自动整理已运行。Rust UI **378/378** 通过，WASM 目标 `cargo check` 再次通过，4 条警告保留。浏览器 runner 未变，仍为首批 **14/14**。后续 UI 源码内容 SHA-256 为 `9b4be97dc5e8a692c8e3d61dc7017b350b150231955bad0c72780230b58008ee`。详见机器可读验证记录的 `followup`。完整浏览器和设备结果仍按各自候选单列。

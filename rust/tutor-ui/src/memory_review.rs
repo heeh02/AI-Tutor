@@ -19,14 +19,44 @@ fn tr<'a>(language: &str, zh: &'a str, en: &'a str) -> &'a str {
 }
 
 /// A missing metric also occurs before the first tick. It cannot prove that a policy is off.
-pub(crate) fn shadow_notice(status: &Value, namespace: Option<&str>, language: &str) -> &'static str {
+pub(crate) fn shadow_notice(
+    status: &Value,
+    namespace: Option<&str>,
+    language: &str,
+) -> &'static str {
     let scoped = matches!(namespace, Some("real" | "simulator"))
-        && status["namespace"].as_str() == namespace && status["mode"] == "shadow";
+        && status["namespace"].as_str() == namespace
+        && status["mode"] == "shadow";
+    let tick = &status["last_tick"];
+    let started = match (status.get("state"), tick.get("status")) {
+        (Some(state), _) => state == "waiting_for_idle",
+        (None, Some(state)) => state == "waiting_for_idle",
+        (None, None) => matches!(
+            tick["worker"]["status"].as_str(),
+            Some(
+                "foreground_or_worker_busy"
+                    | "preempted_before_claim"
+                    | "no_eligible_job"
+                    | "shadow_staged"
+                    | "preempted"
+                    | "failed"
+                    | "invalidated"
+                    | "stale_receipt"
+            )
+        ),
+    };
     if scoped && status["state"] == "stopped" {
-        tr(language, "此数据空间的自动整理已停止。", "Automatic review has stopped for this data space.")
-    } else if scoped && (status["state"] == "waiting_for_idle"
-        || status["last_tick"]["status"] == "waiting_for_idle" || status["last_tick"]["worker"].is_object()) {
-        tr(language, "工作台已为此数据空间启动自动候选整理。", "The workstation has started automatic candidate review for this data space.")
+        tr(
+            language,
+            "此数据空间的自动整理已停止。",
+            "Automatic review has stopped for this data space.",
+        )
+    } else if scoped && started {
+        tr(
+            language,
+            "工作台已为此数据空间启动自动候选整理。",
+            "The workstation has started automatic candidate review for this data space.",
+        )
     } else {
         tr(language, "尚无法核实此数据空间的自动整理是否运行。", "The workstation has not verified whether automatic review is running for this data space.")
     }
@@ -610,15 +640,51 @@ mod tests {
     fn shadow_status_uses_only_the_current_data_space_and_known_scheduler_observations() {
         let active = json!({"mode":"shadow","namespace":"simulator","last_tick":{"status":"waiting_for_idle"}});
         assert!(shadow_notice(&active, Some("simulator"), "en").contains("has started"));
-        for status in [Value::Null, json!({"mode":"shadow","state":"waiting_for_verified_provider"}),
+        for status in [
+            Value::Null,
+            json!({"mode":"shadow","state":"waiting_for_verified_provider"}),
             json!({"mode":"shadow","namespace":"real","state":"waiting_for_idle"}),
             json!({"mode":"shadow","namespace":"simulator","state":"unknown_version"}),
-            json!({"mode":"other","namespace":"simulator","last_tick":{"worker":{}}})] {
+            json!({"mode":"other","namespace":"simulator","last_tick":{"worker":{}}}),
+        ] {
             assert!(shadow_notice(&status, Some("simulator"), "en").contains("has not verified"));
         }
         assert!(shadow_notice(&active, None, "en").contains("has not verified"));
         let stopped = json!({"mode":"shadow","namespace":"simulator","state":"stopped"});
         assert!(shadow_notice(&stopped, Some("simulator"), "en").contains("has stopped"));
+    }
+
+    #[test]
+    fn only_recognized_worker_observations_establish_a_shadow_tick() {
+        let mut metric = json!({"mode":"shadow","namespace":"simulator","last_tick":{"worker":{}}});
+        for worker in [
+            json!({}),
+            json!({"status":null}),
+            json!({"status":"disabled"}),
+            json!({"status":"future_state"}),
+        ] {
+            metric["last_tick"]["worker"] = worker;
+            assert!(shadow_notice(&metric, Some("simulator"), "en").contains("has not verified"));
+        }
+        for state in [
+            "no_eligible_job",
+            "foreground_or_worker_busy",
+            "preempted_before_claim",
+            "shadow_staged",
+            "preempted",
+            "failed",
+            "invalidated",
+            "stale_receipt",
+        ] {
+            metric["last_tick"]["worker"] = json!({"status":state});
+            assert!(
+                shadow_notice(&metric, Some("simulator"), "en").contains("has started"),
+                "{state}"
+            );
+            assert!(shadow_notice(&metric, Some("real"), "en").contains("has not verified"));
+        }
+        metric["last_tick"]["status"] = json!("future_tick");
+        assert!(shadow_notice(&metric, Some("simulator"), "en").contains("has not verified"));
     }
     fn binding() -> Binding {
         Binding {
