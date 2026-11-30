@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "git": {
+    "sha": "9e8b7c971e269831394b7eeca864ff97143106bc",
+    "dirty": false
+  },
+  "executable": {
+    "name": "ai-tutor",
+    "sha256": "70ed61b81dfeef24be306923d6dfed3ac94cabba8b8c417e84b63aa6474cda22"
+  },
+  "ui_manifest_sha256": "e20df7129233a698ae4642f5b8576e2f83aa1cfedccdcd996185d4ebcb9f9c8a",
+  "files": {
+    "assets/activity-gallery.css": "36fc3b4ca2aa5115b244fc26346f864bfa71f0f208a35757168c84c07dbc4efa",
+    "assets/app-icon.svg": "3755676b6213ca804777ebcbc591039d8eb7e568af8dd3046e67fc4d08384255",
+    "assets/bootstrap.js": "9d5edc1f8b1fa8f286d58e491e1d001feb3eb38dffaf102a60abb7fe00814a95",
+    "assets/companion-c1-transport.js": "689ba5efa69de2b83c01f16c4fe4376730e67e5acc95b15198e5fff95e11de20",
+    "assets/companion-execution-bridge.js": "b5fdfe8cdb3d1ebcda78a19af0f2c0e77a38822debafc57bc43f08836ed212db",
+    "assets/companion-motion-controller.js": "5f0c92dcd7b662fc2b172f37d0effc6d054f765e0ff4cee47738beb378c33643",
+    "assets/companion-motion-plan.js": "d1db9ecbc1786e7d91a393dcd27f865ae976d2a4d76826c7d7020b941c283433",
+    "assets/companion-pose-guard.js": "54df22dc1442ebbe5d29872e6884481a718079a43bd82b5dd53260af89c3f51a",
+    "assets/companion-roaming.js": "23219416a8079634a1d83e22cd74d5feda0b8dfbae588f686089adc9e60778d0",
+    "assets/companion-upper-body-rig.js": "1e47b0ed3ae6042979e99256092c129a16762562dd1bf63e49ec2e458967d77e",
+    "assets/companion-wave-rig.js": "6306108ab81c4edc25ed8c9e4d83cd64ad9a3134742a82d030e704adc7b582a1",
+    "assets/home-environment.css": "8567425f24278dbc9449afeb4940164f89b1afe62cf74f85962e9c6e5fde32c3",
+    "assets/home-environment.js": "3dddd5adaa0d58664ab468f77476bff1ca3e4998e92682b5237df7869e6d93a8",
+    "assets/home.css": "bde8a58886ec68c234eb6e7a5f64453b6ddfd9690a048096bc4b27a3619bf8ab",
+    "assets/layout.css": "92438fa8ae71de270a44543d8dc2c9d4276d3c31701eeb3c69e3ba1869f01305",
+    "assets/manifest.webmanifest": "d4d950582829a8fc4908942cdd6f8d08a8eac5c8c7b08bcc73f448788911bbfd",
+    "assets/parent-center.css": "88fce1abdcaba391e175631653e5d3e21f37a2a6ed6c87c2d8b0bdfc53acf266",
+    "assets/robot-companion.js": "d29263188307ea1a4ed727013069774113106eb18cb146bd4996b7cb4efd8700",
+    "assets/scene-camera.js": "a27088fd1969a3d4315c989b3c2b830af1a7991f2988b12c2bac399c7ec5350e",
+    "assets/style.css": "364b1111433fc19190b342ab1bc3bda1604c44c07a32d1ba1299027930e00101",
+    "assets/tutor_ui.js": "badb68e885463cbaf6b954970f14d111ff620b96041f6676f869d024b1014e81",
+    "assets/tutor_ui_bg.wasm": "b8be135b853c5c1d92996e25dbaf1a30a07a6bc5e24dbe95262ade33be9bd1a1",
+    "assets/vendor/three/BufferGeometryUtils.js": "018b6ec0dcbbaea7d68b02d8d1162ab37783b9dbd4cc85fdbc35506690a993ea",
+    "assets/vendor/three/GLTFLoader.js": "30531ae54b775554ef082d5e7621db4b04511c05b95b7aa5c539db5cbb7698ad",
+    "assets/vendor/three/LICENSE": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
+    "assets/vendor/three/SOURCE.md": "59a0c9690e4e72bd63a8b20abfb89e893a633b685d29a171df849b3fc8741dec",
+    "assets/vendor/three/three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
+    "assets/vendor/three/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
+    "assets/whale-child.glb": "7f1ac3f2282e5cbcb5468939667d2ba61469d4c30a534cdb2e7799f4d020cccb",
+    "assets/whale-full.png": "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274",
+    "assets/whale-lips.png": "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a",
+    "index.html": "9ad064220a096cb9491bbd1ef40d6d9c2a209c57f93f63b44a51249792f4a91c"
+  },
+  "teaching_runtime_files": {
+    "prompts/tutor-agent.md": "0f1c4e2e1a8fa4a4ed6420a2b8fee2642cfa13bcfc8b5b670c68b4b3e9a05c94",
+    "prompts/tutor_core.md": "af1c8ead50f879b54344be848bfd65929523d600995621fd6c2e58697a55d934",
+    "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json": "5ee8922b12011944abd0f67c70efe0d42168908cfa6714fed9990b9cfdb252eb"
+  }
+}

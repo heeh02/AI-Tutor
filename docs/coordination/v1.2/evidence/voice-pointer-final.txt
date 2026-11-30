@@ -1,0 +1,101 @@
+warning: variable does not need to be mutable
+  --> rust/ai-tutor/src/local_memory/owned.rs:35:9
+   |
+35 |     let mut command = Command::new("wsl.exe");
+   |         ----^^^^^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `transport` is never read
+   --> rust/ai-tutor/src/audio/streaming_asr.rs:454:5
+    |
+450 | struct ObservedResponse {
+    |        ---------------- field in this struct
+...
+454 |     transport: ObservedTransport,
+    |     ^^^^^^^^^
+    |
+    = note: `ObservedResponse` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `CREATION_NO_WINDOW` is never used
+  --> rust/ai-tutor/src/kimi.rs:44:7
+   |
+44 | const CREATION_NO_WINDOW: u32 = 0x08000000;
+   |       ^^^^^^^^^^^^^^^^^^
+
+warning: function `http_request` is never used
+   --> rust/ai-tutor/src/deepseek_client.rs:616:4
+    |
+616 | fn http_request(client: &Client, system: &str, user: &str, arm: &str) -> Result<reqwest::Request> {
+    |    ^^^^^^^^^^^^
+
+warning: function `response_headers` is never used
+   --> rust/ai-tutor/src/deepseek_client.rs:625:4
+    |
+625 | fn response_headers(response: &reqwest::Response, metrics: &mut Value) -> Result<()> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `stream` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1006:21
+     |
+1006 | pub(super) async fn stream(
+     |                     ^^^^^^
+
+warning: function `call` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1064:21
+     |
+1064 | pub(super) async fn call(
+     |                     ^^^^
+
+warning: function `call_with_contract` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1085:21
+     |
+1085 | pub(super) async fn call_with_contract(
+     |                     ^^^^^^^^^^^^^^^^^^
+
+warning: method `diagnostic_instance_id` is never used
+   --> rust/ai-tutor/src/final_asr_runtime.rs:139:19
+    |
+137 | impl FinalAsrRuntime {
+    | -------------------- method in this implementation
+138 |     #[cfg(test)]
+139 |     pub(super) fn diagnostic_instance_id(&self) -> Option<String> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ai-tutor` (lib test) generated 9 warnings (run `cargo fix --lib -p ai-tutor --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized] target(s) in 0.33s
+     Running unittests src/lib.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/e9f97768a9aa7a15/out/ai_tutor-e9f97768a9aa7a15)
+
+running 1 test
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5728:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM default
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5728:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM default
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pipewire
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pipewire
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pulse
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pulse
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM jack
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM jack
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM oss
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM oss
+{"browser":"158.0.8127.0","page":"Home → Voice","input":"pointer","stale_state":false,"plans":1,"claims":1,"receipts":["started","completed"],"model":"scripted","core":"completed"}
+test server::companion_motion::tests::product_voice_wave_reaches_the_core_and_the_visible_renderer ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 18.02s
+

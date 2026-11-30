@@ -673,10 +673,12 @@ async fn browser_story_to_visible_receipt_and_selective_forget() -> Result<()> {
     let routes = router(f.app.clone());
     let server = tokio::spawn(async move { axum::serve(local, routes).await });
     let python = std::env::var_os("AI_TUTOR_TEST_PYTHON").unwrap_or_else(|| "python3".into());
+    let caption_closed = f._directory.path().join("test-story-caption-closed");
     let mut client = tokio::process::Command::new(python);
     client
         .arg(repo.join("scripts/workstreams/pm-story-browser.py"))
         .arg(format!("http://{address}/?token={}", f.app.token))
+        .arg(&caption_closed)
         .kill_on_drop(true);
     let model = async {
         let call = tokio::time::timeout(Duration::from_secs(65), calls.recv())
@@ -701,6 +703,15 @@ async fn browser_story_to_visible_receipt_and_selective_forget() -> Result<()> {
                    "memory_candidates":[{"kind":"reported_progress","content":"孩子提出让小鲸鱼去找月亮。","scope":"current_activity","source_event_ids":[eid]}],
                    "used_evidence_ids":[eid],"needs_clarification":false}}),
         ];
+        // The normal UI starts with captions open. Keep the synthetic provider
+        // pending until Chromium confirms the learner closed the empty caption.
+        tokio::time::timeout(Duration::from_secs(45), async {
+            while !caption_closed.is_file() {
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+        })
+        .await
+        .map_err(|_| anyhow!("the browser did not confirm a collapsed caption"))?;
         call.response
             .send(records)
             .map_err(|_| anyhow!("scripted model transport closed early"))?;

@@ -4,7 +4,8 @@ import json
 import os
 import shutil
 import sys
-from urllib.parse import urlsplit
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -30,7 +31,7 @@ def start_story(page, posts):
     return instance["session_id"]
 
 
-def submit_and_show_reply(page, posts, sid):
+def submit_and_show_reply(page, posts, sid, caption_closed):
     turn_path = f"/api/sessions/{sid}/turns"
     page.locator(".voice-draft > summary").click()
     page.locator(".voice-draft textarea").fill(STORY_WORDS)
@@ -41,7 +42,15 @@ def submit_and_show_reply(page, posts, sid):
     reply = submitted.value.json()
     rid = reply["request_id"]
     display_path = f"/api/sessions/{sid}/streams/{rid}/display"
-    expect(page.locator(".voice-caption > summary")).to_be_visible()
+    caption = page.locator(".voice-caption")
+    expect(caption.locator(":scope > summary")).to_be_visible()
+    if caption.evaluate("element => element.open"):
+        caption.locator(":scope > summary").click()
+    expect(caption).to_have_js_property("open", False)
+    assert not any(path == display_path for path, _ in posts)
+    # Release only the model transport. HTTP, persistence and the UI continue
+    # through their production paths once the browser has observed the closure.
+    caption_closed.touch(exist_ok=False)
     # Finalization while captions remain collapsed establishes the negative
     # condition without relying on an arbitrary time delay.
     page.wait_for_function(
@@ -52,12 +61,36 @@ def submit_and_show_reply(page, posts, sid):
         }""",
         arg=[sid, rid],
     )
+    expect(caption).to_have_js_property("open", False)
     assert not any(path == display_path for path, _ in posts)
-    with page.expect_response(responses_for(display_path)) as shown:
-        page.locator(".voice-caption > summary").click()
-        segment = page.locator(".voice-caption .message-bubble span").first
-        segment.scroll_into_view_if_needed()
-        expect(segment).to_have_text("小鲸鱼望向月亮。")
+    try:
+        with page.expect_response(responses_for(display_path)) as shown:
+            caption.locator(":scope > summary").click()
+            expect(caption).to_have_js_property("open", True)
+            segment = caption.locator(".message-bubble span").first
+            expect(segment).to_have_text("小鲸鱼望向月亮。")
+            segment.scroll_into_view_if_needed()
+            box = segment.bounding_box()
+            assert box is not None
+            height = page.viewport_size["height"]
+            # Scroll the page itself, outside its nested caption pane. Wait for
+            # the actual text and its scroll pane to be on screen together.
+            page.mouse.move(8, height / 2)
+            page.mouse.wheel(0, round(box["y"] + box["height"] / 2 - height / 2))
+            expect(segment).to_be_in_viewport(ratio=0.95)
+            expect(caption.locator(".voice-caption-content")).to_be_in_viewport(ratio=0.95)
+    except Exception:
+        bounds = page.evaluate("""() => {
+            const rect = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON();
+            return {hidden:document.hidden, open:document.querySelector('.voice-caption')?.open,
+                viewport:[innerWidth,innerHeight], caption:rect('.voice-caption-content'),
+                segment:rect('.voice-caption .message-bubble span')};
+        }""")
+        response = page.request.get(urljoin(page.url, f"/api/sessions/{sid}/streams/{rid}"))
+        stream = response.json() if response.ok else {}
+        print("Display check:", bounds, "stream phase:", stream.get("phase"),
+              "shown through:", stream.get("shown_through"), file=sys.stderr)
+        raise
     assert shown.value.ok
     assert [body for path, body in posts if path == display_path] == [
         {"generation": reply["generation"], "sequence": 0}
@@ -123,7 +156,7 @@ def ask_and_revise(page):
     expect(practice).to_contain_text("Revised answer")
 
 
-def run(page, url):
+def run(page, url, caption_closed):
     posts = []
 
     def record_request(request):
@@ -134,7 +167,7 @@ def run(page, url):
     page.on("pageerror", lambda error: print(f"Browser page error: {error}", file=sys.stderr))
     page.goto(url, wait_until="domcontentloaded")
     sid = start_story(page, posts)
-    submit_and_show_reply(page, posts, sid)
+    submit_and_show_reply(page, posts, sid, caption_closed)
     forget_story_summary(page, posts)
     ask_and_revise(page)
     print(json.dumps({
@@ -153,6 +186,6 @@ if __name__ == "__main__":
         try:
             page = browser.new_page(viewport={"width": 1230, "height": 900})
             page.set_default_timeout(15000)
-            run(page, sys.argv[1])
+            run(page, sys.argv[1], Path(sys.argv[2]))
         finally:
             browser.close()
