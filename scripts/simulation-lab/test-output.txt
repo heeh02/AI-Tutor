@@ -1,0 +1,130 @@
+TAP version 13
+# Subtest: a gate moved into a live route invalidates that route and is crossed on its open side
+ok 1 - a gate moved into a live route invalidates that route and is crossed on its open side
+  ---
+  duration_ms: 9.187209
+  type: 'test'
+  ...
+# Subtest: a room-spanning divider invalidates a pending gesture even if the target stays within range
+ok 2 - a room-spanning divider invalidates a pending gesture even if the target stays within range
+  ---
+  duration_ms: 3.516215
+  type: 'test'
+  ...
+# Subtest: restoring the same target pose and reusing the task ID cannot revive old evidence
+ok 3 - restoring the same target pose and reusing the task ID cannot revive old evidence
+  ---
+  duration_ms: 0.524233
+  type: 'test'
+  ...
+# Subtest: a wave request expires when the robot leaves and returns between task updates
+ok 4 - a wave request expires when the robot leaves and returns between task updates
+  ---
+  duration_ms: 0.542029
+  type: 'test'
+  ...
+# Subtest: already at the observed geometric goal completes even on the last tick with no skill budget
+ok 5 - already at the observed geometric goal completes even on the last tick with no skill budget
+  ---
+  duration_ms: 3.591877
+  type: 'test'
+  ...
+# Subtest: a moved entity causes a fresh approach and only its current pose enters the completion evidence
+ok 6 - a moved entity causes a fresh approach and only its current pose enters the completion evidence
+  ---
+  duration_ms: 2.987316
+  type: 'test'
+  ...
+# Subtest: wave requires matching positive adapter evidence and still times out while waiting
+ok 7 - wave requires matching positive adapter evidence and still times out while waiting
+  ---
+  duration_ms: 0.580156
+  type: 'test'
+  ...
+# Subtest: only a matched presentation completes a wave, and interruption remains a terminal result
+ok 8 - only a matched presentation completes a wave, and interruption remains a terminal result
+  ---
+  duration_ms: 0.498044
+  type: 'test'
+  ...
+# Subtest: losing the achieved pose without a room edit invalidates a pending wave
+ok 9 - losing the achieved pose without a room edit invalidates a pending wave
+  ---
+  duration_ms: 0.594587
+  type: 'test'
+  ...
+# Subtest: stop during approach is immediate and does not launch later phases or change the world
+ok 10 - stop during approach is immediate and does not launch later phases or change the world
+  ---
+  duration_ms: 0.362775
+  type: 'test'
+  ...
+# Subtest: an absent target, zero ticks, insufficient skill budget and excess replans have distinct results
+ok 11 - an absent target, zero ticks, insufficient skill budget and excess replans have distinct results
+  ---
+  duration_ms: 0.46173
+  type: 'test'
+  ...
+# Subtest: invalid task units are rejected before any world movement
+ok 12 - invalid task units are rejected before any world movement
+  ---
+  duration_ms: 0.904764
+  type: 'test'
+  ...
+# Subtest: a real detour clears the divider, stops near the object and turns at the bounded rate
+ok 13 - a real detour clears the divider, stops near the object and turns at the bounded rate
+  ---
+  duration_ms: 11.756227
+  type: 'test'
+  ...
+# Subtest: a thin obstacle between two clear endpoints stops even a long single step
+ok 14 - a thin obstacle between two clear endpoints stops even a long single step
+  ---
+  duration_ms: 0.31196
+  type: 'test'
+  ...
+# Subtest: a rounded corner admits positive clearance and rejects a mid-segment disc strike
+ok 15 - a rounded corner admits positive clearance and rejects a mid-segment disc strike
+  ---
+  duration_ms: 0.35897
+  type: 'test'
+  ...
+# Subtest: the finite radius blocks a gap that would admit a point robot
+ok 16 - the finite radius blocks a gap that would admit a point robot
+  ---
+  duration_ms: 2.982919
+  type: 'test'
+  ...
+# Subtest: even a nearby target cannot be reached or seen through a room-spanning wall
+ok 17 - even a nearby target cannot be reached or seen through a room-spanning wall
+  ---
+  duration_ms: 2.947186
+  type: 'test'
+  ...
+# Subtest: an edited layout invalidates old movement, replans for the same id and detects deletion
+ok 18 - an edited layout invalidates old movement, replans for the same id and detects deletion
+  ---
+  duration_ms: 5.151196
+  type: 'test'
+  ...
+# Subtest: planning is deterministic and off-grid final approach meets a tight tolerance
+ok 19 - planning is deterministic and off-grid final approach meets a tight tolerance
+  ---
+  duration_ms: 11.362176
+  type: 'test'
+  ...
+# Subtest: inputs and snapshots cannot mutate the authoritative scene, and invalid edits are atomic
+ok 20 - inputs and snapshots cannot mutate the authoritative scene, and invalid edits are atomic
+  ---
+  duration_ms: 4.72582
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 167.0147
