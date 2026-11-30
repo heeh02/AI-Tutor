@@ -201,3 +201,11 @@ If Cargo's actual libtest layout does not match the existing helper lookup, only
 ```
 
 This is a synthetic format example. `execution_layout` is `cargo` when the actual original layout already matches; `private_copy_removed` is then null. A failed compile, changed artifact or unconfirmed cleanup cannot yield this successful proof. Older summaries without this optional object do not claim preparation of the helper.
+
+## Exact upstream Omni metadata checkout bytes
+
+The service validates all 22 rows of `models/qwen-omni/download-manifest.json` by size and SHA-256; those rows also match the fixed upstream `file-list.json`. Checkout conversion must preserve the declared upstream bytes for each already tracked metadata file. Besides the model index, the exact LF paths are `LICENSE`, `README.md`, `added_tokens.json`, `chat_template.jinja`, `config.json`, `generation_config.json`, `merges.txt`, `preprocessor_config.json`, `quantize_config.json`, `special_tokens_map.json`, and `tokenizer_config.json` under that model directory. These are individually registered attributes, not a text conversion rule for model binaries.
+
+`quant_log.csv` is the deliberate exception: the upstream record requires 9,067 bytes with CRLF, whereas the normalized Git blob is 8,870 bytes with LF. Its individual attribute is `text eol=crlf` on both operating systems. Validation compares filtered checkout bytes with both original upstream records; it does not rewrite either record or assume every Git blob is itself the upstream byte sequence. The build snapshot continues to hash the actual physical inputs.
+
+The tracked `tokenizer.json` is an LFS pointer whose object identifier agrees with the required 11,421,870-byte tokenizer. Line-ending attributes cannot materialize it. Actual tokenizer content, weight shards and the model repository's own missing metadata still require the pinned downloader and a complete runtime validation. Passing the checkout tests therefore does not certify model readiness or inference.
