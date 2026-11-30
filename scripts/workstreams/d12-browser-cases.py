@@ -10,6 +10,7 @@ import sqlite3
 import time
 from urllib.parse import urljoin, urlsplit
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -279,6 +280,90 @@ def activity(c, page):
     c.evidence.update(scope=binding, input=fact, stream=stream,
                       parent_words=state["parent_digest"]["recent_child_words"][0],
                       collapsed_display_posts=0, visible_display_posts=1)
+
+
+def background_visibility(c, page):
+    page.bring_to_front()
+    page.evaluate("""() => {
+        window.d12VisibilityLog = [];
+        document.addEventListener('visibilitychange', event => window.d12VisibilityLog.push({
+            trusted:event.isTrusted, state:document.visibilityState, hidden:document.hidden
+        }));
+    }""")
+
+    def current():
+        return page.evaluate("""() => ({state:document.visibilityState,
+            hidden:document.hidden, events:[...window.d12VisibilityLog]})""")
+
+    def wait_transition(hidden, start):
+        page.wait_for_function("""([hidden, start]) => {
+            const state = hidden ? 'hidden' : 'visible';
+            return document.hidden === hidden && document.visibilityState === state &&
+                window.d12VisibilityLog.slice(start).some(e => e.trusted && e.hidden === hidden && e.state === state);
+        }""", arg=[hidden,start], polling=100, timeout=8000)
+        return current()
+
+    # Detect unreliable window activation before sending any learner input. A blank
+    # foreground tab has no second product renderer to claim this session.
+    cover = c.context.new_page()
+    cover.bring_to_front()
+    try:
+        probe_hidden = wait_transition(True, 0)
+        page.bring_to_front()
+        probe_visible = wait_transition(False, len(probe_hidden["events"]))
+    except PlaywrightTimeout:
+        assert not c.sent("/api/activities/start") and not any(path.endswith("/turns") for path,_ in c.posts)
+        c.evidence.update(status="WAIT_ENV", environment_check="trusted_tab_visibility",
+                          reason="The headed browser did not produce a trusted hidden/visible pair when switching tabs.",
+                          visibility=current(), learner_submissions=0)
+        return
+
+    sid = STORY.start_story(page, c.posts)
+    disable_read_aloud(page)
+    draft = page.locator(".voice-draft")
+    opened(draft)
+    draft.locator("textarea").fill(STORY.STORY_WORDS)
+    receipt = submit(page, f"/api/sessions/{sid}/turns", draft.get_by_role("button",name="Send",exact=True).click)
+    rid = receipt["request_id"]
+    stream = f"/api/sessions/{sid}/streams/{rid}"
+    display = stream + "/display"
+    caption = page.locator(".voice-caption")
+    opened(caption)
+    before_hide = len(current()["events"])
+    cover.bring_to_front()
+    hidden = wait_transition(True, before_hide)
+    # The real model request cannot answer until this operating-browser transition.
+    (c.args.gates / "tab-hidden").touch(exist_ok=False)
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        actual = successful(c.context.request.get(urljoin(c.args.url, stream)))
+        assert actual["shown_through"] is None, actual
+        if actual["phase"] == "final_pending":
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError("The genuine teaching stream did not reach final_pending in the background")
+    stored = c.one("""SELECT st.phase,st.shown_through,seg.shown FROM tutor_streams st
+        JOIN tutor_segments seg USING(request_id) WHERE st.request_id=? AND st.session_id=? AND seg.sequence=0""",rid,sid)
+    assert stored == {"phase":"final_pending","shown_through":-1,"shown":0} and not c.sent(display)
+    still_hidden = current()
+    assert still_hidden["state"] == "hidden" and still_hidden["hidden"] is True
+    assert still_hidden["events"] == hidden["events"], still_hidden
+    with page.expect_response(response_for(display)) as displayed:
+        page.bring_to_front()
+        front = wait_transition(False,len(hidden["events"]))
+        segment = caption.locator(".message-bubble span").first
+        expect(segment).to_have_text("小鲸鱼望向月亮。")
+        segment.scroll_into_view_if_needed()
+        expect(segment).to_be_in_viewport(ratio=.95)
+    successful(displayed.value)
+    assert c.sent(display) == [{"generation":receipt["generation"],"sequence":0}]
+    complete = c.one("SELECT generation,phase,shown_through FROM tutor_streams WHERE session_id=? AND request_id=?",sid,rid)
+    assert complete == {"generation":receipt["generation"],"phase":"completed","shown_through":0}
+    assert c.input_fact(rid)["words"] == STORY.STORY_WORDS
+    c.evidence.update(probe=probe_visible, hidden=still_hidden, hidden_storage=stored, hidden_display_posts=0,
+                      foreground=front, visible_display_posts=1, completed_stream=complete,
+                      session_id=sid, request_id=rid, generation=receipt["generation"])
 
 
 def turn_recovery(c, page):
@@ -694,17 +779,24 @@ def motion(c, page):
         b["status"] == "interrupted" and b["execution_id"] == first["execution_id"])
     with page.expect_response(matching_cancel) as cancelled, page.expect_response(matching_stop) as stopped:
         cancel.press("Enter")
-    authority = successful(cancelled.value)
-    assert authority["execution_id"] == first["execution_id"] and authority["request_id"] == first["request_id"]
-    assert authority["status"] in ("revoked_unconfirmed", "interrupted")
-    if stopped.value.ok:
-        terminal = stopped.value.json()
+    cancelled_http = cancelled.value
+    stopped_http = stopped.value
+    if cancelled_http.ok:
+        authority = successful(cancelled_http)
+        assert authority["execution_id"] == first["execution_id"] and authority["request_id"] == first["request_id"]
+        assert authority["status"] in ("revoked_unconfirmed", "interrupted")
+    else:
+        assert cancelled_http.status == 400 and cancelled_http.json() == {"detail":"motion_renderer_mismatch"}
+        authority = None
+    if stopped_http.ok:
+        terminal = successful(stopped_http)
         assert terminal["request_id"] == first["request_id"] and terminal["execution_id"] == first["execution_id"]
         assert terminal["status"] == "interrupted" and terminal["source"] == "browser_renderer_report"
         expected_outcome = "interrupted"
     else:
-        assert stopped.value.status == 400 and stopped.value.json() == {"detail":"motion_renderer_mismatch"}
-        assert authority["status"] == "revoked_unconfirmed" and authority["source"] == "server_revocation"
+        assert stopped_http.status == 400 and stopped_http.json() == {"detail":"motion_renderer_mismatch"}
+        if authority is not None:
+            assert authority["status"] == "revoked_unconfirmed" and authority["source"] == "server_revocation"
         expected_outcome = "revoked_unconfirmed"
     query = c.sent(MOTION + "claim")[0]
     read_url = urljoin(c.args.url, MOTION + "execution/status")
@@ -720,8 +812,21 @@ def motion(c, page):
                      if item and item.get("execution_id") == first["execution_id"]]
     assert snapshot["status"] == expected_outcome and snapshot["request_id"] == first["request_id"]
     assert snapshot["execution_id"] == first["execution_id"]
+    assert snapshot["identity"] == first["identity"] and snapshot["renderer"] == first["renderer"]
+    if authority is None:
+        # Renderer replacement reached Core before the cancel and old receipt.
+        # Prove revocation using the retained grant, independently of both HTTP errors.
+        assert not stopped_http.ok and expected_outcome == "revoked_unconfirmed"
+        assert snapshot["source"] == "server_revocation" and snapshot["reason"] == "renderer_replaced"
+        assert snapshot["last_receipt"]["status"] == "started" and snapshot["receipt_seq"] == 1
+        assert snapshot["actuator_execution"] is False
     expect(page.locator("main [data-motion-phase='completed']")).to_have_count(0)
     expect(button).to_be_enabled()
+    controls = page.locator("main [data-motion-phase]")
+    interrupted_ui = controls.evaluate("""el => ({phase:el.dataset.motionPhase,
+        text:el.querySelector('[role=status]').textContent.trim()})""")
+    assert interrupted_ui["phase"] != "completed" and interrupted_ui["text"], interrupted_ui
+    c.evidence["ui_before_second_action"] = interrupted_ui
     c.evidence["recovery_graphics"] = webgl_ready(page)
     completed = response_for(receipt_path, lambda body: body["receipt_seq"] == 2 and body["status"] == "completed")
     with page.expect_response(completed) as ended:
@@ -739,7 +844,10 @@ def motion(c, page):
     assert not any(r["execution_id"] == first["execution_id"] and r["status"] == "completed" for r in receipts)
     assert [r["status"] for r in receipts if r["execution_id"] == final["execution_id"]] == ["started", "completed"]
     assert c.counts(sid) == counts_before
-    c.evidence.update(cancel_authority=authority["status"], first_core_result=snapshot["status"],
+    c.evidence.update(explicit_cancel_http=cancelled_http.status, interruption_receipt_http=stopped_http.status,
+                      cancel_authority=authority["status"] if authority else None,
+                      first_core_source=snapshot["source"], first_core_reason=snapshot["reason"],
+                      first_core_result=snapshot["status"],
                       first_execution=first["execution_id"],
                       new_core_result=confirmed["status"], new_execution=final["execution_id"],
                       unchanged_learning_counts=counts_before, actuator_execution=False)
@@ -794,7 +902,7 @@ def motion_preempt(c, page):
     start_activity = selector.locator("button.activity-start")
     expect(start_activity).to_be_enabled()
     page.bring_to_front()
-    voice(page)
+    expect(page.locator("main.voice-view")).to_be_visible()
     previous = begin()
     assert previous["expected_identity"]["session_id"] == sid
     selected = submit(selector, "/api/activities/start", start_activity.click)
@@ -902,7 +1010,7 @@ def accessibility(c, page):
                       reduced_motion=True, activity_id=chosen["activity_id"])
 
 
-SCENARIOS = {"activity":activity, "turn-recovery":turn_recovery, "recording":recording, "question":question, "question-voice":question_voice,
+SCENARIOS = {"activity":activity, "background-visibility":background_visibility, "turn-recovery":turn_recovery, "recording":recording, "question":question, "question-voice":question_voice,
              "forget":forget, "motion":motion, "motion-preempt":motion_preempt, "accessibility":accessibility}
 
 
@@ -917,7 +1025,7 @@ def main():
     assert urlsplit(args.url).hostname == "127.0.0.1" and args.database.name == "simulator.sqlite3"
     expect.set_options(timeout=20000)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or None,
+        browser = playwright.chromium.launch(headless=args.case != "background-visibility", executable_path=os.environ.get("CHROME_BIN") or None,
             args=["--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
         mobile = args.case == "accessibility"
         context = browser.new_context(viewport=({"width":390,"height":844} if mobile else {"width":1230,"height":900}),

@@ -59,12 +59,16 @@ async fn model_reply(call: ScriptedSegmentRequest, scenario: String, gates: Path
         .as_array()
         .ok_or_else(|| anyhow!("no model evidence"))?;
     let (words, source) = match scenario.as_str() {
-        "activity" => {
+        "activity" | "background-visibility" => {
             ensure!(ctx["activity_kind"] == "story" && ctx["user_input"] == "  让小鲸鱼去找月亮\n");
-            // The model waits until the browser verifies that the empty caption
-            // was actually closed. No generated text or display receipt is injected.
+            // Release only after the browser observes the specified real visibility condition.
+            let gate = if scenario == "background-visibility" {
+                "tab-hidden"
+            } else {
+                "caption-closed"
+            };
             tokio::time::timeout(Duration::from_secs(50), async {
-                while !gates.join("caption-closed").is_file() {
+                while !gates.join(gate).is_file() {
                     tokio::time::sleep(Duration::from_millis(40)).await;
                 }
             })
@@ -114,6 +118,7 @@ async fn d12_product_browser() -> Result<()> {
     ensure!(matches!(
         case.as_str(),
         "activity"
+            | "background-visibility"
             | "turn-recovery"
             | "recording"
             | "question"
@@ -209,7 +214,8 @@ async fn d12_product_browser() -> Result<()> {
             "unexpected manual capture counts: {}/{}", owner.starts, owner.stops);
         ensure!(asr.request_counts() == (recordings,recordings), "unexpected ASR calls");
         if recordings > 0 { ensure!(asr.received_pcm().len() == 16000, "missing synthetic PCM"); }
-        let expected_teaching = usize::from(matches!(case.as_str(), "activity" | "turn-recovery" | "question" | "recording"));
+        let expected_teaching = usize::from(matches!(case.as_str(), "activity" | "turn-recovery" | "question" | "recording")
+            || (case == "background-visibility" && browser["status"] == "PASS"));
         ensure!(teaching_calls == expected_teaching, "{teaching_calls} teaching calls, expected {expected_teaching}");
         ensure!(motion_calls == if matches!(case.as_str(), "motion" | "motion-preempt") {2} else {0}, "unexpected motion model calls: {motion_calls}");
         let evidence = json!({"case":case,"teaching_model_requests":teaching_calls,"motion_model_requests":motion_calls,

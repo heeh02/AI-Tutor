@@ -53,14 +53,20 @@ def verify_dist(root, dist):
     return {"git":candidate_git, "build_manifest_sha256":digest, "file_count":len(files)}
 
 
-def check_browser():
+def check_browser(headed=False):
+    executable = os.environ.get("CHROME_BIN") or None
+    if headed:
+        if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            raise MissingEnvironment("A Linux desktop display is required for trusted foreground/background tab transitions (DISPLAY or WAYLAND_DISPLAY).")
+        if executable and "headless" in Path(executable).name.lower():
+            raise MissingEnvironment("Background visibility requires the full headed Chromium executable via CHROME_BIN.")
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise MissingEnvironment("Python Playwright is required") from exc
     try:
         with sync_playwright() as engine:
-            browser = engine.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or None,
+            browser = engine.chromium.launch(headless=not headed, executable_path=executable,
                                               args=["--disable-dev-shm-usage"])
             try:
                 return browser.version
@@ -155,11 +161,25 @@ def compile_test(cargo, root, env, out):
 def verify_result(case, ui, core):
     status = ui.get("status")
     if (ui.get("case") != case or core.get("case") != case or
-            status not in ("PASS", "WAIT_DEP")):
+            status not in ("PASS", "WAIT_DEP", "WAIT_ENV")):
         raise ValueError("Missing matching browser and backend evidence")
     if status == "WAIT_DEP" and not (
             case == "question-voice" and ui.get("disabled_button_verified") is True):
         raise ValueError("Dependency result has no verified disabled control")
+    if status == "WAIT_ENV" and not (
+            case == "background-visibility" and ui.get("environment_check") == "trusted_tab_visibility"
+            and ui.get("learner_submissions") == 0 and isinstance(ui.get("visibility"), dict)):
+        raise ValueError("Environment result lacks the observed tab-visibility check")
+    if case == "background-visibility" and status == "PASS":
+        for key, hidden in (("hidden",True), ("foreground",False)):
+            observation = ui.get(key, {})
+            state = "hidden" if hidden else "visible"
+            expected_event = {"trusted":True, "state":state, "hidden":hidden}
+            if (observation.get("hidden") is not hidden or observation.get("state") != state
+                    or observation.get("events", [])[-1:] != [expected_event]):
+                raise ValueError("Background visibility requires trusted native tab transitions")
+        if ui.get("hidden_display_posts") != 0 or ui.get("visible_display_posts") != 1:
+            raise ValueError("Background visibility requires zero hidden and one foreground display receipt")
     if case in ("recording", "motion-preempt"):
         captures = 1
     elif case == "question-voice" and status == "PASS":
@@ -167,7 +187,8 @@ def verify_result(case, ui, core):
     else:
         captures = 0
     expected = {
-        "teaching_model_requests": int(case in ("activity", "turn-recovery", "recording", "question")),
+        "teaching_model_requests": int(case in ("activity", "turn-recovery", "recording", "question")
+                                       or (case == "background-visibility" and status == "PASS")),
         "motion_model_requests": 2 if case in ("motion", "motion-preempt") else 0,
         "capture_opens": captures, "capture_stops": captures,
         "asr_requests": captures, "asr_finals": captures,
@@ -198,7 +219,7 @@ def run_case(case, exe, root, env, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=CASES, action="append",help="Repeat to run selected cases. Default: all.")
+    parser.add_argument("--case", choices=(*CASES,"background-visibility"), action="append",help="Repeat to run selected cases. The default runs nine workflows. Background visibility is opt-in.")
     parser.add_argument("--dist",type=Path,default=ROOT/"frontend/dist")
     parser.add_argument("--output",type=Path,default=ROOT/"target/d12-browser",help="Parent for a new evidence directory.")
     parser.add_argument("--fixture-workspace",type=Path,help="Optional source copy with the two test patches already applied.")
@@ -214,7 +235,7 @@ def main():
     try:
         summary["distribution"] = verify_dist(ROOT, dist)
         summary["ui_checkout_sources_sha256"] = ui_fingerprint(ROOT)
-        summary["browser"] = check_browser()
+        summary["browser"] = check_browser(headed=cases == ["background-visibility"])
         cargo = os.environ.get("CARGO") or shutil.which("cargo")
         if not cargo:
             raise MissingEnvironment("Cargo is required to build the Rust test")
@@ -233,7 +254,15 @@ def main():
             exe = compile_test(cargo, workspace, env, out)
             summary["rust_executable_sha256"] = release.hash_file(exe)
             for case in cases:
-                status = run_case(case,exe,workspace,env,out)
+                try:
+                    if case == "background-visibility" and len(cases) > 1:
+                        check_browser(headed=True)
+                    status = run_case(case,exe,workspace,env,out)
+                except MissingEnvironment as exc:
+                    folder = out/case
+                    folder.mkdir()
+                    json_file(folder/"environment.json", {"case":case, "reason":str(exc)})
+                    status = "WAIT_ENV"
                 summary["cases"][case] = status
                 print(f"{case}  {status}",flush=True)
                 json_file(out/"summary.json",summary)

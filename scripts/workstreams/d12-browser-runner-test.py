@@ -55,6 +55,35 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(self.case({"case":"question-voice", "status":"WAIT_DEP"},
                                    {"case":"question-voice"}), "FAIL")
 
+    def test_background_visibility_is_never_an_implicit_case(self):
+        self.assertEqual(len(runner.CASES), 9)
+        self.assertNotIn("background-visibility", runner.CASES)
+
+    def test_no_trusted_tab_transition_requires_zero_teaching(self):
+        name = "background-visibility"
+        ui = {"case":name, "status":"WAIT_ENV", "environment_check":"trusted_tab_visibility",
+              "learner_submissions":0, "visibility":{"state":"visible", "hidden":False, "events":[]}}
+        core = dict(case=name,teaching_model_requests=0,motion_model_requests=0,capture_opens=0,
+                    capture_stops=0,asr_requests=0,asr_finals=0)
+        self.assertEqual(runner.verify_result(name, ui, core), "WAIT_ENV")
+        with self.assertRaises(ValueError):
+            runner.verify_result(name, ui, {**core,"teaching_model_requests":1})
+
+    def test_background_visibility_requires_native_events_and_distinct_receipts(self):
+        name = "background-visibility"
+        hidden = {"trusted":True, "hidden":True, "state":"hidden"}
+        visible = {"trusted":True, "hidden":False, "state":"visible"}
+        ui = {"case":name, "status":"PASS", "hidden_display_posts":0, "visible_display_posts":1,
+              "hidden":{"hidden":True, "state":"hidden", "events":[hidden]},
+              "foreground":{"hidden":False, "state":"visible", "events":[hidden,visible]}}
+        core = dict(case=name,teaching_model_requests=1,motion_model_requests=0,capture_opens=0,
+                    capture_stops=0,asr_requests=0,asr_finals=0)
+        self.assertEqual(runner.verify_result(name, ui, core), "PASS")
+        for amended in ({"hidden_display_posts":1}, {"visible_display_posts":0},
+                        {"foreground":{"hidden":False, "state":"visible", "events":[{**visible,"trusted":False}]}}):
+            with self.assertRaises(ValueError):
+                runner.verify_result(name, {**ui,**amended}, core)
+
     def test_missing_web_distribution_is_an_environment_result(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(runner.MissingEnvironment):

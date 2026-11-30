@@ -28,6 +28,16 @@ python3 scripts/workstreams/d12-browser-runner-test.py
 | `motion-preempt` | 伙伴报告开始后按下录音；下一次伙伴报告开始后，另一标签确认选择新活动 | 两个真实授权的旧身份均被 Core 拒绝，未出现完成回执。原录音经人工丢弃，无普通输入、答案或教学。 |
 | `accessibility` | 390×844、减少动态效果、Tab/Enter 选择四张卡中的故事、切换中英、键入家长中心并关闭 | 实例全程相同。顺序焦点能到达控件，关闭后回到触发按钮，无水平溢出。八项模型诊断逐项核对身份，Qwen Omni 的五类证据显示中英文，真实断网后收回陈旧提供方行，连接恢复后重读。 |
 
+## 有窗口的后台标签验收
+
+在运行完整 Chromium 的桌面会话中执行下列独立用例。Linux 需要可用的 `DISPLAY` 或 `WAYLAND_DISPLAY`。使用 `CHROME_BIN` 时将其指向完整浏览器可执行文件。默认入口运行表中的九条用例。
+
+```bash
+python3 scripts/workstreams/d12-product-browser.py --dist frontend/dist --case background-visibility
+```
+
+该用例先切换两个真实浏览器标签，核对浏览器生成的 `visibilitychange` 的 `isTrusted`、`document.hidden` 和 `document.visibilityState`。资格判断发生在故事开始和输入提交前。符合条件后创建故事输入，等待原标签进入后台才让模型传输返回段落。浏览器通过同源 HTTP 和只读 SQLite 核对段落已生成、`shown_through=-1`、零显示回执。原标签重新进入前台且正文进入视口后，要求真实同代次 `display` 恰好一次、同一数据流转为 `completed`。缺少有窗口浏览器或真实可见性切换时记录具体原因，退出码为 2。产品断言失败保留 trace、截图和 SQLite，退出码为 1。
+
 ## 夹具和证据
 
 应用路由、同源鉴权、渲染、数据库事务与原本的录音、学习、遗忘、动作状态机均通过真实入口运行。教学传输收到实际模型请求后给出确定性回复。手动输入 owner 提供 16 kHz 单声道 8,000 个合成样本，由既有本机 ASR 测试传输返回固定终稿。该结果只验证票据和来源绑定。动作模型返回合法候选，观察、租约和顺序回执由实际 Core 与 WebGL renderer 处理。
