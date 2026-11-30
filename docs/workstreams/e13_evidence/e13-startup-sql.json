@@ -1,0 +1,199 @@
+{
+  "scope": "extracted_startup_sql",
+  "baseline": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "sqlite": "3.53.1",
+  "fixture_sha256": "b078f0021c9fd377ab28306bc5f931cc421a4e25c4c741a1a55ab284509576e3",
+  "versions": {
+    "baseline": {
+      "source_sha256": {
+        "rust/ai-tutor/src/store.rs": "b125ef86cb80cfe34cfdd7ade657308b9c51077c7543d9330ac85f7714141de0",
+        "rust/ai-tutor/src/store/submission_receipts.rs": "32933ce6b3248d96a7e3b176a5090f07dc2359c152ed1612264aa36df9435ece"
+      },
+      "statement_sha256": [
+        "900fe7f6f0fde21414c24f06f8d69099ddbde410c7c6a00d999051ee7f14a897",
+        "eb4e6905a7434e42d4cc15d62b8563930177a28c4bbe3b2ef4ce7fc11d795d37",
+        "083e715a141b6e57de60a08235d59bea2a1e1a2245e86fb15be25a8dc1a35287",
+        "ef4f0c79004606f33fb0b109ad65024fb6d9ca3ce274fd872d446e5db49b0558",
+        "8713836ad4cbecd300f80f8bf5e7cb9c33b80cbc45056d492a102077631f069d"
+      ],
+      "cases": [
+        {
+          "initial": "pending",
+          "stale": false,
+          "startups": [
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 2,
+              "integrity": "ok"
+            },
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 2,
+              "integrity": "ok"
+            }
+          ]
+        },
+        {
+          "initial": "pending",
+          "stale": true,
+          "startups": [
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 2,
+              "integrity": "ok"
+            },
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 2,
+              "integrity": "ok"
+            }
+          ]
+        },
+        {
+          "initial": "claimed",
+          "stale": false,
+          "startups": [
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 3,
+              "integrity": "ok"
+            },
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 3,
+              "integrity": "ok"
+            }
+          ]
+        },
+        {
+          "initial": "claimed",
+          "stale": true,
+          "startups": [
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 3,
+              "integrity": "ok"
+            },
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 3,
+              "integrity": "ok"
+            }
+          ]
+        }
+      ]
+    },
+    "candidate": {
+      "source_sha256": {
+        "rust/ai-tutor/src/store.rs": "e5543f76ba8173f5043f5f18db1a860fb67593b0c4c0445d44d4986c8eee7566",
+        "rust/ai-tutor/src/store/submission_receipts.rs": "9f47f58aa5342afac2a4bde9dcf01028b2e44febe30fccfa35171062ceb8469b"
+      },
+      "statement_sha256": [
+        "83c77a1286f736e1cc185380701b9db80007857991f2ad05d15c55059461bc5b",
+        "eb4e6905a7434e42d4cc15d62b8563930177a28c4bbe3b2ef4ce7fc11d795d37",
+        "083e715a141b6e57de60a08235d59bea2a1e1a2245e86fb15be25a8dc1a35287",
+        "ef4f0c79004606f33fb0b109ad65024fb6d9ca3ce274fd872d446e5db49b0558",
+        "8713836ad4cbecd300f80f8bf5e7cb9c33b80cbc45056d492a102077631f069d"
+      ],
+      "cases": [
+        {
+          "initial": "pending",
+          "stale": false,
+          "startups": [
+            {
+              "generation": 1,
+              "session": "idle",
+              "outbox": "pending",
+              "version": 1,
+              "integrity": "ok"
+            },
+            {
+              "generation": 1,
+              "session": "idle",
+              "outbox": "pending",
+              "version": 1,
+              "integrity": "ok"
+            }
+          ]
+        },
+        {
+          "initial": "pending",
+          "stale": true,
+          "startups": [
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 2,
+              "integrity": "ok"
+            },
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 2,
+              "integrity": "ok"
+            }
+          ]
+        },
+        {
+          "initial": "claimed",
+          "stale": false,
+          "startups": [
+            {
+              "generation": 1,
+              "session": "idle",
+              "outbox": "pending",
+              "version": 3,
+              "integrity": "ok"
+            },
+            {
+              "generation": 1,
+              "session": "idle",
+              "outbox": "pending",
+              "version": 3,
+              "integrity": "ok"
+            }
+          ]
+        },
+        {
+          "initial": "claimed",
+          "stale": true,
+          "startups": [
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 3,
+              "integrity": "ok"
+            },
+            {
+              "generation": 2,
+              "session": "idle",
+              "outbox": "cancelled",
+              "version": 3,
+              "integrity": "ok"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "result": "pass"
+}

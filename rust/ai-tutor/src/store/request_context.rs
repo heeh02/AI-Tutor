@@ -322,10 +322,13 @@ impl Store {
             for projected in list(context,"evidence")? {
                 let eid=s(projected,"event_id");
                 let row=self.source_events(lid,&[eid.to_owned()])?.pop().ok_or_else(||anyhow!("请求来源已失效"))?;
-                ensure!(allowed.contains(s(&row,"activity_id")) || outside.contains(eid), "请求来源不属于授权活动");
                 let depth = if row["session_id"] == sid { Some(0) } else {
                     chain.iter().position(|link| link["source_session_id"] == row["session_id"]).map(|i| i+1)
                 };
+                // An old database can repeat an activity ID across distinct sessions.
+                // Only an actual session in the selected chain or an explicitly
+                // included state, comparison or preference source authorizes this row.
+                ensure!(depth.is_some() || outside.contains(eid), "请求来源不属于授权活动");
                 let relation = match depth { Some(0) => "current", Some(_) => "selected_ancestor", None => "outside_selected_chain" };
                 ensure!(projected["session_relation"] == relation && projected["ancestor_depth"] == json!(depth),
                     "请求历史活动的续做授权已变化");
@@ -334,7 +337,7 @@ impl Store {
                     ensure!(row[field]==projected[field],"请求来源版本或身份不一致");
                 }
                 if let Some(content)=projected.get("content") {
-                    ensure!(*content==model_evidence_content(&row["content"]),"请求中的原话已变化");
+                    ensure!(*content==model_source_projection(&row)["content"],"请求中的原话已变化");
                 }
                 if eid==s(context,"current_user_event_id") {
                     ensure!(row["session_id"]==sid && row["content"]["text"]==context["user_input"] &&

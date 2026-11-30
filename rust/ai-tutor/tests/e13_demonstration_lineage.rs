@@ -483,3 +483,128 @@ fn withdrawal_of_question_or_hint_parent_preserves_the_independent_technical_exe
     assert_eq!(room.demo_count()?, 1);
     Ok(())
 }
+
+#[test]
+fn confirmed_tutor_input_binds_the_compact_execution_and_withdrawal_retires_that_request()
+-> Result<()> {
+    use ai_tutor::{context::build_context, store::TurnSubmissionV2};
+    let mut room = Room::new("simulator", "near", false)?;
+    room.complete_spatial_task()?;
+    let demo = room.project()?.context("Core accepted virtual execution")?;
+    let demo_id = s(&demo, "event_id");
+    let words = "请继续解释刚才的移动。";
+    let input = TurnSubmissionV2 {
+        schema_version: 2,
+        identity: room.identity.clone(),
+        client_submission_id: "ask-about-demonstration".into(),
+        text: words.into(),
+        input_origin: SubmissionOriginV2::Typed {},
+        auto_speak: false,
+    };
+    let submitted = room
+        .store
+        .commit_turn_submission(&input, None, ConfirmedInputSource::Typed)?;
+    room.identity.generation = submitted["generation"]
+        .as_i64()
+        .context("accepted input generation")?;
+    let lid = &room.identity.learner_id;
+    let sid = &room.identity.session_id;
+    let rid = s(&submitted, "request_id");
+    let learner = room.store.learner(lid)?;
+    let context = build_context(
+        &room.store,
+        &room.store.session(sid)?,
+        &learner,
+        words,
+        s(&submitted, "event_id"),
+        &json!({}),
+    )?;
+    let rows = context["evidence"]
+        .as_array()
+        .context("prepared evidence")?;
+    let index = rows
+        .iter()
+        .position(|r| r["event_id"] == demo_id)
+        .context("last confirmed demonstration in teaching context")?;
+    let projected = &rows[index];
+    assert_eq!(projected["original_content_included"], false);
+    assert_eq!(projected["event_version"], demo["event_version"]);
+    assert_eq!(projected["content"]["subject"], "virtual_companion");
+    assert_eq!(projected["content"]["target_entity_id"], "red-block");
+    assert!(
+        projected["content"].get("renderer").is_none()
+            && projected["content"].get("steps").is_none()
+    );
+    assert_eq!(context["current_user_event_id"], submitted["event_id"]);
+    let request = json!({"request_id":rid,"learner_id":lid,"session_id":sid,"generation":room.identity.generation,"context":context});
+    let raw = room.store.source_events(lid, &[demo_id.into()])?.remove(0);
+    let mut unrequested = request.clone();
+    unrequested["context"]["evidence"][index]["content"] = raw["content"].clone();
+    room.store.start_run(rid, lid, sid, 0)?;
+    assert!(room.store.bind_tutor_context(&unrequested).is_err());
+    room.store.bind_tutor_context(&request)?;
+    room.store.bind_tutor_context(&request)?;
+    let binding=room.store.one("SELECT event_version,length(input_digest) AS digest_len FROM tutor_request_context_inputs
+        WHERE request_id=? AND input_kind='event' AND input_id=?",rusqlite::params![rid,demo_id])?.context("registered execution source")?;
+    assert_eq!(binding["event_version"], demo["event_version"]);
+    assert_eq!(binding["digest_len"], 64);
+    let preview = room
+        .store
+        .preview_selective_forget(lid, "withdraw_source", demo_id)?;
+    assert!(
+        preview["impact"]["request_inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["request_id"] == rid
+                && row["input_id"] == demo_id
+                && row["input_kind"] == "event"
+                && row["event_version"] == demo["event_version"])
+    );
+    room.store.commit_forget_confirmation_v2(&intent(
+        &room,
+        "withdraw_source",
+        demo_id,
+        "withdraw-prepared-demo",
+    )?)?;
+    assert!(room.store.bind_tutor_context(&request).is_err());
+    assert!(room.store.start_run(rid, lid, sid, 0).is_err());
+    assert_eq!(
+        room.store.db.query_row(
+            "SELECT COUNT(*) FROM tutor_request_context_inputs WHERE request_id=?",
+            [rid],
+            |r| r.get::<_, i64>(0)
+        )?,
+        0
+    );
+    assert!(room.store.source_events(lid, &[demo_id.into()])?.is_empty());
+    let child = room
+        .store
+        .source_events(lid, &[s(&submitted, "event_id").into()])?;
+    assert_eq!(child[0]["content"]["text"], words);
+    let mut next_id = room.identity.clone();
+    next_id.generation = room.store.session(sid)?["generation"]
+        .as_i64()
+        .context("post-withdrawal generation")?;
+    let followup = TurnSubmissionV2 {
+        identity: next_id,
+        client_submission_id: "after-withdrawal".into(),
+        text: "继续".into(),
+        ..input
+    };
+    let next = room
+        .store
+        .commit_turn_submission(&followup, None, ConfirmedInputSource::Typed)?;
+    let fresh = build_context(
+        &room.store,
+        &room.store.session(sid)?,
+        &learner,
+        &followup.text,
+        s(&next, "event_id"),
+        &json!({}),
+    )?;
+    assert!(!fresh.to_string().contains(demo_id));
+    assert!(!fresh.to_string().contains("red-block"));
+    assert_eq!(room.demo_count()?, 0);
+    Ok(())
+}

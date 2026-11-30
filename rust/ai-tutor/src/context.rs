@@ -88,6 +88,7 @@ fn source(
         // The local source keeps the original ASR for audit. A later context
         // may quote only the words the learner accepted after editing.
         if row["content"].get("asr_transcript").is_some()
+            || row["event_kind"] == "companion_demonstration"
             || row["content"]["answer_record_version"] == 1
         {
             result["original_content_included"] = json!(false);

@@ -8,7 +8,7 @@
 | --- | --- |
 | 普通教学的最近对话及已显示提示 | 整段沿用已有显示凭据。属于流式请求的回合需要 request、turn、learner、session、generation、epoch 匹配。已显示段须从 0 连续至 shown_through，按序拼出的原文须等于回合正文。内容不一致的旧副本不会把未显示尾文带入当前教学。可核验的单段提示仍按其序号及针对题目的显示凭据单独查询。 |
 | `POST /api/learning/forget/status` | 完整六字段确认意图绑定原 generation。同一意图可在确认成功后回查。失去响应、进程退出、不同标签重复确认，均由 SQLite 回执区分。恢复原始确认时不会重新预览或改写已完成的影响。 |
-| 家长或教师对选定会话启动整理 | Workstation 从当前 namespace 与 session 读取该 learner 的版本行。Store 在选源及入队的同一事务再次核对 generation、epoch、state revision。每一项来源都须在该会话，旧会话重复的 activity_id 不会扩大模型输入。真实空间跳过带 synthetic_fixture 标记的记录。 |
+| 家长或教师对选定会话启动整理 | Workstation 从当前 namespace 与 session 读取该 learner 的版本行。Store 在选源及入队的同一事务再次核对 generation、epoch、state revision。每一项来源都须在该会话，旧会话重复的 activity_id 不会扩大模型输入。活动 ID 重号时待审候选仍绑定所选会话；只有能唯一确定活动范围的候选可确认为活动记忆。真实空间跳过带 synthetic_fixture 标记的记录。 |
 | 自动 shadow 与手动 retain | 自动入口读 `runtime/memory-policy.json`，缺失或 disabled 时不启动。shadow 只打开配置的一个 namespace。手动整理独立于此文件。返回候选进入 shadow_ready，用户逐条 retain 才会写入长期记忆。演示事件不能成为 Kimi 的学习者来源。 |
 | 整理期间撤回 | 直至首个完整 prompt 写出，worker 的单次非阻塞传输轮询与 SQLite 撤回互斥。轮询返回待定时即释放事务。来源撤回后，未写的正文不能继续发出，已写的请求保留其本地写出事实。候选入库与保留均再次核对租约和来源。 |
 | 演示关联 | 影响图字段 `impact.demonstration_links` 只在命中时加入，计入总量和摘要。已有无演示关联预览继续沿用原摘要。题、提示、上一次答案或演示消失时，演示关联表按版本化父来源清理；独立的学习者原话继续存在。 |
@@ -27,8 +27,8 @@ cargo test --locked -p ai-tutor --lib e13_policy_file_selects_only_one_namespace
 | 用例 | 直接观察 |
 | --- | --- |
 | e13_forget_recovery | 同一测试可执行文件在 SQLite 外层 COMMIT 前及 COMMIT 后执行 `process::exit`。父进程对只读连接逐项检验输入 revoked、独立答案原文、原代次、无新增教学 run，以及两次重开时精确确认的状态。 |
-| e13_memory_scope | 生产 MemoryWorker 连接受控 loopback TCP 对端。分别在连接完成且 prompt 未写出时撤回、对端读取整份 prompt 后撤回。记录零字节或完整单次正文、随后的候选数与 SQLite attempt 时间。另一组同活动 ID 的样本直接检查对端收到哪些 event_id，核对显式 retain 才有长期记忆。另含旧版本，以及真实空间跳过显式合成来源的对照。 |
-| e13_source_withdrawal | 经实际继续旧活动入口、词法、预设归一化向量的 dense-only 检索、教学上下文绑定、家长证据分页、详情、后台候选与两连接晚到写回核对来源。向量用例覆盖 SQLite 快照和缓存，未加载模型权重。 |
+| e13_memory_scope | 生产 MemoryWorker 连接受控 loopback TCP 对端。分别在连接完成且 prompt 未写出时撤回、对端读取整份 prompt 后撤回。记录零字节或完整单次正文、随后的候选数与 SQLite attempt 时间。同活动 ID 的样本直接检查对端收到哪些 event_id，并验证不能保留活动范围不确定的候选。独立活动样本核对显式 retain 才有长期记忆。另含旧版本，以及真实空间跳过显式合成来源的对照。 |
+| e13_source_withdrawal | 经实际继续旧活动入口、词法、预设归一化向量的 dense-only 检索、教学上下文绑定、家长证据分页、详情、后台候选与两连接晚到写回核对来源。另一个用例在旧库注入重复活动 ID，验证最终教学请求拒收未选会话的真实来源，仍接纳已选祖先及明确持续偏好。向量用例覆盖 SQLite 快照和缓存，未加载模型权重。 |
 | e13_policy_file_selects_only_one_namespace_at_the_provider_boundary | 真实 Workstation 配置加载及自动调度，控制 provider 的调用入口；在缺少文件、disabled、仅 simulator shadow 三种情况下比较两个数据库内的 attempt 数。 |
 | 关联演示、只读 HTTP 和升级 | 演示证明见 e13_demonstration_lineage。HTTP 的读写连接隔离见 e13_status_http，旧副本中污染的流式回合见 e13_legacy_migration。真实模型、原生 Windows 和浏览器继续按固定候选及相应环境补验。 |
 

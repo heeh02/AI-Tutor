@@ -235,3 +235,141 @@ fn withdrawing_a_continued_source_retires_its_live_context_shadow_and_both_retri
     );
     Ok(())
 }
+
+#[test]
+fn duplicate_activity_id_cannot_authorize_an_unselected_session_in_the_final_request() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("session-authorization.db");
+    let store = Store::open(&path, "simulator")?;
+    let peer = Store::open(&path, "simulator")?;
+    let learner = store.create_learner("synthetic scope", "en", "guided")?;
+    let lid = s(&learner, "learner_id");
+    let pref_session = store.create_session(lid)?;
+    let preference=store.record_education_event(lid,s(&pref_session,"session_id"),"simulated","learner_statement",
+        &json!({"text":"Always show one step at a time","explicit_preference":true,"preference_scope":"persistent"}))?;
+    store
+        .add_memory(
+            lid,
+            &json!({"kind":"help_preference","scope":"cross_session_explicit",
+        "content":"Always show one step at a time","source_event_ids":[preference["event_id"]]}),
+            0,
+        )?
+        .unwrap();
+    let unrelated = store.create_session(lid)?;
+    let outsider = store.record_education_event(
+        lid,
+        s(&unrelated, "session_id"),
+        "simulated",
+        "observation",
+        &json!({"text":"Hidden record in an unselected session"}),
+    )?;
+    let ancestor = store.create_session_with_kind(lid, "curiosity")?;
+    let old_sid = s(&ancestor, "session_id");
+    let goal = store.record_education_event(
+        lid,
+        old_sid,
+        "simulated",
+        "learner_statement",
+        &json!({"text":"Inspect the marks"}),
+    )?;
+    let mut state = ancestor["state"].clone();
+    state["goal"] = goal["content"]["text"].clone();
+    state["field_evidence"]["goal"] = json!({"source_event_ids":[goal["event_id"]]});
+    store.checkpoint(old_sid, &state)?;
+    store.finish_session(old_sid)?;
+    let generation = store.session(old_sid)?["generation"].as_i64().unwrap();
+    let cancellation = store.bump(old_sid, "idle")?;
+    let continued = store.continue_finished_session(
+        lid,
+        old_sid,
+        "manual-selection",
+        old_sid,
+        generation,
+        cancellation,
+    )?;
+    let sid = s(&continued, "session_id");
+    let session = store.session(sid)?;
+    peer.db.execute(
+        "UPDATE sessions SET activity_id=? WHERE session_id=?",
+        rusqlite::params![s(&session, "activity_id"), s(&unrelated, "session_id")],
+    )?;
+    let rid = "verify-current-source-scope";
+    let current = store.record_confirmed_learner_input(
+        lid,
+        sid,
+        session["generation"].as_i64().unwrap(),
+        rid,
+        "Continue",
+        ConfirmedInputSource::Typed,
+    )?;
+    let context = build_context(
+        &store,
+        &store.session(sid)?,
+        &learner,
+        "Continue",
+        s(&current, "event_id"),
+        &json!({}),
+    )?;
+    let sources = context["evidence"].as_array().unwrap();
+    assert!(
+        sources.iter().any(|row| row["event_id"] == goal["event_id"]
+            && row["session_relation"] == "selected_ancestor")
+    );
+    assert!(
+        sources
+            .iter()
+            .any(|row| row["event_id"] == preference["event_id"]
+                && row["session_relation"] == "outside_selected_chain")
+    );
+    assert!(
+        sources
+            .iter()
+            .all(|row| row["event_id"] != outsider["event_id"])
+    );
+    let source = peer
+        .source_events(lid, &[s(&outsider, "event_id").into()])?
+        .pop()
+        .unwrap();
+    assert_eq!(source["activity_id"], session["activity_id"]);
+    let genuine = json!({"request_id":rid,"learner_id":lid,"session_id":sid,"generation":session["generation"],"context":context});
+    let mut forged = genuine.clone();
+    // Every ID, word, version and declared relationship is true. Only permission
+    // to use this extra event is missing, despite its identical activity ID.
+    forged["context"]["evidence"].as_array_mut().unwrap().push(json!({
+        "event_id":source["event_id"],"event_version":source["event_version"],"event_kind":source["event_kind"],
+        "event_status":source["event_status"],"source_type":source["source_type"],"session_id":source["session_id"],
+        "activity_id":source["activity_id"],"created_at":source["created_at"],"historical":true,
+        "session_relation":"outside_selected_chain","ancestor_depth":null,"content":source["content"]
+    }));
+    store.start_run(rid, lid, sid, 0)?;
+    let error = store.bind_tutor_context(&forged).unwrap_err();
+    assert!(
+        error.to_string().contains("请求来源不属于授权活动"),
+        "{error}"
+    );
+    assert_eq!(
+        peer.db.query_row(
+            "SELECT count(*) FROM tutor_request_context_inputs WHERE request_id=?",
+            [rid],
+            |r| r.get::<_, i64>(0)
+        )?,
+        0
+    );
+    store.bind_tutor_context(&genuine)?;
+    let bindings=peer.rows("SELECT input_id,event_version FROM tutor_request_context_inputs WHERE request_id=? AND input_kind='event'",[rid])?;
+    for included in [&goal, &preference, &current] {
+        assert!(
+            bindings
+                .iter()
+                .any(|row| row["input_id"] == included["event_id"]
+                    && row["event_version"] == included["event_version"])
+        );
+    }
+    assert!(
+        bindings
+            .iter()
+            .all(|row| row["input_id"] != outsider["event_id"])
+    );
+    Ok(())
+}

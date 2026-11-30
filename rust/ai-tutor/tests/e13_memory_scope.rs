@@ -180,11 +180,12 @@ fn candidate_response(request: &Value) -> Value {
 enum Interleaving {
     BeforeWrite,
     AfterWrite,
+    CollidingActivity,
     Retain,
 }
 
 async fn exercise(order: Interleaving) -> Result<()> {
-    let f = Fixture::new(order == Interleaving::Retain)?;
+    let f = Fixture::new(order == Interleaving::CollidingActivity)?;
     let job = f.prepare(&f.version()?)?;
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let provider = TcpProvider {
@@ -265,10 +266,15 @@ async fn exercise(order: Interleaving) -> Result<()> {
         order != Interleaving::BeforeWrite
     );
     assert!(f.writer.memories(&f.lid)?.is_empty());
-    if order == Interleaving::Retain {
+    if matches!(
+        order,
+        Interleaving::Retain | Interleaving::CollidingActivity
+    ) {
         assert_eq!(result?["status"], "shadow_staged");
         let review = f.writer.memory_review_snapshot(&f.lid, &f.sid)?;
         assert_eq!(review["candidates"].as_array().unwrap().len(), 1);
+        let can_retain = order == Interleaving::Retain;
+        assert_eq!(review["candidates"][0]["can_retain"], can_retain);
         let cid = s(&review["candidates"][0], "candidate_id");
         let retained = f.writer.review_memory_candidate(
             &f.lid,
@@ -276,13 +282,21 @@ async fn exercise(order: Interleaving) -> Result<()> {
             cid,
             "retain",
             chrono::Utc::now().timestamp_millis(),
-        )?;
-        assert_eq!(retained["status"], "applied");
-        let evidence = f
-            .writer
-            .memory_evidence(&f.lid, s(&retained, "memory_id"))?;
-        assert_eq!(evidence["sources"].as_array().unwrap().len(), 1);
-        assert_eq!(evidence["sources"][0]["session_id"], f.sid);
+        );
+        if can_retain {
+            let retained = retained?;
+            assert_eq!(retained["status"], "applied");
+            let evidence = f
+                .writer
+                .memory_evidence(&f.lid, s(&retained, "memory_id"))?;
+            assert_eq!(evidence["sources"].as_array().unwrap().len(), 1);
+            assert_eq!(evidence["sources"][0]["session_id"], f.sid);
+        } else {
+            // The provider saw this one selected session, but a persistent
+            // current-activity memory cannot name the ambiguous activity ID.
+            assert!(retained.is_err());
+            assert!(f.writer.memories(&f.lid)?.is_empty());
+        }
         f.withdraw()?;
         assert!(
             f.writer
@@ -330,8 +344,13 @@ async fn withdrawn_after_prompt_write_preserves_transmission_and_discards_late_r
 }
 
 #[tokio::test]
-async fn same_activity_id_does_not_expand_a_review_and_only_retain_persists_the_candidate()
--> Result<()> {
+async fn same_activity_id_does_not_expand_a_review_or_authorize_ambiguous_retention() -> Result<()>
+{
+    exercise(Interleaving::CollidingActivity).await
+}
+
+#[tokio::test]
+async fn explicit_retain_persists_a_candidate_with_an_unambiguous_activity() -> Result<()> {
     exercise(Interleaving::Retain).await
 }
 
