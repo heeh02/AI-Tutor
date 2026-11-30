@@ -435,6 +435,7 @@ async fn selective_retirement_only_invalidates_the_exact_manual_or_stream_owner(
     assert!(retired["manual"].is_null());
     assert_eq!(retired["stream"]["request_id"], key.request_id);
     assert_eq!(retired["stream"]["audio_epoch_revoked"], false);
+    assert!(retired["stream"]["native_owner_at_snapshot"].is_null());
     assert_eq!(f.app.audio.speech_epoch(), current);
     assert_ne!(old, current);
     let retired =

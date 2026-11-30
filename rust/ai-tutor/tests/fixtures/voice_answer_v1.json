@@ -1,0 +1,119 @@
+{
+  "schema": "voice_answer_v1_examples",
+  "start": {
+    "session_id": "session-example",
+    "expected_generation": 3,
+    "answer_target": {
+      "contract_version": "voice_answer_v1",
+      "identity": {
+        "namespace": "simulator",
+        "learner_id": "learner-example",
+        "session_id": "session-example",
+        "activity_id": "activity-example",
+        "learner_epoch": 1,
+        "generation": 3
+      },
+      "question": {
+        "event_id": "question-example",
+        "event_version": 1
+      }
+    }
+  },
+  "stop": {
+    "session_id": "session-example",
+    "session_generation": 4,
+    "language": "zh",
+    "recording_generation": 12,
+    "answer_target": {
+      "contract_version": "voice_answer_v1",
+      "identity": {
+        "namespace": "simulator",
+        "learner_id": "learner-example",
+        "session_id": "session-example",
+        "activity_id": "activity-example",
+        "learner_epoch": 1,
+        "generation": 4
+      },
+      "question": {
+        "event_id": "question-example",
+        "event_version": 1
+      }
+    }
+  },
+  "final": {
+    "session_id": "session-example",
+    "session_generation": 4,
+    "language": "zh",
+    "recording_generation": 12,
+    "answer_target": {
+      "contract_version": "voice_answer_v1",
+      "identity": {
+        "namespace": "simulator",
+        "learner_id": "learner-example",
+        "session_id": "session-example",
+        "activity_id": "activity-example",
+        "learner_epoch": 1,
+        "generation": 4
+      },
+      "question": {
+        "event_id": "question-example",
+        "event_version": 1
+      }
+    },
+    "text": "  小金鱼\n",
+    "requires_confirmation": true,
+    "transcript_receipt_id": "transcript_00000000000000000000000000000001",
+    "transcript_learner_epoch": 1
+  },
+  "submit": {
+    "contract_version": "voice_answer_v1",
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "learner-example",
+      "session_id": "session-example",
+      "activity_id": "activity-example",
+      "learner_epoch": 1,
+      "generation": 4
+    },
+    "request_id": "answer-7",
+    "question": {
+      "event_id": "question-example",
+      "event_version": 1
+    },
+    "text": "  小鲸鱼 🐳\n",
+    "input": {
+      "kind": "confirmed_transcript",
+      "receipt_id": "transcript_00000000000000000000000000000001"
+    },
+    "revision": {
+      "kind": "initial"
+    },
+    "hint": null
+  },
+  "payload_sha256": "007ced4e41240c2b1d491f10c4e88196dd5b10b2d0b951eefedc86d2c6fa1855",
+  "reviewed_input": {
+    "kind": "reviewed_text"
+  },
+  "typed_input": {
+    "kind": "typed"
+  },
+  "rejected_inputs": [
+    {
+      "kind": "typed",
+      "receipt_id": "x"
+    },
+    {
+      "kind": "reviewed_text",
+      "receipt_id": "x"
+    },
+    {
+      "kind": "confirmed_transcript",
+      "receipt_id": "x",
+      "transcript": "invented"
+    },
+    {
+      "kind": "asr_confirmed",
+      "transcript": "invented"
+    }
+  ]
+}

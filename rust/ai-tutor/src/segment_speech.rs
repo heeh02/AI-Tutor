@@ -86,23 +86,36 @@ impl Workstation {
         };
         let manual = manual.map(|binding| {
             let revoked = self.audio.invalidate_speech_epoch(binding.identity.audio_epoch);
+            let device = self.retired_audio_observation(binding.identity.audio_epoch);
             let waiter = binding.task.is_some();
             if let Some(task) = binding.task { task.abort(); }
-            json!({"turn_id":binding.identity.turn_id,"audio_epoch_revoked":revoked,"waiter_abort_requested":waiter})
+            json!({"turn_id":binding.identity.turn_id,"audio_epoch_revoked":revoked,"waiter_abort_requested":waiter,"native_owner_at_snapshot":device})
         });
         let stream = stream.map(|flow| {
             let revoked = self.audio.invalidate_speech_epoch(flow.key.audio_epoch);
+            let device = self.retired_audio_observation(flow.key.audio_epoch);
             let waiter = flow.task.is_some();
             if let Some(task) = flow.task {
                 task.abort();
             }
             json!({"request_id":flow.key.request_id,"generation":flow.key.generation,
-                "audio_epoch_revoked":revoked,"waiter_abort_requested":waiter})
+                "audio_epoch_revoked":revoked,"waiter_abort_requested":waiter,"native_owner_at_snapshot":device})
         });
         if manual.is_some() || stream.is_some() {
             self.notify("tts.status");
         }
         json!({"manual":manual,"stream":stream})
+    }
+
+    fn retired_audio_observation(&self, epoch: u64) -> Value {
+        let audio = self.audio.status();
+        let facts = &audio["playback_facts"];
+        if facts["epoch"].as_u64() != Some(epoch) {
+            return Value::Null;
+        }
+        json!({"playback_id":facts["playback_id"],"epoch":epoch,"engine_retired":facts["engine_retired"],
+            "tail_callback_observed":facts["tail_callback_observed"], "predicted_output_drained":facts["predicted_output_drained"],
+            "speaker_output_measured":false})
     }
 
     /// A segment callback or an empty queue is insufficient: require the full
