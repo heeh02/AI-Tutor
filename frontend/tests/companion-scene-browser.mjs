@@ -185,12 +185,16 @@ function checkCompleted(run, target) {
   assert.equal(run.terminal.confirmation, 'accepted'); assert.equal(run.reports.length, 1);
   const report = run.reports[0], p = report.evidence.presentation, end = run.samples.at(-1);
   assert.equal(report.outcome, 'completed'); assert.equal(report.evidence.source, 'actual_root_readback');
-  assert.equal(p.source, 'webgl_gpu_completed'); assert.equal(p.matches_current_world, true);
+  assert.equal(p.source, 'webgl_gpu_completed'); assert.equal(p.matches_current_world, true); assert.equal(p.meshes_match_world, true);
   assert.ok(p.completed_at_ms >= p.submitted_at_ms && p.submitted_at_ms >= run.samples[0].at);
   assert.equal(report.evidence.target.id, target.id); assert.equal(report.evidence.target.revision, target.revision);
   assert.equal(report.goal.step_id, run.terminal.goal.step_id); assert.equal(report.execution_id, run.terminal.execution_id);
-  sameRoot(p.robot, end.world); sameRoot(report.evidence.robot, end.world); sameRoot(run.handoff.actual_root, end.world);
-  assert.equal(run.handoff.execution_permission, false);
+  sameRoot(p.robot, end.world); sameRoot(report.evidence.robot, end.world);
+  const angle = Math.atan2(target.x - end.actual.x, target.z - end.actual.z) - end.actual.yaw;
+  const facing = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) <= (report.goal.angle_tolerance ?? 0.08);
+  assert.equal(Boolean(run.handoff), facing);
+  if (report.goal.kind === 'face_entity') assert.equal(facing, true);
+  if (run.handoff) { sameRoot(run.handoff.actual_root, end.world); assert.equal(run.handoff.execution_permission, false); }
   const gap = Math.hypot(Math.max(0, Math.abs(end.actual.x - target.x) - target.halfX),
     Math.max(0, Math.abs(end.actual.z - target.z) - target.halfZ)) - end.world.radius;
   assert.ok(gap > 0 && gap <= 0.12 + 1e-9, 'Measured clearance ' + gap);
@@ -254,6 +258,8 @@ async function movedTarget(page, entry) {
   const now = entry.moved.samples.at(-1).actual;
   entry.endpoint_change = Math.hypot(now.x - baseline.x, now.z - baseline.z);
   assert.ok(entry.endpoint_change > 0.28);
+  entry.face = await page.evaluate(() => activeScene.execute('face-new-target', 'face_entity'));
+  checkCompleted(entry.face, target);
   entry.post_completion_edit = await page.evaluate(() => {
     const a = activeScene, before = a.host.gestureHandoff();
     const removed = a.host.removeEntity('red-block');
