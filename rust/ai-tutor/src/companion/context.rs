@@ -184,4 +184,28 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn execution_runtime_is_local_and_does_not_change_the_model_snapshot() {
+        let mut world = super::super::world_snapshot(Some(&identity()), &json!({}), "lite");
+        let revision = world["world_revision"].clone();
+        let first =
+            CompanionContextSnapshot::new(&identity(), "motion_plan", json!({"world":world}))
+                .unwrap();
+        world["execution_runtime"]["diagnostics"] =
+            json!({"events":[{"code":"motion_start_pose_stale","request_tag":"opaque"}]});
+        world["execution_runtime"]["recovery"] = json!({"next_action":"new_intent"});
+        let second =
+            CompanionContextSnapshot::new(&identity(), "motion_plan", json!({"world":world}))
+                .unwrap();
+        assert!(first.matches(&second));
+        assert_eq!(world["world_revision"], revision);
+        assert!(second.value()["world"].get("execution_runtime").is_none());
+        // Excluding diagnostics must not exclude any ordinary planning fact.
+        world["perception"]["capture_running"] = json!(true);
+        assert!(
+            CompanionContextSnapshot::new(&identity(), "motion_plan", json!({"world":world}))
+                .is_err()
+        );
+    }
 }

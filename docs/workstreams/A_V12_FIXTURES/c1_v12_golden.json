@@ -1,0 +1,110 @@
+{
+  "fixture_version": "pro_a_c1_v12_golden_v1",
+  "source_base": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "profiles": {
+    "v1": {
+      "contract": "companion_motion_c1_v1", "local": "xiaoyu_wave_v1",
+      "rig": {"rig_id":"xiaoyu_lite","rig_version":"wave_stay_v1","named_actions":["wave"]}
+    },
+    "v2": {
+      "contract": "companion_motion_c1_v2", "local": "xiaoyu_upper_body_v2",
+      "rig": {"rig_id":"xiaoyu_lite","rig_version":"upper_limb_v1","named_actions":["rest","wave","nod","listen","think"],"keyframes":{"kind":"single_arm_v1","sides":["left","right"]}}
+    }
+  },
+  "identity": {"namespace":"simulator","learner_id":"gold-learner","learner_epoch":2,"session_id":"gold-session","generation":7},
+  "identity_cases": [
+    {"id":"five-fields","set":{},"accept":true},
+    {"id":"c2-activity","set":{"activity_id":"other-activity"},"accept":false},
+    {"id":"renderer-in-identity","set":{"renderer_instance_id":"tab-b"},"accept":false},
+    {"id":"fractional-epoch","set":{"learner_epoch":1.5},"accept":false},
+    {"id":"js-unsafe-generation","set":{"generation":9007199254740992},"accept":false},
+    {"id":"empty-session","set":{"session_id":""},"accept":false}
+  ],
+  "binding_cases": [
+    {"id":"current-tab","identity_set":{},"renderer_set":{},"epoch_delta":0,"accept":true},
+    {"id":"previous-session-generation","identity_set":{"generation":6},"renderer_set":{},"epoch_delta":0,"accept":false},
+    {"id":"previous-learner-epoch","identity_set":{"learner_epoch":1},"renderer_set":{},"epoch_delta":0,"accept":false},
+    {"id":"other-learner","identity_set":{"learner_id":"other-learner"},"renderer_set":{},"epoch_delta":0,"accept":false},
+    {"id":"other-tab","identity_set":{},"renderer_set":{"renderer_instance_id":"another-tab"},"epoch_delta":0,"accept":false},
+    {"id":"previous-renderer-epoch","identity_set":{},"renderer_set":{},"epoch_delta":-1,"accept":false}
+  ],
+  "numbers": [
+    {"id":"rest-elbow","json":"2.0053522829578814","bits":"40000af623421ab4","browser_json":"2.0053522829578814","wire_bits":"40000af623421ab4"},
+    {"id":"adjacent-elbow","json":"2.005352282957882","bits":"40000af623421ab5","browser_json":"2.005352282957882","wire_bits":"40000af623421ab5"},
+    {"id":"rest-shoulder","json":"5.156620156177409","bits":"4014a06108c2b49e","browser_json":"5.156620156177409","wire_bits":"4014a06108c2b49e"},
+    {"id":"negative-zero","json":"-0.0","bits":"8000000000000000","browser_json":"0","wire_bits":"0000000000000000"},
+    {"id":"positive-zero","json":"0","bits":"0000000000000000","browser_json":"0","wire_bits":"0000000000000000"}
+  ],
+  "nonfinite_cases": [
+    {"id":"nan","token":"NaN","browser_json":"null"},
+    {"id":"positive-infinity","token":"Infinity","browser_json":"null"},
+    {"id":"negative-infinity","token":"-Infinity","browser_json":"null"},
+    {"id":"out-of-binary64-range","token":"1e999","browser_json":"null"}
+  ],
+  "rest_local_euler_rad": {
+    "shoulder_left":[0,0,-0.09], "elbow_left":[-0.035,0,0], "wrist_left":[0,0,0],
+    "shoulder_right":[0,0,0.09], "elbow_right":[-0.035,0,0], "wrist_right":[0,0,0]
+  },
+  "measured_pose": {
+    "ownership_epoch":11,
+    "joints":{
+      "shoulder_left":{"owner":"motion","axes":{"lift":5.156620156177409,"swing":0,"twist":0}},
+      "elbow_left":{"owner":"motion","axes":{"bend":2.0053522829578814}},
+      "wrist_left":{"owner":"motion","axes":{"pitch":0,"yaw":0}}
+    }
+  },
+  "arm_plan": {
+    "protocol_version":1,"plan_id":"gold-arm","duration_ms":1200,"action":null,"root_motion":{"kind":"stay"},
+    "keyframes":[
+      {"at_ms":200,"joints":{"shoulder_left":{"twist":-0.0,"lift":19},"elbow_left":{"bend":22}}},
+      {"at_ms":900,"joints":{"elbow_left":{"bend":8},"wrist_left":{"pitch":-7.5}}}
+    ]
+  },
+  "named_plan": {"protocol_version":1,"plan_id":"gold-wave","duration_ms":1200,"action":"wave","root_motion":{"kind":"stay"},"keyframes":[]},
+  "plan_cases": [
+    {"id":"v1-wave","profile":"v1","base":"named_plan","accept":true},
+    {"id":"v2-nod","profile":"v2","base":"named_plan","path":"/action","value":"nod","accept":true},
+    {"id":"v2-sparse-arm","profile":"v2","base":"arm_plan","accept":true},
+    {"id":"v1-arm","profile":"v1","base":"arm_plan","accept":false},
+    {"id":"v1-nod","profile":"v1","base":"named_plan","path":"/action","value":"nod","accept":false},
+    {"id":"mixed-sides","profile":"v2","base":"arm_plan","path":"/keyframes/1/joints","value":{"elbow_right":{"bend":8}},"accept":false},
+    {"id":"duplicate-time","profile":"v2","base":"arm_plan","path":"/keyframes/1/at_ms","value":200,"accept":false},
+    {"id":"nonfinite-wire-null","profile":"v2","base":"arm_plan","path":"/keyframes/0/joints/elbow_left/bend","value":null,"accept":false},
+    {"id":"outside-range","profile":"v2","base":"arm_plan","path":"/keyframes/0/joints/elbow_left/bend","value":125.00000000000001,"accept":false},
+    {"id":"unknown-axis","profile":"v2","base":"arm_plan","path":"/keyframes/0/joints/elbow_left","value":{"extension":20},"accept":false},
+    {"id":"sparse-axis-speed","profile":"v2","base":"arm_plan","path":"/keyframes/1/at_ms","value":201,"accept":false},
+    {"id":"root-travel","profile":"v2","base":"arm_plan","path":"/root_motion","value":{"kind":"walk_to","target":[0,1]},"accept":false},
+    {"id":"duration-overflow","profile":"v2","base":"named_plan","path":"/duration_ms","value":10001,"accept":false}
+  ],
+  "pose_cases": [
+    {"id":"owned-rest","accept":true},
+    {"id":"adjacent-measurement","path":"/joints/elbow_left/axes/bend","value":2.005352282957882,"accept":true},
+    {"id":"wrist-minus-zero","path":"/joints/wrist_left/axes/pitch","value":-0.0,"accept":true},
+    {"id":"illegal-angle","path":"/joints/elbow_left/axes/bend","value":-1,"accept":false},
+    {"id":"unknown-owner","path":"/joints/elbow_left/owner","value":"foreign","accept":false},
+    {"id":"speech-owns-target","path":"/joints/elbow_left/owner","value":"speech","accept":false},
+    {"id":"unreachable-first-frame","path":"/joints/elbow_left/axes/bend","value":110,"accept":false},
+    {"id":"missing-target-axis","path":"/joints/wrist_left/axes","value":{"yaw":0},"accept":false},
+    {"id":"null-angle","path":"/joints/elbow_left/axes/bend","value":null,"accept":false}
+  ],
+  "age_cases": [
+    {"id":"paused","age_ms":0,"accept":true},
+    {"id":"within-first-250ms","age_ms":249,"accept":true},
+    {"id":"expired","age_ms":251,"accept":false},
+    {"id":"clock-before-sample","age_ms":-1,"accept":false}
+  ],
+  "ulp_neighborhood": {
+    "id":"frame-zero-rest-elbow","generator":"lcg32_1664525_1013904223","seed":12689426,
+    "trials":48,"radius_ulp":4,"expected_accepts":8,"final_state":3169975938,
+    "plan":{"protocol_version":1,"plan_id":"gold-frame-zero","duration_ms":500,"action":null,"root_motion":{"kind":"stay"},
+      "keyframes":[{"at_ms":0,"joints":{"elbow_left":{"bend":2.0053522829578814}}}]}
+  },
+  "receipt_order": [
+    {"seq":2,"status":"completed","expect":"motion_completed_before_started"},
+    {"seq":1,"status":"started","expect":"accepted"},
+    {"seq":1,"status":"started","expect":"replay"},
+    {"seq":2,"status":"completed","expect":"accepted"},
+    {"seq":2,"status":"completed","expect":"replay"},
+    {"seq":1,"status":"started","expect":"motion_receipt_out_of_order"}
+  ]
+}

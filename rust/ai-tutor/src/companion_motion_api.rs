@@ -1,10 +1,9 @@
 //! C1 handlers over one explicitly supplied Workstation-owned execution kernel.
 //!
-//! The PM integrates these methods into `server.rs` after the wire contract is
-//! frozen. Keeping the state explicit lets the real Workstation/Store tests run
-//! without installing a process-wide fallback or modifying another owner's file.
+//! These methods are connected to the production Workstation/router in the v1.2
+//! baseline. The explicitly supplied runtime also supports deterministic tests.
 use super::*;
-use crate::companion::{MotionExecutionKernel, world_snapshot_with_execution};
+use crate::companion::{MotionExecutionKernel, planning_world_with_execution};
 
 impl Workstation {
     async fn with_companion_execution<F>(
@@ -52,7 +51,8 @@ impl Workstation {
         data: &Value,
     ) -> Result<Value> {
         self.with_companion_execution(runtime, data, |kernel, identity, data, now| {
-            let world = world_snapshot_with_execution(identity, &self.camera.status(), kernel, now);
+            self.ensure_companion_motion_capture_idle()?;
+            let world = planning_world_with_execution(identity, &self.camera.status(), kernel, now);
             kernel.claim(
                 identity,
                 data,
@@ -91,17 +91,16 @@ impl Workstation {
         runtime: &Mutex<MotionExecutionKernel>,
         data: &Value,
     ) -> Result<Value> {
-        let _guard = self.control.lock().await;
         let identity = self.companion_motion_identity()?;
         // Validate the full identity/mount envelope before touching the provider.
-        // Retiring the reservation first also prevents a late model response from
-        // installing a candidate if provider cancellation races completion.
-        let (mut result, pending) = {
-            let mut kernel = runtime.lock().unwrap();
-            let pending = kernel.pending_plans();
-            let result = kernel.cancel(&identity, data, Instant::now())?;
-            (result, pending)
-        };
+        // Cancellation cannot wait behind asynchronous control cleanup: a local
+        // failure could otherwise start remote fallback before we retire it.
+        // Keep the kernel guard until synchronous provider cancellation finishes.
+        // Admission also checks this guard, preventing a reused legacy request ID
+        // from entering the gap between revocation and provider cancellation.
+        let mut kernel = runtime.lock().unwrap();
+        let pending = kernel.pending_plans();
+        let mut result = kernel.cancel(&identity, data, Instant::now())?;
         // A legacy planner can reuse a retired provider request ID. Only the
         // transition of this bound planning reservation may cancel that slot.
         let cancel_provider = result

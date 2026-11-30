@@ -796,3 +796,481 @@ fn candidate_custody_rejects_every_plan_outside_the_single_wave_slice() {
         );
     }
 }
+
+fn replace_with_arm(f: &mut Fixture) {
+    let body = json!({"contract_version":MOTION_CONTRACT_V2,"expected_identity":f.owner.as_value(),
+        "renderer_instance_id":"upper-body","replaces_renderer":f.renderer,"rig":{"rig_id":"xiaoyu_lite",
+        "rig_version":"upper_limb_v1","named_actions":["nod"],"keyframes":{"kind":"single_arm_v1","sides":["left"]}}});
+    let accepted = f.kernel.register(&f.owner, &body, f.start).unwrap();
+    f.renderer = RendererBinding::from_wire(&accepted["renderer"]).unwrap();
+}
+
+fn arm_body(f: &Fixture, extra: Value) -> Value {
+    let mut body = f.message(extra);
+    body["contract_version"] = json!(MOTION_CONTRACT_V2);
+    body
+}
+
+fn arm_plan(id: &str) -> Value {
+    json!({"protocol_version":1,"plan_id":id,"action":null,"duration_ms":800,
+        "root_motion":{"kind":"stay","target":null},"keyframes":[{"at_ms":100,"joints":{"elbow_left":{"bend":12}}}]})
+}
+
+fn arm_sample(f: &mut Fixture, sequence: u64, bend: f64, lift: f64, at: u64) -> Value {
+    let body = arm_body(
+        f,
+        json!({"observation_seq":sequence,"position":[0,0,0],"yaw_deg":0,
+        "joint_pose":{"ownership_epoch":1,"joints":{"elbow_left":{"owner":"motion","axes":{"bend":bend}},
+            "shoulder_left":{"owner":"motion","axes":{"lift":lift}}}}}),
+    );
+    f.kernel.observe(&f.owner, &body, f.at(at)).unwrap()
+}
+
+fn store_arm(f: &mut Fixture, id: &str, at: u64) {
+    f.kernel
+        .store_candidate(
+            &f.owner,
+            &f.renderer,
+            id,
+            arm_plan(id),
+            "world-a",
+            LITE_RIG_VERSION,
+            f.at(at),
+        )
+        .unwrap();
+}
+
+fn arm_claim(f: &mut Fixture, id: &str, now: Instant) -> Result<Value> {
+    let request = arm_body(f, json!({"request_id":id}));
+    f.kernel
+        .claim(&f.owner, &request, "world-a", LITE_RIG_VERSION, now)
+}
+
+#[test]
+fn replacing_across_both_versions_compares_the_actual_predecessor_and_rejects_the_old_tab() {
+    let mut f = Fixture::new();
+    let first = f.renderer.clone();
+    let mut mismatched = registration(&f.owner, "with-wrong-rig");
+    mismatched["replaces_renderer"] = json!(first);
+    mismatched["rig"]["rig_version"] = json!("upper_limb_v1");
+    assert!(f.kernel.register(&f.owner, &mismatched, f.start).is_err());
+    replace_with_arm(&mut f);
+    let second = f.renderer.clone();
+    let mut last = registration(&f.owner, "returned-to-wave");
+    last["replaces_renderer"] = json!(first);
+    assert_eq!(
+        f.kernel
+            .register(&f.owner, &last, f.start)
+            .unwrap_err()
+            .to_string(),
+        "motion_renderer_replace_mismatch"
+    );
+    last["replaces_renderer"] = json!(second);
+    let registered = f.kernel.register(&f.owner, &last, f.start).unwrap();
+    assert_eq!(registered["renderer"]["rig_version"], "wave_stay_v1");
+    assert_eq!(
+        f.kernel.register(&f.owner, &last, f.start).unwrap()["replay"],
+        true
+    );
+    for (version, old) in [
+        (MOTION_CONTRACT_VERSION, first),
+        (MOTION_CONTRACT_V2, second),
+    ] {
+        let stale = json!({"contract_version":version,"expected_identity":f.owner.as_value(),
+            "renderer":old,"request_id":"delayed","reason":"unmounted"});
+        assert_eq!(
+            f.kernel
+                .cancel(&f.owner, &stale, f.start)
+                .unwrap_err()
+                .to_string(),
+            "motion_renderer_mismatch"
+        );
+    }
+    assert_eq!(
+        f.kernel.recovery_projection(&f.owner, f.start)["renderer"],
+        registered["renderer"]
+    );
+}
+
+#[test]
+fn empty_core_exposes_unknown_rejects_old_authority_and_accepts_a_fresh_intent() {
+    let mut f = Fixture::new();
+    f.ready("before", 0);
+    f.observe(1, 0).unwrap();
+    let grant = f.claim("before", 0).unwrap();
+    f.report(&grant["execution_id"], 1, "started", None, 10)
+        .unwrap();
+    let old = f.renderer.clone();
+    f.kernel = MotionExecutionKernel::default();
+    let recovery = f.kernel.recovery_projection(&f.owner, f.at(10));
+    assert_eq!(recovery["mount_state"], "unregistered");
+    assert_eq!(recovery["next_action"], "register_fresh");
+    assert_eq!(recovery["last_outcome"], "unknown");
+    assert_eq!(recovery["automatic_replay"], false);
+    assert!(f.kernel.world_projection(&f.owner, f.at(10)).is_null());
+    assert_eq!(
+        f.claim("before", 11).unwrap_err().to_string(),
+        "motion_renderer_unregistered"
+    );
+    assert!(
+        f.report(&grant["execution_id"], 2, "completed", None, 12)
+            .is_err()
+    );
+    let mut reg = registration(&f.owner, "fresh-page");
+    reg["replaces_renderer"] = json!(old);
+    assert!(f.kernel.register(&f.owner, &reg, f.at(13)).is_err());
+    reg.as_object_mut().unwrap().remove("replaces_renderer");
+    f.renderer = RendererBinding::from_wire(
+        &f.kernel.register(&f.owner, &reg, f.at(14)).unwrap()["renderer"],
+    )
+    .unwrap();
+    let mut stale = f.request("before");
+    stale["renderer"] = json!(old);
+    assert!(
+        f.kernel
+            .claim(&f.owner, &stale, "world-a", LITE_RIG_VERSION, f.at(15))
+            .is_err()
+    );
+    assert!(
+        f.kernel
+            .status(&f.owner, &f.request("before"), f.at(15))
+            .is_err()
+    );
+    assert!(
+        f.report(&grant["execution_id"], 2, "completed", None, 15)
+            .is_err()
+    );
+    f.ready("fresh-user-intent", 16);
+    f.observe(1, 17).unwrap();
+    let new = f.claim("fresh-user-intent", 18).unwrap();
+    assert_ne!(new["execution_id"], grant["execution_id"]);
+    f.report(&new["execution_id"], 1, "started", None, 19)
+        .unwrap();
+    assert_eq!(
+        f.report(&new["execution_id"], 2, "completed", None, 1219)
+            .unwrap()["status"],
+        "completed"
+    );
+}
+
+#[test]
+fn preplan_hint_is_advisory_and_corrected_samples_cannot_extend_the_original_request_clock() {
+    let mut f = Fixture::new();
+    replace_with_arm(&mut f);
+    arm_sample(&mut f, 1, 2.0053522829578814, 1.0, 0);
+    f.kernel
+        .reserve_plan(&f.owner, &f.renderer, "slow", f.start)
+        .unwrap();
+    store_arm(&mut f, "slow", 4_000);
+    let now = f.at(4_000);
+    assert_eq!(
+        arm_claim(&mut f, "slow", now).unwrap_err().to_string(),
+        "motion_start_pose_stale"
+    );
+    // A post-plan sample with an unreachable first target is still an accepted world fact.
+    arm_sample(&mut f, 2, 120.0, 1.0, 4_001);
+    let now = f.at(4_001);
+    assert_eq!(
+        arm_claim(&mut f, "slow", now).unwrap_err().to_string(),
+        "motion_start_pose_speed"
+    );
+    let world = f.kernel.world_projection(&f.owner, now);
+    assert_eq!(world["observation"]["observation_seq"], 2);
+    arm_sample(&mut f, 3, 2.0053522829578814, 1.0, 4_200);
+    let now = f.at(4_200);
+    let grant = arm_claim(&mut f, "slow", now).unwrap();
+    assert_eq!(grant["pose_binding"]["observation_seq"], 3);
+    assert_eq!(grant["pose_binding"]["start_window_remaining_ms"], 51);
+    assert_eq!(
+        grant["pose_binding"]["start_angles"]["elbow_left"]["bend"]
+            .as_f64()
+            .unwrap()
+            .to_bits(),
+        2.0053522829578814_f64.to_bits()
+    );
+    arm_sample(&mut f, 4, 2.0053522829578814, 2.0, 4_250);
+    let after = f.at(4_251) + Duration::from_nanos(1);
+    let report = arm_body(
+        &f,
+        json!({"execution_id":grant["execution_id"],"receipt_seq":1,"status":"started"}),
+    );
+    assert_eq!(
+        f.kernel
+            .receipt(&f.owner, &report, after)
+            .unwrap_err()
+            .to_string(),
+        "motion_start_pose_stale"
+    );
+    assert_eq!(
+        arm_claim(&mut f, "slow", after).unwrap_err().to_string(),
+        "motion_start_pose_stale"
+    );
+    assert_eq!(
+        f.kernel.recovery_projection(&f.owner, after)["last_reason"],
+        "start_pose_expired"
+    );
+}
+
+#[test]
+fn an_expired_unclaimed_capture_has_a_tombstone_but_a_new_request_can_capture_again() {
+    let mut f = Fixture::new();
+    replace_with_arm(&mut f);
+    f.kernel
+        .reserve_plan(&f.owner, &f.renderer, "expired", f.start)
+        .unwrap();
+    store_arm(&mut f, "expired", 0);
+    arm_sample(&mut f, 1, 120.0, 0.0, 10);
+    let start = f.at(10);
+    assert_eq!(
+        arm_claim(&mut f, "expired", start).unwrap_err().to_string(),
+        "motion_start_pose_speed"
+    );
+    let too_late = f.at(260) + Duration::from_nanos(1);
+    let request = arm_body(&f, json!({"request_id":"expired"}));
+    let status = f.kernel.status(&f.owner, &request, too_late).unwrap();
+    assert_eq!(status["reason"], "start_pose_expired");
+    arm_sample(&mut f, 2, 2.0, 0.0, 261);
+    let now = f.at(261);
+    assert_eq!(
+        arm_claim(&mut f, "expired", now).unwrap_err().to_string(),
+        "motion_start_pose_stale"
+    );
+    assert!(
+        f.kernel
+            .reserve_plan(&f.owner, &f.renderer, "expired", now)
+            .is_err()
+    );
+    f.kernel
+        .reserve_plan(&f.owner, &f.renderer, "new", now)
+        .unwrap();
+    store_arm(&mut f, "new", 261);
+    arm_sample(&mut f, 3, 2.0, 0.0, 262);
+    let now = f.at(262);
+    assert_eq!(
+        arm_claim(&mut f, "new", now).unwrap()["status"],
+        "authorized"
+    );
+}
+
+#[test]
+fn changed_controlled_axis_revokes_an_unstarted_grant_while_other_axes_can_move() {
+    let mut f = Fixture::new();
+    replace_with_arm(&mut f);
+    f.kernel
+        .reserve_plan(&f.owner, &f.renderer, "arm", f.start)
+        .unwrap();
+    store_arm(&mut f, "arm", 0);
+    arm_sample(&mut f, 1, 2.0, 0.0, 1);
+    let now = f.at(2);
+    let grant = arm_claim(&mut f, "arm", now).unwrap();
+    arm_sample(&mut f, 2, 2.0, 15.0, 3);
+    let now = f.at(4);
+    assert_eq!(
+        arm_claim(&mut f, "arm", now).unwrap()["execution_id"],
+        grant["execution_id"]
+    );
+    arm_sample(&mut f, 3, 2.0000000000000004, 15.0, 5);
+    let now = f.at(6);
+    let report = arm_body(
+        &f,
+        json!({"execution_id":grant["execution_id"],"receipt_seq":1,"status":"started"}),
+    );
+    assert_eq!(
+        f.kernel
+            .receipt(&f.owner, &report, now)
+            .unwrap_err()
+            .to_string(),
+        "motion_start_pose_changed"
+    );
+    let state = f.kernel.recovery_projection(&f.owner, now);
+    assert_eq!(state["last_outcome"], "revoked_unconfirmed");
+    assert_eq!(state["last_reason"], "start_pose_changed");
+    assert_eq!(state["next_action"], "wait_for_original_lease");
+}
+
+#[test]
+fn explicit_selection_checks_the_declared_rig_before_reservation_and_the_model_result_afterward() {
+    let mut f = Fixture::new();
+    let nod = MotionIntent::Named("nod");
+    assert_eq!(
+        f.kernel
+            .reserve_plan_with_intent(&f.owner, &f.renderer, "selected", Some(&nod), f.start)
+            .unwrap_err()
+            .to_string(),
+        "motion_intent_version"
+    );
+    replace_with_arm(&mut f);
+    assert_eq!(
+        f.kernel
+            .reserve_plan_with_intent(
+                &f.owner,
+                &f.renderer,
+                "selected",
+                Some(&MotionIntent::SingleArm(super::super::ArmSide::Right)),
+                f.start
+            )
+            .unwrap_err()
+            .to_string(),
+        "motion_intent_unsupported"
+    );
+    assert!(f.kernel.pending_plans().is_empty());
+    f.kernel
+        .reserve_plan_with_intent(&f.owner, &f.renderer, "selected", Some(&nod), f.start)
+        .unwrap();
+    assert_eq!(
+        f.kernel
+            .store_candidate(
+                &f.owner,
+                &f.renderer,
+                "selected",
+                arm_plan("selected"),
+                "world-a",
+                LITE_RIG_VERSION,
+                f.start
+            )
+            .unwrap_err()
+            .to_string(),
+        "motion_intent_mismatch"
+    );
+    assert!(
+        f.kernel
+            .reserve_plan(&f.owner, &f.renderer, "selected", f.start)
+            .is_err()
+    );
+    f.kernel
+        .reserve_plan_with_intent(
+            &f.owner,
+            &f.renderer,
+            "owned",
+            Some(&MotionIntent::SingleArm(super::super::ArmSide::Left)),
+            f.start,
+        )
+        .unwrap();
+    store_arm(&mut f, "owned", 0);
+    assert_eq!(
+        f.kernel
+            .take_candidate_for_sequence(&f.owner, &f.renderer, "owned", f.start)
+            .unwrap(),
+        arm_plan("owned")
+    );
+    let now = f.start;
+    assert!(arm_claim(&mut f, "owned", now).is_err());
+    assert!(
+        f.kernel
+            .take_candidate_for_sequence(&f.owner, &f.renderer, "owned", now)
+            .is_err()
+    );
+}
+
+#[test]
+fn bounded_cleanup_releases_payloads_keeps_replay_barriers_and_preserves_the_live_owner() {
+    let mut f = Fixture::new();
+    for i in 0..MAX_REQUESTS_PER_MOUNT {
+        f.ready(&format!("private-request-{i}"), 0);
+    }
+    f.observe(1, 9_900).unwrap();
+    let grant = f.claim("private-request-0", 9_900).unwrap();
+    f.observe(2, 10_000).unwrap();
+    let diag = f.kernel.diagnostics_for(&f.owner, f.at(10_001));
+    assert_eq!(diag["capacity"]["request_ids"], MAX_REQUESTS_PER_MOUNT);
+    assert_eq!(
+        diag["capacity"]["replay_barriers"],
+        MAX_REQUESTS_PER_MOUNT - 1
+    );
+    assert_eq!(diag["capacity"]["ready"], 0);
+    assert_eq!(diag["capacity"]["planning"], 0);
+    assert_eq!(diag["outcomes"]["issued"], 1);
+    assert_eq!(diag["outcomes"]["authorized"], 1);
+    assert_eq!(diag["events"].as_array().unwrap().len(), 64);
+    assert!(!diag.to_string().contains("private-request"));
+    assert!(!diag.to_string().contains("learner_id"));
+    assert!(
+        diag["events"][0]["request_tag"]
+            .as_str()
+            .is_some_and(|tag| tag.len() == 16)
+    );
+    for _ in 0..3 {
+        f.kernel.world_projection(&f.owner, f.at(10_001));
+        f.kernel.recovery_projection(&f.owner, f.at(10_001));
+        f.status("private-request-0", 10_001);
+        assert_eq!(f.kernel.diagnostics_for(&f.owner, f.at(10_001)), diag);
+    }
+    let duplicate = f.claim("private-request-0", 10_002).unwrap();
+    assert_eq!(duplicate["execution_id"], grant["execution_id"]);
+    assert!(
+        f.kernel
+            .reserve_plan(&f.owner, &f.renderer, "private-request-1", f.at(10_003))
+            .is_err()
+    );
+    let mount = f.kernel.mount.as_ref().unwrap();
+    assert!(matches!(
+        &mount.requests["private-request-1"],
+        Request::Retired("candidate_expired")
+    ));
+    assert!(
+        matches!(&mount.requests["private-request-0"],Request::Claimed(exec) if exec.candidate.is_some())
+    );
+    f.report(&grant["execution_id"], 1, "started", None, 10_004)
+        .unwrap();
+    f.report(&grant["execution_id"], 2, "completed", None, 11_205)
+        .unwrap();
+    let mount = f.kernel.mount.as_ref().unwrap();
+    assert!(
+        matches!(&mount.requests["private-request-0"],Request::Claimed(exec) if exec.candidate.is_none())
+    );
+    assert_eq!(
+        f.report(&grant["execution_id"], 2, "completed", None, 11_206)
+            .unwrap()["replay"],
+        true
+    );
+    let diag = f.kernel.diagnostics_for(&f.owner, f.at(11_206));
+    assert_eq!(diag["outcomes"]["completed"], 1);
+    assert_eq!(diag["outcomes"]["unconfirmed"], 0);
+    let mut other = f.owner.as_value();
+    other["generation"] = json!(3);
+    assert!(
+        f.kernel
+            .diagnostics_for(&CompanionIdentity::from_wire(&other).unwrap(), f.at(11_207))
+            .is_null()
+    );
+}
+
+#[test]
+fn operational_unknown_counts_follow_confirmed_stops_replacement_and_read_only_expiry() {
+    let mut f = Fixture::new();
+    f.ready("one", 0);
+    f.observe(1, 0).unwrap();
+    let grant = f.claim("one", 0).unwrap();
+    f.cancel("one", 1);
+    let unknown = f.kernel.diagnostics_for(&f.owner, f.at(1));
+    assert_eq!(unknown["outcomes"]["unconfirmed_reasons"]["preempted"], 1);
+    f.report(
+        &grant["execution_id"],
+        1,
+        "interrupted",
+        Some("preempted"),
+        2,
+    )
+    .unwrap();
+    let confirmed = f.kernel.diagnostics_for(&f.owner, f.at(2));
+    assert_eq!(confirmed["outcomes"]["interrupted"], 1);
+    assert_eq!(confirmed["outcomes"]["unconfirmed_fraction"], 0.0);
+    let mut replacement = registration(&f.owner, "replacement");
+    replacement["replaces_renderer"] = json!(f.renderer);
+    f.renderer = RendererBinding::from_wire(
+        &f.kernel.register(&f.owner, &replacement, f.at(3)).unwrap()["renderer"],
+    )
+    .unwrap();
+    f.ready("two", 4);
+    f.observe(1, 4).unwrap();
+    f.claim("two", 4).unwrap();
+    let expired = f.kernel.diagnostics_projection(f.at(5_004));
+    assert_eq!(expired["outcomes"]["issued"], 2);
+    assert_eq!(expired["outcomes"]["unconfirmed_fraction"], 0.5);
+    assert_eq!(
+        expired["outcomes"]["unconfirmed_reasons"]["lease_expired"],
+        1
+    );
+    assert_eq!(f.status("two", 5_004)["status"], "expired_unconfirmed");
+    assert_eq!(f.kernel.diagnostics_projection(f.at(5_004)), expired);
+}

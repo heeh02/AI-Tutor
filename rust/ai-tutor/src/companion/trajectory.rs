@@ -6,12 +6,13 @@ use std::{
 };
 
 use anyhow::{Result, anyhow, bail, ensure};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::{
-    CompanionIdentity, MotionCapability, MotionPlan, RendererBinding, ValidatedMotionPlan,
-    motion::{MAX_AXIS_DEGREES_PER_SECOND, MAX_KEYFRAMES, MAX_TARGETS, joint_axis_range},
+    CompanionIdentity, RendererBinding,
+    motion::{axis_reachable, joint_axis_range},
+    motion_compiler::{MotionRejection, compile_arm},
     rig::{ArmSide, ExecutionRig},
 };
 
@@ -114,6 +115,31 @@ impl ReportedJointPose {
         })
     }
 
+    /// Verify the report against the mount's registration before the kernel accepts its sequence.
+    pub fn from_wire_for_rig(value: &Value, rig: &ExecutionRig) -> Result<Self> {
+        let pose = Self::from_wire(value)?;
+        ensure!(
+            pose.joints.keys().all(|joint| ArmSide::from_joint(joint)
+                .is_some_and(|side| rig.allowed_sides().contains(&side))),
+            "motion_joint_pose_side_unsupported"
+        );
+        Ok(pose)
+    }
+
+    /// Before the first positive frame, every sealed axis and its owner must still match
+    /// the original sample. Untargeted axes may change independently.
+    pub(super) fn matches_binding(&self, binding: &PoseBinding) -> bool {
+        self.ownership_epoch == binding.ownership_epoch
+            && binding.start_angles.iter().all(|(joint, axes)| {
+                self.joints.get(joint).is_some_and(|sample| {
+                    sample.owner == JointOwner::Motion
+                        && axes
+                            .iter()
+                            .all(|(axis, expected)| sample.axes.get(axis) == Some(expected))
+                })
+            })
+    }
+
     pub fn ownership_epoch(&self) -> u64 {
         self.ownership_epoch
     }
@@ -182,59 +208,10 @@ pub struct PoseBinding {
     pub first_frame_ms: u32,
 }
 
-fn checked_arm_plan(
-    plan: &Value,
-    allowed_sides: &[ArmSide],
-) -> Result<(ValidatedMotionPlan, ArmSide)> {
-    // Inspect borrowed maps before serde builds any owned target maps. The total
-    // budget applies across all frames, including malformed input rejected here.
-    let frames = plan["keyframes"]
-        .as_array()
-        .ok_or_else(|| anyhow!("motion_arm_plan"))?;
-    ensure!(frames.len() <= MAX_KEYFRAMES, "motion_keyframe_count");
-    let mut side = None;
-    let mut targets = 0;
-    for frame in frames {
-        ensure!(exact_fields(frame, "at_ms", "joints"), "motion_arm_plan");
-        let joints = frame["joints"]
-            .as_object()
-            .ok_or_else(|| anyhow!("motion_arm_plan"))?;
-        ensure!(!joints.is_empty(), "motion_empty_keyframe");
-        for (joint, axes) in joints {
-            let current = ArmSide::from_joint(joint).ok_or_else(|| anyhow!("motion_arm_joint"))?;
-            ensure!(
-                side.is_none_or(|previous| previous == current),
-                "motion_arm_mixed_sides"
-            );
-            side = Some(current);
-            let axes = axes.as_object().ok_or_else(|| anyhow!("motion_arm_plan"))?;
-            ensure!(!axes.is_empty(), "motion_empty_joint");
-            ensure!(
-                axes.len() <= MAX_TARGETS - targets,
-                "motion_joint_target_count"
-            );
-            for (axis, value) in axes {
-                ensure!(
-                    joint_axis_range(joint, axis).is_some(),
-                    "motion_joint_whitelist"
-                );
-                ensure!(value.is_number(), "motion_arm_plan");
-            }
-            targets += axes.len();
-        }
-    }
-    let side = side.ok_or_else(|| anyhow!("motion_arm_keyframes_required"))?;
-    ensure!(allowed_sides.contains(&side), "motion_arm_side_unsupported");
-    let validated = MotionPlan::deserialize(plan)
-        .map_err(|_| anyhow!("motion_arm_plan"))?
-        .validate(MotionCapability::Keyframes)?;
-    Ok((validated, side))
-}
-
 /// Admission can check the stored plan before a pose is available. The same static
 /// validator is used on claim, including time, angle and sparse subsequent-target limits.
 pub fn validate_arm_plan(plan: &Value, allowed_sides: &[ArmSide]) -> Result<ArmSide> {
-    Ok(checked_arm_plan(plan, allowed_sides)?.1)
+    Ok(compile_arm(plan, allowed_sides)?.1)
 }
 
 pub fn validate_arm_start(
@@ -263,31 +240,29 @@ pub fn validate_arm_start(
         "motion_start_pose_epoch"
     );
 
-    let (validated, side) = checked_arm_plan(plan, rig.allowed_sides())?;
+    let (validated, side) = compile_arm(plan, rig.allowed_sides())?;
     let mut start_angles: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
     let mut first_frame_ms = None;
-    for (at_ms, joint, axis, target) in validated.keyframe_targets() {
+    for (index, at_ms, joint, axis, target) in validated.keyframe_targets() {
+        let error = |code| MotionRejection::at(code, index, Some(joint), Some(axis));
         first_frame_ms.get_or_insert(at_ms);
         let reported = sample
             .pose
             .joints
             .get(joint)
-            .ok_or_else(|| anyhow!("motion_start_pose_missing_joint"))?;
-        ensure!(
-            reported.owner == JointOwner::Motion,
-            "motion_start_pose_not_owned"
-        );
+            .ok_or_else(|| error("motion_start_pose_missing_joint"))?;
+        if reported.owner != JointOwner::Motion {
+            return Err(error("motion_start_pose_not_owned").into());
+        }
         let axes = start_angles.entry(joint.to_owned()).or_default();
         if let Entry::Vacant(first_target) = axes.entry(axis.to_owned()) {
             let start = *reported
                 .axes
                 .get(axis)
-                .ok_or_else(|| anyhow!("motion_start_pose_missing_axis"))?;
-            let permitted_delta = MAX_AXIS_DEGREES_PER_SECOND * (f64::from(at_ms) / 1000.0);
-            ensure!(
-                (target - start).abs() <= permitted_delta,
-                "motion_start_pose_speed"
-            );
+                .ok_or_else(|| error("motion_start_pose_missing_axis"))?;
+            if !axis_reachable(start, target, at_ms) {
+                return Err(error("motion_start_pose_speed").into());
+            }
             first_target.insert(start);
         }
     }

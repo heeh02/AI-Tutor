@@ -481,3 +481,8 @@ async fn product_voice_wave_reaches_the_core_and_the_visible_renderer() -> Resul
     result??;
     Ok(())
 }
+#[path = "companion_motion_v12_tests.rs"]
+mod v12_tests;
+
+#[path = "companion_motion_priority_tests.rs"]
+mod priority_tests;

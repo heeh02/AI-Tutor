@@ -3,7 +3,10 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{CompanionIdentity, execution::MotionExecutionKernel, motion::LITE_RIG_VERSION};
+use super::{
+    CompanionIdentity, execution::MotionExecutionKernel, motion::LITE_RIG_VERSION,
+    motion_execution_capabilities,
+};
 
 const TARGET_MAX_AGE_MS: f64 = 400.0;
 const IMAGE_SPACE: &str = "normalized_image_unmirrored";
@@ -154,16 +157,19 @@ fn camera_pose(camera: &Value) -> Option<Value> {
 // Keep the registry facts (binding, rig and mount state), as well as unknown
 // top-level facts, in the digest. Legacy unbound worlds retain their original checks.
 pub(super) fn clear_renderer_samples(world: &mut Value) -> bool {
+    let runtime_removed = world
+        .as_object_mut()
+        .is_some_and(|fields| fields.remove("execution_runtime").is_some());
     let Some(virtual_state) = world.get_mut("virtual").and_then(Value::as_object_mut) else {
-        return false;
+        return runtime_removed;
     };
     if !virtual_state
         .get("renderer_binding")
         .is_some_and(Value::is_object)
     {
-        return false;
+        return runtime_removed;
     }
-    let mut changed = false;
+    let mut changed = runtime_removed;
     for key in [
         "position",
         "yaw_deg",
@@ -208,10 +214,29 @@ pub fn world_snapshot(
     camera: &Value,
     renderer: &str,
 ) -> Value {
-    build_world(identity, camera, renderer, Value::Null)
+    let mut world = build_world(identity, camera, renderer, Value::Null);
+    world["execution_runtime"] = json!({"schema_version":"motion_runtime_projection_v1",
+        "capabilities":motion_execution_capabilities(),"recovery":null,"diagnostics":null});
+    world
 }
 
 pub fn world_snapshot_with_execution(
+    identity: &CompanionIdentity,
+    camera: &Value,
+    kernel: &mut MotionExecutionKernel,
+    now: Instant,
+) -> Value {
+    let mut world = planning_world_with_execution(identity, camera, kernel, now);
+    world["execution_runtime"] = json!({"schema_version":"motion_runtime_projection_v1",
+        "capabilities":motion_execution_capabilities(),
+        "recovery":kernel.recovery_projection(identity, now),
+        "diagnostics":kernel.diagnostics_for(identity, now)});
+    world
+}
+
+/// The same planning facts without constructing local recovery/diagnostic views.
+/// Claim's original start window includes this work, so keep the fast path bounded.
+pub fn planning_world_with_execution(
     identity: &CompanionIdentity,
     camera: &Value,
     kernel: &mut MotionExecutionKernel,
