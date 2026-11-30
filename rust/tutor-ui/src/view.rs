@@ -677,6 +677,13 @@ impl App {
             } else {
                 if en {"Waiting for the companion to be ready on this page."} else {"正在等待此页面的伙伴准备就绪。"}
             }}</p>
+            {if self.motion_lease_wait() && !self.motion_pending() {html!{
+                <p role="status" data-motion-lease-wait="true">{if en {
+                    "The service is waiting for the previous motion's execution window to close. You can choose a new action when the button becomes available."
+                } else {
+                    "服务正在等待上一次动作的执行时限结束。按钮恢复可用后，可以选择新动作。"
+                }}</p>
+            }} else {Html::default()}}
             <details class="motion-diagnostics"><summary>{if en {"Motion details"} else {"动作详情"}}</summary>
                 <p>{if self.motion_session.enabled() {if en {"This service supports a wave in place. Additional actions require a compatible service and renderer."} else {"当前服务支持原地挥手。更多动作需要兼容的服务与角色版本。"}} else if en {"This service provides motion planning only. A plan is not an executed movement."} else {"当前服务仅提供动作规划。规划成功不表示角色已经执行。"}}</p>
                 <dl><dt>{if en {"Protocol"} else {"协议"}}</dt><dd>{text(&self.data["capabilities"]["companion_motion"]["contract_version"])}</dd>

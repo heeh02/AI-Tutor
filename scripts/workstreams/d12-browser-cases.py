@@ -821,8 +821,36 @@ def motion(c, page):
         assert snapshot["last_receipt"]["status"] == "started" and snapshot["receipt_seq"] == 1
         assert snapshot["actuator_execution"] is False
     expect(page.locator("main [data-motion-phase='completed']")).to_have_count(0)
-    expect(button).to_be_enabled()
     controls = page.locator("main [data-motion-phase]")
+    if expected_outcome == "revoked_unconfirmed":
+        def held_grant():
+            view = c.state(page)["companion"]["world"]["virtual"]
+            held, = [item for item in (view.get("active_plan"), view.get("previous_mount_action"))
+                     if item and item.get("execution_id") == first["execution_id"]]
+            assert held["identity"] == first["identity"] and held["renderer"] == first["renderer"]
+            return held
+
+        before = held_grant()
+        if before["status"] == "revoked_unconfirmed" and before["lease_remaining_ms"] >= 2000:
+            # The connected page polls Core once per second. Observe its real
+            # hold marker while this authenticated grant still has time to run.
+            waiting = page.locator("main [data-motion-lease-wait]")
+            expect(waiting).to_be_visible(timeout=min(2500,before["lease_remaining_ms"]))
+            expect(button).to_be_disabled()
+            current = held_grant()
+            assert current["status"] == "revoked_unconfirmed" and current["lease_remaining_ms"] > 0
+            c.evidence["held_lease"] = {"initial_ms":before["lease_remaining_ms"],
+                "observed_ms":current["lease_remaining_ms"], "button_disabled":button.is_disabled(),
+                "text":waiting.inner_text(), "extra_plans":len(c.sent(start_path))-1}
+            notice = c.evidence["held_lease"]["text"].lower()
+            assert "previous motion" in notice and "button" in notice and len(c.sent(start_path)) == 1
+        expect(button).to_be_enabled()
+        released = held_grant()
+        assert released["status"] == "interrupted" or (
+            released["status"] == "revoked_unconfirmed" and released["lease_remaining_ms"] == 0), released
+        c.evidence["eligible_again"] = {"status":released["status"],"remaining_ms":released["lease_remaining_ms"]}
+    else:
+        expect(button).to_be_enabled()
     interrupted_ui = controls.evaluate("""el => ({phase:el.dataset.motionPhase,
         text:el.querySelector('[role=status]').textContent.trim()})""")
     assert interrupted_ui["phase"] != "completed" and interrupted_ui["text"], interrupted_ui
@@ -830,8 +858,13 @@ def motion(c, page):
     c.evidence["recovery_graphics"] = webgl_ready(page)
     completed = response_for(receipt_path, lambda body: body["receipt_seq"] == 2 and body["status"] == "completed")
     with page.expect_response(completed) as ended:
-        button.click()
+        with page.expect_response(response_for(MOTION + "claim")) as next_claim:
+            button.click()
+        fresh = successful(next_claim.value)
+        assert fresh["status"] == "authorized" and fresh["source"] == "server_authorization"
+        assert fresh["request_id"] != first["request_id"] and fresh["execution_id"] != first["execution_id"]
     final = successful(ended.value)
+    assert final["request_id"] == fresh["request_id"] and final["execution_id"] == fresh["execution_id"]
     assert final["status"] == "completed" and final["source"] == "browser_renderer_report"
     assert final["actuator_execution"] is False
     expect(page.locator("main [data-motion-phase='completed']")).to_be_visible()

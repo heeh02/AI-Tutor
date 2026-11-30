@@ -134,7 +134,11 @@ pub enum Msg {
     MotionExpired(MotionTicket),
     MotionCancelled(MotionCancellation, bool),
     MotionBridgeEvent(MotionScope, Value),
-    MotionHttpResult(MotionJob, Option<crate::api::MotionApiResult>),
+    MotionHttpResult(
+        MotionJob,
+        Option<product_workflow::MotionMutation>,
+        Option<crate::api::MotionApiResult>,
+    ),
     MotionTick,
     EditTranscript(String),
     RerecordTranscript,
@@ -233,6 +237,7 @@ pub struct App {
     pub activity_start: ActivityStart,
     pub motion_intent: MotionIntent,
     pub motion_session: MotionSession,
+    motion_readiness: product_workflow::MotionReadiness,
     pub motion_node: NodeRef,
     motion_session_timer: Option<Timeout>,
     motion_mount: Option<String>,
@@ -457,6 +462,11 @@ impl App {
                         request,
                         timeout_ms,
                     } => {
+                        let mutation = self.motion_readiness.begin(
+                            request.path,
+                            &request.body,
+                            self.state_seq,
+                        );
                         ctx.link().send_future(async move {
                             let result = if let Some(budget) =
                                 job.take_timeout_ms(Self::motion_now(), !hidden(), timeout_ms)
@@ -465,7 +475,7 @@ impl App {
                             } else {
                                 None
                             };
-                            Msg::MotionHttpResult(job, result)
+                            Msg::MotionHttpResult(job, mutation, result)
                         });
                     }
                     MotionEffect::ReadSnapshot {
@@ -571,11 +581,16 @@ impl App {
             None,
         )
     }
+    pub fn motion_lease_wait(&self) -> bool {
+        self.motion_session.enabled() && self.motion_readiness.lease_wait(Self::motion_now())
+    }
     pub fn can_plan_motion(&self) -> bool {
         self.online
             && self.busy.is_empty()
             && !self.motion_intent.busy()
-            && (!self.motion_session.enabled() || self.motion_session.can_start())
+            && (!self.motion_session.enabled()
+                || (self.motion_session.can_start()
+                    && self.motion_readiness.ready(Self::motion_now())))
             && self.motion_intent.phase() != MotionPhase::Cancelling
             && !self.activity_transition_pending()
             && !self.comparison_saving()
@@ -1991,6 +2006,7 @@ impl Component for App {
             activity_start: ActivityStart::default(),
             motion_intent: MotionIntent::default(),
             motion_session: MotionSession::default(),
+            motion_readiness: product_workflow::MotionReadiness::default(),
             motion_node: NodeRef::default(),
             motion_session_timer: None,
             motion_mount: motion_adapter::new_request_id(),
@@ -2548,6 +2564,12 @@ impl Component for App {
                             Self::motion_now(),
                         );
                         self.drive_motion_session(ctx);
+                        self.motion_readiness.observe_state(
+                            seq,
+                            &self.data["companion"]["world"],
+                            self.motion_session.motion_identity().as_ref(),
+                            Self::motion_now(),
+                        );
                     }
                     Err(error) => {
                         self.online = false;
@@ -2940,16 +2962,27 @@ impl Component for App {
                 }
                 self.drive_motion_session(ctx);
             }
-            Msg::MotionHttpResult(job, result) => {
-                let Some(result) = result else {
-                    return false;
-                };
-                self.motion_session.http_result(
-                    job,
-                    result.as_ref().map_err(|err| *err),
-                    Self::motion_now(),
-                );
-                self.drive_motion_session(ctx);
+            Msg::MotionHttpResult(job, mutation, result) => {
+                if let Some(mutation) = mutation {
+                    self.motion_readiness.settle(
+                        mutation,
+                        result.is_some(),
+                        result.as_ref().and_then(|reply| reply.as_ref().ok()),
+                        self.state_seq,
+                        Self::motion_now(),
+                    );
+                }
+                if let Some(result) = result {
+                    self.motion_session.http_result(
+                        job,
+                        result.as_ref().map_err(|err| *err),
+                        Self::motion_now(),
+                    );
+                    self.drive_motion_session(ctx);
+                }
+                if self.motion_readiness.needs_refresh() {
+                    ctx.link().send_message(Msg::FetchState(true));
+                }
             }
             Msg::MotionTick => {
                 self.motion_session.tick(Self::motion_now());
