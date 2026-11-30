@@ -58,6 +58,17 @@ pub fn t<'a>(language: &str, source: &'a str) -> &'a str {
         "请求未被接受，请核对当前活动。" => {
             "The request was not accepted. Check the current activity."
         }
+        "请从家长页选择需要遗忘的内容，并预览影响后确认。" => {
+            "Choose the item in the parent view, review the effects, then confirm forgetting."
+        }
+        "输入过于频繁，请稍后" => "Please wait briefly before sending this draft again.",
+        "请先结束录音" => "Finish the current recording before sending your draft.",
+        "录音终稿凭据已过期，请核对当前草稿" => {
+            "This recording is no longer current. Review your preserved text before sending."
+        }
+        "回包未能确认这次提交，请先核对已保存的结果。" => {
+            "The reply does not confirm this submission. Check its saved result before sending again."
+        }
         "请先结束录音并处理转写，再继续过去的活动。" => {
             "Finish recording and review the transcript before continuing a past activity."
         }

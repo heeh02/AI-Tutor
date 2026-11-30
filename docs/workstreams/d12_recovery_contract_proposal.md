@@ -1,69 +1,65 @@
-# D‑01 / D‑05 提交结果回读提案
+# D 使用 E v2 提交与遗忘回读
 
-适用基线 `011ae88cba0b880bcb41c6d48bdb3986037d6953`。现有 v1 活动开始已按七字段重放，普通 turns 已接受已确认录音的服务端终稿凭据，公开 answers 仅接受 typed，重复 request_id 拒绝。当前生产服务没有下述状态路由或广告。本稿供 E 实现持久回执、C 接线终稿消费、PM 冻结。D 实现客户端协商、故障恢复与双语页面。
+本文件替代 D 在 `3901939260c1858939af793da3928b2b2717d775` 提出的 `submission_recovery_v1` 外层信封和共同遗忘查验入口。它们没有进入冻结服务。D 的适配采用 E 在 `0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9` 发布的 [v2 契约](https://github.com/heeh02/AI-Tutor/blob/0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9/docs/workstreams/e12_recovery_contract_v2.md)。当前生产基线 `011ae88cba0b880bcb41c6d48bdb3986037d6953` 的路由与广告仍采用 [冻结契约](../coordination/v1.2/02_FROZEN_CONTRACTS.md)。
 
-## 协商与写入
+## 能力协商与三个入口
 
-`capabilities.submission_recovery` 必须广告 `{"available":true,"contract_version":"submission_recovery_v1"}`。兼容旧部署时原路由不增加任何字段。支持该版本的新部署仍用原来的 turns、answers、forget/commit 路由，只增加一个原子写入关联对象 `submission`。普通 turns 的 `client_submission_id` 和 answers 的 `request_id` 必须与该对象内的 nonce 相同。forget/commit 的原始 payload 包含原 `preview_digest`。兼容期 answers 录音来源还须单独广告 C/E 的题目终稿协议，支持回读本身不授权语音作答。
+E 在 `3238ba7932a649cfd13d680cbf441e447baf77d9` 发布的 PM 路由补丁给出了两个独立的 `/api/state` 广告。普通输入和作答检查 `capabilities.submission_recovery = {"available":true,"contract_version":"learning_submission_v2"}`。遗忘确认只检查 `capabilities.forget_confirmation = {"available":true,"contract_version":"forget_confirmation_v2"}`。版本数字 `schema_version:2` 位于业务 DTO 和回执。各入口只在自己的能力匹配时启用；未广告时沿用 v1。生产路由接入由 PM 处理。[E 路由与能力补丁](https://github.com/heeh02/AI-Tutor/blob/3238ba7932a649cfd13d680cbf441e447baf77d9/scripts/workstreams/e12-route-integration.patch)
 
-普通输入示例，工作台上当前活动的输入代次为 7。
+独立的 C 语音作答另需题目专用终稿广告。连续语音的已验证 loop tag 与录音代次仍走原协议；E 此版普通输入 DTO 未定义这两个字段。
+
+| 动作 | 原写路径 | v2 状态回读与条件 |
+|---|---|---|
+| 手动普通输入 | `POST /api/sessions/{sid}/turns` | `POST /api/learning/submissions/status`，仅提交 `{schema_version:2,identity,client_submission_id}`，identity 为原始六字段 |
+| 明确题目下的作答 | `POST /api/learning/answers` | 使用同一个 submissions/status，匹配 kind=answer、原摘要及原 generation，teaching.state 必须为 not_requested |
+| 已预览的遗忘确认 | `POST /api/learning/forget/commit` | `POST /api/learning/forget/status`，提交同一份完整原始六字段 DTO，含 confirmation_id、mode、target_id 和原 preview_digest |
+
+读取只针对仍选中的 namespace、learner_id、learner_epoch、session_id、activity_id。本标签可见 generation 可以高于请求的原 generation。切换活动、换档、档案 epoch 变化或 A→B→A 会废弃旧查验回包。读确认证明的是这条孩子提交或这个确认事务；提供方是否已经推理、提示是否已经显示、设备是否已排空分别由它们各自的事实决定。
+
+### D→E 字节级示例
 
 ```json
 {
-  "text":"  海风\n",
-  "auto_speak":false,
-  "expected_generation":7,
+  "schema_version": 2,
+  "identity": {"namespace":"simulator","learner_id":"child-a","learner_epoch":3,"session_id":"s1","activity_id":"a1","generation":7},
   "client_submission_id":"turn-01",
+  "text":"  海风\n",
   "input_origin":{"kind":"typed"},
-  "submission":{
-    "contract_version":"submission_recovery_v1",
-    "operation":"turn",
-    "identity":{"namespace":"simulator","learner_id":"child-a","learner_epoch":3,"session_id":"s1","activity_id":"a1","generation":7},
-    "client_submission_id":"turn-01",
-    "request_digest":"216f75602d123ba6d0b52d14f4f70a9f219f63c7b5efc6f338ad3b8fc754d9d8"
-  }
+  "auto_speak":false
 }
 ```
 
-摘要为小写 SHA‑256，输入为 UTF‑8 紧凑 JSON 数组 `[contract_version,operation,identity,client_submission_id,完整旧请求体]`。对象键递归按 UTF‑8 字典序排列，数组维持顺序，字符串按 serde_json 的紧凑字符串转义，空白、换行及中英混输入逐字保留，无 Unicode 归一化。协议字段只含字符串、整数、布尔、null、数组与对象。完整旧请求体指扣除唯一外层 `submission` 的全部字段，缺省字段和 null 不互换。语音答案包含服务端发出的 receipt_id、题目/版本、修订和已见提示，不含客户端自报的原 ASR。客户端附加字段或由客户端提供摘要不能替代服务器重新计算。操作枚举为 `turn`、`answer`、`forget`。
+E 在服务端重新计算完整严格 v2 DTO 的 SHA‑256。递归按对象键排序，数组保持原顺序，使用无额外空白的 UTF‑8 JSON。字符串的大小写、Unicode、首尾空格与换行原样保留。上述 DTO 的摘要为 `59955a0b51de04b2ef3ac35a3f1d8086dfeb665805b6e79e141a98d5b5e0603d`。摘要不作为写请求的额外字段。answers 保留 `question`、`revision`、`hint`，使用 `client_submission_id` 和 `input_origin`。整段提示显式发送 `sequence:null`，无提示发送 `hint:null`。确认转写只包含服务端签发的 `receipt_id`。E 文档中 `story_input_1` 和 `answer_1` 的原始 DTO 在 D 单测分别得到 `b8419c551332649cfd47fa5cbe9a38956d407f0fbdbc944712ae4263850c8042`、`e1fe51f16a515c1b0ae093fd8c4178afdc6af05519cfa54f1de7e5a40fc84829`。对公开遗忘示例 `tabA-consent-7` 使用相同编码，D 与独立 Python 计算均得到 `4e597e32b44e71ff8669c0c346c8e82baac68a01208b182a036cf6772ec96b54`。普通提交 nonce 最长 96 字节，遗忘确认编号最长 128 字节。
 
-服务端先核验当前调用者可读的 namespace/learner 和活动归属，再按原身份、操作、nonce 查持久回执。相同 nonce 换正文、题、票据、修订、预览摘要或原身份返回冲突，同一意图先核对已有回执，再处理新写入或消费终稿票据。写事务与其来源版本、唯一逻辑教学任务一起提交。answers 不增加教学任务。提供方已发出但外部结果不明时保留该状态。发生撤回后回执不得恢复旧正文，关联 outbox 再次认领前需检查有效来源。
+### E→D 回执
 
-成功的写响应保留原成功字段并附加 `submission_receipt`。对象字段为 `submission`（逐字段回显）、`status` 和 `result`。下面的回读响应仅比它多 `current_identity`。v2 客户端只有在写回包里的回执和原身份、摘要、nonce 全部匹配时才显示接受状态。旧端仍核对原路由可核验的立即成功响应。
-
-## 只读回查
-
-`POST /api/learning/submissions/status` 使用 POST 传绑定条件，服务端只读。请求体严格包含 `submission`、`current_identity`。来源 identity 永远使用提交时的六字段；当前身份来自最新可见工作台，必须属于相同 namespace、learner、session、activity，允许合法推进的 generation/learner_epoch。非当前档案/未获准范围不得透露记录。服务端应校验调用者和当前身份两层绑定，并在来源与依赖仍被允许后才返回下列结果。UI 核对完整双身份、nonce、摘要、操作、响应形状与本次读尝试，旧标签页回包不能覆盖新操作。
+D 按 E 提交 `3238ba7932a649cfd13d680cbf441e447baf77d9` 中的 `Store::receipt_projection`、`Workstation::submission_status_v2`、`Store::lookup_forget_confirmation_v2` 和 `Workstation::commit_forget_confirmation_v2` 核对字段。匹配候选代码不等同于生产路由已接入。
 
 ```json
 {
-  "submission":{
-    "contract_version":"submission_recovery_v1","operation":"turn",
-    "identity":{"namespace":"simulator","learner_id":"child-a","learner_epoch":3,"session_id":"s1","activity_id":"a1","generation":7},
-    "client_submission_id":"turn-01",
-    "request_digest":"216f75602d123ba6d0b52d14f4f70a9f219f63c7b5efc6f338ad3b8fc754d9d8"
-  },
-  "current_identity":{"namespace":"simulator","learner_id":"child-a","learner_epoch":3,"session_id":"s1","activity_id":"a1","generation":8},
+  "schema_version":2,
+  "submission_id":"submission-one",
+  "client_submission_id":"turn-01",
+  "kind":"turn",
+  "payload_digest":"59955a0b51de04b2ef3ac35a3f1d8086dfeb665805b6e79e141a98d5b5e0603d",
+  "original_generation":7,
+  "generation":9,
+  "request_id":"request-one",
+  "event_id":"event-one",
+  "event_version":1,
+  "turn_id":"turn-one",
   "status":"accepted",
-  "result":{"result_id":"req_1","generation":8}
+  "teaching":{"state":"claimed"},
+  "replayed":true
 }
 ```
 
-| HTTP / 状态 | result 与语义 |
-|---|---|
-| 200 pending | null。服务端正在处理该意图，可再次只读核对。 |
-| 200 accepted | 严格 `{result_id,generation}`。turn 的结果 ID 为服务端教学 request_id，answer 为作答事件 ID，forget 为该次提交的事务结果 ID。代次在原身份和查验的当前身份之间。回读不携带用户正文。 |
-| 200 revoked | null。服务端已验证这份回执的来源被撤回，只留无正文状态。 |
-| 200 changed，限 forget | 严格 `{other_client_submission_id}`。事务记录证明另一个不同的确认意图改变了同一目标及原预览，本次未生效。仅查看目标是否存在不能产生该状态。 |
-| 200 unknown | null。数据库不能证明该意图的结果；缺行、查询范围不足与未知的外部结果保留不确定性。 |
-| 非 200、断线、未知版本、非预期字段、字段缺失、摘要/身份/代次不符 | 保留待核对。普通写请求不会因此重试。409、当前题的最新 request_id、同文回合、空列表、目标缺失均不能单独当本次回执。 |
+完整身份已经进入摘要。Store 在投影前验证当前空间、孩子、档案 epoch、会话、活动及原 generation。D 比较自己从原始 DTO 算出的摘要、nonce、kind、原 generation，校验版本、回执引用、结果 generation 和 teaching.state。当前 E 事务里普通 turn 的 generation 比原值高 1 或 2，answer 的两个 generation 相同。四个服务端引用及正整数 event_version 在普通输入和作答的 SQLite 收据上均不能为空。撤回普通输入后，Store 把它的 teaching.state 同时改为 revoked。仅撤回教学使用的摘要时，独立原话仍可为 accepted，教学则为 revoked。只有 read 回包的 replayed=true 才能确认历史成功。已提交与来源已撤回分别映射到 accepted、revoked。教学任务的 pending/claimed/sending/unknown 不会让 UI 再提交一次孩子输入。E 未找到本人的收据时返回 not_found，D 显示结果仍待核对。
 
-页面上明确的新提交生成新的 nonce，只有人工确认会再次写入。已消费票据因同一成功回执被识别只触发回读，不能拿原票另建请求。服务端恢复和多个标签页须分别测自己的事务提交、他人更改、来源撤回和请求未知。
+遗忘成功回显 schema_version、confirmation_id、原 identity、mode、target_id、原 preview_digest，另含 `status:"committed"`、committed、generation_after、replayed、对应 impact。首次执行可附 runtime_cleanup。另一标签成功的 confirmation_id 不属于本次同意。目标消失、404、409、not_found、文本相同或当前题新的 latest_request_id 均不能把另一份结果归到本次。真正的新预览需人工重新同意。当前 E 回执没有声明“另一个具体标签已提交”的正向证明；页面可区分确认记录、变化的目标/图、仍未知的本次结果。
 
-## 客户端持久化
+## 刷新和退化
 
-浏览器按 nonce 保存无正文的意图元数据；普通刷新仅恢复当前标签页原指针。全新标签页可显式核对以前保留的意图；多个标签页的 nonce 各自持有独立结果。恢复时不从本机重现已提交文字、ASR、提示、问题内容或票据。当前未发送草稿与该元数据分开。读取、写入、配额或回读校验失败时显示本机记录不可用，保留编辑中的草稿，写请求须在元数据保存成功后才能发出。选择性撤回只清与该意图关联的可见副本，其他活动和无关草稿保留。
+浏览器本机保存原作用域、nonce、摘要、操作类别、是否协商 v2 以及提交时间。遗忘回读还需三个无正文的目标字段。普通输入与答案的正文、问题、ASR、终稿票据、模型内容均不会写入该记录。每个 nonce 使用独立持久项，标签页单独保存自己的指针。刷新仅恢复本标签的待核对项；新标签可主动选取遗留记录。确定接受、撤回或明确关闭时，只清除相符记录。存储拒绝、配额不足、数据损坏均阻止写请求并保留编辑中的内容。损坏的标签页记录可主动关闭，不妨碍其它孩子的记录。
 
-## 验收接口边界
-
-E/PM 的真实 SQLite + HTTP 应模拟写已提交后丢包、读前撤回、两份不同意图确认同一预览、不同 nonce 共用一张录音终稿票据、原身份仍可核验但当前 generation 已推进。D 的本机状态机测试通常使用构造的回执，不能替代这些服务端事务验证。语音答案业务增量见同批 D‑03 交接，来源使用 `{"kind":"confirmed_transcript","receipt_id":"…"}`。
+当前服务继续可用的 v1 路径包括七字段活动开始、逐字聊天输入及已核验的聊天终稿、typed 答案和 preview/commit 遗忘。写出后丢回包，v1 显示未核实，不主动写入或试探 v2 状态路由。旧服务的真实立即成功回包仍按原业务字段核验并清理本机待核对项。v2 的客户端输入编码、SHA‑256、查验和撤回分支可从 UI 包单测复现。数据库事务、公开路由和音频设备的联合证据由对应候选提供。

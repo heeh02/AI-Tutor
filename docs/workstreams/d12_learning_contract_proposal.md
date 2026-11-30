@@ -1,29 +1,56 @@
-# D 组题目、作答与遗忘的增量接口提案
+# 题目、语音作答与遗忘的版本对接
 
-适用的生产基线为 `011ae88cba0b880bcb41c6d48bdb3986037d6953`。`learning_answers_v1` 和 `selective_forget_v1` 已经集成。下列语音、历史、持久回读均是等待 C/E/PM 冻结的增量。服务没有准确广告时，页面仅调用已集成路由。
+基线 `011ae88cba0b880bcb41c6d48bdb3986037d6953` 已提供 `learning_answers_v1`、`confirmed_input_v1` 和 `selective_forget_v1`。生产前端可直接登记当前题、提交键入作答、回读当前题、预览和确认遗忘。新增字段只有协商通过才发送。C 的录音绑定和 E 的持久回执分别有提供方实现，公开路由和能力广告由 PM 集成。[冻结契约](../coordination/v1.2/02_FROZEN_CONTRACTS.md)
 
-## 当前题录音
+## 题目录音与确认
 
-C 分支 `52747348d8ca3441502b5be939b1c0643508b480` 的 `C_V12_RUNTIME_CONTRACTS.md` 指定现有录音 start 的 `answer_target` 和 `voice_answer_v1`。D 建议状态广告为 `capabilities.voice_answer = {"available":true,"contract_version":"voice_answer_v1"}`，同时需要 `confirmed_input_v1` 和 `learning_answers_v1`。每次点击在客户端生成 capture_id，和所修订的前次作答一起用于本地过期回调检查。两者均不加入 C 严格的录音请求。
+C 在 `77df268e0bb8860ce076b8a5330cf0fabc49e89e` 提供了录音 DTO、带绑定的运行时和夹具。C 在 `83d6cf1239275ec456d6ae631ffbbde6cb227bf7` 交付的 PM 补丁使用 `capabilities.learning_answers.voice_input_contract = "voice_answer_v1"`。D 还核对同一 `learning_answers` 条目的 `available:true, contract_version:"learning_answers_v1"` 和 `confirmed_input` 条目的 `available:true, contract_version:"confirmed_input_v1"`。基线缺少题目录音广告时，录音按钮禁用，键入继续可用。[C 的真实夹具](https://github.com/heeh02/AI-Tutor/blob/9eecadad8cbcf640771100d59a582a3119ebc3f4/rust/ai-tutor/tests/fixtures/voice_answer_v1.json) · [C 的公开路由与广告补丁](https://github.com/heeh02/AI-Tutor/blob/83d6cf1239275ec456d6ae631ffbbde6cb227bf7/docs/workstreams/C_V12_E_PM_VOICE_ANSWER_PROPOSED.patch)
+
+表中 `id(g)` 表示同一 namespace、learner_id、learner_epoch、session_id、activity_id 和所注代次的完整 identity。`q` 为准确的 `{event_id,event_version}`。以下以开始前 generation=3、实际取得的录音号为 12 为例。
+
+| 操作 | 请求、权属与回读 |
+|---|---|
+| `POST /api/audio/record/start` | `{session_id,expected_generation:3,answer_target:{contract_version:"voice_answer_v1",identity:id(3),question:q}}`，可选 `device_id`。客户端 capture_id 和前答版本只在本地使用。 |
+| 开始回执 | session_id、session_generation=4、recording_generation=12、language 和 `answer_target.identity=id(4)`、同一 `q`。必须是开始前代次加一。 |
+| `POST /api/audio/record/stop` 或 `/discard` | 上述完整四字段录音票加已更新至 4 的 `answer_target`。迟到的开始回调只能释放这张票。 |
+| 停止回执 | 核对同一四字段票和题目、同一 learner_epoch、`requires_confirmation:true`、有效的 text 和 `transcript_receipt_id`。原转写和接受文字在审阅区分开展示。 |
+| 人工确认 | 先读 `/api/learning/questions/current`，核对题目和前答版本、选中的 displayed hint、owner；使用下面的 C 严格 DTO 只提交一次 `POST /api/learning/answers`。 |
 
 ```json
-{"session_id":"s","expected_generation":3,"answer_target":{"contract_version":"voice_answer_v1","identity":{"namespace":"real","learner_id":"l","learner_epoch":1,"session_id":"s","activity_id":"a","generation":3},"question":{"event_id":"q","event_version":2}}}
+{
+  "contract_version":"voice_answer_v1",
+  "identity":{"namespace":"simulator","learner_id":"l","learner_epoch":1,"session_id":"s","activity_id":"a","generation":4},
+  "request_id":"answer-7",
+  "question":{"event_id":"question-example","event_version":1},
+  "text":"  小鲸鱼 🐳\n",
+  "input":{"kind":"confirmed_transcript","receipt_id":"transcript_00000000000000000000000000000001"},
+  "revision":{"kind":"initial"},
+  "hint":null
+}
 ```
 
-D 的回读适配要求开始与停止响应回显相同的 answer_target，并保留现有 RecordingTicket 四字段。C 在同一控制锁内核对当前题并绑定票据。建议 C/E 在开始时由服务自身取得前次作答版本，提交时核对其连续性。录音打断自身可以推进 generation。客户端只依本次开始回执记录新 session_generation，停止回包须与开始票据四字段逐项相同。停止回包的 text 只供审阅；transcript_receipt_id、transcript_learner_epoch 来自服务端。E 在原答案事务内先核已存在的同意图回执，再核录音票、当前题、前次作答和来源有效性；若其他标签已换题或采用这张票则拒绝。登记的题目即使文字相同也使用独立 event_id。
+原转写来自录音 owner。答案请求只携带服务端票号和孩子接受的文字；放弃录音保留独立的键入稿。再次思考选择 `knowledge_revision`，纠正前次录音的识别文字选择 `transcript_correction`，两种都引用前答版本。改答只有显式选择一个确已显示的整段或分段回执才关联提示。服务端在事务内核对前答、问题、票据、帮助关系和来源，作答保持未评分。[C 的录音端实现](https://github.com/heeh02/AI-Tutor/blob/77df268e0bb8860ce076b8a5330cf0fabc49e89e/rust/ai-tutor/src/recording.rs)
 
-```json
-{"identity":{"namespace":"real","learner_id":"l","learner_epoch":1,"session_id":"s","activity_id":"a","generation":4},"question":{"event_id":"q","event_version":2},"request_id":"answer-1","text":" 2/5 ","input":{"kind":"confirmed_transcript","receipt_id":"issued-by-the-server"},"revision":{"kind":"knowledge_revision","previous":{"event_id":"p","event_version":1}},"hint":null}
-```
+## 问题生命周期与历史
 
-只 POST /api/learning/answers。首答 revision 为 initial；更正前一次语音的识别文字使用 transcript_correction 并且 hint 为 null。提示型改答须显式选取服务器当前返回的整段或精确序号的显示回执。客户端不发送原转写字段、不会补写普通 turns，也不会启动教学。声音与键入草稿在本页独立，已有键入稿只在明确清除后才可用录音替换。切题、修订、档案或活动变化使旧录音失效。服务器的原始转写应仅通过已验证的家长来源回读。
+E 在 `0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9` 发布了 v2 请求契约。D 按 E 的 `apply_question_lifecycle`、`list_question_history`、`learning_question_detail` 适配其返回值。E 的 `3238ba7932a649cfd13d680cbf441e447baf77d9` 候选补丁将三项统一广告为 `capabilities.question_lifecycle = {"available":true,"contract_version":"question_lifecycle_v2"}`。HTTP 请求和响应各自携带 schema_version=2。生产路由由 PM 合入。[E 的 v2 契约](https://github.com/heeh02/AI-Tutor/blob/0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9/docs/workstreams/e12_recovery_contract_v2.md)
 
-## 只读历史
+| 路由 | 请求 | 回执及展示 |
+|---|---|---|
+| `POST /api/learning/questions` | `{schema_version:2,identity,operation}`，操作为 `publish{text}`、`replace{question,text}` 或 `close{question}`，JSON 使用 `kind` 区分 | 核验 `schema_version:2,identity,status,question`。发布/换题返回新题和逐字题干，结束须返回原题引用。 |
+| `POST /api/learning/questions/history` | `{schema_version:2,identity,before,limit:16}`，首次 before 为 null | `questions` 含递减正整数 history_id、题目版本、题干、状态、发布时间的代次。下一页取 `next_before`，末页为 null。 |
+| `POST /api/learning/questions/detail` | `{schema_version:2,identity,question}` | 始终只读。验证 lifecycle 与题目引用；已结束或被替换的题不能作答。独立存活但提示或订正依据已失效的原答使用 `originals_without_context`，帮助情况为 unknown。 |
 
-能力项为 `capabilities.learning_question_history = {"available":true,"contract_version":"learning_question_history_v1"}`。POST /api/learning/questions/history 接受六字段 identity 和 cursor（首次 null）。返回 `{schema_version:1,identity,cursor,questions:[{event_id,event_version,text}],next_cursor}`。每页至多 32 条；next_cursor 为非空不透明字符串或 null，不跨完整身份及前一次游标使用。
+旧服务继续使用 `{identity,text}` 登记、`{identity}` 读取 current 以及 v1 typed answer。当前题的报告上限为 32 次作答和 12 个可选提示；`has_older` 和 `unavailable_attempts` 分别表明读出范围和依据缺失。关闭/更换题并不改写历史原答。
 
-POST /api/learning/questions/detail 接受 `{identity,question:{event_id,event_version}}`，返回与现有 current 一致的有界证据投影（32 次答案，最多 12 条提示），并确保 question 引用及身份与请求逐项相同。历史题仅供查看，不能通过切换标签把旧录音或作答分配给历史题。旧服务可继续读取当前题和该题的答案。
+## 家长的跨活动过程记录
 
-## 确认提交的只读恢复
+服务在 `capabilities.learning_evidence` 发布 `available:true, contract_version:"learning_evidence_v2"` 时，家长中心及成长记录提供“查看跨活动学习记录”。点击后调用 `POST /api/learning/evidence`，请求为 `{schema_version:2,identity,before,limit:16}`。D 使用 E 投影中的同一孩子、原始来源版本、逐字内容、答题时的真实历史会话和活动。对已核对作答可展开题目、前次作答和提示依据。来源仍有效而解释失效的记录按实际支持缺口显示；模拟来源明确标注。
 
-普通答案和遗忘共用 D1 submission_recovery 的同一个版本广告、原 owner、nonce、完整 payload 摘要和只读查验路线。旧服务的 preview/commit 保持原有严格字段，不能附加未协商字段。遗忘请求的 preview_digest 仍绑定实际目标及完整影响合集。服务端回读明确区分该 nonce 已成功、另一意图已改变同一目标、本次尚不明、来源已撤回。受影响的请求和播放范围只在服务端返回完整核验的图时派发。状态页先看到新 generation 时保留原意图，既不推断成功也不重复确认。409 stale_preview 回到预览，每次新版本均要求用户再点击确认。
+同页重复观察只在组内的原始版本都在本页、活动和逐字内容相符、至少有两个不同记录时间时展示。文案保留 E 的独立观察“未核实”和学习趋势“未评估”。页面重新加载时先移除旧来源文字，保留可复核的游标与选中版本。[E 的模型无关投影](https://github.com/heeh02/AI-Tutor/blob/3238ba7932a649cfd13d680cbf441e447baf77d9/rust/ai-tutor/src/store/learning_projection.rs) · [E 提供的公开路由及广告补丁](https://github.com/heeh02/AI-Tutor/blob/3238ba7932a649cfd13d680cbf441e447baf77d9/scripts/workstreams/e12-route-integration.patch)
+
+## 提交及遗忘回读
+
+D1 的共用模块管理每条意图的 nonce、作用域、严格请求摘要和只读查验。E 的 PM 补丁为普通提交与作答查询发布 `capabilities.submission_recovery = {"available":true,"contract_version":"learning_submission_v2"}`，为遗忘确认与回读独立发布 `capabilities.forget_confirmation = {"available":true,"contract_version":"forget_confirmation_v2"}`。键入作答升级为 `client_submission_id` 和 `input_origin` 的 E DTO，成功回执核验 `teaching.state=not_requested`。C 题目票单独走带 `contract_version:"voice_answer_v1"` 的答案入口。开启 E typed v2 不会改变 C 的写入格式；通用于普通输入的终稿解析器要求票没有题目绑定。跨两种协议的题目语音持久只读查询仍需要 C/E 在同一事务与路由协商后集成。[D1 回读、摘要和样例](d12_recovery_contract_proposal.md)
+
+遗忘写入沿用 `/api/learning/forget/commit`。在 E v2 下，将同一份原始 `{schema_version:2,confirmation_id,identity,mode,target_id,preview_digest}` 送入只读 `POST /api/learning/forget/status`。客户端核对完整回显和影响图，有原预览时还要逐项相等。目标消失、另一标签提交和服务器 `not_found` 均保留“本次结果未知”。当前 E 提供自己的 committed 和原确认未找到两种事实；如需显示具体另一意图已完成，仍等待 E 提供同时绑定本确认与另一确认的正向凭据。收到直接 `409 stale_preview` 需要重新获得完整预览并再次点击确认。[E 的遗忘确认契约](https://github.com/heeh02/AI-Tutor/blob/0d5c6b1d3b4eb32d21293de64aaa35a3d0a66ac9/docs/workstreams/e12_recovery_contract_v2.md)

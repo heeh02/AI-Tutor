@@ -421,3 +421,33 @@ main.home-view { min-height: calc(100svh - 84px); padding-top: 0; }
 .motion-controls .text-button { margin: 0 5px; }
 .motion-controls p { margin: 6px auto; max-width: 34em; font-size: .9rem; color: #4a6176; }
 .motion-controls p:empty { display: none; }
+
+.activity-start-status,
+.submission-recovery {
+  width: min(100%, 56rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.submission-recovery {
+  margin: 12px auto;
+  padding: 14px 18px;
+  border: 1px solid #c7d6e1;
+  border-radius: 14px;
+  background: #f7fbff;
+  color: #25445a;
+}
+.submission-recovery-actions,
+.submission-recovery-discovery[open] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.submission-recovery-discovery > summary { flex-basis: 100%; }
+.submission-recovery button,
+.submission-recovery summary,
+.activity-start-actions button {
+  min-height: var(--layout-touch-target, 44px);
+  white-space: normal;
+  text-align: start;
+}

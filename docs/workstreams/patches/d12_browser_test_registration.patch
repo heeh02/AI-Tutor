@@ -1,0 +1,9 @@
+--- a/rust/ai-tutor/src/integration_contract_tests.rs
++++ b/rust/ai-tutor/src/integration_contract_tests.rs
+@@ -334,3 +334,6 @@
+     f.app.close().await;
+     Ok(())
+ }
++
++#[path = "d12_browser_tests.rs"]
++mod d12_browser_tests;

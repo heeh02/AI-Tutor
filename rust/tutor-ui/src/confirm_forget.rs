@@ -64,7 +64,19 @@ pub(crate) fn forget_dialog(props: &ForgetDialogProps) -> Html {
                     .as_ref()
                     .and_then(|element| element.clone().dyn_into::<HtmlElement>().ok())
                 {
-                    let _ = element.focus();
+                    if element.is_connected() {
+                        let _ = element.focus();
+                        return;
+                    }
+                }
+                // Forgetting can remove the button that opened this dialog.
+                if let Some(heading) = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.query_selector("main h1").ok().flatten())
+                    .and_then(|n| n.dyn_into::<HtmlElement>().ok())
+                {
+                    heading.set_tab_index(-1);
+                    let _ = heading.focus();
                 }
             }
         });

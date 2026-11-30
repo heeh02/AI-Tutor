@@ -1,8 +1,20 @@
-//! An explicitly registered question has its own answer action and versioned history.
-use crate::{api::request, forget_preview_state::ForgetOwner, motion_adapter::new_request_id};
+//! Explicitly authored questions keep the child's original words and the source of each revision.
+#[path = "question_history.rs"]
+mod history;
+#[path = "question_voice.rs"]
+mod voice;
+pub use voice::{
+    question_voice_supported, AnswerVoice, AnswerVoiceAction, QuestionCapture, QuestionRecording,
+};
+
+use crate::{
+    api::request,
+    forget_preview_state::ForgetOwner,
+    submission_recovery::{self, Attempt, Recovery, RecoveryError, Status},
+};
 use serde_json::{json, Value};
 use std::{cell::Cell, rc::Rc};
-use web_sys::{HtmlSelectElement, HtmlTextAreaElement};
+use web_sys::{HtmlElement, HtmlSelectElement, HtmlTextAreaElement};
 use yew::prelude::*;
 
 #[derive(Properties, PartialEq)]
@@ -13,26 +25,105 @@ pub struct Props {
     pub writable: bool,
     pub refresh: u64,
     pub on_saved: Callback<()>,
+    #[prop_or(false)]
+    pub read_only: bool,
+    #[prop_or(true)]
+    pub online: bool,
+    #[prop_or_default]
+    pub capabilities: Value,
+    #[prop_or_default]
+    pub voice: AnswerVoice,
+    #[prop_or(true)]
+    pub voice_ready: bool,
+    #[prop_or_default]
+    pub on_voice: Callback<AnswerVoiceAction>,
 }
 
-#[derive(Clone, PartialEq)]
+pub(crate) fn parent_evidence_history(
+    owner: &ForgetOwner,
+    english: bool,
+    refresh: u64,
+    capabilities: &Value,
+) -> Html {
+    let cap = &capabilities["learning_evidence"];
+    if cap["available"] != true || cap["contract_version"] != "learning_evidence_v2" {
+        return Html::default();
+    }
+    html! {<history::QuestionHistory owner={owner.clone()} english={english} refresh={refresh} cross_activity={true}/>}
+}
+
 enum Operation {
     Read,
-    Question(String),
-    Answer {
-        question: Value,
-        text: String,
-        request_id: String,
-    },
+    Question(Value),
+    Check(Value),
+    Answer(ForgetOwner, Value, Attempt),
+    Status(Attempt),
 }
 
 pub enum Msg {
     Edit(String),
+    EditVoice(String, String),
     Hint(String),
+    Revision(bool),
     Read,
+    Recover,
     Save,
     Clear,
+    CloseQuestion(Value),
+    StartVoice,
+    StopVoice(QuestionCapture),
+    CancelVoice(QuestionCapture),
     Returned(u64, Result<(u16, Value), String>),
+}
+
+struct PendingAnswer {
+    body: Value,
+    negotiated: bool,
+    editor_binding: Value,
+    capture_id: Option<String>,
+}
+impl PendingAnswer {
+    fn matches_receipt(&self, owner: &ForgetOwner, nonce: Option<&str>) -> bool {
+        let Some(generation) = self.body["identity"]["generation"]
+            .as_i64()
+            .filter(|g| *g >= 0 && *g <= owner.generation)
+        else {
+            return false;
+        };
+        let mut original = owner.wire();
+        original["generation"] = json!(generation);
+        nonce.is_some()
+            && self.body["request_id"].as_str() == nonce
+            && self.body["identity"] == original
+    }
+    fn owns_typed_draft(&self, draft: &str, editor_binding: Option<&Value>) -> bool {
+        self.body["input"]["kind"] == "typed"
+            && self.body["text"] == draft
+            && editor_binding == Some(&self.editor_binding)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AnswerRefusal {
+    RecheckDraft,
+    RetireTicket,
+}
+
+fn first_refusal(body: &Value, code: u16, error: &Value) -> Option<AnswerRefusal> {
+    if code == 409
+        && body["contract_version"] == "voice_answer_v1"
+        && matches!(
+            error["code"].as_str(),
+            Some(
+                "voice_answer_identity_stale"
+                    | "voice_answer_question_stale"
+                    | "voice_answer_ticket_stale"
+            )
+        )
+    {
+        return Some(AnswerRefusal::RetireTicket);
+    }
+    matches!(code, 400 | 403 | 422).then_some(AnswerRefusal::RecheckDraft)
 }
 
 pub struct LearningQuestion {
@@ -40,25 +131,136 @@ pub struct LearningQuestion {
     draft: String,
     draft_for: Option<Value>,
     hint: Option<Value>,
+    correction: bool,
+    voice_edit: Option<(String, String)>,
+    capture_id: Option<String>,
     live: Rc<Cell<u64>>,
     pending: Option<Operation>,
-    unknown: Option<Operation>,
+    unknown_question: bool,
+    uncertain_answer: Option<PendingAnswer>,
+    voice_rejected: bool,
+    recovery: Recovery,
+    recovery_error: Option<RecoveryError>,
     failed: bool,
+    notice: Option<Status>,
+    focus: NodeRef,
+    focus_after_read: bool,
+    refresh_queued: bool,
 }
 
 fn reference(value: &Value) -> Option<Value> {
-    let id = value["event_id"].as_str().filter(|id| !id.is_empty())?;
+    let id = value["event_id"]
+        .as_str()
+        .filter(|id| !id.trim().is_empty())?;
     let version = value["event_version"].as_i64().filter(|v| *v > 0)?;
     Some(json!({"event_id":id,"event_version":version}))
 }
 
+fn hint_ref(value: &Value) -> Option<Value> {
+    let id = value["turn_id"].as_str().filter(|s| !s.is_empty())?;
+    let generation = value["generation"].as_i64().filter(|g| *g >= 0)?;
+    let seq = value.get("sequence")?;
+    if !seq.is_null() && seq.as_i64().is_none_or(|s| s < 0) {
+        return None;
+    }
+    Some(json!({"turn_id":id,"generation":generation,"sequence":seq}))
+}
+
 fn report_matches(report: &Value, owner: &ForgetOwner) -> bool {
-    report["schema_version"] == 1
-        && report["identity"] == owner.wire()
-        && (report["question"].is_null() || reference(&report["question"]).is_some())
-        && report["attempts"].is_array()
-        && report["hints"].is_array()
-        && report["can_answer"].is_boolean()
+    if report["schema_version"] != 1
+        || report["identity"] != owner.wire()
+        || !report["can_answer"].is_boolean()
+        || !report["has_older"].is_boolean()
+        || !report["unavailable_attempts"].is_u64()
+        || !report
+            .get("latest_request_id")
+            .is_some_and(|id| id.is_null() || id.as_str().is_some_and(|s| !s.is_empty()))
+    {
+        return false;
+    }
+    let (Some(q), Some(attempts), Some(hints)) = (
+        report.get("question"),
+        report["attempts"].as_array(),
+        report["hints"].as_array(),
+    ) else {
+        return false;
+    };
+    if q.is_null() {
+        return attempts.is_empty() && hints.is_empty() && report["can_answer"] == false;
+    }
+    let Some(question) = reference(q) else {
+        return false;
+    };
+    q["text"].as_str().is_some_and(|s| !s.trim().is_empty())
+        && attempts.len() <= 32
+        && hints.len() <= 12
+        && attempts
+            .iter()
+            .all(|a| a["question"]["text"] == q["text"] && valid_answer(a, owner, &question))
+        && hints.iter().all(|h| {
+            h["text"].as_str().is_some_and(|s| !s.trim().is_empty())
+                && hint_ref(&h["receipt"]).is_some_and(|r| {
+                    r == h["receipt"]
+                        && r["generation"]
+                            .as_i64()
+                            .is_some_and(|g| g <= owner.generation)
+                })
+        })
+}
+
+fn valid_answer(a: &Value, owner: &ForgetOwner, question: &Value) -> bool {
+    let revision = match a["revision_kind"].as_str() {
+        Some("initial") => a["previous_answer"].is_null(),
+        Some("transcript_correction" | "knowledge_revision") => {
+            reference(&a["previous_answer"]).is_some() && a["previous_answer"]["text"].is_string()
+        }
+        _ => false,
+    };
+    let support = match a["support_level"].as_str() {
+        Some("unknown") => a["hint"].is_null(),
+        Some("hinted") => {
+            a["revision_kind"] != "transcript_correction"
+                && a["hint"]["delivery"] == "shown"
+                && a["hint"]["text"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty())
+                && hint_ref(&a["hint"]).is_some()
+        }
+        _ => false,
+    };
+    a["schema_version"] == 1
+        && reference(a).is_some()
+        && a["namespace"] == owner.namespace
+        && a["learner_id"] == owner.learner_id
+        && a["session_id"] == owner.session_id
+        && a["activity_id"] == owner.activity_id
+        && a["learner_epoch"]
+            .as_i64()
+            .is_some_and(|v| v >= 0 && v <= owner.learner_epoch)
+        && a["generation"]
+            .as_i64()
+            .is_some_and(|v| v >= 0 && v <= owner.generation)
+        && a["turn_id"].as_str().is_some_and(|s| !s.is_empty())
+        && reference(&a["question"]).as_ref() == Some(question)
+        && a["assessment"] == "ungraded"
+        && a["answer_text"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+        && matches!(
+            a["input_source"].as_str(),
+            Some("typed" | "asr_confirmed" | "reviewed_text" | "unspecified")
+        )
+        && revision
+        && support
+}
+
+fn previous(report: &Value) -> Option<&Value> {
+    report["attempts"].as_array()?.last()
+}
+fn can_correct(report: &Value) -> bool {
+    previous(report).is_some_and(|a| {
+        a["input_source"] == "asr_confirmed" || a["revision_kind"] == "transcript_correction"
+    })
 }
 
 fn answer_request(
@@ -67,6 +269,8 @@ fn answer_request(
     text: &str,
     id: &str,
     hint: Option<&Value>,
+    correction: bool,
+    input: Value,
 ) -> Option<Value> {
     if !report_matches(report, owner)
         || report["can_answer"] != true
@@ -76,37 +280,128 @@ fn answer_request(
         return None;
     }
     let question = reference(&report["question"])?;
-    let attempts = report["attempts"].as_array()?;
-    let revision = match attempts.last() {
-        Some(last) => json!({"kind":"knowledge_revision","previous":reference(last)?}),
-        None => json!({"kind":"initial"}),
-    };
-    if let Some(hint) = hint {
+    if correction && (!can_correct(report) || hint.is_some()) {
+        return None;
+    }
+    if let Some(h) = hint {
         if !report["hints"]
             .as_array()?
             .iter()
-            .any(|item| item["receipt"] == *hint)
+            .any(|item| item["receipt"] == *h)
         {
             return None;
         }
     }
+    let revision = match previous(report) {
+        Some(last) => {
+            json!({"kind":if correction{"transcript_correction"}else{"knowledge_revision"},"previous":reference(last)?})
+        }
+        None => json!({"kind":"initial"}),
+    };
     Some(
-        json!({"identity":owner.wire(),"request_id":id,"question":question,"text":text,
-        "input":{"kind":"typed"},"revision":revision,"hint":hint}),
+        json!({"identity":owner.wire(),"request_id":id,"question":question,"text":text,"input":input,"revision":revision,"hint":hint}),
     )
+}
+
+fn answer_matches(body: &Value, answer: &Value, owner: &ForgetOwner) -> bool {
+    valid_answer(answer, owner, &body["question"])
+        && body["identity"] == owner.wire()
+        && answer["generation"] == owner.generation
+        && answer["learner_epoch"] == owner.learner_epoch
+        && answer["answer_text"] == body["text"]
+        && answer["revision_kind"] == body["revision"]["kind"]
+        && reference(&answer["previous_answer"]) == reference(&body["revision"]["previous"])
+        && hint_ref(&answer["hint"]) == hint_ref(&body["hint"])
+        && answer["input_source"]
+            == if body["input"]["kind"] == "typed" {
+                "typed"
+            } else {
+                "asr_confirmed"
+            }
+}
+
+fn question_ack(body: &Value, reply: &Value) -> bool {
+    let Some(op) = body.get("operation") else {
+        return reference(reply).is_some() && reply["text"] == body["text"];
+    };
+    if reply["schema_version"] != 2 || reply["identity"] != body["identity"] {
+        return false;
+    }
+    let Some(saved) = reference(&reply["question"]) else {
+        return false;
+    };
+    match op["kind"].as_str() {
+        Some("close") => reply["status"] == "closed" && reply["question"] == op["question"],
+        Some("publish" | "replace") => {
+            reply["status"] == "open"
+                && reply["question"]["text"] == op["text"]
+                && (op["kind"] == "publish" || saved != op["question"])
+        }
+        _ => false,
+    }
+}
+
+fn words(value: &Value) -> Html {
+    html! {<blockquote style="white-space: pre-wrap; overflow-wrap: anywhere">{value.as_str().unwrap_or("")}</blockquote>}
+}
+
+fn render_attempts(report: &Value, english: bool) -> Html {
+    let t = |zh, en| if english { en } else { zh };
+    let attempts = report["attempts"].as_array().into_iter().flatten();
+    html! {<div class="question-attempts">
+        {if report["attempts"].as_array().is_some_and(Vec::is_empty){html!{<p>{t("这道题还没有可核对的作答。","No verified answer is available for this question yet.")}</p>}}else{Html::default()}}
+        <ol>{for attempts.map(|a|{
+            let kind=a["revision_kind"].as_str().unwrap_or("");
+            let label=match kind{"initial"=>t("首次作答","First answer"),"transcript_correction"=>t("转写订正","Transcript correction"),_ if a["support_level"]=="hinted"=>t("提示后改答","Revised answer after a displayed hint"),_=>t("改答","Revised answer")};
+            html!{<li data-answer-kind={kind.to_owned()}><strong>{label}</strong>
+                <p data-answer-text="" style="white-space: pre-wrap; overflow-wrap: anywhere">{a["answer_text"].as_str().unwrap_or("")}</p>
+                {if kind!="initial"{html!{<details><summary>{t("查看这次订正所引用的前次答案","Show the previous answer referenced here")}</summary>{words(&a["previous_answer"]["text"])}</details>}}else{Html::default()}}
+                {if a["support_level"]=="hinted"{html!{<div data-answer-hint=""><span>{t("作答前显示的提示","Hint displayed before this answer")}</span>{words(&a["hint"]["text"])}</div>}}else{html!{<small>{t("没有关联的提示显示记录，帮助情况未知。","No displayed hint is linked. Other help is unknown.")}</small>}}}
+                <p><small>{match a["input_source"].as_str(){Some("asr_confirmed")=>t("已核验录音","Verified recording"),Some("typed")=>t("键入","Typed"),Some("reviewed_text")=>t("审阅后的文字","Reviewed text"),_=>t("来源方式未记录","Input method unknown")}}{" · "}{t("未评分","Ungraded")}</small></p>
+            </li>}
+        })}</ol>
+        {for report["originals_without_context"].as_array().into_iter().flatten().map(|r|html!{<div data-answer-kind="context_unavailable"><strong>{t("可核对的原答","Verified original answer")}</strong>{words(&r["answer_text"])}<small>{t("原先的提示或订正依据已不可核对，帮助情况未知。","The earlier hint or revision context is unavailable. Support is unknown.")}</small></div>})}
+        {if report["has_older"]==true{html!{<p>{t("这里最多显示最近 32 次作答。","This record shows up to the latest 32 attempts.")}</p>}}else{Html::default()}}
+        {if report["unavailable_attempts"].as_u64().unwrap_or(0)>0{html!{<p>{t("部分作答的来源已变更，无法展示其原文或帮助情况。","Some source records changed. Their answer text and support can no longer be verified.")}</p>}}else{Html::default()}}
+    </div>}
+}
+
+fn retire_voice_edit(
+    capture_id: &mut Option<String>,
+    edit: &mut Option<(String, String)>,
+    old: &AnswerVoice,
+    new: &AnswerVoice,
+) {
+    if let Some(previous) = old
+        .capture()
+        .filter(|c| capture_id.as_ref() == Some(&c.capture_id))
+    {
+        if new.capture() != Some(previous) {
+            *capture_id = None;
+            *edit = None;
+        }
+    }
 }
 
 impl LearningQuestion {
     fn binding(&self) -> Value {
         json!([
+            self.report["identity"],
             reference(&self.report["question"]),
+            previous(&self.report).and_then(reference),
             self.report["latest_request_id"]
         ])
     }
-    fn send(&mut self, ctx: &Context<Self>, operation: Operation, path: &'static str, body: Value) {
+    fn negotiated(p: &Props) -> bool {
+        submission_recovery::available(&p.capabilities["submission_recovery"])
+    }
+    fn unresolved(&self) -> bool {
+        self.unknown_question || self.recovery.status().is_some_and(Status::unresolved)
+    }
+    fn send(&mut self, ctx: &Context<Self>, op: Operation, path: &'static str, body: Value) {
         let seq = self.live.get().wrapping_add(1);
         self.live.set(seq);
-        self.pending = Some(operation);
+        self.pending = Some(op);
         self.failed = false;
         let live = self.live.clone();
         ctx.link().send_future(async move {
@@ -119,19 +414,162 @@ impl LearningQuestion {
         });
     }
     fn read(&mut self, ctx: &Context<Self>) {
-        self.send(
-            ctx,
-            Operation::Read,
-            "/api/learning/questions/current",
-            json!({"identity":ctx.props().owner.wire()}),
-        );
+        if ctx.props().online && ctx.props().owner.valid() {
+            self.refresh_queued = false;
+            self.send(
+                ctx,
+                Operation::Read,
+                "/api/learning/questions/current",
+                json!({"identity":ctx.props().owner.wire()}),
+            );
+        }
     }
-    fn clear(&mut self) {
-        self.draft.clear();
-        self.draft_for = None;
-        self.hint = None;
-        self.unknown = None;
-        self.failed = false;
+    fn refresh(&mut self, ctx: &Context<Self>) {
+        self.refresh_queued = false;
+        if !self.read_status(ctx) {
+            self.read(ctx);
+        }
+    }
+    fn cancel_voice(&mut self, p: &Props) {
+        self.voice_rejected = false;
+        if let Some(capture) = p
+            .voice
+            .capture()
+            .filter(|c| Some(&c.capture_id) == self.capture_id.as_ref())
+        {
+            p.on_voice.emit(AnswerVoiceAction::Cancel(capture.clone()));
+        }
+        self.capture_id = None;
+        self.voice_edit = None;
+    }
+    fn sync_voice(&mut self, p: &Props) {
+        if p.teacher || p.read_only {
+            return;
+        }
+        let Some(capture) = p.voice.capture() else {
+            return;
+        };
+        if self.capture_id.as_ref() != Some(&capture.capture_id) {
+            return;
+        }
+        let superseded = matches!(&p.voice,AnswerVoice::Review(r) if i64::try_from(r.binding.session_generation).ok().is_some_and(|g|p.owner.generation>g));
+        if !question_voice_supported(&p.capabilities)
+            || !p.online
+            || !capture.owner.same_scope(&p.owner)
+            || superseded
+            || (!self.report.is_null() && !capture.matches_report(&p.owner, &self.report))
+        {
+            self.cancel_voice(p);
+            return;
+        }
+        if let AnswerVoice::Review(r) = &p.voice {
+            if self.voice_edit.is_none() && r.input(&p.owner, &self.report).is_some() {
+                self.voice_edit = Some((capture.capture_id.clone(), r.transcript.clone()));
+                self.focus_after_read = true;
+            }
+        }
+    }
+    fn adopt_report(&mut self, report: Value, p: &Props) {
+        if self.hint.as_ref().is_some_and(|chosen| {
+            !report["hints"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|h| h["receipt"] == *chosen))
+        }) {
+            self.hint = None;
+        }
+        if !can_correct(&report) {
+            self.correction = false;
+        }
+        self.report = report;
+        self.sync_voice(p);
+    }
+    fn body(&self, p: &Props, id: &str) -> Option<Value> {
+        if !p.online || !p.writable || p.teacher || p.read_only || self.unresolved() || self.failed
+        {
+            return None;
+        }
+        let (text, input) = match &p.voice {
+            AnswerVoice::Review(r)
+                if self.capture_id.as_ref() == Some(&r.capture.capture_id)
+                    && question_voice_supported(&p.capabilities) =>
+            {
+                let (_, edited) = self
+                    .voice_edit
+                    .as_ref()
+                    .filter(|(id, _)| id == &r.capture.capture_id)?;
+                (edited.as_str(), r.input(&p.owner, &self.report)?)
+            }
+            AnswerVoice::Idle if self.draft_for == Some(self.binding()) => {
+                (self.draft.as_str(), json!({"kind":"typed"}))
+            }
+            _ => return None,
+        };
+        let mut body = answer_request(
+            &self.report,
+            &p.owner,
+            text,
+            id,
+            self.hint.as_ref(),
+            self.correction,
+            input,
+        )?;
+        // C advertises the strict question-ticket writer. E's separate v2 typed
+        // route does not grant its generic recorder access to a question ticket.
+        if body["input"]["kind"] == "confirmed_transcript" {
+            body["contract_version"] = json!("voice_answer_v1");
+        }
+        Some(body)
+    }
+    fn recovered(&mut self, ctx: &Context<Self>, status: Status) {
+        self.notice = Some(status);
+        if matches!(status, Status::Accepted | Status::Revoked) {
+            if let Some(saved) = self
+                .uncertain_answer
+                .take_if(|s| s.matches_receipt(&ctx.props().owner, self.recovery.nonce()))
+            {
+                if saved.owns_typed_draft(&self.draft, self.draft_for.as_ref()) {
+                    self.draft.clear();
+                    self.draft_for = None;
+                }
+                if saved.capture_id.is_some() && saved.capture_id == self.capture_id {
+                    self.cancel_voice(ctx.props());
+                }
+                self.hint = None;
+                self.correction = false;
+            }
+            self.focus_after_read = status == Status::Accepted;
+            let _ = self.recovery.dismiss();
+            self.read(ctx);
+            ctx.props().on_saved.emit(());
+        }
+    }
+    fn read_status(&mut self, ctx: &Context<Self>) -> bool {
+        let p = ctx.props();
+        if !p.online || !self.unresolved() {
+            return false;
+        }
+        let Some(attempt) = self.recovery.begin_read(&p.owner, Self::negotiated(p)) else {
+            return false;
+        };
+        let body = attempt.read_body();
+        let path = attempt.read_path();
+        self.send(ctx, Operation::Status(attempt), path, body);
+        true
+    }
+    fn accept_legacy_read(&mut self, ctx: &Context<Self>, report: &Value) -> bool {
+        let Some(saved) = self.uncertain_answer.as_ref() else {
+            return false;
+        };
+        let body = &saved.body;
+        if saved.negotiated
+            || report["latest_request_id"] != body["request_id"]
+            || !previous(report).is_some_and(|a| answer_matches(body, a, &ctx.props().owner))
+        {
+            return false;
+        }
+        // A v1 detail is verifiable only while this exact locally held request is still the latest.
+        self.recovered(ctx, Status::Accepted);
+        true
     }
 }
 
@@ -139,42 +577,109 @@ impl Component for LearningQuestion {
     type Message = Msg;
     type Properties = Props;
     fn create(ctx: &Context<Self>) -> Self {
+        let p = ctx.props();
+        let mut recovery = Recovery::new(submission_recovery::Operation::Answer);
+        let recovery_error = if p.teacher || p.read_only {
+            None
+        } else {
+            recovery.restore(&p.owner).err()
+        };
         let mut page = Self {
             report: Value::Null,
             draft: String::new(),
             draft_for: None,
             hint: None,
+            correction: false,
+            voice_edit: None,
+            capture_id: None,
             live: Rc::default(),
             pending: None,
-            unknown: None,
+            unknown_question: false,
+            uncertain_answer: None,
+            voice_rejected: false,
+            recovery,
+            recovery_error,
             failed: false,
+            notice: None,
+            focus: NodeRef::default(),
+            focus_after_read: false,
+            refresh_queued: false,
         };
-        page.read(ctx);
+        if !page.read_status(ctx) {
+            page.read(ctx);
+        }
         page
     }
     fn changed(&mut self, ctx: &Context<Self>, old: &Props) -> bool {
         let p = ctx.props();
-        if p.owner != old.owner {
-            if let Some(op) = self.pending.take().filter(|op| *op != Operation::Read) {
-                self.unknown = Some(op);
-            }
-            if p.owner.namespace != old.owner.namespace
-                || p.owner.learner_id != old.owner.learner_id
-                || p.owner.session_id != old.owner.session_id
-                || p.owner.activity_id != old.owner.activity_id
+        retire_voice_edit(
+            &mut self.capture_id,
+            &mut self.voice_edit,
+            &old.voice,
+            &p.voice,
+        );
+        if p.owner != old.owner || p.online != old.online {
+            if old.owner.same_scope(&p.owner)
+                && p.owner.generation >= old.owner.generation
+                && matches!(self.pending, Some(Operation::Answer(..)))
             {
-                self.clear();
+                // A live HTTP response may still identify this write after a state update or outage.
+                self.recovery_error = self.recovery.restore(&p.owner).err();
+                self.report = Value::Null;
+                self.refresh_queued = true;
+                self.sync_voice(p);
+                return true;
             }
-            self.report = Value::Null;
+            if let Some(Operation::Answer(_, _, a)) = &self.pending {
+                self.recovery.finish_write(a, false, None);
+            }
+            if let Some(Operation::Status(a)) = &self.pending {
+                self.recovery.finish_read(a, 0, &Value::Null);
+            }
+            self.live.set(self.live.get().wrapping_add(1));
+            if matches!(self.pending, Some(Operation::Question(_))) {
+                self.unknown_question = true;
+            }
+            self.pending = None;
             self.hint = None;
-            self.read(ctx);
-        } else if p.refresh != old.refresh && self.pending.is_none() {
-            self.read(ctx);
+            self.correction = false;
+            self.report = Value::Null;
+            self.refresh_queued = false;
+            if !p.owner.same_scope(&old.owner) {
+                self.draft.clear();
+                self.draft_for = None;
+                self.uncertain_answer = None;
+                self.unknown_question = false;
+                self.notice = None;
+                self.cancel_voice(old);
+            }
+            if !p.teacher && !p.read_only {
+                self.recovery_error = self.recovery.restore(&p.owner).err();
+            }
+            if !self.read_status(ctx) {
+                self.read(ctx);
+            }
+        } else if p.refresh != old.refresh {
+            if self.pending.is_none() {
+                self.refresh(ctx);
+            } else {
+                self.refresh_queued = true;
+            }
         }
+        self.sync_voice(p);
         true
     }
-    fn destroy(&mut self, _: &Context<Self>) {
+    fn destroy(&mut self, ctx: &Context<Self>) {
         self.live.set(self.live.get().wrapping_add(1));
+        self.cancel_voice(ctx.props());
+    }
+    fn rendered(&mut self, _: &Context<Self>, _: bool) {
+        if self.focus_after_read && self.pending.is_none() {
+            if let Some(el) = self.focus.cast::<HtmlElement>() {
+                self.focus_after_read = false;
+                let _ = el.focus();
+            }
+        }
     }
     fn update(&mut self, ctx: &Context<Self>, msg: Msg) -> bool {
         let p = ctx.props();
@@ -186,117 +691,303 @@ impl Component for LearningQuestion {
                 let Some(op) = self.pending.take() else {
                     return false;
                 };
-                if op == Operation::Read {
-                    match result {
+                match op {
+                    Operation::Read => match result {
                         Ok((200, report)) if report_matches(&report, &p.owner) => {
-                            if let Some(Operation::Answer { request_id, .. }) = &self.unknown {
-                                if report["latest_request_id"] == request_id.as_str() {
-                                    self.clear();
-                                }
+                            if !self.accept_legacy_read(ctx, &report) {
+                                self.adopt_report(report, p);
                             }
-                            if self.hint.as_ref().is_some_and(|chosen| {
-                                !report["hints"]
-                                    .as_array()
-                                    .unwrap()
-                                    .iter()
-                                    .any(|h| h["receipt"] == *chosen)
-                            }) {
-                                self.hint = None;
-                            }
-                            self.report = report;
                         }
                         _ => {
                             self.report = Value::Null;
                             self.failed = true;
                         }
-                    }
-                    return true;
-                }
-                let accepted = match &result {
-                    Ok((200, r)) if reference(r).is_some() => match &op {
-                        Operation::Question(text) => r["text"] == text.as_str(),
-                        Operation::Answer { question, text, .. } => {
-                            r["namespace"] == p.owner.namespace
-                                && r["learner_id"] == p.owner.learner_id
-                                && r["session_id"] == p.owner.session_id
-                                && r["activity_id"] == p.owner.activity_id
-                                && r["generation"] == p.owner.generation
-                                && r["learner_epoch"] == p.owner.learner_epoch
-                                && r["answer_text"] == text.as_str()
-                                && reference(&r["question"]).as_ref() == Some(question)
-                                && r["assessment"] == "ungraded"
-                        }
-                        Operation::Read => false,
                     },
-                    _ => false,
-                };
-                if accepted {
-                    self.clear();
-                    self.read(ctx);
-                    p.on_saved.emit(());
-                } else if matches!(result, Ok((400..=499, _))) {
-                    self.failed = true;
-                    self.report = Value::Null;
-                } else {
-                    self.unknown = Some(op);
+                    Operation::Question(body) => {
+                        if matches!(&result,Ok((200,r)) if question_ack(&body, r)) {
+                            self.draft.clear();
+                            self.draft_for = None;
+                            self.unknown_question = false;
+                            self.focus_after_read = true;
+                            self.read(ctx);
+                            p.on_saved.emit(());
+                        } else if matches!(result, Ok((400..=499, _))) {
+                            self.failed = true;
+                        } else {
+                            self.unknown_question = true;
+                        }
+                    }
+                    Operation::Check(body) => {
+                        let Ok((200, report)) = result else {
+                            self.failed = true;
+                            self.report = Value::Null;
+                            return true;
+                        };
+                        if !report_matches(&report, &p.owner) {
+                            self.report = Value::Null;
+                            self.failed = true;
+                            return true;
+                        }
+                        self.adopt_report(report, p);
+                        let id = body["request_id"].as_str().unwrap_or("");
+                        if self.body(p, id).as_ref() != Some(&body) {
+                            self.failed = true;
+                            return true;
+                        }
+                        let attempt = match self.recovery.begin(
+                            &p.owner,
+                            id,
+                            &body,
+                            Self::negotiated(p) && body.get("contract_version").is_none(),
+                        ) {
+                            Ok(a) => a,
+                            Err(err) => {
+                                self.recovery_error = Some(err);
+                                return true;
+                            }
+                        };
+                        let Some(payload) = attempt.write_body(&body) else {
+                            let _ = self.recovery.dismiss();
+                            self.failed = true;
+                            return true;
+                        };
+                        self.uncertain_answer = Some(PendingAnswer {
+                            body: body.clone(),
+                            negotiated: attempt.advertised(),
+                            editor_binding: self.binding(),
+                            capture_id: self.capture_id.clone(),
+                        });
+                        self.send(
+                            ctx,
+                            Operation::Answer(p.owner.clone(), body, attempt),
+                            "/api/learning/answers",
+                            payload,
+                        );
+                    }
+                    Operation::Answer(original, body, attempt) => {
+                        let reply = result
+                            .as_ref()
+                            .ok()
+                            .filter(|(code, _)| *code == 200)
+                            .map(|(_, r)| r);
+                        let exact = reply.is_some_and(|r| answer_matches(&body, r, &original));
+                        let refusal = result
+                            .as_ref()
+                            .ok()
+                            .and_then(|(code, r)| first_refusal(&body, *code, r))
+                            .filter(|_| !attempt.advertised());
+                        self.recovery.finish_write(&attempt, exact, reply);
+                        match self.recovery.status() {
+                            Some(status @ (Status::Accepted | Status::Revoked)) => {
+                                self.recovered(ctx, status)
+                            }
+                            _ if refusal.is_some() => {
+                                // A definitive first rejection can be explained without issuing another write.
+                                let _ = self.recovery.dismiss();
+                                self.uncertain_answer = None;
+                                self.failed = true;
+                                let keep = refusal == Some(AnswerRefusal::RecheckDraft)
+                                    && p.online
+                                    && question_voice_supported(&p.capabilities)
+                                    && matches!(&p.voice,AnswerVoice::Review(r) if self.capture_id.as_ref()==Some(&r.capture.capture_id)
+                                        && self.voice_edit.as_ref().is_some_and(|(id,text)| id==&r.capture.capture_id && body["text"]==*text)
+                                        && r.matches_submission(&p.owner,&self.report,&body));
+                                if keep {
+                                    self.voice_rejected = true;
+                                } else {
+                                    self.cancel_voice(p);
+                                }
+                            }
+                            _ => {
+                                self.notice = Some(Status::Unknown);
+                                self.cancel_voice(p);
+                            }
+                        }
+                    }
+                    Operation::Status(attempt) => {
+                        let (code, body) = result.unwrap_or((0, Value::Null));
+                        if !self.recovery.finish_read(&attempt, code, &body) {
+                            return false;
+                        }
+                        if let Some(status) = self.recovery.status() {
+                            self.recovered(ctx, status);
+                        }
+                        if self.report.is_null() && self.pending.is_none() {
+                            self.read(ctx);
+                        }
+                    }
+                }
+                if self.refresh_queued && self.pending.is_none() {
+                    self.refresh(ctx);
                 }
             }
-            Msg::Read if self.pending.is_none() => self.read(ctx),
-            Msg::Clear if self.pending.is_none() => self.clear(),
-            Msg::Hint(index) if self.pending.is_none() && self.unknown.is_none() => {
+            Msg::Read if self.pending.is_none() && p.online => self.read(ctx),
+            Msg::Recover if self.pending.is_none() => {
+                if !self.read_status(ctx) {
+                    self.read(ctx);
+                }
+            }
+            Msg::Clear if self.pending.is_none() && !p.read_only => {
+                if self.unresolved() && !p.teacher {
+                    if let Err(err) = self.recovery.dismiss() {
+                        self.recovery_error = Some(err);
+                        return true;
+                    }
+                }
+                self.cancel_voice(p);
+                self.draft.clear();
+                self.draft_for = None;
+                self.hint = None;
+                self.correction = false;
+                self.uncertain_answer = None;
+                self.failed = false;
+                self.notice = None;
+                self.unknown_question = false;
+                self.recovery_error = None;
+                self.focus_after_read = true;
+                self.read(ctx);
+            }
+            Msg::Hint(index)
+                if self.pending.is_none() && !self.unresolved() && !self.correction =>
+            {
                 self.hint = index
                     .parse::<usize>()
                     .ok()
                     .and_then(|i| self.report["hints"].get(i))
                     .map(|h| h["receipt"].clone());
             }
-            Msg::Edit(text) if self.pending.is_none() && self.unknown.is_none() => {
+            Msg::Revision(correction) if self.pending.is_none() && !self.unresolved() => {
+                if correction && !can_correct(&self.report) {
+                    return false;
+                }
+                self.correction = correction;
+                if correction {
+                    self.hint = None;
+                }
+            }
+            Msg::Edit(text) if self.pending.is_none() && !self.unresolved() && !p.read_only => {
                 if self.draft.is_empty() {
                     self.draft_for = Some(self.binding());
                 }
                 self.draft = text;
+                self.notice = None;
+            }
+            Msg::EditVoice(id, text) if self.pending.is_none() && !self.unresolved() => {
+                let Some((current, draft)) = self.voice_edit.as_mut() else {
+                    return false;
+                };
+                if *current != id {
+                    return false;
+                }
+                *draft = text;
+            }
+            Msg::StartVoice
+                if p.voice_ready
+                    && p.writable
+                    && p.online
+                    && !p.teacher
+                    && !p.read_only
+                    && self.pending.is_none()
+                    && !self.unresolved()
+                    && matches!(p.voice, AnswerVoice::Idle)
+                    && question_voice_supported(&p.capabilities) =>
+            {
+                let Some(capture) =
+                    submission_recovery::new_nonce(submission_recovery::Operation::Answer)
+                        .and_then(|id| QuestionCapture::for_report(&p.owner, &self.report, id))
+                else {
+                    return false;
+                };
+                self.voice_rejected = false;
+                self.capture_id = Some(capture.capture_id.clone());
+                self.voice_edit = None;
+                self.notice = None;
+                p.on_voice.emit(AnswerVoiceAction::Start(capture));
+            }
+            Msg::StopVoice(capture)
+                if matches!(&p.voice, AnswerVoice::Recording(c) if *c==capture)
+                    && self.capture_id.as_ref() == Some(&capture.capture_id) =>
+            {
+                p.on_voice.emit(AnswerVoiceAction::Stop(capture));
+            }
+            Msg::CancelVoice(capture)
+                if p.voice.capture() == Some(&capture)
+                    && self.capture_id.as_ref() == Some(&capture.capture_id) =>
+            {
+                self.cancel_voice(p);
+                self.focus_after_read = true;
+            }
+            Msg::CloseQuestion(binding)
+                if p.teacher
+                    && !p.read_only
+                    && p.writable
+                    && p.online
+                    && history::available(&p.capabilities)
+                    && self.pending.is_none()
+                    && !self.unresolved()
+                    && !self.failed
+                    && self.draft.is_empty()
+                    && binding == self.binding()
+                    && report_matches(&self.report, &p.owner) =>
+            {
+                let Some(q) = reference(&self.report["question"]) else {
+                    return false;
+                };
+                let body = json!({"schema_version":2,"identity":p.owner.wire(),"operation":{"kind":"close","question":q}});
+                self.send(
+                    ctx,
+                    Operation::Question(body.clone()),
+                    "/api/learning/questions",
+                    body,
+                );
             }
             Msg::Save
                 if self.pending.is_none()
-                    && self.unknown.is_none()
+                    && !self.unresolved()
+                    && !p.read_only
                     && p.writable
-                    && report_matches(&self.report, &p.owner)
-                    && !self.draft.trim().is_empty()
-                    && self.draft.chars().count() <= 4000 =>
+                    && p.online
+                    && report_matches(&self.report, &p.owner) =>
             {
                 if p.teacher {
-                    self.send(
-                        ctx,
-                        Operation::Question(self.draft.clone()),
-                        "/api/learning/questions",
-                        json!({"identity":p.owner.wire(),"text":self.draft}),
-                    );
-                } else {
-                    if self.draft_for != Some(self.binding()) {
+                    if self.failed
+                        || self.draft.trim().is_empty()
+                        || self.draft.chars().count() > 4000
+                        || self.draft_for != Some(self.binding())
+                    {
                         return false;
                     }
-                    let Some(id) = new_request_id() else {
+                    let body = if history::available(&p.capabilities) {
+                        let operation = match reference(&self.report["question"]) {
+                            Some(q) => json!({"kind":"replace","question":q,"text":self.draft}),
+                            None => json!({"kind":"publish","text":self.draft}),
+                        };
+                        json!({"schema_version":2,"identity":p.owner.wire(),"operation":operation})
+                    } else {
+                        json!({"identity":p.owner.wire(),"text":self.draft})
+                    };
+                    self.send(
+                        ctx,
+                        Operation::Question(body.clone()),
+                        "/api/learning/questions",
+                        body,
+                    );
+                } else {
+                    let Some(id) =
+                        submission_recovery::new_nonce(submission_recovery::Operation::Answer)
+                    else {
                         self.failed = true;
                         return true;
                     };
-                    let Some(body) = answer_request(
-                        &self.report,
-                        &p.owner,
-                        &self.draft,
-                        &id,
-                        self.hint.as_ref(),
-                    ) else {
+                    let Some(body) = self.body(p, &id) else {
                         return false;
                     };
+                    self.voice_rejected = false;
                     self.send(
                         ctx,
-                        Operation::Answer {
-                            question: body["question"].clone(),
-                            text: self.draft.clone(),
-                            request_id: id,
-                        },
-                        "/api/learning/answers",
-                        body,
+                        Operation::Check(body),
+                        "/api/learning/questions/current",
+                        json!({"identity":p.owner.wire()}),
                     );
                 }
             }
@@ -306,48 +997,122 @@ impl Component for LearningQuestion {
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let p = ctx.props();
-        let t = |zh, en| if p.english { en } else { zh };
-        let question = self.report["question"]["text"].as_str();
+        let english = p.english;
+        let t = |zh, en| if english { en } else { zh };
+        let pending = self.pending.is_some();
+        let unknown = self.unresolved();
+        let q = self.report["question"]["text"].as_str();
+        let history = history::available(&p.capabilities);
         if !p.teacher
-            && question.is_none()
+            && !p.read_only
+            && !history
+            && q.is_none()
             && !self.failed
-            && self.unknown.is_none()
+            && !unknown
             && self.draft.is_empty()
+            && self.notice.is_none()
         {
             return Html::default();
         }
-        let pending = self.pending.is_some();
-        let old_draft =
-            !p.teacher && !self.draft.is_empty() && self.draft_for != Some(self.binding());
-        let blocked = pending
-            || !p.writable
-            || self.unknown.is_some()
-            || self.report.is_null()
-            || old_draft
-            || (!p.teacher && self.report["can_answer"] != true);
-        let attempts = self.report["attempts"].as_array().into_iter().flatten();
-        let revised = self.report["latest_request_id"].is_string();
-        html! {<section class="learning-question panel">
-            <h3>{if p.teacher {t("设置当前活动的练习题","Set a question for this activity")}else{t("当前练习题","Current question")}}</h3>
-            {question.map(|q|html!{<blockquote>{q}</blockquote>}).unwrap_or_default()}
-            {for attempts.map(|a|html!{<p><strong>{if a["revision_kind"]=="initial"{t("首次作答","First answer")}else{t("改答","Revised answer")}}</strong>{" · "}{a["answer_text"].as_str().unwrap_or("")}{" · "}{if a["support_level"]=="hinted"{t("有已显示提示","Hint displayed")}else{t("帮助情况未知","Support unknown")}}{" · "}{t("未评分","Ungraded")}</p>})}
-            {if self.report["has_older"]==true {html!{<p>{t("显示最近 32 次作答。","Showing the latest 32 attempts.")}</p>}} else {Html::default()}}
-            {if self.report["unavailable_attempts"].as_u64().unwrap_or(0)>0 {html!{<p>{t("部分作答的来源已变更。","Some answers have changed sources.")}</p>}} else {Html::default()}}
-            {if !p.teacher && !self.report["hints"].as_array().map_or(true,Vec::is_empty) { html!{
-                <label>{t("关联已显示的提示","Link a displayed hint")}<select disabled={blocked} onchange={ctx.link().callback(|e:Event|Msg::Hint(e.target_unchecked_into::<HtmlSelectElement>().value()))}>
-                    <option value="" selected={self.hint.is_none()}>{t("不关联提示","No hint selected")}</option>
-                    {for self.report["hints"].as_array().into_iter().flatten().enumerate().map(|(i,h)|html!{
-                        <option value={i.to_string()} selected={self.hint.as_ref()==Some(&h["receipt"])}>{h["text"].as_str().unwrap_or("")}</option>})}
-                </select></label>}}else{Html::default()}}
-            <label class="field-label">{if p.teacher {t("新题目","New question")}else{t("我的答案","My answer")}}
-                <textarea value={self.draft.clone()} maxlength="4000" disabled={blocked}
-                    oninput={ctx.link().callback(|e:InputEvent|Msg::Edit(e.target_unchecked_into::<HtmlTextAreaElement>().value()))}/>
-            </label>
-            <button class="secondary" type="button" disabled={blocked||self.draft.trim().is_empty()} onclick={ctx.link().callback(|_|Msg::Save)}>{
-                if p.teacher {t("发布题目","Set question")}else if revised {t("提交改答","Submit revised answer")}else{t("提交答案","Submit answer")}}</button>
-            <button class="text-button" type="button" disabled={pending} onclick={ctx.link().callback(|_|Msg::Read)}>{t("核对当前记录与提示","Check current record and hints")}</button>
-            {if self.unknown.is_some()||old_draft||self.failed {html!{<p role="status">{if self.unknown.is_some(){t("提交结果待核对，草稿已保留。","Submission unverified. Your draft is saved here.")}else if old_draft{t("题目或上次作答已变化，请核对原稿。","The question or previous answer changed. Review your draft.")}else{t("未能核对本次操作，请重新读取记录。","Could not verify this operation. Reload the record.")}}</p>}} else {Html::default()}}
-            {if !self.draft.is_empty() && (self.unknown.is_some() || old_draft) {html!{<button type="button" class="text-button" disabled={pending} onclick={ctx.link().callback(|_|Msg::Clear)}>{t("放弃此稿，填写新稿","Discard this draft and write again")}</button>}}else{Html::default()}}
+        let old_draft = !self.draft.is_empty() && self.draft_for != Some(self.binding());
+        let locked =
+            pending || unknown || self.failed || !p.writable || !p.online || self.report.is_null();
+        let can_write = !locked && self.report["can_answer"] == true;
+        let in_voice = self
+            .capture_id
+            .as_ref()
+            .is_some_and(|id| p.voice.capture().is_some_and(|c| c.capture_id == *id));
+        let is_review = in_voice && matches!(p.voice, AnswerVoice::Review(_));
+        let replay_label = if self.recovery.can_read() && Self::negotiated(p) {
+            t("只读核对这次提交", "Check this submission")
+        } else {
+            t("核对当前记录与提示", "Check current record and hints")
+        };
+        html! {<section class="learning-question panel" data-question-card="" aria-label={if p.read_only{t("题目与作答记录","Question and answer records")}else{t("练习题","Practice question")}}>
+            <h3>{if p.teacher{t("设置当前活动的练习题","Set a question for this activity")}else if p.read_only{t("本次活动的题目与作答","Questions and answers in this activity")}else{t("当前练习题","Current question")}}</h3>
+            {if let Some(q)=q{html!{<blockquote data-question-prompt="" style="white-space: pre-wrap; overflow-wrap: anywhere">{q}</blockquote>}}else if !self.report.is_null(){html!{<p>{t("这个活动还没有登记题目。","No question has been set for this activity.")}</p>}}else{Html::default()}}
+            {if q.is_some(){render_attempts(&self.report,english)}else{Html::default()}}
+            {if p.read_only && q.is_some(){html!{<p>{t("这里保留本次作答和已显示的提示。作答尚未评分。","These records show what your child submitted and which hints were displayed. The answers are ungraded.")}</p>}}else{Html::default()}}
+            {if !p.read_only && (p.teacher || q.is_some()) {html!{<>
+                {if !p.teacher && previous(&self.report).is_some(){html!{<label class="field-label">{t("这次修改的原因","Reason for this change")}
+                    <select data-question-revision="" disabled={!can_write} value={if self.correction{"transcript_correction"}else{"knowledge_revision"}}
+                        onchange={ctx.link().callback(|e:Event|Msg::Revision(e.target_unchecked_into::<HtmlSelectElement>().value()=="transcript_correction"))}>
+                        <option value="knowledge_revision" selected={!self.correction}>{t("重新思考后修改答案","I reconsidered my answer")}</option>
+                        {if can_correct(&self.report){html!{<option value="transcript_correction" selected={self.correction}>{t("纠正前次语音的识别文字","Correct what my earlier recording said")}</option>}}else{Html::default()}}
+                    </select></label>}}else{Html::default()}}
+                {if !p.teacher && !self.correction && self.report["hints"].as_array().is_some_and(|a|!a.is_empty()){html!{
+                    <label class="field-label">{t("关联作答前已显示的提示","Link a hint displayed before this answer")}
+                    <select data-question-hint="" disabled={!can_write} onchange={ctx.link().callback(|e:Event|Msg::Hint(e.target_unchecked_into::<HtmlSelectElement>().value()))}>
+                        <option value="" selected={self.hint.is_none()}>{t("不关联提示","No hint selected")}</option>
+                        {for self.report["hints"].as_array().into_iter().flatten().enumerate().map(|(i,h)|{let piece=h["receipt"]["sequence"].as_u64().map(|n|if english{format!(" · segment {}",n+1)}else{format!(" · 第 {} 段",n+1)}).unwrap_or_default();
+                            html!{<option value={i.to_string()} selected={self.hint.as_ref()==Some(&h["receipt"])}>{format!("{}{} · {}",i+1,piece,h["text"].as_str().unwrap_or(""))}</option>}
+                        })}
+                    </select></label>
+                }}else{Html::default()}}
+                {if !is_review && !unknown{html!{<label class="field-label">{if p.teacher{t("新题目","New question")}else{t("我的答案","My answer")}}
+                    <textarea ref={self.focus.clone()} data-question-input="" value={self.draft.clone()} maxlength="4000" disabled={locked || (!p.teacher && (!can_write || old_draft || in_voice))}
+                        oninput={ctx.link().callback(|e:InputEvent|Msg::Edit(e.target_unchecked_into::<HtmlTextAreaElement>().value()))}/></label>}}else{Html::default()}}
+                {if !p.teacher {self.render_voice(ctx,can_write)}else{Html::default()}}
+                <button type="button" class="secondary" data-question-confirm="" disabled={if p.teacher{locked || old_draft || self.draft.trim().is_empty()}else{pending || self.body(p,"check").is_none()}}
+                    onclick={ctx.link().callback(|_|Msg::Save)}>{if p.teacher{t("发布题目","Set question")}else if is_review {t("确认并提交这份语音答案","Confirm and submit this recorded answer")}else if self.correction{t("保存转写订正","Save transcript correction")}else if previous(&self.report).is_some(){t("提交改答","Submit revised answer")}else{t("提交答案","Submit answer")}}</button>
+                {if p.teacher && history && q.is_some(){let binding=self.binding();html!{<button type="button" class="text-button" data-question-close="" disabled={locked || !self.draft.is_empty()} onclick={ctx.link().callback(move |_|Msg::CloseQuestion(binding.clone()))}>{t("结束当前题，保留作答记录","Close this question and keep its records")}</button>}}else{Html::default()}}
+            </>}}else{Html::default()}}
+            <button class="text-button" data-question-refresh="" type="button" disabled={pending || !p.online} onclick={ctx.link().callback(move |_|if unknown{Msg::Recover}else{Msg::Read})}>{replay_label}</button>
+            {if p.online && history{html!{<history::QuestionHistory owner={p.owner.clone()} english={english} refresh={p.refresh}/>}}else if q.is_some() || p.read_only{html!{<p><small>{t("此版本提供当前题的作答记录，较早题目暂不可查。","This version shows attempts for the current question. Earlier questions are unavailable.")}</small></p>}}else{Html::default()}}
+            {if let Some(error)=self.recovery_error {html!{<p role="status">{error.message(english)}</p>}}else{Html::default()}}
+            {if !p.online || self.failed || unknown || old_draft || self.notice.is_some(){
+                let text=if !p.online{t("连接中断。重新连接后可核对这份记录。","Connection lost. Reconnect to verify this record.")}
+                else if unknown{t("提交结果待核对。只读核对不会再次提交。","The submission is unverified. Checking its status will not submit it again.")}
+                else if self.failed{t("未能核对题目或本次操作，请重新读取记录。","The question or operation could not be verified. Reload the record.")}
+                else if old_draft{t("题目或前次作答已变化。这份草稿仍属于原来的题目和版本。","The question or previous answer changed. This draft belongs to the earlier version.")}
+                else if self.notice==Some(Status::Revoked){t("这次提交的来源已撤回。","The source for this submission was withdrawn.")}
+                else{t("这次作答已保存。","This answer was saved.")};
+                html!{<p role="status">{text}</p>}
+            }else{Html::default()}}
+            {if !p.read_only && (old_draft || unknown) {html!{<button type="button" class="text-button" disabled={pending} onclick={ctx.link().callback(|_|Msg::Clear)}>{t("放弃本次核对，另写新稿","Leave this submission and start a new draft")}</button>}}else{Html::default()}}
+        </section>}
+    }
+}
+impl LearningQuestion {
+    fn render_voice(&self, ctx: &Context<Self>, can_write: bool) -> Html {
+        let p = ctx.props();
+        let t = |zh, en| if p.english { en } else { zh };
+        if !question_voice_supported(&p.capabilities) {
+            return html! {<div><button class="secondary" type="button" data-question-record="" disabled=true>{t("录音作答","Record an answer")}</button><p><small>{t("当前服务支持键入答案。连接支持题目录音的版本后可使用话筒。","You can type an answer. Recording requires a service that supports question-bound audio.")}</small></p></div>};
+        }
+        let Some(c) = p
+            .voice
+            .capture()
+            .filter(|c| Some(&c.capture_id) == self.capture_id.as_ref())
+        else {
+            return html! {<><button class="secondary" data-question-record="" type="button" disabled={!can_write || !p.voice_ready || !matches!(p.voice,AnswerVoice::Idle)} onclick={ctx.link().callback(|_|Msg::StartVoice)}>{t("录音作答","Record an answer")}</button>
+            {if !p.voice_ready{html!{<p><small>{t("先完成当前的发送或录音审阅，再录这道题。","Finish the current submission or recording review before recording this answer.")}</small></p>}}else{Html::default()}}</>};
+        };
+        let cancel = c.clone();
+        let disabled = self.unresolved()
+            || matches!(
+                self.pending,
+                Some(Operation::Answer(..) | Operation::Check(_))
+            );
+        html! {<section class="question-voice-review">
+            {if self.voice_rejected && matches!(p.voice,AnswerVoice::Review(_)) {html!{<p role="status">{t("服务拒绝了上次提交。已保留这道题的录音和编辑内容，核对后可以再次确认。","The service rejected the last submission. Your recording and edits are kept with this question for you to check and confirm again.")}</p>}}else{Html::default()}}
+            {match &p.voice{
+                AnswerVoice::Starting(_)=>html!{<p role="status">{t("正在开启题目录音…","Starting this question’s recording…")}</p>},
+                AnswerVoice::Recording(c)=>{let c=c.clone();html!{<button type="button" class="secondary" data-question-stop="" onclick={ctx.link().callback(move |_|Msg::StopVoice(c.clone()))}>{t("结束录音并审阅","Stop and review recording")}</button>}},
+                AnswerVoice::Finalizing(_)=>html!{<p role="status">{t("正在准备转写，完成后可以改字。","Preparing the transcript for your review.")}</p>},
+                AnswerVoice::Unavailable(_)=>html!{<p role="status">{t("本次录音无法核验。可关闭后重录或键入答案。","This recording could not be verified. Close it to record again or type your answer.")}</p>},
+                AnswerVoice::Review(r) if !disabled && r.input(&p.owner,&self.report).is_some() && self.voice_edit.as_ref().is_some_and(|(id,_)|id==&c.capture_id)=>{
+                    let id=c.capture_id.clone();html!{<>
+                        <details><summary>{t("查看麦克风最初识别的文字","Show the original speech recognition")}</summary>{words(&json!(r.transcript))}</details>
+                        <label class="field-label">{t("审阅并编辑要提交的答案","Review and edit the answer to submit")}
+                        <textarea ref={self.focus.clone()} data-question-review="" maxlength="4000" value={self.voice_edit.as_ref().unwrap().1.clone()} disabled={!can_write}
+                            oninput={ctx.link().callback(move |e:InputEvent|Msg::EditVoice(id.clone(),e.target_unchecked_into::<HtmlTextAreaElement>().value()))}/></label>
+                    </>}
+                },
+                AnswerVoice::Review(_)=>html!{<p role="status">{t("正在核对题目和录音。","Checking the question and recording.")}</p>},
+                AnswerVoice::Idle=>Html::default(),
+            }}
+            <button type="button" class="text-button" disabled={disabled} onclick={ctx.link().callback(move |_|Msg::CancelVoice(cancel.clone()))}>{t("关闭这份录音","Close this recording")}</button>
         </section>}
     }
 }
@@ -355,43 +1120,156 @@ impl Component for LearningQuestion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn answer_requires_exact_question_previous_and_selected_display_receipt() {
-        let owner = ForgetOwner {
+    fn owner() -> ForgetOwner {
+        ForgetOwner {
             namespace: "simulator".into(),
             learner_id: "l".into(),
             session_id: "s".into(),
             activity_id: "a".into(),
             generation: 4,
             learner_epoch: 1,
+        }
+    }
+    fn report(owner: &ForgetOwner) -> Value {
+        json!({"schema_version":1,"identity":owner.wire(),"can_answer":true,"question":{"event_id":"q","event_version":1,"text":"How much?"},"attempts":[],"hints":[],"latest_request_id":null,"has_older":false,"unavailable_attempts":0})
+    }
+    fn attempt(owner: &ForgetOwner, r: &Value) -> Value {
+        let mut a = owner.wire();
+        for (k,v) in json!({"schema_version":1,"event_id":"previous","event_version":2,"turn_id":"saved-turn","question":r["question"],"answer_text":" 2/5 ","revision_kind":"initial","previous_answer":null,"input_source":"typed","hint":null,"support_level":"unknown","assessment":"ungraded"}).as_object().unwrap(){a[k]=v.clone();}
+        a
+    }
+    #[test]
+    fn retirement_clears_only_the_edited_words_of_the_capture_that_was_released() {
+        let c = QuestionCapture {
+            owner: owner(),
+            question: json!({"event_id":"q","event_version":1}),
+            previous: None,
+            capture_id: "old".into(),
         };
-        let hint = json!({"turn_id":"t","generation":3,"sequence":0});
-        let mut report = json!({"schema_version":1,"identity":owner.wire(),"can_answer":true,
-            "question":{"event_id":"q","event_version":1},"attempts":[],
-            "hints":[{"receipt":hint,"text":"先通分"}]});
-        let answer = answer_request(&report, &owner, "  2/5\n", "req-1", None).unwrap();
-        assert_eq!(answer["text"], "  2/5\n");
-        assert_eq!(answer["revision"], json!({"kind":"initial"}));
-        assert!(answer["hint"].is_null());
-        report["attempts"] = json!([{"event_id":"previous","event_version":2}]);
-        let revision = answer_request(&report, &owner, "5/6", "req-2", Some(&hint)).unwrap();
-        assert_eq!(
-            revision["revision"],
-            json!({"kind":"knowledge_revision","previous":{"event_id":"previous","event_version":2}})
+        let mut id = Some("old".into());
+        let mut draft = Some(("old".into(), "private transcript".into()));
+        let recording = AnswerVoice::Recording(c.clone());
+        let finalizing = AnswerVoice::Finalizing(c);
+        retire_voice_edit(&mut id, &mut draft, &recording, &finalizing);
+        assert!(draft.is_some());
+        retire_voice_edit(&mut id, &mut draft, &finalizing, &AnswerVoice::Idle);
+        assert!(id.is_none() && draft.is_none());
+        let mut id = Some("new".into());
+        let mut draft = Some(("new".into(), "new words".into()));
+        retire_voice_edit(&mut id, &mut draft, &recording, &AnswerVoice::Idle);
+        assert!(draft.is_some());
+    }
+
+    #[test]
+    fn a_recovered_receipt_can_retire_only_its_own_scope_nonce_and_exact_editor_copy() {
+        let mut o = owner();
+        let saved = PendingAnswer {
+            body: json!({"identity":o.wire(),"request_id":"own","input":{"kind":"typed"},"text":"same"}),
+            negotiated: true,
+            editor_binding: json!(["q", "v1"]),
+            capture_id: None,
+        };
+        o.generation += 1;
+        assert!(saved.matches_receipt(&o, Some("own")));
+        assert!(!saved.matches_receipt(&o, Some("other")));
+        o.learner_epoch += 1;
+        assert!(!saved.matches_receipt(&o, Some("own")));
+        assert!(saved.owns_typed_draft("same", Some(&json!(["q", "v1"]))));
+        assert!(!saved.owns_typed_draft("same", Some(&json!(["q", "v2"]))));
+        assert!(!saved.owns_typed_draft("edited", Some(&json!(["q", "v1"]))));
+        let voice = json!({"contract_version":"voice_answer_v1"});
+        assert!(first_refusal(&voice, 422, &Value::Null) == Some(AnswerRefusal::RecheckDraft));
+        assert!(
+            first_refusal(&voice, 409, &json!({"code":"voice_answer_ticket_stale"}))
+                == Some(AnswerRefusal::RetireTicket)
         );
-        assert_eq!(revision["hint"], hint);
+        assert!(
+            first_refusal(&voice, 409, &json!({"code":"voice_answer_nonce_conflict"})).is_none()
+        );
+        assert!(first_refusal(&voice, 503, &Value::Null).is_none());
+    }
+
+    #[test]
+    fn lifecycle_reply_must_bind_the_identity_intent_and_exact_question() {
+        let owner = owner();
+        let old = json!({"event_id":"old","event_version":2});
+        let mut body = json!({"schema_version":2,"identity":owner.wire(),"operation":{"kind":"replace","question":old,"text":"same?"}});
+        let mut reply = json!({"schema_version":2,"identity":owner.wire(),"status":"open","question":{"event_id":"new","event_version":1,"text":"same?"}});
+        assert!(question_ack(&body, &reply));
+        reply["question"]["event_id"] = json!("old");
+        reply["question"]["event_version"] = json!(2);
+        assert!(!question_ack(&body, &reply));
+        body["operation"] = json!({"kind":"close","question":old});
+        reply["status"] = json!("closed");
+        reply["question"] = old;
+        assert!(question_ack(&body, &reply));
+        reply["identity"]["generation"] = json!(7);
+        assert!(!question_ack(&body, &reply));
+    }
+
+    #[test]
+    fn wrong_original_hint_and_transcript_correction_have_distinct_evidence() {
+        let owner = owner();
+        let mut r = report(&owner);
+        let typed = || json!({"kind":"typed"});
+        let first = answer_request(&r, &owner, " 2/5 ", "r1", None, false, typed()).unwrap();
+        assert_eq!(first["revision"], json!({"kind":"initial"}));
+        assert_eq!(first["text"], " 2/5 ");
+        let initial = attempt(&owner, &r);
+        assert!(answer_matches(&first, &initial, &owner));
+        r["attempts"] = json!([initial]);
+        r["latest_request_id"] = json!("r1");
+        let h = json!({"turn_id":"t","generation":3,"sequence":0});
+        r["hints"] = json!([{"receipt":h,"text":"Use a common denominator."}]);
+        let changed = answer_request(&r, &owner, "5/6", "r2", Some(&h), false, typed()).unwrap();
+        assert_eq!(
+            changed["revision"]["previous"],
+            json!({"event_id":"previous","event_version":2})
+        );
+        assert_eq!(changed["hint"], h);
         assert!(answer_request(
-            &report,
+            &r,
             &owner,
             "5/6",
-            "r",
-            Some(&json!({"turn_id":"t","generation":3,"sequence":1}))
+            "r2",
+            Some(&json!({"turn_id":"t","generation":3,"sequence":1})),
+            false,
+            typed()
         )
         .is_none());
-        report["identity"]["session_id"] = json!("other");
-        assert!(answer_request(&report, &owner, "5/6", "r", None).is_none());
-        report["identity"] = owner.wire();
-        report["can_answer"] = json!(false);
-        assert!(answer_request(&report, &owner, "5/6", "r", None).is_none());
+        assert!(answer_request(&r, &owner, "2/5", "r2", None, true, typed()).is_none());
+        r["attempts"][0]["input_source"] = json!("asr_confirmed");
+        assert!(answer_request(&r, &owner, "2/5", "r2", Some(&h), true, typed()).is_none());
+        assert_eq!(
+            answer_request(&r, &owner, "2/5", "r2", None, true, typed()).unwrap()["revision"]
+                ["kind"],
+            "transcript_correction"
+        );
+        r["identity"]["activity_id"] = json!("another");
+        assert!(answer_request(&r, &owner, "5/6", "r2", None, false, typed()).is_none());
+    }
+    #[test]
+    fn answer_text_and_prior_question_must_match_even_for_equal_nonce_or_words() {
+        let owner = owner();
+        let mut r = report(&owner);
+        let body = answer_request(
+            &r,
+            &owner,
+            " 2/5 ",
+            "n",
+            None,
+            false,
+            json!({"kind":"typed"}),
+        )
+        .unwrap();
+        let mut a = attempt(&owner, &r);
+        a["question"]["event_id"] = json!("another-question");
+        assert!(!answer_matches(&body, &a, &owner));
+        a["question"] = r["question"].clone();
+        a["answer_text"] = json!("5/6");
+        assert!(!answer_matches(&body, &a, &owner));
+        r["attempts"] = json!([a]);
+        r["attempts"][0]["support_level"] = json!("hinted");
+        assert!(!report_matches(&r, &owner));
     }
 }

@@ -12,6 +12,10 @@ use crate::{
     comparison_state::{ComparisonGuard, ComparisonOwner},
     forget_preview_state::{self, ForgetOwner, ForgetSelection},
     i18n::t,
+    learning_question::{
+        question_voice_supported, AnswerVoice, AnswerVoiceAction, QuestionCapture,
+        QuestionRecording,
+    },
     model::{
         list, local_activity_owner, recoverable_input, retry_unshown_turns, session_learner, text,
         AudioTicket, ChatViewport, DeliveryRequests, IntentGuard, ModuleDraft, RequestVersion,
@@ -24,8 +28,13 @@ use crate::{
     motion_session::{self, FrozenMotionContract, MotionEffect, MotionJob, MotionSession},
     navigation::{AppView, RouteListener},
     preview_browser::{hidden, VisibilityListener},
+    product_workflow,
     recording_draft::{FinalText, RecordingDraft, RecordingTicket, ReviewKind, SubmittedDraft},
     speech_intent::{SpeechIntent, SpeechKey},
+    submission_recovery::{
+        self, Attempt as SubmissionAttempt, Operation, Recovery, SavedIntent,
+        Status as SubmissionStatus,
+    },
     tutor_display::{WholeDisplayOpportunity, WholeReplyKey},
     voice_loop::{
         Device as LoopDevice, LoopKey, Owner as LoopOwner, Phase as LoopPhase, VoiceLoop,
@@ -108,6 +117,7 @@ pub enum Msg {
     CloseSegmentSpeech,
     SpeechClosed(u64, SpeechKey, ApiResult),
     ToggleTeacher,
+    EscapeFallback,
     OpenModuleConfirmation,
     FocusTodayPlan,
     FocusComposer,
@@ -140,6 +150,12 @@ pub enum Msg {
         Option<SubmittedDraft>,
         bool,
         ApiResult,
+    ),
+    TurnWritten(
+        u64,
+        AudioTicket,
+        SubmittedDraft,
+        crate::api::TurnWriteResult,
     ),
     ClearError,
     ConversationScrolled(i32, i32, i32),
@@ -191,6 +207,15 @@ pub enum Msg {
     CloseForget,
     ForgetApplied((ForgetOwner, Value)),
     LearningSaved,
+    CheckSubmission,
+    SubmissionChecked(SubmissionAttempt, Result<(u16, Value), String>),
+    DismissSubmission,
+    DiscoverSubmissions,
+    SelectSubmission(SavedIntent),
+    QuestionVoice(AnswerVoiceAction),
+    QuestionRecordingStarted(QuestionCapture, AudioTicket, ApiResult),
+    QuestionRecordingStopped(QuestionCapture, AudioTicket, RecordingTicket, ApiResult),
+    QuestionRecordingTimeout(QuestionCapture),
     CancelEdit,
 }
 
@@ -256,6 +281,16 @@ pub struct App {
     pub comparison_focus: u64,
     pub recording_draft: RecordingDraft,
     pub learning_refresh: u64,
+    learning_polled_at_ms: u64,
+    pub turn_recovery: Recovery,
+    pub saved_submissions: Vec<SavedIntent>,
+    submission_attempts: HashMap<u64, (SubmissionAttempt, String, String, u64)>,
+    recovery_checked_owner: Option<ForgetOwner>,
+    pub answer_voice: AnswerVoice,
+    answer_binding: Option<RecordingTicket>,
+    answer_ticket: Option<AudioTicket>,
+    answer_timer: Option<Timeout>,
+    answer_release_pending: bool,
     pub voice_loop: VoiceLoop,
     pub loop_microphone: Option<LoopDevice>,
     pub barge_in_requested: bool,
@@ -291,6 +326,42 @@ pub struct App {
     speech_close_seq: u64,
     _visibility: Option<VisibilityListener>,
     _route_listener: Option<RouteListener>,
+    _escape_fallback: Option<EscapeFallback>,
+}
+
+/// Replacing an unavailable diagnostics panel can move focus to document.body,
+/// outside the app root's normal bubbling handler. Keep that one recovery path
+/// keyboard-accessible without intercepting events already handled by dialogs.
+struct EscapeFallback {
+    window: web_sys::Window,
+    listener: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::KeyboardEvent)>,
+}
+impl EscapeFallback {
+    fn new(notify: Callback<()>) -> Option<Self> {
+        let window = web_sys::window()?;
+        let listener = wasm_bindgen::closure::Closure::new(move |event: web_sys::KeyboardEvent| {
+            if event.key() == "Escape"
+                && !event.default_prevented()
+                && event
+                    .target()
+                    .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|element| matches!(element.tag_name().as_str(), "BODY" | "HTML"))
+            {
+                notify.emit(());
+            }
+        });
+        window
+            .add_event_listener_with_callback("keydown", listener.as_ref().unchecked_ref())
+            .ok()?;
+        Some(Self { window, listener })
+    }
+}
+impl Drop for EscapeFallback {
+    fn drop(&mut self) {
+        let _ = self
+            .window
+            .remove_event_listener_with_callback("keydown", self.listener.as_ref().unchecked_ref());
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -446,6 +517,9 @@ impl App {
             && !self.recording
             && !self.record_start_pending
             && !self.transcribing
+            && !self.answer_capture_active()
+            && !matches!(self.answer_voice, AnswerVoice::Review(_))
+            && self.recording_draft.review(ReviewKind::Replaced).is_none()
             && self
                 .recording_draft
                 .review(ReviewKind::Submission)
@@ -508,6 +582,7 @@ impl App {
             && !self.recording
             && !self.record_start_pending
             && !self.transcribing
+            && !self.answer_capture_active()
             && self.delete_target.is_none()
             && self.forget_selection.is_none()
             && self.motion_scope().is_some()
@@ -744,6 +819,72 @@ impl App {
             generation: self.data["session"]["generation"].as_i64().unwrap_or(-1),
         }
     }
+    pub fn answer_owner(&self) -> Option<ForgetOwner> {
+        let owner = self.forget_owner();
+        let cap = &self.data["capabilities"]["learning_answers"];
+        (owner.valid()
+            && cap["available"] == true
+            && cap["contract_version"] == "learning_answers_v1")
+            .then_some(owner)
+    }
+    pub fn submission_unresolved(&self) -> bool {
+        self.turn_recovery
+            .status()
+            .is_some_and(SubmissionStatus::unresolved)
+    }
+    pub fn answer_capture_active(&self) -> bool {
+        matches!(
+            self.answer_voice,
+            AnswerVoice::Starting(_) | AnswerVoice::Recording(_) | AnswerVoice::Finalizing(_)
+        )
+    }
+    pub fn confirmed_input_supported(&self) -> bool {
+        let cap = &self.data["capabilities"]["confirmed_input"];
+        cap["available"] == true && cap["contract_version"] == "confirmed_input_v1"
+    }
+    fn question_capture_current(&self, capture: &QuestionCapture) -> bool {
+        let current = self.forget_owner();
+        current.namespace == capture.owner.namespace
+            && current.learner_id == capture.owner.learner_id
+            && current.learner_epoch == capture.owner.learner_epoch
+            && current.session_id == capture.owner.session_id
+            && current.activity_id == capture.owner.activity_id
+            && current.generation >= capture.owner.generation
+            && self.data["session"]["status"] != "finished"
+    }
+    fn cancel_question_capture(&mut self) {
+        let capture = self.answer_voice.capture().cloned();
+        if self.answer_ticket.take().is_some() {
+            self.guard.borrow_mut().invalidate();
+        }
+        self.answer_timer = None;
+        self.answer_release_pending = false;
+        if let Some(binding) = self.answer_binding.take() {
+            if let Some(capture) = capture {
+                Self::discard_question_recording(capture, binding);
+            }
+        }
+        self.answer_voice = AnswerVoice::Idle;
+    }
+    fn check_submission(&mut self, ctx: &Context<Self>) {
+        if !self.online || hidden() {
+            return;
+        }
+        let owner = self.forget_owner();
+        let cap = submission_recovery::available(&self.data["capabilities"]["submission_recovery"]);
+        let Some(attempt) = self.turn_recovery.begin_read(&owner, cap) else {
+            return;
+        };
+        self.recovery_checked_owner = Some(owner);
+        ctx.link().send_future(async move {
+            let result = if attempt.live() {
+                crate::api::request(attempt.read_path(), "POST", Some(attempt.read_body())).await
+            } else {
+                Err(String::new())
+            };
+            Msg::SubmissionChecked(attempt, result)
+        });
+    }
     pub fn forget_supported(&self) -> bool {
         forget_preview_state::supported(&self.data["capabilities"]["selective_forget"])
     }
@@ -796,6 +937,7 @@ impl App {
     }
     pub fn stop_available(&self) -> bool {
         self.browser_audio.borrow().active()
+            || self.answer_capture_active()
             || self.motion_pending()
             || self.recording
             || self.record_start_pending
@@ -830,6 +972,14 @@ impl App {
             let _ = api("/api/audio/record/discard", "POST", Some(binding.payload())).await;
         });
     }
+    fn discard_question_recording(capture: QuestionCapture, binding: RecordingTicket) {
+        let Some(payload) = capture.bound_payload(&binding) else {
+            return;
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = api("/api/audio/record/discard", "POST", Some(payload)).await;
+        });
+    }
     pub fn segment_speech_enabled(&self) -> bool {
         self.data["tutor_delivery"]["mode"] == "segments"
             && self.data["tutor_delivery"]["segment_speech"] == "after_display"
@@ -838,7 +988,12 @@ impl App {
         if next == self.view {
             return false;
         }
-        if self.recording || self.record_start_pending || self.transcribing {
+        if self.recording
+            || self.record_start_pending
+            || self.transcribing
+            || self.answer_capture_active()
+            || matches!(self.answer_voice, AnswerVoice::Review(_))
+        {
             self.error = t(&self.ui_language, "请先结束录音并处理转写，再切换页面。").to_owned();
             if !update_history {
                 self.view.write_history(true);
@@ -846,6 +1001,7 @@ impl App {
             return true;
         }
         self.stop_motion(ctx, MotionCancelReason::Unmounted);
+        self.cancel_question_capture();
         self.reset_browser_audio();
         self.pause_voice_loop(ctx, "navigation");
         self.close_segment_speech(ctx, "navigation");
@@ -1033,6 +1189,9 @@ impl App {
     }
     pub fn input_disabled(&self) -> bool {
         self.draft_edit_disabled()
+            || self.submission_unresolved()
+            || self.answer_capture_active()
+            || matches!(self.answer_voice, AnswerVoice::Review(_))
             || (!self.voice_loop.active()
                 && (self.recording || self.record_start_pending || self.transcribing))
     }
@@ -1101,6 +1260,7 @@ impl App {
     }
     fn invalidate_audio(&mut self) {
         self.stop_browser_audio();
+        self.cancel_question_capture();
         let recording = self.recording_draft.active_binding();
         // The same actions also cancel/replace the current teaching request.
         // Revoke display receipts immediately, before the server call returns.
@@ -1495,11 +1655,15 @@ impl App {
                 let ticket = self.guard.borrow().capture();
                 // Empty checking is separate: preserve exactly what was confirmed.
                 let input = self.input.clone();
-                let nonce = format!(
-                    "speech-{}-{:016x}",
-                    js_sys::Date::now() as u64,
-                    (js_sys::Math::random() * u64::MAX as f64) as u64
-                );
+                let Some(nonce) = submission_recovery::new_nonce(Operation::Turn) else {
+                    self.error = if self.ui_language == "en" {
+                        "Your browser could not prepare a unique submission. Your draft is kept."
+                    } else {
+                        "浏览器未能建立唯一提交编号，草稿仍保留。"
+                    }
+                    .into();
+                    return;
+                };
                 let mut payload = json!({"text":input,"auto_speak":self.auto_speak,
                     "client_submission_id":nonce,"expected_generation":expected_generation});
                 let capability = &self.data["capabilities"]["confirmed_input"];
@@ -1522,6 +1686,28 @@ impl App {
                     }
                     payload["auto_speak"] = json!(true);
                 }
+                let mut owner = self.forget_owner();
+                owner.generation = i64::try_from(expected_generation).unwrap_or(-1);
+                let advertised = submission_recovery::available(
+                    &self.data["capabilities"]["submission_recovery"],
+                );
+                let attempt = match self
+                    .turn_recovery
+                    .begin(&owner, &nonce, &payload, advertised)
+                {
+                    Ok(attempt) => attempt,
+                    Err(error) => {
+                        self.error = error.message(self.ui_language == "en").into();
+                        if automatic {
+                            self.pause_voice_loop(ctx, "submission_blocked");
+                        }
+                        return;
+                    }
+                };
+                let Some(payload) = attempt.write_body(&payload) else {
+                    self.turn_recovery.finish_write(&attempt, false, None);
+                    return;
+                };
                 if self.data["tutor_delivery"]["mode"] == "segments" {
                     self.speech_intent.begin(&sid, nonce.clone());
                     if hidden() {
@@ -1532,17 +1718,28 @@ impl App {
                 }
                 self.set_input(String::new());
                 let submitted = self.recording_draft.submitted(input.clone());
-                self.launch(
-                    ctx,
-                    "发送中",
-                    vec![Call::post(format!("/api/sessions/{sid}/turns"), payload)],
-                    Some(ticket),
-                    Some(submitted),
-                    true,
+                self.action_seq = self.action_seq.wrapping_add(1);
+                let seq = self.action_seq;
+                self.refresh_after_action = None;
+                self.busy = "发送中".into();
+                self.error.clear();
+                self.submission_attempts.insert(
+                    seq,
+                    (attempt.clone(), sid.clone(), nonce, expected_generation),
                 );
-                self.submission_pending = Some(self.action_seq);
+                let guard = self.guard.clone();
+                ctx.link().send_future(async move {
+                    let result = if attempt.live() && guard.borrow().valid(&ticket) {
+                        crate::api::submit_turn(&format!("/api/sessions/{sid}/turns"), payload)
+                            .await
+                    } else {
+                        crate::api::TurnWriteResult::NeverDispatched
+                    };
+                    Msg::TurnWritten(seq, ticket, submitted, result)
+                });
+                self.submission_pending = Some(seq);
                 if automatic {
-                    self.loop_submit_seq = Some(self.action_seq);
+                    self.loop_submit_seq = Some(seq);
                 }
             }
             Action::Switch(id) => {
@@ -1699,7 +1896,11 @@ impl App {
                 self.stop_browser_audio();
                 self.close_segment_speech(ctx, "user");
                 // A speech-only stop must not orphan a live microphone/ASR ticket.
-                if !self.recording && !self.record_start_pending && !self.transcribing {
+                if !self.recording
+                    && !self.record_start_pending
+                    && !self.transcribing
+                    && !self.answer_capture_active()
+                {
                     self.guard.borrow_mut().invalidate();
                 }
                 self.launch(
@@ -1713,6 +1914,7 @@ impl App {
             }
             Action::Stop => {
                 self.close_segment_speech(ctx, "user");
+                self.recording_draft.revoke_receipts();
                 self.invalidate_audio();
                 let mut items = vec![Call::post("/api/audio/playback/stop", json!({}))];
                 if !sid.is_empty() {
@@ -1837,6 +2039,16 @@ impl Component for App {
             comparison_focus: 0,
             recording_draft: RecordingDraft::default(),
             learning_refresh: 0,
+            learning_polled_at_ms: 0,
+            turn_recovery: Recovery::new(Operation::Turn),
+            saved_submissions: Vec::new(),
+            submission_attempts: HashMap::new(),
+            recovery_checked_owner: None,
+            answer_voice: AnswerVoice::Idle,
+            answer_binding: None,
+            answer_ticket: None,
+            answer_timer: None,
+            answer_release_pending: false,
             voice_loop: VoiceLoop::default(),
             loop_microphone: None,
             barge_in_requested: false,
@@ -1872,6 +2084,7 @@ impl Component for App {
             speech_close_seq: 0,
             _visibility: VisibilityListener::new(ctx.link().callback(Msg::PageVisibility)),
             _route_listener: route_listener,
+            _escape_fallback: EscapeFallback::new(ctx.link().callback(|_| Msg::EscapeFallback)),
         }
     }
     fn update(&mut self, ctx: &Context<Self>, msg: Msg) -> bool {
@@ -2085,7 +2298,10 @@ impl Component for App {
                             self.comparison_refresh_after = None;
                         }
                         let old_sid = self.session_id();
+                        let old_input_owner = self.forget_owner();
+                        let old_pending_nonce = self.turn_recovery.nonce().map(str::to_owned);
                         let old_learner = self.learner();
+                        let reconnected = !self.online;
                         let old_generation = self.data["session"]["generation"].clone();
                         let old_stream = self.data["session"]["tutor_stream"].clone();
                         let had_continuation = self.continuation.request.is_some();
@@ -2156,6 +2372,64 @@ impl Component for App {
                         let previous_recording = self.recording_draft.active_binding();
                         let owner_changed = old_owner != self.gallery_owner();
                         let sources_changed = old_learner["epoch"] != refreshed_learner["epoch"];
+                        let owner = self.forget_owner();
+                        if !old_input_owner.same_scope(&owner) {
+                            if let Some(nonce) = old_pending_nonce {
+                                self.recording_draft
+                                    .retire_submission(&nonce, &mut self.input);
+                            }
+                            self.saved_submissions.clear();
+                        }
+                        if let Err(error) = self.turn_recovery.restore(&owner) {
+                            if owner.valid() {
+                                self.error = error.message(self.ui_language == "en").into();
+                            }
+                        }
+                        if owner_changed {
+                            self.saved_submissions.clear();
+                        }
+                        if reconnected {
+                            self.recovery_checked_owner = None;
+                        }
+                        if self.submission_unresolved()
+                            && self.recovery_checked_owner.as_ref() != Some(&owner)
+                        {
+                            ctx.link().send_message(Msg::CheckSubmission);
+                        }
+                        let now = Self::motion_now();
+                        if owner.valid()
+                            && product_workflow::learning_refresh_due(
+                                self.learning_polled_at_ms,
+                                now,
+                                owner_changed || sources_changed,
+                            )
+                        {
+                            self.learning_polled_at_ms = now;
+                            self.learning_refresh = self.learning_refresh.wrapping_add(1);
+                        }
+                        if let Some(capture) = self.answer_voice.capture() {
+                            let media_retired =
+                                self.answer_binding.as_ref().is_some_and(|binding| {
+                                    self.data["audio"]["recording_generation"]
+                                        .as_u64()
+                                        .is_some_and(|generation| {
+                                            generation > binding.recording_generation
+                                                || (generation == binding.recording_generation
+                                                    && language != binding.language)
+                                        })
+                                });
+                            let expected_max = self
+                                .answer_binding
+                                .as_ref()
+                                .and_then(|binding| i64::try_from(binding.session_generation).ok())
+                                .unwrap_or_else(|| capture.owner.generation.saturating_add(1));
+                            if !self.question_capture_current(capture)
+                                || owner.generation > expected_max
+                                || media_retired
+                            {
+                                self.cancel_question_capture();
+                            }
+                        }
                         if owner_changed
                             || sources_changed
                             || old_generation != self.data["session"]["generation"]
@@ -2170,6 +2444,10 @@ impl Component for App {
                             &self.gallery_owner(),
                             generation,
                             &language,
+                        );
+                        self.recording_draft.observe_receipts(
+                            refreshed_learner["epoch"].as_i64().unwrap_or(-1),
+                            self.data["audio"]["recording_generation"].as_u64(),
                         );
                         if sources_changed {
                             // Source revisions revoke active work, while accepted
@@ -2354,6 +2632,9 @@ impl Component for App {
                         return false;
                     }
                     self.pause_voice_loop(ctx, "edited");
+                    if self.recording_draft.composer_has_reviewed_text() {
+                        self.recording_draft.mark_reviewed_text();
+                    }
                     self.set_input(value);
                 }
                 Field::LoopMicrophone => {
@@ -2430,6 +2711,9 @@ impl Component for App {
             }
             Msg::PageVisibility(page_hidden) => {
                 if page_hidden {
+                    if self.answer_capture_active() {
+                        self.cancel_question_capture();
+                    }
                     self.stop_motion(ctx, MotionCancelReason::Hidden);
                     self.motion_mount = motion_adapter::new_request_id();
                     self.rebind_motion(ctx);
@@ -2478,6 +2762,17 @@ impl Component for App {
                 } else {
                     self.focus_request = Some(FocusTarget::TeacherToggle);
                 }
+            }
+            Msg::EscapeFallback => {
+                if !self.teacher
+                    || self.delete_target.is_some()
+                    || self.edit_memory.is_some()
+                    || self.forget_selection.is_some()
+                {
+                    return false;
+                }
+                self.teacher = false;
+                self.focus_request = Some(FocusTarget::TeacherToggle);
             }
             Msg::OpenModuleConfirmation => {
                 self.teacher = true;
@@ -2798,11 +3093,103 @@ impl Component for App {
                 }
                 ctx.link().send_message(Msg::FetchState(true));
             }
+            Msg::TurnWritten(seq, ticket, submitted, mut result) => {
+                let mut restore = Some(submitted);
+                if matches!(
+                    &result,
+                    crate::api::TurnWriteResult::NeverDispatched
+                        | crate::api::TurnWriteResult::RejectedBeforeWrite(_)
+                ) {
+                    if let Some((attempt, _, nonce, _)) = self.submission_attempts.remove(&seq) {
+                        if attempt.owner().same_scope(&self.forget_owner()) {
+                            let submitted = restore.take().expect("original submission");
+                            self.recording_draft.failed_bound_submission(
+                                &nonce,
+                                submitted,
+                                &mut self.input,
+                            );
+                            self.recording_draft
+                                .restore_rejected_submission(&nonce, &mut self.input);
+                        } else {
+                            restore = None;
+                        }
+                        if let Err(error) = self.turn_recovery.retire_original(&attempt) {
+                            let cleanup = error.message(self.ui_language == "en");
+                            let message = match &result {
+                                crate::api::TurnWriteResult::RejectedBeforeWrite(rejection) => {
+                                    format!("{rejection} · {cleanup}")
+                                }
+                                _ => cleanup.into(),
+                            };
+                            result = crate::api::TurnWriteResult::Unknown(message);
+                        }
+                    }
+                }
+                let result = match result {
+                    crate::api::TurnWriteResult::Accepted(value) => Ok(value),
+                    crate::api::TurnWriteResult::RejectedBeforeWrite(error)
+                    | crate::api::TurnWriteResult::Unknown(error) => Err(error),
+                    crate::api::TurnWriteResult::NeverDispatched => Err(String::new()),
+                };
+                return <Self as Component>::update(
+                    self,
+                    ctx,
+                    Msg::Done(seq, "发送中".into(), Some(ticket), restore, true, result),
+                );
+            }
             Msg::Done(seq, label, ticket, restore, refresh_memory, mut result) => {
+                let mut local_action_visible = false;
                 if label == "发送中" {
+                    let mut unresolved_nonce = None;
+                    let mut local_action = false;
+                    if let Some((attempt, sid, nonce, generation)) =
+                        self.submission_attempts.remove(&seq)
+                    {
+                        let verified = result.as_ref().is_ok_and(|value| {
+                            product_workflow::turn_acknowledged(value, &sid, &nonce, generation)
+                        });
+                        if !attempt.advertised()
+                            && result
+                                .as_ref()
+                                .is_ok_and(product_workflow::legacy_local_action)
+                        {
+                            local_action = true;
+                            let original = attempt.owner();
+                            let current = self.forget_owner();
+                            local_action_visible = original.same_scope(&current)
+                                || (original.namespace == current.namespace
+                                    && original.learner_id == current.learner_id
+                                    && original.session_id == current.session_id
+                                    && original.activity_id == current.activity_id
+                                    && original.learner_epoch.checked_add(1)
+                                        == Some(current.learner_epoch)
+                                    && result.as_ref().is_ok_and(|value| {
+                                        value["local_action"] == "已删除该档案的记忆与活动记录"
+                                    }));
+                            if let Err(error) = self.turn_recovery.retire_original(&attempt) {
+                                result = Err(error.message(self.ui_language == "en").into());
+                            }
+                        } else if self.turn_recovery.finish_write(
+                            &attempt,
+                            verified,
+                            result.as_ref().ok(),
+                        ) {
+                            if self.submission_unresolved() {
+                                unresolved_nonce = Some(nonce);
+                                self.recovery_checked_owner = None;
+                                if result.is_ok() {
+                                    result = Err(if self.ui_language == "en" {
+                                    "The reply does not confirm this submission. Check its saved result before sending again."
+                                } else { "回包未能确认这次提交，请先核对已保存的结果。" }.into());
+                                }
+                            }
+                        }
+                    }
                     if self.loop_submit_seq == Some(seq) {
                         self.loop_submit_seq = None;
-                        if self.voice_loop.active()
+                        if local_action {
+                            self.pause_voice_loop(ctx, "local_action");
+                        } else if self.voice_loop.active()
                             && !result
                                 .as_ref()
                                 .is_ok_and(|value| self.voice_loop.submitted(value))
@@ -2824,9 +3211,12 @@ impl Component for App {
                     // Stop can replace the busy action without revoking the
                     // user's submitted text. Owner revision still rejects ABA.
                     if result.is_err() {
-                        if let Some(submitted) = restore {
-                            self.recording_draft
-                                .failed_submission(submitted, &mut self.input);
+                        if let (Some(submitted), Some(nonce)) = (restore, unresolved_nonce) {
+                            self.recording_draft.failed_bound_submission(
+                                &nonce,
+                                submitted,
+                                &mut self.input,
+                            );
                         }
                     }
                     if let (Some(ticket), Ok(value)) = (&ticket, &result) {
@@ -2841,7 +3231,8 @@ impl Component for App {
                 let current = ticket
                     .as_ref()
                     .map(|t| self.guard.borrow().valid(t))
-                    .unwrap_or(true);
+                    .unwrap_or(true)
+                    || local_action_visible;
                 if current {
                     match result {
                         Ok(value) => {
@@ -2910,7 +3301,12 @@ impl Component for App {
                 {
                     return false;
                 }
-                match self.recording_draft.confirm_transcript(&self.input) {
+                let supported = self.confirmed_input_supported();
+                let epoch = self.learner()["epoch"].as_i64().unwrap_or(-1);
+                match self
+                    .recording_draft
+                    .confirm_review(&self.input, supported, epoch)
+                {
                     Ok(Some(text)) => {
                         self.set_input(text);
                         self.perform(ctx, Action::Send);
@@ -2933,7 +3329,12 @@ impl Component for App {
                 if self.input_disabled() || !self.busy.is_empty() {
                     return false;
                 }
-                match self.recording_draft.adopt(kind, append, &self.input) {
+                let supported = self.confirmed_input_supported();
+                let epoch = self.learner()["epoch"].as_i64().unwrap_or(-1);
+                match self
+                    .recording_draft
+                    .adopt_review(kind, append, &self.input, supported, epoch)
+                {
                     Ok(Some(text)) => self.set_input(text),
                     Ok(None) => return false,
                     Err(()) => {
@@ -3060,6 +3461,182 @@ impl Component for App {
                 self.chat_viewport.set_history(false);
                 self.historical_activity = None;
             }
+            Msg::QuestionVoice(action) => match action {
+                AnswerVoiceAction::Start(capture) => {
+                    if !question_voice_supported(&self.data["capabilities"])
+                        || capture.owner != self.forget_owner()
+                        || !self.online
+                        || hidden()
+                        || !self.busy.is_empty()
+                        || self.activity_transition_pending()
+                        || self.recording
+                        || self.record_start_pending
+                        || self.transcribing
+                        || self.answer_capture_active()
+                        || matches!(self.answer_voice, AnswerVoice::Review(_))
+                        || self.sending_request()
+                        || self.submission_unresolved()
+                        || self.comparison_saving()
+                        || self.recording_draft.has_reviews()
+                        || self.data["session"]["status"] == "finished"
+                    {
+                        return false;
+                    }
+                    self.cancel_question_capture();
+                    self.pause_voice_loop(ctx, "user");
+                    self.stop_motion(ctx, MotionCancelReason::Preempted);
+                    self.close_segment_speech(ctx, "user");
+                    self.stop_browser_audio();
+                    self.recording_draft.revoke_receipts();
+                    self.guard.borrow_mut().invalidate();
+                    let ticket = self.guard.borrow().capture();
+                    self.answer_ticket = Some(ticket.clone());
+                    self.answer_voice = AnswerVoice::Starting(capture.clone());
+                    self.answer_release_pending = false;
+                    self.error.clear();
+                    let guard = self.guard.clone();
+                    let payload = capture.start_payload(self.microphone_id.parse::<u32>().ok());
+                    ctx.link().send_future(async move {
+                        let result = async {
+                            api("/api/audio/playback/stop", "POST", Some(json!({}))).await?;
+                            if !guard.borrow().valid(&ticket) {
+                                return Err(String::new());
+                            }
+                            api("/api/audio/record/start", "POST", Some(payload)).await
+                        }
+                        .await;
+                        Msg::QuestionRecordingStarted(capture, ticket, result)
+                    });
+                }
+                AnswerVoiceAction::Stop(capture) => {
+                    if self.answer_voice.capture() != Some(&capture) {
+                        return false;
+                    }
+                    if matches!(self.answer_voice, AnswerVoice::Starting(_)) {
+                        self.answer_release_pending = true;
+                        return false;
+                    }
+                    if !matches!(self.answer_voice, AnswerVoice::Recording(_)) {
+                        return false;
+                    }
+                    let (Some(ticket), Some(binding)) =
+                        (self.answer_ticket.clone(), self.answer_binding.clone())
+                    else {
+                        return false;
+                    };
+                    if !self.guard.borrow().valid(&ticket)
+                        || !self.question_capture_current(&capture)
+                    {
+                        self.cancel_question_capture();
+                        return true;
+                    }
+                    self.answer_voice = AnswerVoice::Finalizing(capture.clone());
+                    self.answer_timer = None;
+                    let Some(payload) = capture.bound_payload(&binding) else {
+                        self.cancel_question_capture();
+                        return true;
+                    };
+                    ctx.link().send_future(async move {
+                        let result = api("/api/audio/record/stop", "POST", Some(payload)).await;
+                        Msg::QuestionRecordingStopped(capture, ticket, binding, result)
+                    });
+                }
+                AnswerVoiceAction::Cancel(capture) => {
+                    if self.answer_voice.capture() != Some(&capture) {
+                        return false;
+                    }
+                    self.cancel_question_capture();
+                }
+            },
+            Msg::QuestionRecordingStarted(capture, ticket, result) => {
+                let same_capture = self.answer_ticket.as_ref() == Some(&ticket)
+                    && self.answer_voice == AnswerVoice::Starting(capture.clone());
+                if !same_capture
+                    || !self.guard.borrow().valid(&ticket)
+                    || !self.question_capture_current(&capture)
+                    || hidden()
+                {
+                    if let Ok(value) = result {
+                        if let Some(binding) = RecordingTicket::parse(&value) {
+                            Self::discard_question_recording(capture, binding);
+                        }
+                    }
+                    if same_capture {
+                        self.cancel_question_capture();
+                    }
+                    return same_capture;
+                }
+                match result {
+                    Ok(value) => {
+                        let binding = RecordingTicket::parse(&value);
+                        if !binding
+                            .as_ref()
+                            .is_some_and(|binding| capture.matches_start(binding, &value))
+                        {
+                            if let Some(binding) = binding {
+                                Self::discard_question_recording(capture.clone(), binding);
+                            }
+                            self.cancel_question_capture();
+                            self.answer_voice = AnswerVoice::Unavailable(capture);
+                            return true;
+                        }
+                        self.answer_binding = binding;
+                        self.answer_voice = AnswerVoice::Recording(capture.clone());
+                        let timeout_capture = capture.clone();
+                        let link = ctx.link().clone();
+                        self.answer_timer = Some(Timeout::new(20_000, move || {
+                            link.send_message(Msg::QuestionRecordingTimeout(timeout_capture))
+                        }));
+                        if self.answer_release_pending {
+                            ctx.link()
+                                .send_message(Msg::QuestionVoice(AnswerVoiceAction::Stop(capture)));
+                        }
+                        ctx.link().send_message(Msg::FetchState(true));
+                    }
+                    Err(error) => {
+                        self.cancel_question_capture();
+                        self.answer_voice = AnswerVoice::Unavailable(capture);
+                        self.error = error;
+                    }
+                }
+            }
+            Msg::QuestionRecordingTimeout(capture) => {
+                if self.answer_voice == AnswerVoice::Recording(capture.clone()) {
+                    ctx.link()
+                        .send_message(Msg::QuestionVoice(AnswerVoiceAction::Stop(capture)));
+                }
+                return false;
+            }
+            Msg::QuestionRecordingStopped(capture, ticket, binding, result) => {
+                let same_capture = self.answer_ticket.as_ref() == Some(&ticket)
+                    && self.answer_binding.as_ref() == Some(&binding)
+                    && self.answer_voice == AnswerVoice::Finalizing(capture.clone());
+                if !same_capture
+                    || !self.guard.borrow().valid(&ticket)
+                    || !self.question_capture_current(&capture)
+                    || hidden()
+                {
+                    if same_capture {
+                        self.cancel_question_capture();
+                    }
+                    return same_capture;
+                }
+                let review = result
+                    .as_ref()
+                    .ok()
+                    .and_then(|value| QuestionRecording::from_final(&capture, &binding, value));
+                if let Some(review) = review {
+                    self.answer_ticket = None;
+                    self.answer_voice = AnswerVoice::Review(review);
+                } else {
+                    self.cancel_question_capture();
+                    self.answer_voice = AnswerVoice::Unavailable(capture);
+                    self.error = result.err().filter(|message| !message.is_empty()).unwrap_or_else(|| if self.ui_language == "en" {
+                        "This recording could not be confirmed for the current question. Your text draft is kept."
+                    } else { "未能确认这段录音属于当前题目，文字草稿仍保留。" }.into());
+                }
+                ctx.link().send_message(Msg::FetchState(true));
+            }
             msg @ (Msg::RecordStart | Msg::VoiceRecordStart) => {
                 let automatic = matches!(msg, Msg::VoiceRecordStart);
                 if !automatic {
@@ -3072,6 +3649,8 @@ impl Component for App {
                     || self.record_start_pending
                     || self.recording
                     || self.transcribing
+                    || self.answer_capture_active()
+                    || matches!(self.answer_voice, AnswerVoice::Review(_))
                     || hidden()
                     || self
                         .recording_draft
@@ -3082,6 +3661,8 @@ impl Component for App {
                     return false;
                 }
                 self.stop_browser_audio();
+                self.stop_motion(ctx, MotionCancelReason::Preempted);
+                self.cancel_question_capture();
                 let automatic_payload = if automatic {
                     let Some(payload) = self.voice_loop.start_payload() else {
                         return false;
@@ -3435,11 +4016,82 @@ impl Component for App {
                 self.learning_refresh = self.learning_refresh.wrapping_add(1);
                 ctx.link().send_message(Msg::FetchState(true));
             }
+            Msg::CheckSubmission => self.check_submission(ctx),
+            Msg::SubmissionChecked(attempt, result) => {
+                let (status, reply) = result.unwrap_or((0, Value::Null));
+                if !self.turn_recovery.finish_read(&attempt, status, &reply) {
+                    return false;
+                }
+                if matches!(
+                    self.turn_recovery.status(),
+                    Some(SubmissionStatus::Accepted | SubmissionStatus::Revoked)
+                ) {
+                    self.recording_draft
+                        .retire_submission(attempt.nonce(), &mut self.input);
+                }
+                ctx.link().send_message(Msg::FetchState(true));
+            }
+            Msg::DismissSubmission => {
+                if self.sending_request() {
+                    return false;
+                }
+                let nonce = self.turn_recovery.nonce().map(str::to_owned);
+                match self.turn_recovery.dismiss() {
+                    Ok(()) => {
+                        if let Some(nonce) = nonce {
+                            self.recording_draft
+                                .retire_submission(&nonce, &mut self.input);
+                        }
+                        self.saved_submissions.clear();
+                        self.recovery_checked_owner = None;
+                    }
+                    Err(error) => self.error = error.message(self.ui_language == "en").into(),
+                }
+            }
+            Msg::DiscoverSubmissions => {
+                match self.turn_recovery.saved_intents(&self.forget_owner()) {
+                    Ok(saved) => self.saved_submissions = saved,
+                    Err(error) => self.error = error.message(self.ui_language == "en").into(),
+                }
+            }
+            Msg::SelectSubmission(saved) => {
+                if self.sending_request() {
+                    return false;
+                }
+                match self
+                    .turn_recovery
+                    .select_saved(&self.forget_owner(), &saved)
+                {
+                    Ok(()) => {
+                        self.saved_submissions.clear();
+                        self.check_submission(ctx);
+                    }
+                    Err(error) => self.error = error.message(self.ui_language == "en").into(),
+                }
+            }
             Msg::CloseForget => self.forget_selection = None,
             Msg::ForgetApplied((owner, impact)) => {
                 let current = self.forget_owner();
-                if owner.namespace != current.namespace || owner.learner_id != current.learner_id {
+                if !owner.same_scope(&current) || current.generation < owner.generation {
                     return false;
+                }
+                self.learning_refresh = self.learning_refresh.wrapping_add(1);
+                if let Some(nonce) = self.turn_recovery.nonce().map(str::to_owned) {
+                    if impact["submission_receipts"]
+                        .as_array()
+                        .is_some_and(|rows| {
+                            rows.iter().any(|row| {
+                                row["session_id"] == current.session_id
+                                    && row["activity_id"] == current.activity_id
+                                    && row["client_submission_id"] == nonce
+                                    && row["status"] == "accepted"
+                            })
+                        })
+                    {
+                        self.recording_draft
+                            .retire_submission(&nonce, &mut self.input);
+                        ctx.link().send_message(Msg::CheckSubmission);
+                    }
                 }
                 let affected = |turn: &str| {
                     impact["turn_ids"]
@@ -3554,6 +4206,11 @@ impl Component for App {
     fn destroy(&mut self, ctx: &Context<Self>) {
         self.stop_motion(ctx, MotionCancelReason::Unmounted);
         self.stop_browser_audio();
+        self.cancel_question_capture();
+        if let Some(binding) = self.recording_draft.active_binding() {
+            Self::discard_bound_recording(binding);
+        }
+        self.guard.borrow_mut().invalidate();
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         self.render_app(ctx)

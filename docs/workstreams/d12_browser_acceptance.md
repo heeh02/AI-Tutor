@@ -1,0 +1,52 @@
+# D12 浏览器验收与复现
+
+## 运行候选
+
+在同一个 AI Tutor 源码检出中准备 Rust、WASM 构建工具、Python Playwright 和 Chromium。先生成带 build-manifest 的正式 UI；已有同一候选产物时可直接运行第二行。
+
+```bash
+python3 frontend/build.py --output frontend/dist
+python3 scripts/workstreams/d12-product-browser.py --dist frontend/dist
+```
+
+使用外部 Chromium 时在进程环境设置 `CHROME_BIN` 为实际可执行文件。Windows 可将上方的 `python3` 替换成 `python`。每次运行获得新的输出目录、临时 Workstation、SQLite 和浏览器上下文。只重跑指定用例或指定输出目录可使用下列命令。
+
+```bash
+python3 scripts/workstreams/d12-product-browser.py --dist frontend/dist --case question --case question-voice --output /tmp/d12-evidence
+python3 scripts/workstreams/d12-browser-runner-test.py
+```
+
+| 用例 | 浏览器操作 | 服务端与存储断言 |
+|---|---|---|
+| `activity` | 故事卡、逐字输入、折叠字幕、透明字幕、显示正文、成长记录 | 启动收据绑定所选实例。折叠时已有真实段落，`shown_through=-1`。透明祖先处于视口内并经过绘制机会仍为零回执。显示后的同段只记一次；家长原话与学习来源一致。 |
+| `turn-recovery` | 发出普通输入，在真实返回途中断线，再刷新原标签 | 请求只转发一次，先见到真实 SQLite 已写才丢弃响应。刷新保留待核对状态，原话与教学请求各一份。服务广告 `learning_submission_v2` 时刷新恢复同一条提交，核对 nonce、DTO 摘要、原身份及 SQLite 记录。旧服务保留待核对状态。 |
+| `recording` | 键盘按住录音、松开、编辑、查看识别原文、确认 | 审阅前零教学调用和普通回合。确认后一次提交，服务端签发票据，SQLite 保存接受文字与另一份识别原文。 |
+| `question` | 发布题目、写下错误原答、单独请求提示、看到提示、选择提示后改答 | 模型只能引用真实输入上下文中的先前答案。已显示段有精确回合、代次和序号。改答关联该提示和原答，两次均未评分。 |
+| `question-voice` | 明确题目下录音、审阅、编辑并确认；第二次录音后另一标签发布同文新题 | 正向要求 `learning_answers_v1` 的 `voice_input_contract` 明确为 `voice_answer_v1`，并启用 `confirmed_input_v1`。签发票据只能产生一条 `answers`，普通提交和教学启动均为零；原票不得用于新题。缺能力时实际检查按钮禁用、零业务写入并记录 `WAIT_DEP`。 |
+| `forget` | 甲预览撤回来源 x，乙先确认忘记引用 x 的摘要 A，甲提交旧预览、重读并再次确认 | 种子为 A→x、B→x+y、C→y。真实竞争返回 409 `stale_preview`，无自动重提。新预览删去 A，确认后 B 被撤回、C 与 y 保留。有 `forget_confirmation_v2` 时丢弃最后一次成功回包，用原确认编号只读恢复，并核对 SQLite 中的影响与代次。 |
+| `motion` | 原生键盘发起挥手，真实开始回执后取消，再用鼠标发起新动作 | 第一次由 Core 确认中断或撤权，分别记录。已撤权且没有末帧不能显示完成。第二次独立执行有 started/completed 与 Core 状态回读。SQLite 学习计数保持一致，全部为虚拟动作。 |
+| `motion-preempt` | 伙伴报告开始后按下录音；下一次伙伴报告开始后，另一标签确认选择新活动 | 两个真实授权的旧身份均被 Core 拒绝，未出现完成回执。原录音经人工丢弃，无普通输入、答案或教学。 |
+| `accessibility` | 390×844、减少动态效果、Tab/Enter 选择四张卡中的故事、切换中英、键入家长中心并关闭 | 实例全程相同。顺序焦点能到达控件，关闭后回到触发按钮，无水平溢出。八项模型诊断逐项核对身份，Qwen Omni 的五类证据显示中英文，真实断网后收回陈旧提供方行，连接恢复后重读。 |
+
+## 夹具和证据
+
+应用路由、同源鉴权、渲染、数据库事务与原本的录音、学习、遗忘、动作状态机均通过真实入口运行。教学传输收到实际模型请求后给出确定性回复。手动输入 owner 提供 16 kHz 单声道 8,000 个合成样本，由既有本机 ASR 测试传输返回固定终稿。该结果只验证票据和来源绑定。动作模型返回合法候选，观察、租约和顺序回执由实际 Core 与 WebGL renderer 处理。
+
+`turn-recovery` 将真实请求用 `route.fetch(max_retries=0)` 转发，待上游成功且只读连接已查到原话，再用 `route.abort` 切断返回。各场景均不向业务端点构造响应。E 遗忘确认的丢包用例沿用相同的转发边界。浏览器 SQL 使用 `mode=ro`。父母面板的运行状态、已显示文本和播放设备是不同证据；真实模型质量、麦克风、扬声器、物理相机及 Windows 安装需要各自候选环境。
+
+根目录下的 `summary.json` 包含 Git SHA、dirty 状态、UI manifest SHA-256、完整资产校验、运行时读取的 UI / Rust 源码指纹、后端测试可执行文件及夹具源码/补丁指纹。每例 `browser.json` 写入 DOM、HTTP 与读库断言，`rust.json` 写入模型及音频 owner 的实际调用计数，`case.log` 保存进程输出。浏览器断言失败时保留 `trace.zip`、各标签截图、`failure.json` 和已提交的临时 SQLite 备份 `failure.sqlite3`。用 `python3 -m playwright show-trace <路径>/trace.zip` 打开时间线；单例重跑会建立新目录，保留原失败材料。
+
+退出码 0 表示本次所选用例均通过，1 表示断言、清单、源码或编译失败，2 表示所选用例有环境/接口待验且无失败。旧服务的题目录音按钮禁用检查不能代替成功的录音作答。临时源码中的两份纯测试接线补丁由入口自动应用，原检出无需修改。PM/C 已集成两处测试接口时直接使用现有源码。已有带注册的测试检出可传 `--fixture-workspace`。运行前会列出实际 Rust 已注册的 ignored 测试并要求完整名称，零用例执行不会产生通过记录。
+
+## 本轮核验记录
+
+首份正式 UI 清单 SHA-256 为 `c3dd3097050c23d3ce859e4a6151e6723129e1ee6eef0ec7289cae5294f3e00d`，包含 32 个文件。该工作树的 Git 记录是 `3901939260c1858939af793da3928b2b2717d775`，构建时有未提交的源码。Linux 容器使用 Chromium 151.0.7922.34 与 SwiftShader。实际通过的流程包括普通录音审阅、丢回包后保留旧端输入待核对状态、两标签遗忘竞争，以及录音和更换活动分别抢占旧动作。旧端的题目录音控件已核验禁用，零作答、零普通输入、零教学；其成功录音作答仍列为该候选的 `WAIT_DEP`。
+
+| 早期现象 | 实际证据和处理 |
+|---|---|
+| 选择故事后的检查超过 5 秒 | Core 在 92 ms 内返回活动收据；后续真实状态已选中新活动。首例失败后的页面快照已显示故事标签。另一次实测从 POST 到该标签可见为 7.025 秒。功能等待改为 20 秒，有界等待以实际 DOM 条件结束。该用时单独记录为本机加载性能观测。 |
+| 朗读控件被角色盖住 | 默认开启朗读时，合成录音夹具拒绝了提示对应的真实播放请求。通过页面主动关闭朗读时，Chromium 发现命中区域被三维角色覆盖。控件使用与同页动作按钮相同的点击层级。此场景继续使用正常指针输入。 |
+| 窄屏断线后 Escape 未关闭家长中心 | 在 390×844 减少动态效果下，真实断线移除了提供方列表，重连后列表恢复；第一次英文面板的 Escape 后 `aria-expanded` 仍为 true。保留离线重连、关闭状态及触发按钮回焦三项断言。 |
+| 取消后的旧 renderer 拒绝状态读取 | 两次真实执行均收到了 Core 撤销授权。一次随后接受 renderer 的中断末帧，另一次在 renderer 重挂载后返回 `motion_renderer_mismatch`；Core 的世界投影分别保留 `interrupted` 和 `revoked_unconfirmed`。脚本核对同一执行编号和原始回执来源。 |
+
+入口小测 7/7 通过，覆盖空测试、缺服务端证据、场景不匹配、正向语音作答的实际调用数和缺失构建产物。Chrome-for-Testing headless shell 下载包的 SHA-256 为 `3cfc2bd00d1bafcf8a68dc74c9c92bb7150ddc8d26ade948a776316e1cec4f14`。此环境的标签切换没有产生可信的隐藏状态；真实后台标签场景仍需有窗口管理器的候选环境。
