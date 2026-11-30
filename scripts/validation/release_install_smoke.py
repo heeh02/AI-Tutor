@@ -10,7 +10,9 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
+import time
 import uuid
 
 from release_artifacts import (ArtifactError, check_hash, checked_path, checkout_git, hash_file,
@@ -18,8 +20,9 @@ from release_artifacts import (ArtifactError, check_hash, checked_path, checkout
 from release_acceptance import native_provenance
 
 
+PROJECT_NAME = "project with spaces 学习"
+OMNI = frozenset("bin/omni-service/"+name for name in ("server.py", "engine.py", "contract.py", "inference_lifecycle.py", "managed_owner.py"))
 NATIVE = {"ai-tutor.exe", "ptz-read-probe.exe", "tutorctl.exe", "ptz-calibrate-probe.exe"}
-MANAGED = {"local-speech", "local-asr", "final-asr", "local-memory", "omni-service"}
 TEACHING = frozenset(teaching_file_names(Path(__file__).resolve().parents[2]))
 
 
@@ -68,6 +71,19 @@ class Bundle:
     build_sha256: str
     programs: dict
     expected: dict
+    source_input_attestation: str
+
+
+def program_source(name):
+    if name in TEACHING:
+        return name
+    parts = safe_name(name).split("/")
+    folders = {"local-speech": "speech-lab", "local-asr": "speech-service", "final-asr": "final-asr",
+               "local-memory": "local-memory", "omni-service": "omni-service"}
+    ensure(len(parts) == 3 and parts[0] == "bin" and parts[1] in folders, "Unexpected managed program destination")
+    if name == "bin/final-asr/gpu_admission.py":
+        return "scripts/speech-lab/gpu_admission.py"
+    return "scripts/"+folders[parts[1]]+"/"+parts[2]
 
 
 def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
@@ -78,7 +94,7 @@ def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
     record = verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=manifest_pin)
     ensure(not record["git"]["dirty"] and record["git"] == checkout_git(root), "Source checkout differs from the clean UI build")
     build, observed_build = read_json(build_report, expected_hash=build_pin)
-    provenance = native_provenance(build_report, build_pin, record, manifest_pin, root)
+    provenance = native_provenance(build_report, build_pin, record, manifest_pin, root, ui=ui)
     ensure(provenance.get("sha256") == observed_build, "Native build report changed during verification")
     natives = build.get("native_files")
     ensure(isinstance(natives, dict) and set(natives) == NATIVE, "Expected all four Windows native binaries")
@@ -91,21 +107,20 @@ def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
     # Earlier frozen versions may predate the separately installed teaching assets.
     if not previous or TEACHING.intersection(programs):
         ensure(TEACHING.issubset(programs), "Incomplete frozen teaching runtime assets")
+    if not previous:
+        ensure(OMNI.issubset(programs), "Incomplete current Omni service bundle")
     for name in programs:
-        parts = safe_name(name).split("/")
-        ensure(name in TEACHING or (len(parts) == 3 and parts[0] == "bin" and parts[1] in MANAGED),
-               "Unexpected managed program destination")
+        program_source(name)
     actual = files_under(directory / "program-files")
     ensure(set(actual) == set(programs), "Managed program bundle file set differs from release-build.json")
     for name, pin in programs.items():
         check_hash(name, pin, actual[name])
-        if name in TEACHING:
-            check_hash(name, pin, hash_file(root/name))
+        check_hash(name+" in source checkout", pin, hash_file(root/program_source(name)))
     expected = {"bin/" + name: digest for name, digest in natives.items()}
     expected.update(programs)
     expected.update({"frontend/dist/" + name: digest for name, digest in record["files"].items()})
     expected["frontend/dist/build-manifest.json"] = record["ui_manifest_sha256"]
-    return Bundle(root, directory, record, manifest_pin, observed_build, programs, expected)
+    return Bundle(root, directory, record, manifest_pin, observed_build, programs, expected, provenance["source_input_attestation"])
 
 
 def copy_checked(source, destination, pin):
@@ -126,8 +141,10 @@ def stage_bundle(project, label, bundle):
         else:
             rel = Path(name)
         copy_checked(bundle.directory / rel, destination / rel, digest)
-    (destination / "program.json").write_text(json.dumps({"program_files": sorted(bundle.programs),
-                                                          "sha256": bundle.programs}), encoding="utf-8")
+    plan = {"program_files": sorted(bundle.programs), "sha256": bundle.programs,
+            "native_sha256": {name: bundle.expected["bin/"+name] for name in NATIVE},
+            "ui_manifest_sha256": bundle.candidate["ui_manifest_sha256"]}
+    (destination / "program.json").write_text(json.dumps(plan), encoding="utf-8")
 
 
 def installed_files(project):
@@ -178,10 +195,14 @@ def invoke_driver(powershell, root, fixture, nonce, label, locked):
     driver = checked_path(root / "scripts/validation/release_install_driver.ps1")
     args = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(driver),
             "-Fixture", str(fixture), "-Nonce", nonce, "-Bundle", label]
-    if locked:
+    if locked is True:
         args.append("-LockSecond")
+    elif locked:
+        args.extend(["-Fault", locked])
     env = {**os.environ, "TMPDIR": str(temp_root), "TEMP": str(temp_root), "TMP": str(temp_root),
            "LOCALAPPDATA": str((fixture / "synthetic local profile").resolve(strict=True))}
+    if isinstance(locked, str) and locked.startswith("crash_"):
+        return interrupt_driver(args, env, fixture, nonce, locked)
     result = subprocess.run(args, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                             encoding="utf-8", errors="replace", timeout=180, check=False)
     if result.returncode != 0:
@@ -192,9 +213,39 @@ def invoke_driver(powershell, root, fixture, nonce, label, locked):
     except (IndexError, json.JSONDecodeError) as exc:
         raise ArtifactError("Missing or malformed installation driver receipt") from exc
     ensure(data.get("schema_version") == 1 and isinstance(data.get("install"), dict)
-           and data["install"].get("install_result_version") == 1 and data.get("fault_injected") is locked,
+           and data["install"].get("install_result_version") == 1 and data.get("fault_injected") is bool(locked and locked != "recover"),
            "Unexpected installation driver contract")
     return data
+
+
+def interrupt_driver(args, env, fixture, nonce, fault):
+    points = {"crash_staging": "copied_first_payload", "crash_backup": "old_second_executable_moved_to_backup",
+              "crash_omni": "new_omni_engine_installed", "crash_restore": "old_second_executable_restored",
+              "crash_committed": "committed_before_cleanup"}
+    marker = fixture / ("paused-"+fault+".json")
+    ensure(not marker.exists(), "Reused interruption marker")
+    with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          encoding="utf-8", errors="replace") as process:
+        try:
+            deadline = time.monotonic()+120
+            while not marker.exists():
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise ArtifactError("Owned installer did not reach "+points[fault])
+                time.sleep(.025)
+            signal, _ = read_json(marker)
+            ensure(signal == {"schema_version": 1, "nonce": nonce, "pid": process.pid, "point": points[fault],
+                              "process_start_attempts": 0} and process.poll() is None,
+                   "Interruption marker does not identify the paused child and transaction boundary")
+            process.kill()
+            process.communicate(timeout=15)
+            ensure(process.returncode != 0, "Interrupted installer returned success")
+            return {"schema_version": 1, "fault_injected": True, "process_start_attempts": signal["process_start_attempts"],
+                    "interruption": {"point": points[fault], "owned_driver_pid": process.pid,
+                                     "exit_code": process.returncode, "owned_driver_reaped": True}}
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=15)
 
 
 def diagnostic_excerpt(message, root, fixture, nonce):
@@ -209,10 +260,10 @@ def diagnostic_excerpt(message, root, fixture, nonce):
     return message if len(message) <= 1600 else message[:1050]+" ... "+message[-500:]
 
 
-def exercise(current, previous, scenario, report, powershell, driver=invoke_driver):
+def exercise(current, previous, scenario, report, powershell, driver=invoke_driver, launch_installed=False):
     temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
     fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-install-", dir=temp_root))
-    project = fixture / "project with spaces"
+    project = fixture / PROJECT_NAME
     account = fixture / "synthetic local profile"
     nonce = uuid.uuid4().hex
     try:
@@ -220,15 +271,17 @@ def exercise(current, previous, scenario, report, powershell, driver=invoke_driv
         protected = seed_protected(project, account)
         initial = retained_snapshot(protected)
         report["protected_before"] = initial
-        stage_bundle(project, "current", current)
+        stage_bundle(fixture, "current", current)
 
-        def perform(label, locked=False):
-            raw = driver(powershell, current.root, fixture, nonce, label, locked)
-            row = {"bundle": label, **raw}
+        def perform(label, fault=False):
+            raw = driver(powershell, current.root, fixture, nonce, label, fault)
+            row = {"bundle": label, "operation": fault or "install", **raw}
             report["stages"].append(row)
             product(raw.get("process_start_attempts") == 0, "Installation attempted to activate another process")
             row["protected"] = retained_snapshot(protected)
             product(row["protected"] == initial, "Installation changed protected synthetic files")
+            if "interruption" in raw:
+                return None
             return raw["install"]
 
         def check_published(install, expected):
@@ -240,13 +293,28 @@ def exercise(current, previous, scenario, report, powershell, driver=invoke_driv
                     "Unexpected provider selection or verification evidence")
             product(installed_files(project) == expected, "Installed bytes differ from the frozen release or retained prior program inventory")
 
-        if scenario == "upgrade":
+        def start_installed(bundle, label):
+            nonlocal initial
+            if launch_installed:
+                run_installed(project, bundle, report, label)
+                after_boot = retained_snapshot(protected)
+                product(all(after_boot["sha256"][n] == initial["sha256"][n] for n in ("credential", "policy")),
+                        "Starting the installed program changed the fixture credential or policy")
+                report["post_install_smokes"][-1]["protected_after_shutdown"] = after_boot
+                # The product opens/migrates its SQLite database on startup. The next
+                # installation transaction must preserve this new database byte-for-byte.
+                initial = after_boot
+
+        if scenario in ("upgrade", "recovery"):
             if not previous or previous.manifest_sha256 == current.manifest_sha256 or (
                     previous.candidate["executable"]["sha256"] == current.candidate["executable"]["sha256"] or
                     previous.candidate["git"]["sha"] == current.candidate["git"]["sha"]):
                 raise MissingEnvironment("A distinct previous source revision and executable are required")
-            stage_bundle(project, "previous", previous)
+            stage_bundle(fixture, "previous", previous)
             check_published(perform("previous"), previous.expected)
+            if scenario == "upgrade":
+                start_installed(previous, "previous_before_upgrade")
+                report["protected_before_update"] = initial
         if scenario == "rollback":
             # Deliberately recognizable local fixture bytes are the old installation.
             # This scenario proves rollback of an injected lock, not a past-version upgrade.
@@ -255,6 +323,17 @@ def exercise(current, previous, scenario, report, powershell, driver=invoke_driv
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(("synthetic prior file "+name).encode("ascii"))
         before = installed_files(project)
+        if scenario == "recovery":
+            exercise_recovery(perform, project, before, current, previous, report, start_installed)
+            if launch_installed:
+                check_live_upgrade(project, fixture, account, previous, current, report, powershell)
+                final = retained_snapshot(protected)
+                product(all(final["sha256"][name] == initial["sha256"][name] for name in ("policy", "credential")),
+                        "Live upgrade changed fixture policy or credential bytes")
+            report["installed_before"] = before
+            report["installed_after"] = installed_files(project)
+            report["protected_after"] = retained_snapshot(protected)
+            return
         install = perform("current", scenario == "rollback")
         after = installed_files(project)
         report.update(installed_before=before, installed_after=after)
@@ -279,9 +358,187 @@ def exercise(current, previous, scenario, report, powershell, driver=invoke_driv
                 expected_backup = {name: pin for name, pin in before.items() if name not in retained}
                 product(files_under(project / backup) == expected_backup, "Backup differs from the replaced parts of the earlier release")
         report["protected_after"] = retained_snapshot(protected)
+        if scenario in ("fresh", "upgrade"):
+            start_installed(current, "installed_current")
     finally:
+        processes = [stage for smoke in report.get("post_install_smokes", []) for stage in smoke["stages"]]
+        if "live_upgrade" in report:
+            processes += [report["live_upgrade"]["other_installation"], *report["live_upgrade"]["replacements"]]
+        reaped = all(stage.get("owned_process_reaped") is True for stage in processes if "pid" in stage)
+        report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
+        ensure(reaped, "Owned product process cleanup was not confirmed")
         shutil.rmtree(fixture)
-        report["cleanup"] = {"confirmed": not fixture.exists(), "fixture_removed": not fixture.exists()}
+        report["cleanup"].update(confirmed=not fixture.exists(), fixture_removed=not fixture.exists())
+
+
+def run_installed(project, bundle, report, label):
+    from database_compatibility_smoke import SmokeFailure as StartupFailure, isolated_environment, workstation
+    from release_http_smoke import HttpClient, SmokeFailure as HttpFailure, verify_served_files
+
+    exe = checked_path(project/"bin/ai-tutor.exe")
+    expected = bundle.candidate["executable"]["sha256"]
+    check_hash("installed executable before startup", expected, hash_file(exe))
+    ensure(not (project/"scripts").exists() and not (project/"inputs").exists(), "Source checkout leaked into installed root")
+    observation = {"label": label, "executable_sha256": expected, "candidate_manifest_sha256": bundle.manifest_sha256,
+                   "served_files": {}, "stages": []}
+    report.setdefault("post_install_smokes", []).append(observation)
+    try:
+        with workstation(exe, project, isolated_environment(project), observation, "installed_process") as (owner, _, stage):
+            verify_served_files(HttpClient(owner.port, owner.token), bundle.candidate["files"], observation["served_files"])
+        product(not (project/"runtime/server.json").exists(), "Installed process retained its shutdown descriptor")
+        check_hash("installed executable after shutdown", expected, hash_file(exe))
+    except (StartupFailure, HttpFailure) as exc:
+        raise InstallAssertion("Installed process smoke failed: "+str(exc)) from exc
+
+
+def check_live_upgrade(project, fixture, account, previous, current, report, powershell):
+    from database_compatibility_smoke import OwnedWorkstation, SmokeFailure, isolated_environment
+
+    # A second, genuinely running installation has the same exe name and its
+    # own descriptor. Keep this witness alive through both public transactions.
+    other_root = fixture/"separate running installation"
+    for name, pin in current.expected.items():
+        copy_checked(project/name, other_root/name, pin)
+    witness = {"executable_sha256": current.candidate["executable"]["sha256"]}
+    report["live_upgrade"] = {"other_installation": witness, "replacements": []}
+    other = OwnedWorkstation(other_root/"bin/ai-tutor.exe", other_root, isolated_environment(other_root), witness)
+    try:
+        other.ready()
+        for outgoing, incoming in ((current, previous), (previous, current)):
+            exe = project/"bin/ai-tutor.exe"
+            check_hash("running installation", outgoing.expected["bin/ai-tutor.exe"], hash_file(exe))
+            observation = {"old_executable_sha256": outgoing.expected["bin/ai-tutor.exe"],
+                           "new_executable_sha256": incoming.expected["bin/ai-tutor.exe"]}
+            report["live_upgrade"]["replacements"].append(observation)
+            owner = OwnedWorkstation(exe, project, isolated_environment(project), observation)
+            try:
+                owner.ready()
+                argv = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                        str(current.root/"scripts/install-rust.ps1"), "-ProjectRoot", str(project), "-SourceCheckout", str(incoming.root),
+                        "-BundleDirectory", str(incoming.directory), "-CandidateManifestSha256", incoming.manifest_sha256,
+                        "-BuildReportSha256", incoming.build_sha256, "-PythonExecutable", sys.executable]
+                child = subprocess.run(argv, env={**os.environ, "LOCALAPPDATA": str(account)}, stdin=subprocess.DEVNULL,
+                                       capture_output=True, encoding="utf-8", errors="replace", timeout=180, check=False)
+                try:
+                    receipt = json.loads(child.stdout.splitlines()[-1])
+                except (IndexError, json.JSONDecodeError) as exc:
+                    raise ArtifactError("Live install returned no structured receipt") from exc
+                phase = receipt["installation"]["phase"]
+                observation["installation"] = {"phase": phase, "status": receipt["installation"]["status"], "exit_code": child.returncode}
+                product(child.returncode == receipt["exit_code"] == 0 and receipt["installation"]["status"] == "published",
+                        "The live public bundle installation failed at "+phase)
+                product(owner.process.poll() == 0 and not owner.descriptor.exists(), "Previous installation did not finish a normal stop")
+                observation["exited_during_install"] = True
+                for name, pin in incoming.expected.items():
+                    product(hash_file(project/name) == pin, "Live update published incorrect bytes for "+name)
+                other.call("GET", "/api/state")
+                descriptor = json.loads(other.descriptor.read_bytes())
+                product(other.process.poll() is None and descriptor["pid"] == other.process.pid and other.process.pid != owner.process.pid,
+                        "Installer stopped or replaced the other running instance")
+                observation["other_pid_still_serving"] = other.process.pid
+            finally:
+                owner.stop()
+    except SmokeFailure as exc:
+        raise InstallAssertion("Live installed process check failed: "+str(exc)) from exc
+    finally:
+        other.stop()
+    product(witness.get("shutdown_http_accepted") and witness.get("exit_code") == 0 and not witness.get("forced_owned_process_stop"),
+            "The independent witness did not close normally after the test")
+
+
+def exercise_recovery(perform, project, before, current, previous, report, start_installed):
+    for fault, phase, status in (("install_lease", "lock", "not_published"), ("service_lease", "normal_stop", "not_published"),
+                                 ("checksum", "staging", "not_published"), ("disk_full", "staging", "not_published"),
+                                 ("disk_replace", "replace", "rolled_back")):
+        result = perform("current", fault)
+        product(result["exit_code"] == 1 and result["installation"]["phase"] == phase
+                and result["installation"]["status"] == status and result["verification"]["status"] == "not_run",
+                "Unexpected failure boundary for "+fault)
+        if fault in ("checksum", "disk_full"):
+            product(("checksum" if fault == "checksum" else "disk full") in result["installation"]["detail"].lower(),
+                    "Installer did not observe the requested staging fault")
+        product(installed_files(project) == before, "Prior program changed after "+fault)
+
+    def recover(expected):
+        result = perform("current", "recover")
+        event = result["recovery"]
+        product(result["exit_code"] == 0 and result["installation"]["status"] == "recovered" and
+                event["schema_version"] == 1 and event["status"] == expected and result["verification"]["status"] == "not_run",
+                "Unexpected recovery receipt for "+expected)
+        return event["transaction_id"]
+
+    perform("current", "crash_staging")
+    recover("staging_discarded")
+    product(installed_files(project) == before, "Interrupted staging modified the old installation")
+
+    perform("current", "crash_backup")
+    partial = installed_files(project)
+    product("bin/ptz-read-probe.exe" not in partial and partial.get("bin/ai-tutor.exe") == current.expected["bin/ai-tutor.exe"],
+            "Interruption did not occur between real native target renames")
+    blocked = perform("current", "recover_locked")
+    product(blocked["exit_code"] == 1 and blocked["recovery"]["status"] == "blocked" and
+            blocked["installation"]["phase"] == "recovery" and installed_files(project) == partial,
+            "Recovery crossed a live project service lease")
+    perform("current", "crash_restore")
+    recover("rolled_back")
+    product(installed_files(project) == before, "Restarted rollback did not restore every earlier installed byte")
+
+    perform("current", "crash_omni")
+    product(hash_file(project/"bin/omni-service/engine.py") == current.programs["bin/omni-service/engine.py"],
+            "New Omni program bytes were not present at the interruption")
+    recover("rolled_back")
+    product(installed_files(project) == before, "Recovery from an interrupted Omni update left mixed program bytes")
+    product(recover("none") is None, "Repeated recovery found a second transaction")
+    start_installed(previous, "recovered_previous")
+    perform("current", "crash_committed")
+    committed_id = recover("committed")
+    product(isinstance(committed_id, str) and re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{32}", committed_id),
+            "Missing committed transaction identity")
+    retained = {name: before[name] for name in previous.programs.keys()-current.programs.keys()}
+    report["prior_programs_retained_in_place"] = retained
+    old_backup = files_under(project/"runtime/program-backups"/committed_id)
+    product(old_backup == {name: pin for name, pin in before.items() if name not in retained},
+            "Commit recovery lost previous-version backup bytes")
+    product(installed_files(project) == {**retained, **current.expected}, "Commit recovery rolled back a completed candidate")
+    product(not any((project/"runtime/program-install-journals").iterdir()), "Recovery left an active transaction")
+    report["committed_backup"] = old_backup
+    report["managed_programs_installed"] = len(current.programs)
+    report["omni_installed"] = {name: hash_file(project/name) for name in sorted(OMNI)}
+    report["teaching_installed"] = {name: hash_file(project/name) for name in sorted(TEACHING)}
+    start_installed(current, "committed_current")
+
+
+def bundle_install_plan(argv):
+    cli = argparse.ArgumentParser(description="Validate independent bundle pins and emit a program-only install plan.")
+    for name in ("root", "bundle", "install-root"):
+        cli.add_argument("--"+name, type=Path, required=True)
+    for name in ("manifest-sha256", "build-report-sha256"):
+        cli.add_argument("--"+name, required=True)
+    args = cli.parse_args(argv)
+    root = checked_path(args.root, directory=True)
+    bundle = checked_path(args.bundle, directory=True)
+    target = Path(os.path.abspath(args.install_root))
+    # A fresh destination may not exist. Check the nearest existing ancestor
+    # for redirection before returning any plan to the mutating PowerShell entry.
+    ancestor = target
+    while not ancestor.exists() and not ancestor.is_symlink():
+        ancestor = ancestor.parent
+    checked_path(ancestor, directory=True)
+    for source in (root, bundle):
+        ensure(not target.is_relative_to(source) and not source.is_relative_to(target),
+               "Installation root must be independent of the bundle and source checkout")
+    historical = not (root/"scripts/teaching-runtime-files.txt").exists()
+    release = verify_bundle(root, bundle, args.manifest_sha256, args.build_report_sha256, previous=historical)
+    if OMNI.intersection(release.programs):
+        ensure(OMNI.issubset(release.programs), "Historical bundle has an incomplete managed Omni service")
+    files = [{"Source": "bin/"+name, "Relative": "bin/"+name, "Hash": release.expected["bin/"+name]}
+             for name in sorted(NATIVE)]
+    files.extend({"Source": "program-files/"+name, "Relative": name, "Hash": pin}
+                 for name, pin in sorted(release.programs.items()))
+    files.append({"Source": "ui", "Relative": "frontend/dist", "UiTree": True, "Hash": release.candidate["ui_manifest_sha256"]})
+    return {"schema_version": 1, "manifest_sha256": release.manifest_sha256, "build_sha256": release.build_sha256,
+            "source_input_attestation": release.source_input_attestation, "git": release.candidate["git"],
+            "historical_inventory": historical, "programs": sorted(release.programs), "files": files}
 
 
 def previous_spec(args):
@@ -326,7 +583,7 @@ def run(args):
               "executable_sha256": None, "git": None, "status": "NOT_RUN", "reason": "EXECUTOR_ERROR",
               "scope": "same-host disposable project directory", "clean_machine_observed": False,
               "prior_source": {"fresh": "empty_directory", "upgrade": "separately_frozen_release",
-                               "rollback": "synthetic_old_files"}[args.scenario],
+                               "rollback": "synthetic_old_files", "recovery": "separately_frozen_release"}[args.scenario],
               "fault": "second_installed_executable_open_without_delete_sharing" if args.scenario == "rollback" else None,
               "stages": [], "cleanup": {"confirmed": True, "fixture_created": False}}
     code = 3
@@ -336,19 +593,20 @@ def run(args):
                and args.ui.absolute() == directory/"ui" and args.exe.absolute() == directory/"bin/ai-tutor.exe",
                "Expected the frozen release builder layout")
         current = verify_bundle(root, directory, args.manifest_sha256, args.build_report_sha256)
-        report.update(executable_sha256=current.candidate["executable"]["sha256"], git=current.candidate["git"])
+        report.update(executable_sha256=current.candidate["executable"]["sha256"], git=current.candidate["git"],
+                      source_input_attestation=current.source_input_attestation)
         if platform.system() != "Windows" or platform.machine().casefold() not in ("amd64", "x86_64"):
             raise MissingEnvironment("Formal installation acceptance requires Windows x64")
         powershell = args.powershell or shutil.which("powershell.exe")
         if not powershell or not Path(powershell).is_file():
             raise MissingEnvironment("Windows PowerShell is required")
-        prior = previous_spec(args) if args.scenario == "upgrade" else None
+        prior = previous_spec(args) if args.scenario in ("upgrade", "recovery") else None
         if prior:
             report["previous"] = {"git": prior.candidate["git"], "executable_sha256": prior.candidate["executable"]["sha256"],
                                   "candidate_manifest_sha256": prior.manifest_sha256, "build_report_sha256": prior.build_sha256}
         report["cleanup"] = {"confirmed": False}
         try:
-            exercise(current, prior, args.scenario, report, powershell)
+            exercise(current, prior, args.scenario, report, powershell, launch_installed=args.scenario != "rollback")
         finally:
             # A replaced input also invalidates a failing installation observation.
             verify_bundle(root, directory, args.manifest_sha256, args.build_report_sha256)
@@ -377,7 +635,7 @@ def parser():
         cli.add_argument("--"+name, type=Path, required=True)
     for name in ("manifest-sha256", "build-report-sha256"):
         cli.add_argument("--"+name, required=True)
-    cli.add_argument("--scenario", choices=("fresh", "upgrade", "rollback"), required=True)
+    cli.add_argument("--scenario", choices=("fresh", "upgrade", "rollback", "recovery"), required=True)
     for name in ("report", "previous-spec", "previous-root", "previous-bundle", "powershell"):
         cli.add_argument("--"+name, type=Path)
     for name in ("previous-manifest-sha256", "previous-build-sha256"):
@@ -387,6 +645,9 @@ def parser():
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:2] == ["plan"]:
+            print(json.dumps(bundle_install_plan(sys.argv[2:])))
+            raise SystemExit(0)
         raise SystemExit(run(parser().parse_args()))
     except (OSError, ValueError) as exc:
         print(json.dumps({"status": "NOT_RUN", "reason": "EXECUTOR_ERROR", "observation": str(exc)}))

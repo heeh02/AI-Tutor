@@ -77,7 +77,7 @@ function Test-InstallationReceipt([string]$Base, [bool]$WindowsLocks) {
     Test-InstallDatabase $dbPath 'seed'
     Write-TestFile $sourceExe 'candidate-exe-v1'
     Write-TestFile $sourceUi 'candidate-ui-v1'
-    Write-TestFile (Join-Path $candidateRoot 'runtime\server.json') '{"pid":4242}'
+    Write-TestFile (Join-Path $candidateRoot 'runtime\server.json') '{"pid":4242,"port":19999,"token":"fixture-token"}'
 
     $fake = [PSCustomObject]@{
         service = [PSCustomObject]@{ Id=4242; running=$false }
@@ -87,6 +87,10 @@ function Test-InstallationReceipt([string]$Base, [bool]$WindowsLocks) {
     $fake.service | Add-Member ScriptMethod WaitForExit { param([int]$Milliseconds) $this.running = $false; return $true }
     # Build inputs and processes are synthetic. The real installation, normal
     # stop, staging, rollback, policy reader and verification dispatcher run.
+    function Send-InstallShutdown($Descriptor, [int]$OwnerPid, [DateTime]$Deadline) {
+        $fake.calls.Add([PSCustomObject]@{kind='shutdown';pid=$OwnerPid;port=$Descriptor.port})
+        if ($fake.stopExit -ne 0) { throw 'Synthetic service rejected normal shutdown.' }
+    }
     function Get-BuiltProjectFiles([string]$Root) {
         $fake.buildCalls++
         if ($fake.failBuild) { throw 'Synthetic build failed.' }
@@ -110,6 +114,10 @@ function Test-InstallationReceipt([string]$Base, [bool]$WindowsLocks) {
         Assert-Install ($Commands.Count -eq $fake.calls.Count) 'Unexpected number of child processes.'
         for ($i=0; $i -lt $Commands.Count; $i++) {
             $call = $fake.calls[$i]
+            if ($Commands[$i] -eq '--stop') {
+                Assert-Install ($call.kind -ceq 'shutdown' -and $call.pid -eq 4242 -and $call.port -eq 19999) 'Unexpected shutdown owner or endpoint.'
+                continue
+            }
             Assert-Install ($call.path -eq $exe -and $call.hidden -eq 'Hidden' -and $call.pass) 'Unexpected process executable or launch mode.'
             Assert-Install ($call.argv.Count -eq 3 -and $call.argv[0] -ceq $Commands[$i] -and $call.argv[1] -ceq '--root' -and $call.argv[2] -ceq ('"'+$candidateRoot+'"')) 'Unexpected process arguments or quoting.'
             Assert-Install ($call.wait -eq ($Commands[$i] -eq '--verify-kimi')) 'Unexpected process wait mode.'
@@ -189,8 +197,8 @@ function Test-InstallationReceipt([string]$Base, [bool]$WindowsLocks) {
         Assert-ProgramHashes $v2Exe $v2Ui
 
         # A regular file blocks the second destination's parent on every OS.
-        Write-TestFile (Join-Path $candidateRoot 'frontend\obstruction') 'ordinary file'
-        $payload[1].Relative = 'frontend\obstruction\index.html'
+        Write-TestFile (Join-Path $candidateRoot 'bin\local-asr') 'ordinary file'
+        $payload[1].Relative = 'bin\local-asr\recognizer.py'
         $receipt = Invoke-TestInstall -VerifyKimi
         $payload[1].Relative = 'frontend\dist\index.html'
         Assert-Install ($receipt.exit_code -eq 1 -and $receipt.installation.status -eq 'rolled_back' -and $receipt.installation.phase -eq 'replace' -and $receipt.verification.status -eq 'not_run') 'Mid-replacement rollback did not reach the receipt.'
@@ -247,7 +255,7 @@ function Test-InstallationReceipt([string]$Base, [bool]$WindowsLocks) {
             $oldTreeHashes[$relative] = Get-TestFileDigest (Join-Path $uiDest $relative)
         }
         Write-TestUiTree $uiSource 'v5'
-        $payload = @($uiEntry, [PSCustomObject]@{ Source=$originalPayload[0].Source; Relative='frontend\obstruction\cannot-install.exe' })
+        $payload = @($uiEntry, [PSCustomObject]@{ Source=$originalPayload[0].Source; Relative='bin\local-asr\recognizer.py' })
         $receipt = Invoke-TestInstall -VerifyKimi
         Assert-Install ($receipt.installation.status -eq 'rolled_back' -and $receipt.exit_code -eq 1 -and $receipt.verification.status -eq 'not_run') 'UI tree rollback was not reported.'
         foreach ($relative in $oldTreeHashes.Keys) {
@@ -380,8 +388,8 @@ function Test-TeachingAssetTransaction([string]$Fixture) {
     $custom = Get-ProjectPath $Fixture 'prompts/custom.md'
     Write-TestFile $custom 'operator-owned extra file'
     $customPin = Get-TestFileDigest $custom
-    Write-TestFile (Get-ProjectPath $Fixture 'bin/obstruction') 'regular file blocks a later publish'
-    $late = [PSCustomObject]@{Source=$files[0].Source;Relative='bin/obstruction/end'}
+    Write-TestFile (Get-ProjectPath $Fixture 'bin/local-asr') 'regular file blocks a later publish'
+    $late = [PSCustomObject]@{Source=$files[0].Source;Relative='bin/local-asr/recognizer.py'}
     $failed = $false
     try { Publish-ProjectFiles $Fixture ($files + @($late)) | Out-Null }
     catch { $failed = $_.Exception.Data['install_status'] -eq 'rolled_back' }
@@ -392,6 +400,7 @@ function Test-TeachingAssetTransaction([string]$Fixture) {
             Assert-Install ((Get-TestFileDigest $target) -ceq $old[$asset.Relative]) 'Rollback lost an earlier teaching asset.'
         } else { Assert-Install (-not (Test-Path -LiteralPath $target)) 'Rollback left a newly added teaching asset.' }
     }
+    Assert-Install (-not (Test-Path -LiteralPath (Join-Path $Fixture 'implementation-package'))) 'Rollback left a program directory which was absent before the transaction.'
     $backup = Publish-ProjectFiles $Fixture $files
     foreach ($file in $files) {
         Assert-Install ((Get-TestFileDigest (Get-ProjectPath $Fixture $file.Relative)) -ceq $file.Hash) 'Teaching asset differs after publish.'
@@ -408,6 +417,22 @@ function Test-TeachingAssetTransaction([string]$Fixture) {
 $taskTestRoot = Join-Path ([IO.Path]::GetTempPath()) ('ai-tutor-install-test-' + [Guid]::NewGuid().ToString('N') + ' with spaces')
 New-Item -ItemType Directory -Path $taskTestRoot | Out-Null
 try {
+    $v2Ui = Join-Path $taskTestRoot 'version 2 development UI'
+    Write-TestUiTree $v2Ui 'development'
+    $v2Manifest = Join-Path $v2Ui 'build-manifest.json'
+    $v2Json = Get-Content -LiteralPath $v2Manifest -Raw | ConvertFrom-Json
+    $v2Json.schema_version = 2
+    $v2Json | Add-Member NoteProperty build_mode 'development'
+    $v2Json | Add-Member NoteProperty git $null
+    $v2Json | Add-Member NoteProperty source_inputs @{kind='build_source_inputs'}
+    $v2Json | Add-Member NoteProperty tools @{fixture='UI reader metadata shape only'}
+    Write-TestFile $v2Manifest ($v2Json | ConvertTo-Json -Depth 5)
+    Assert-Install (@(Get-InstallUiInventory $v2Ui (Get-TestFileDigest $v2Manifest)).Count -eq 3) 'Source-distribution development UI lost v2 compatibility.'
+    $v2Json.build_mode = 'release'
+    Write-TestFile $v2Manifest ($v2Json | ConvertTo-Json -Depth 5)
+    $rejected = $false
+    try { Get-InstallUiInventory $v2Ui | Out-Null } catch { $rejected=$true }
+    Assert-Install $rejected 'A version 2 release UI requires a Git build record.'
     Test-TeachingAssetTransaction (Join-Path $taskTestRoot 'cold teaching install')
     $taskWindowsLocks = [IO.Path]::DirectorySeparatorChar -eq '\'
     $fixturePython = (Get-Command -Name python,python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
@@ -417,6 +442,23 @@ try {
     $taskForeign = Join-Path $taskTestRoot 'other\ai-tutor.exe'
     $taskInstances = @(Get-ProjectInstances $taskTestRoot -Candidates @([PSCustomObject]@{Id=1;Path=$taskOwned},[PSCustomObject]@{Id=2;Path=$taskForeign}))
     Assert-Install ($taskInstances.Count -eq 1 -and $taskInstances[0].Id -eq 1) 'Process ownership must match this exact project executable.'
+
+    $rejected = $false
+    try { Get-ProjectInstances $taskTestRoot -Candidates @([PSCustomObject]@{Id=3;Path=$null}) | Out-Null }
+    catch { $rejected=$true }
+    Assert-Install $rejected 'An unreadable executable path must block ownership-sensitive work.'
+    & {
+        function Get-NetTCPConnection { [PSCustomObject]@{LocalAddress='127.0.0.1'; OwningProcess=902} }
+        $rejected = $false
+        try { Assert-InstallListenerOwner ([PSCustomObject]@{pid=901;port=9021;token='fixture'}) 901 } catch { $rejected=$true }
+        Assert-Install $rejected 'A foreign loopback listener was accepted as the verified shutdown owner.'
+    }
+    foreach ($privatePath in @('runtime/data/simulator.sqlite3','runtime/teaching-provider-policy.json','models/local.safetensors','AI Tutor/secrets/deepseek.dpapi','prompts/custom.md')) {
+        Write-TestFile (Join-Path $taskTestRoot 'inputs/known-file') 'replacement'
+        $rejected = $false
+        try { Publish-ProjectFiles $taskTestRoot @([PSCustomObject]@{Source='inputs/known-file';Relative=$privatePath}) | Out-Null } catch { $rejected=$true }
+        Assert-Install $rejected 'Private data, models and local policy must not be ordinary update destinations.'
+    }
 
     $taskFiles = @()
     foreach ($taskName in @('ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-calibrate-probe.exe')) {
@@ -540,6 +582,7 @@ try {
             Assert-Install (([IO.File]::ReadAllText((Join-Path $taskTestRoot $taskFile.Relative))) -eq ('new-'+(Split-Path $taskFile.Relative -Leaf))) 'Recognition failure did not restore an earlier recognition asset.'
         }
         Assert-Install (([IO.File]::ReadAllText((Join-Path $taskTestRoot 'frontend\dist\index.html'))) -eq 'new-ui') 'Recognition failure changed the installed UI.'
+        Write-Host 'PASS four Windows locked-target transaction checks.'
     } else {
         Write-Host 'WAIT_ENV Windows file-sharing semantics: four locked-target cases (UI, second executable, voice and recognition). Run this same script on Windows.'
     }
@@ -583,37 +626,28 @@ try {
     try { Publish-ProjectFiles $taskTestRoot $taskFiles -BeforeReplace { $taskGate.Called=$true } | Out-Null } catch { $taskRejected=$true }
     Assert-Install ($taskRejected -and -not $taskGate.Called) 'Missing voice assets must fail before asking the current service to stop.'
 
-    # Fake objects exercise the actual stop function without launching any process.
-    $taskOriginalInstances = (Get-Item Function:\Get-ProjectInstances).ScriptBlock
-    $taskOriginalStart = Get-Item Function:\Start-Process -ErrorAction SilentlyContinue
-    $taskStopChild = [PSCustomObject]@{ ExitCode=0; Budget=0; Disposed=$false; Completes=$true }
-    $taskStopChild | Add-Member ScriptMethod WaitForExit { param([int]$Milliseconds) $this.Budget=$Milliseconds; Start-Sleep -Milliseconds 40; return $this.Completes }
-    $taskStopChild | Add-Member ScriptMethod Dispose { $this.Disposed=$true }
-    $taskService = [PSCustomObject]@{ Id=777; Budget=0 }
-    $taskService | Add-Member ScriptMethod WaitForExit { param([int]$Milliseconds) $this.Budget=$Milliseconds; return $true }
-    $taskStopScenario = [PSCustomObject]@{ Queries=0; Child=$taskStopChild; Service=$taskService }
-    Write-TestFile (Join-Path $taskTestRoot 'runtime\server.json') '{"pid":777}'
-    try {
-        function Get-ProjectInstances { param([string]$Root) $taskStopScenario.Queries++; if ($taskStopScenario.Queries -eq 1) { $taskStopScenario.Service } }
-        function Start-Process {
-            param($FilePath,$ArgumentList,$WindowStyle,[switch]$PassThru)
-            Assert-Install ($WindowStyle -eq 'Hidden' -and $FilePath -eq $taskOwned) 'Normal stop must target this project without a visible helper window.'
-            Assert-Install ($ArgumentList.Count -eq 3 -and $ArgumentList[0] -eq '--stop' -and $ArgumentList[1] -eq '--root' -and $ArgumentList[2] -eq ('"'+$taskTestRoot+'"')) 'A project root with spaces must remain one quoted stop argument.'
-            return $taskStopScenario.Child
+    # The transport and wait share one absolute shutdown deadline.
+    & {
+        $service = [PSCustomObject]@{Id=777;Budget=0}
+        $service | Add-Member ScriptMethod WaitForExit { param([int]$Milliseconds) $this.Budget=$Milliseconds; return $true }
+        $scenario = [PSCustomObject]@{Queries=0;Budget=0;Reject=$false}
+        Write-TestFile (Join-Path $taskTestRoot 'runtime/server.json') '{"pid":777,"port":19999,"token":"fixture-token"}'
+        function Get-ProjectInstances { $scenario.Queries++; if ($scenario.Queries -eq 1) { $service } }
+        function Send-InstallShutdown($Descriptor, [int]$OwnerPid, [DateTime]$Deadline) {
+            Assert-Install ($OwnerPid -eq $service.Id -and $Descriptor.port -eq 19999) 'Shutdown must be bound to the verified service.'
+            $scenario.Budget = Get-InstallStopBudget $Deadline
+            if ($scenario.Reject) { throw 'Synthetic stop request refused.' }
+            Start-Sleep -Milliseconds 40
         }
         Stop-ProjectInstances $taskTestRoot
-        Assert-Install ($taskStopChild.Disposed -and $taskStopChild.Budget -gt 45000 -and $taskStopChild.Budget -le 50000) 'Stop request did not receive the bounded managed cleanup budget.'
-        Assert-Install ($taskService.Budget -gt 0 -and $taskService.Budget -lt $taskStopChild.Budget) 'Stop child and main service must share one deadline.'
-        $taskStopScenario.Queries=0
-        $taskStopChild.Completes=$false
-        $taskStopChild.Disposed=$false
-        $taskService.Budget=0
-        $taskRejected=$false
-        try { Stop-ProjectInstances $taskTestRoot } catch { $taskRejected=$true }
-        Assert-Install ($taskRejected -and $taskStopChild.Disposed -and $taskService.Budget -eq 0) 'An unfinished stop request must reject the update without forcing service shutdown.'
-    } finally {
-        Set-Item Function:\Get-ProjectInstances -Value $taskOriginalInstances
-        if ($taskOriginalStart) { Set-Item Function:\Start-Process -Value $taskOriginalStart.ScriptBlock } else { Remove-Item Function:\Start-Process }
+        Assert-Install ($scenario.Budget -gt 45000 -and $scenario.Budget -le 50000) 'Normal shutdown did not receive the bounded managed cleanup budget.'
+        Assert-Install ($service.Budget -gt 0 -and $service.Budget -lt $scenario.Budget) 'Shutdown and resource cleanup need one shared deadline.'
+        $scenario.Queries=0
+        $scenario.Reject=$true
+        $service.Budget=0
+        $rejected=$false
+        try { Stop-ProjectInstances $taskTestRoot } catch { $rejected=$true }
+        Assert-Install ($rejected -and $service.Budget -eq 0) 'An unverified shutdown must reject the update without forcing service exit.'
     }
     foreach ($taskRelative in $taskRetained) {
         Assert-Install (([IO.File]::ReadAllText((Join-Path $taskTestRoot $taskRelative))) -eq 'keep-local-dependency') 'A failed update changed a local model, environment, policy or credential.'
