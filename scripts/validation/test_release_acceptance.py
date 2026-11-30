@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 import release_acceptance as runner
 import release_artifacts as assets
@@ -385,6 +386,142 @@ class AcceptanceRunnerTests(unittest.TestCase):
         self.assertEqual(first["cases"][1]["reason"], "CLEANUP_UNCONFIRMED")
         second = runner.run_matrix(self.freeze, None, self.temp / "second", ["next"], settings, lockdir=lockdir)
         self.assertEqual(second["cases"][1]["reason"], "ENV_REQUIRED")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux child subreaper")
+    def test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup(self):
+        fixture = r"""
+import os, sys, time
+from pathlib import Path
+mode, marker = sys.argv[1:3]
+parent = os.getpid()
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    if mode == "delayed":
+        while os.getppid() == parent:
+            time.sleep(.002)
+        time.sleep(.12)
+    elif mode == "leak":
+        time.sleep(25)
+    os._exit(0)
+Path(marker).write_text(str(pid))
+if mode == "zombie":
+    # Wait for completion without consuming the child's kernel exit status.
+    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+os._exit(0)
+"""
+        for mode in ("zombie", "delayed", "leak"):
+            with self.subTest(mode=mode):
+                work = self.temp/mode
+                work.mkdir()
+                marker = work/"child.pid"
+                cmd = [sys.executable, "-c", fixture, mode, str(marker)]
+                code, cleanup, error = runner.launch(cmd, work, dict(os.environ), 8, work/"probe.log")
+                self.assertEqual(code, 0)
+                self.assertTrue(cleanup["confirmed"], cleanup)
+                pid = int(marker.read_text())
+                self.assertFalse(Path(f"/proc/{pid}").exists())
+                tree, _ = assets.read_json(work/"process-tree.json")
+                self.assertEqual(cleanup["owned_tree"], tree["owned_tree"])
+                diag = tree["owned_tree"]
+                samples = [row for row in diag["samples"] if row["pid"] == pid]
+                self.assertTrue(samples, diag)
+                self.assertTrue(all(set(r) == {"name", "pid", "state"} for r in samples))
+                self.assertLessEqual(len(diag["samples"]), runner.TREE_SAMPLES)
+                self.assertNotIn(str(work), json.dumps(diag))
+                if mode == "leak":
+                    self.assertEqual(error, "probe_left_processes_or_cleanup_unconfirmed")
+                    self.assertTrue(cleanup["forced"])
+                    self.assertEqual((diag["sigkill_attempts"], diag["sigkill_reaped"]), (1, 1))
+                    self.assertIn("sigkill_reaped", [row["state"] for row in samples])
+                else:
+                    self.assertIsNone(error)
+                    self.assertFalse(cleanup["forced"])
+                    self.assertEqual((diag["naturally_reaped"], diag["sigkill_attempts"]), (1, 0))
+                    self.assertIn("exited_reaped", [row["state"] for row in samples])
+                    if mode == "delayed":
+                        self.assertIn("alive_at_grace_start", [row["state"] for row in samples])
+
+    def test_windows_job_grace_rechecks_current_membership_and_never_delays_error_cleanup(self):
+        class Accounting:
+            def __init__(self, counts):
+                self.counts = iter(counts)
+            def active_count(self):
+                return next(self.counts, 1)
+            def describe(self, count):
+                return {"active_before_cleanup": count}
+
+        for counts, allow, initial, final in (([0], True, 0, 0), ([2, 1, 0], True, 2, 0),
+                                               ([1], True, 1, 1), ([1, 0], False, 1, 1)):
+            with self.subTest(counts=counts, allow=allow):
+                elapsed = [0.0]
+                def advance(seconds):
+                    elapsed[0] += seconds
+                with patch.object(runner.time, "sleep", side_effect=advance), patch.object(
+                        runner.time, "monotonic", side_effect=lambda: elapsed[0]):
+                    active, tree = runner.WindowsJob.after_exit(Accounting(counts), allow)
+                self.assertEqual((tree["active_at_gate_exit"], tree["active_before_cleanup"], active), (initial, final, final))
+                self.assertEqual(tree["settle_grace_ms"], 400 if allow else 0)
+                self.assertLessEqual(elapsed[0], .400001)
+                if not allow:
+                    self.assertEqual(elapsed[0], 0)
+                if allow and final:
+                    self.assertGreaterEqual(elapsed[0], .4)
+
+    @unittest.skipUnless(os.name == "nt", "real Windows Job and naturally finishing worker")
+    def test_windows_normal_exit_permits_bounded_natural_child_shutdown(self):
+        work = self.temp/"settling job"
+        work.mkdir()
+        (work/"worker.py").write_text("""import sys, time
+from pathlib import Path
+base = Path(sys.argv[1])
+(base/"ready").write_text("1")
+while not (base/"done").exists():
+    time.sleep(.002)
+time.sleep(.10)
+""")
+        fixture = """import os, subprocess, sys, time
+from pathlib import Path
+base = Path(sys.argv[1])
+subprocess.Popen([sys.executable, str(base/"worker.py"), str(base)])
+until = time.monotonic()+5
+while not (base/"ready").exists() and time.monotonic()<until:
+    time.sleep(.005)
+if not (base/"ready").exists():
+    os._exit(9)
+(base/"done").write_text("1")
+os._exit(0)
+"""
+        code, cleanup, error = runner.launch([sys.executable, "-c", fixture, str(work)], work,
+                                             dict(os.environ), 10, work/"probe.log")
+        self.assertEqual((code, error, cleanup["confirmed"], cleanup["forced"]), (0, None, True, False), cleanup)
+        self.assertEqual(cleanup["owned_tree"]["active_before_cleanup"], 0)
+
+    @unittest.skipUnless(os.name == "nt", "real Windows Job accounting and process membership query")
+    def test_windows_job_identifies_only_owned_live_image_and_still_requires_cleanup(self):
+        work = self.temp/"job evidence"
+        work.mkdir()
+        marker = work/"owned.pid"
+        fixture = """import os, subprocess, sys
+from pathlib import Path
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(40)", "private-command-argument"])
+Path(sys.argv[1]).write_text(str(child.pid))
+os._exit(0)
+"""
+        code, cleanup, error = runner.launch([sys.executable, "-c", fixture, str(marker)],
+                                             work, dict(os.environ), 10, work/"probe.log")
+        self.assertEqual(code, 0)
+        self.assertEqual(error, "probe_left_processes_or_cleanup_unconfirmed")
+        self.assertTrue(cleanup["forced"] and cleanup["confirmed"], cleanup)
+        tree, _ = assets.read_json(work/"process-tree.json")
+        diag = tree["owned_tree"]
+        self.assertGreaterEqual(diag["active_before_cleanup"], 1)
+        pid = int(marker.read_text())
+        self.assertTrue(any(row["pid"] == pid and row["state"] == "alive"
+                            and row["name"].casefold() == Path(sys.executable).name.casefold()
+                            for row in diag["samples"]), diag)
+        self.assertNotIn("private-command-argument", json.dumps(diag))
+        self.assertNotIn(str(work), json.dumps(diag))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "SIGTERM and Linux subreaper")
     def test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases(self):

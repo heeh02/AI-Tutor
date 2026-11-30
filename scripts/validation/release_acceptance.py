@@ -298,6 +298,10 @@ class WindowsJob:
                      "AssignProcessToJobObject": ([w.HANDLE, w.HANDLE], w.BOOL),
                      "QueryInformationJobObject": ([w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, w.LPVOID], w.BOOL),
                      "TerminateJobObject": ([w.HANDLE, w.UINT], w.BOOL),
+                     "OpenProcess": ([w.DWORD, w.BOOL, w.DWORD], w.HANDLE),
+                     "IsProcessInJob": ([w.HANDLE, w.HANDLE, ctypes.POINTER(w.BOOL)], w.BOOL),
+                     "QueryFullProcessImageNameW": ([w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)], w.BOOL),
+                     "WaitForSingleObject": ([w.HANDLE, w.DWORD], w.DWORD),
                      "CloseHandle": ([w.HANDLE], w.BOOL)}
         for name, (args, result) in functions.items():
             getattr(k, name).argtypes, getattr(k, name).restype = args, result
@@ -333,10 +337,61 @@ class WindowsJob:
         if not result:
             raise ctypes.WinError(ctypes.get_last_error())
 
-    def active(self):
+    def active_count(self):
         data = self.accounting()
         self.check(self.api.QueryInformationJobObject(self.handle, 1, ctypes.byref(data), ctypes.sizeof(data), None))
-        return bool(data.active)
+        return int(data.active)
+
+    def active(self):
+        return bool(self.active_count())
+
+    def after_exit(self, allow_settling):
+        first = active = self.active_count()
+        grace = TREE_SETTLE_SECONDS if allow_settling else 0
+        started = time.monotonic()
+        while active and grace:
+            remaining = started + grace - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(.015, remaining))
+            active = self.active_count()
+        measured_ms = round((time.monotonic() - started) * 1000)
+        tree = self.describe(active)
+        tree.update(active_at_gate_exit=first, settle_grace_ms=round(grace*1000), observed_wait_ms=measured_ms)
+        return active, tree
+
+    def describe(self, active_count):
+        """Sample only handles proven to still belong to this job; never read command lines."""
+        from ctypes import wintypes as w
+        tree = {"method": "windows_job", "active_before_cleanup": active_count, "samples": [], "samples_truncated": False}
+        if not active_count:
+            return tree
+        class IdList(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("listed", w.DWORD), ("pids", ctypes.c_size_t * 128)]
+        data = IdList()
+        ok = self.api.QueryInformationJobObject(self.handle, 3, ctypes.byref(data), ctypes.sizeof(data), None)
+        if not ok:
+            tree["enumeration_error"] = ctypes.get_last_error()
+        tree["samples_truncated"] = bool(data.assigned > TREE_SAMPLES or data.listed > TREE_SAMPLES or not ok)
+        for pid in data.pids[:min(data.listed, TREE_SAMPLES)]:
+            process = self.api.OpenProcess(0x00101000, False, pid)  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+            name, state = None, "handle_unavailable"
+            if process:
+                try:
+                    owned = w.BOOL()
+                    if self.api.IsProcessInJob(process, self.handle, ctypes.byref(owned)) and owned.value:
+                        wait = self.api.WaitForSingleObject(process, 0)
+                        state = {0: "exited", 258: "alive"}.get(wait, "state_unavailable")
+                        length = w.DWORD(32768)
+                        path = ctypes.create_unicode_buffer(length.value)
+                        if self.api.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(length)):
+                            name = PureWindowsPath(path.value).name
+                    else:
+                        state = "job_membership_changed"
+                finally:
+                    self.api.CloseHandle(process)
+            tree_sample(tree, pid, name, state)
+        return tree
 
     def close(self):
         self.api.CloseHandle(self.handle)
@@ -350,12 +405,42 @@ def group_active(pid):
         return False
 
 
+TREE_SAMPLES = 16
+TREE_SETTLE_SECONDS = 0.4
+
+
+def process_name(value):
+    # An executable may choose an arbitrary title. Publish only a short basename.
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.+-]{1,64}", value) else None
+
+
+def tree_sample(tree, pid, name, state):
+    if len(tree["samples"]) < TREE_SAMPLES:
+        tree["samples"].append({"pid": int(pid), "name": process_name(name), "state": state})
+    else:
+        tree["samples_truncated"] = True
+
+
+def linux_process(pid):
+    try:
+        data = Path(f"/proc/{pid}/stat").read_bytes()
+        prefix, values = data.rsplit(b") ", 1)
+        state, parent = values.split()[:2]
+        name = prefix.split(b"(", 1)[1].decode("utf-8", errors="replace")
+        return int(parent), state, name
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return None, None, None
+
+
 def linux_gate(control, argv):
     """A private subreaper also owns orphan grandchildren that open a new session."""
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
     child = None
-    info = {"confirmed": False, "forced": False, "exit_code": None, "error": None}
+    tree = {"method": "linux_subreaper", "settle_grace_ms": round(TREE_SETTLE_SECONDS * 1000),
+            "scope": "adopted_descendants", "live_at_grace_start": 0, "naturally_reaped": 0,
+            "sigkill_attempts": 0, "sigkill_reaped": 0, "samples": [], "samples_truncated": False}
+    info = {"confirmed": False, "forced": False, "exit_code": None, "error": None, "owned_tree": tree}
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
@@ -364,50 +449,73 @@ def linux_gate(control, argv):
         def direct_children():
             if children.exists():
                 return [int(pid) for pid in children.read_text().split()]
-            # Some kernels omit CONFIG_PROC_CHILDREN. Read only parent IDs and
-            # signal only direct children of this dedicated, single-case reaper.
-            own = []
-            for proc in Path("/proc").iterdir():
-                if proc.name.isdigit():
-                    try:
-                        stat = (proc / "stat").read_bytes().rsplit(b") ", 1)[1].split()
-                        if int(stat[1]) == os.getpid():
-                            own.append(int(proc.name))
-                    except (FileNotFoundError, ProcessLookupError, PermissionError):
-                        continue
-            return own
+            # Some kernels omit CONFIG_PROC_CHILDREN. Only children of this
+            # dedicated single-threaded reaper may be signalled or identified.
+            return [int(proc.name) for proc in Path("/proc").iterdir() if proc.name.isdigit()
+                    and linux_process(proc.name)[0] == os.getpid()]
         direct_children()
         child = subprocess.Popen(argv, stdin=subprocess.DEVNULL)
         info["pid"] = child.pid
         while child.poll() is None and not stopping:
             time.sleep(.025)
         if child.poll() is None:
-            info["forced"] = True
             child.kill()
+            info["forced"] = child.wait(timeout=2) == -signal.SIGKILL
         info["exit_code"] = child.wait(timeout=2)
-        deadline = time.monotonic() + 2
+        outstanding_kills = set()
+        sampled_grace = False
+        settle_until = time.monotonic() + TREE_SETTLE_SECONDS
+        deadline = settle_until + 2
         while time.monotonic() < deadline:
             try:
-                while os.waitpid(-1, os.WNOHANG)[0]:
-                    info["forced"] = True  # an uncollected descendant
+                # Inspect the waitable child before consuming its status. A zombie
+                # already stopped itself; waitpid only frees a kernel bookkeeping entry.
+                while ended := os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                    pid = ended.si_pid
+                    _, _, name = linux_process(pid)
+                    _, status = os.waitpid(pid, 0)
+                    killed = pid in outstanding_kills and os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL
+                    outstanding_kills.discard(pid)
+                    if killed:
+                        tree["sigkill_reaped"] += 1
+                        info["forced"] = True
+                    else:
+                        tree["naturally_reaped"] += 1
+                    tree_sample(tree, pid, name, "sigkill_reaped" if killed else "exited_reaped")
             except ChildProcessError:
                 info["confirmed"] = True
                 break
-            for pid in direct_children():
-                # These direct children cannot have their PID recycled before
-                # this single-threaded reaper waits for them.
-                try:
-                    os.kill(int(pid), signal.SIGKILL)
-                    info["forced"] = True
-                except ProcessLookupError:
-                    pass
-            time.sleep(.025)
+            if stopping or time.monotonic() >= settle_until:
+                for pid in direct_children():
+                    if pid in outstanding_kills:
+                        continue
+                    # No other thread can reap this PID, so it cannot be recycled
+                    # before our wait. An exit racing kill is classified by wait status.
+                    _, state, name = linux_process(pid)
+                    if state in (b"Z", b"X") or os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                        continue
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                        outstanding_kills.add(pid)
+                        tree["sigkill_attempts"] += 1
+                        tree_sample(tree, pid, name, "live_sigkill_requested")
+                    except ProcessLookupError:
+                        pass
+            elif not sampled_grace:
+                sampled_grace = True
+                for pid in direct_children():
+                    _, state, name = linux_process(pid)
+                    if state and state not in (b"Z", b"X"):
+                        tree["live_at_grace_start"] += 1
+                        tree_sample(tree, pid, name, "alive_at_grace_start")
+            time.sleep(.015)
+        if outstanding_kills:
+            info["forced"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         info["error"] = "owned_supervisor_error: " + str(exc)
         if child is None:
             info["confirmed"] = True
     new_file(control, info)
-
 
 def linux_launch(argv, cwd, env, timeout, log):
     import release_evidence as logs
@@ -476,7 +584,14 @@ def launch(argv, cwd, env, timeout, log):
                         cleanup["confirmed"] = True
                     else:
                         active = job.active if job else lambda: group_active(process.pid)
-                        if active():
+                        if job:
+                            # A normally exiting compiler/worker can still be draining after its launcher exits.
+                            # Cancellation, failed argv or timeout must start cleanup immediately.
+                            count, cleanup["owned_tree"] = job.after_exit(process.returncode == 0 and error is None)
+                            was_active = bool(count)
+                        else:
+                            was_active = active()
+                        if was_active:
                             cleanup["forced"] = True
                             if job:
                                 job.check(job.api.TerminateJobObject(job.handle, 1))
@@ -498,7 +613,10 @@ def launch(argv, cwd, env, timeout, log):
                 job.close()
     if cleanup["forced"] or not cleanup["confirmed"]:
         error = error or "probe_left_processes_or_cleanup_unconfirmed"
-    return process.returncode if process else None, cleanup, error
+    code = process.returncode if process else None
+    if os.name == "nt":
+        new_file(log.parent / "process-tree.json", {**cleanup, "exit_code": code, "error": error})
+    return code, cleanup, error
 
 
 def reserve(resources, run_id, cid, directory):
