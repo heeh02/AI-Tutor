@@ -1,14 +1,27 @@
 # D13 场景教学接口交接
 
-适用代码起点为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。以下增量是交给 A/B/C/PM 的冻结建议。现版实际公告只有 `companion_scene_task_v1`。D 可从正式场景和现有 Core 状态提取演示事实。教学建议需要各所有者接线后才能验证。
+PM 集成起点为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`，其正式 Scene 广告为 `companion_scene_task_v1`。D 的手动场景可以显示 Core 已核对的动作与观测。模型建议入口保持关闭。以下区分候选分支已有的实现和仍待 PM 冻结的接线。
+
+## 候选分支的实际接口
+
+| 候选 | 已有交付 | 接线差异 |
+| --- | --- | --- |
+| A `de96238dd0dc8fd8a7a9f59e880accd53f8e2fb5` | `scene_intent.rs` 和 `dispatch_companion_activity_scene_create` 严格解析 `activity_intent`，从 Store 核验已接纳的普通输入、原代次和 request_id。Core 解析语义目标与预算，从机会导出 `activity-` 加 SHA-256。SQLite 可保存最小只读结果。 | `A13_PM_ACTIVITY_WIRING.patch` 在现有 create 路由按 `activity_intent` 字段分派，并在原广告下公布 `activity_intents`。该选择尚待 PM 接入。 |
+| B `be662be458c4be3a3608a0de9a045b6e04e4e0df` | 唯一正式元素实装 `applySceneIntent`、`scene-intent`、`getSceneTargets()` 及 `companion-scene-fact`。同一个执行循环处理手动操作和 `b_scene_activity_intent_v1` 的显式接受。它保留同标签机会记录与原 owner，预览、拒绝和已发机会的读回均可独立处理。 | 当前教学 DTO 要求稳定的 `opportunity_key`、正的递增 `opportunity_seq` 及 `goal`。它实际发送旧 create 的 `task_id="intent-"+opportunity_key` 和 `goal`，并按保存的 goal 核对响应。该路径未发送 A 所需的原 source 和 budget，B 的归档读取也还要求完整 goal。 |
+| C `41f5a9d647db7c112af7f99f002d613a98ce50e4` | `C13_SCENE_PROPOSAL.md`、运行时观察与 `tests/fixtures/teaching_scene_proposal_v1.json` 给出 provider 文本兼容方案、`identify_target` 的只读选择以及正反例。 | 其 fixture 的预览含 `opportunity_key`、`purpose`、`target_revision`、`skills`、几何 `goal`。草案沿用 request_id 为 task ID，并由 C 补距离与角度。与 A 的任务键及几何解析不同。本提交的变更限于上述三份文件，生产 decoder、状态投影及能力广告尚待接入。 |
+| D `ef863f783ef99f67dc73f86a9706171d75685ad8` 起 | 场景页使用一个 B 元素。已提交的可选预览模型核对独立回执、现场版次与窗口，内层 `activity_intent` 对齐 A。 | 初稿的 `teaching_intents`、`getTeachingSceneContext` 和 `acceptTeachingSceneProposal` 是 D 的候选接点。B 的既有本地方法及 A 的广告还不能单独开启这个入口。 |
 
 ## 当前产品入口
 
 `#/scene` 使用当前活动的一个 `ai-tutor-scene-demo`。B 接收 `identity`、`activity-id`、`lang`、`blocked`，在同一个元素内提供四种布局、开始与停止。它发布 `data-scene-phase`、`data-completed-steps` 和 `data-scene-reason`。其当前 `state.evidence` 保存经过 B 核对的 Core 任务响应。运行中 `activity.active` 和刚停止的 `activity.lastStop` 持有原始 task ID 和 owner。D 只取身份、scope、renderer、backend 和 task ID 作为本标签的核对引用。页面刷新和用户主动核对均只读现有 `status` 或 `recover`。只有当前挂载实际绑定了新的合法 owner 时才可用后者。响应里是当前读取方的 owner，归属的旧任务来自请求中严格绑定的 `previous_owner`。
 
-D 在本标签至多保存 32 条仅含身份及任务标识的核对引用，同一活动最多保留最新 owner 及其前任。跨活动查找不移除别的活动。教学选择按完整身份、活动和机会保留，32 条都仍有效时停止接纳新的建议。Core 确认某个已停止任务有未确认的旧租约时，D 在该租约内禁用下一次手动或教学动作。反复读回相同状态不会延长原期限；查询执行中的正常步骤不会触发停止。
+D 在本标签至多保存 32 条仅含身份及任务标识的核对引用，同一活动最多保留最新 owner 及其前任。跨活动查找保留其他活动的记录。教学选择按完整身份、活动和机会保留，32 条都仍有效时暂停接纳新的建议。Core 确认某个已停止任务有未确认的旧租约时，D 在该租约内禁用下一次手动或教学动作。相同状态的重读沿用原期限，查询正常运行中的步骤会保留其执行状态。
 
-**重入归档的依赖边界**。现有 B 只有显式 run 才重新绑定。若 Core 仍持有原 owner，可直接以原引用调用 status。若换了 owner，且本元素已得到真实新绑定，可用 recover 读取前任。独立登记后重入的 B 扩展可提供只读 `getSceneReadOwner()`，返回 `{"schema_version":"companion_teaching_scene_bridge_v1","owner":已由Core接纳的本元素owner}`。D 会核对五字段身份、活动、renderer 和本元素的实际 backend 实例。在无真实新绑定或原归档已经丢失时，原结果保持待核对，B 的重入登记接口标为 **WAIT_DEP**。D 不为查询而调用 run、bind、create 或 claim。
+重入时，D 查询原 owner 的 status。若本元素已经由 Core 接纳新绑定，D 可用 recover 读取指定前任。新 B 的 `activity.connection` 只在 register、bind 得到确认后赋值，D 会核对五字段身份、活动、renderer 与本元素实际 backend 实例。B 的显式教学 readback 自带可登记后继 owner 的路径。旧版手动任务在新挂载上只有原任务引用时继续查询原 status。无法核实的 owner 或任务保留待核对状态。
+
+A 的新 recover 和原 owner 缺少内存任务时的 status 都可返回省略 goal 的归档。D 在已发的 HTTP 读回中，用原任务引用重新构造完整请求，核对路径、任务、读者 owner 及 recover 的 previous_owner。响应还须同时具有 `read_only=true`、`can_execute=false`、`automatic_replay=false`、`step=null` 和 `task_remaining_ms=0`。完成前缀及后置条件逐项核对来源与观察。零步授权且目标初姿已满足时，界面说明无需执行动作。归档不触发教学投递或学习记录写入。旧 Core 返回完整 goal 的 status/recover 仍走原验证。
+
+录音抢占时，D 将 `blocked-reason="voice"` 写在 `blocked="true"` 前面。锁定的 Yew 0.21 依模板顺序应用这两个普通属性，B 因此可在同步停止时读取原因。朗读、教师控制、隐藏、连接失效和聚合的繁忙状态继续使用已有停止逻辑。它们各自在 D 显示具体提示，B 只对真实来源写入 `interrupted_by`。
 
 | 事件或事实 | 产生和核对 | 失效和恢复 |
 | --- | --- | --- |
@@ -20,15 +33,21 @@ D 在本标签至多保存 32 条仅含身份及任务标识的核对引用，�
 
 ## 与 A13 语义选择对齐
 
-A 在 `c71706de86e05c9078b0e69a4c0a7537f6ea9b09` 交付了 `docs/workstreams/A13_INTENT_PROPOSAL.md`。D 采用其中两种技能、单一目标解析、预算、可信输入来源和幂等键。A 的生产实现与 PM 的增量广告尚需在正式候选复验。下面的外层投影用于 D 判断是否仍在当前教学机会和同一个现场。B 组方法为建议接点。
+A 在 `c71706de86e05c9078b0e69a4c0a7537f6ea9b09` 先行发布 `A13_INTENT_PROPOSAL.md`。D 采用其中两种技能、单一目标解析、预算、可信输入来源和幂等键。下方保留 D 首版的外层投影，并给出三个分支的共同接线建议。
 
-原 `/api/state.capabilities.companion_scene` 六个守卫全部满足时，手动布局继续可用。提案再要求同一广告中的可选项和当前挂载的两个 B 方法。建议 PM 在协商完成后增加以下字段。
+原 `/api/state` 的 `capabilities.companion_scene` 六个守卫全部满足时，手动布局继续可用。D 首版曾将下列独立广告和两个元素方法作为模型入口的必要条件。这个历史字段仅供核查现有实现。
 
 ```json
 {"teaching_intents":{"available":true,"intent_version":"companion_activity_scene_intent_v1","proposal_version":"companion_scene_proposal_v1","bridge_version":"companion_teaching_scene_bridge_v1","decision_mode":"explicit"}}
 ```
 
-C 保持既有严格教学文本与学习提交响应格式，在状态读取中选配输出 `scene_teaching_proposal`。模型只写 A13 的 `proposal` 对象或给出无建议。活动身份、教学来源、上下文、版次及待审截止时间由受信运行时提供。无建议时外层 `activity_intent` 为 null。D 独立用当前作用域的已接纳普通教学回执核对 `opportunity_id = request_id`、`client_submission_id`、`original_generation` 和提交后代次。E 的状态读取确认撤回后，相应机会失效。
+建议统一使用 A 的 PM 补丁已有的 `activity_intents`。D/B 除了核对该广告，还需识别同一已冻结的元素方法版本、有效的 C 投影及自身实际能力。该广告示例如下。
+
+```json
+{"activity_intents":{"available":true,"contract_version":"companion_activity_scene_intent_v1","proposal_version":"companion_scene_proposal_v1","source_contract":"learning_submission_v2","skills":["approach_face","approach_face_wave"],"creator":"bound_renderer_bridge","max_steps":64,"max_replans":4,"max_task_duration_ms":60000,"active_pointing":false}}
+```
+
+建议 C 在保留严格教学文本响应的基础上，用受信运行时将已验证的语义选择投影为可选 `scene_teaching_proposal`。下例为 D 可读的正例。身份、输入来源、预期目标、窗口、现场与预算由运行时提供。无建议时外层 `activity_intent` 为 null。D 独立用当前作用域的已接纳普通教学回执核对 `opportunity_id = request_id`、`client_submission_id`、`original_generation` 和提交后代次。E 的状态读取确认撤回后，相应机会失效。
 
 ```json
 {
@@ -50,13 +69,13 @@ C 保持既有严格教学文本与学习提交响应格式，在状态读取中
 }
 ```
 
-D 调用 B 的只读 `getTeachingSceneContext()` 比对当前实际挂载中的场景、布局和目标。样例如下。
+D 的候选只读接点 `getTeachingSceneContext()` 用于比对当前实际挂载中的场景、布局和目标。B 的现有 `getSceneTargets()` 可提供其中的实体清单。
 
 ```json
 {"schema_version":"companion_teaching_scene_bridge_v1","scene_instance_id":"scene-1","layout_revision":1,"targets":[{"entity_id":"red-block","revision":1}]}
 ```
 
-用户接纳时，D 调用同一元素的 `acceptTeachingSceneProposal(activity_intent, guard)`。第一参数是完整原 A13 对象，第二参数是上面的投影去除 `activity_intent` 后的上下文。B 在本次调用里重新检查当前绑定、可见性、截止时间、实际呈现的房间和目标。B 在 observe 后仅将原 owner 的五项和 `activity_intent` 发到现有 `POST /api/companion/scene/create`。B 根据 A13 用 `activity-` 加 `SHA-256(UTF-8(opportunity_id))` 的 64 位小写 hex **导出**原 task ID，供未知时核对。create 不同时附带 `task_id` 或 `goal`。D 从真实 B/Core 读取原始 task ID 用于状态查询。
+D 首版为用户接纳预留了同一元素的 `acceptTeachingSceneProposal(activity_intent, guard)`。第一参数是完整原 A13 对象，第二参数是上面的投影去除 `activity_intent` 后的上下文。建议由 B 在已有 `CompanionSceneActivity.execute` 内增设协商后的输入分支，复用当前执行循环与既有机会账本；D 可在 PM 选定后改为调用相应的 `applySceneIntent` 版本。B 须重新核对可见性、窗口、实际绑定、房间和目标。一次 observe 后，既有 create 调用点发送 owner 的五项和完整 `activity_intent`。该 shape 由 Core 解析目标及预算。B 用 A 的 `activity-` 加 `SHA-256(UTF-8(opportunity_id))` 的 64 位小写 hex 导出原 task ID，供回包丢失时核对。原 `task-` 手动布局与已保存的旧 `intent-` 机会继续按各自实际任务 ID 核对。
 
 活动机会投影的待审窗口最长 60 秒。A13 `budget.timeout_ms` 则从首次接纳开始按 Core 单调钟计算。首次接纳时 A 核验真实普通输入回执、当前身份及活动、同一绑定、room_v1 新观察与预期目标 ID/revision。相同键相同内容在原活动返回原任务，同键改语义、来源或预算须拒绝；更换 renderer 后只读取旧任务。这个 v1 界面只接受已有活动内显式确认。自动接纳需要另行取得已存在的操作者策略及协议。
 
@@ -77,29 +96,35 @@ D 调用 B 的只读 `getTeachingSceneContext()` 比对当前实际挂载中的�
 
 ## 给唯一所有者的接线
 
-- **C** 在教学回复解析后交付 A13 `proposal` 或无建议。通过已核验的教学 outbox 关联机会、原输入来源与现场上下文。在原 `/api/state` 的可选字段暴露投影。状态轮询保持只读。
-- **B** 可把如下只读方法直接加入既有 `SceneDemoElement`。接纳方法只在已完成 A13 去重与原任务恢复改造的 `CompanionSceneActivity` 上启用。交接下方包含该新增方法在现有世界对象上的具体接点。
-- **A/PM** 采用 A13 的 `ActivitySceneCreate::from_wire`、`task_id()`、`content_digest()` 和 `resolve()`。在同一真实服务验证 scope、Store 已接纳来源、既有任务或最新观察之后再签发许可。PM 在 A/B/C 完成并复验后发布选配广告。旧 create 继续走 `SceneTaskIntent::from_wire`。
-- **E** 新演示投影保留原活动来源、Core 任务/步骤 ID、观测版次及来源，在既有选择性撤回事务里使相应记录失效。D 场景页只读演示。孩子提交的答案由目前家长学习记录入口独立查询。
+- **C** 实装已协商的普通教学 decoder。将 fixture 的 `identify_target` 和 `[approach_entity,face_entity,wave]` 解析成 A 的 `approach_face_wave` 与目标 ID，保持原 request_id 为机会。受信任的活动策略填入 A 所需的步数、重规划及超时预算。C 目前的模型格式约束仅限制建议数、目标数与技能数。选好预算后，C 结合原输入回执、真实现场和窗口，在只读状态投影交付完整选择。
+- **B** 在同一 create 调用点协商 A 新 shape，并将判定后的 task ID、完整 B owner、预算及机会关联保留到原账本。预览和拒绝保持零 create/claim。B 已实装 `companion-scene-fact`。新候选还需使 `checkTask` 识别 A 的最小只读归档，并以原任务、owner、阶段证据及禁执行标志核验回包。
+- **A/PM** PM 可在 A 分支采用 `docs/workstreams/A13_PM_ACTIVITY_WIRING.patch`；选择同一路由后才能通过正式 HTTP 进入已实现的 `dispatch_companion_activity_scene_create`。A 的 `activity_intents` 是建议的公共广告。PM 待 C 投影、B 匹配版本和 D 接纳完成联合复验后，启用面向用户的教学入口。
+- **D** PM 冻结后，将能力门控和元素方法一起对齐。监听 B 的 `companion-scene-fact` 时，先订阅当前元素，再投递本机会；核对事件目标、五字段身份、活动、已接受机会及任务。B 的 `local_renderer` 结果只能用于显示本地打断。现场状态和 Core 证明各自保留来源。
+- **E** 演示入学习图需要当前有效的输入来源、Core 任务/步骤、观测版次与独立写入回执。A 的在岗任务回读可提供 `source_event`。归档仅提供技术事实。E 在选择性撤回事务中按实际 request_id 关联，孩子的作答继续由独立答案事件核验。
 
 供 B 在 `frontend/companion-scene-product.js` 的 `SceneDemoElement` 内采用的只读补丁如下。该补丁可以单独加入，但该方法出现也不足以开启教学执行。
 
 ```diff
- class SceneDemoElement extends HTMLElement {
+--- a/frontend/companion-scene-product.js
++++ b/frontend/companion-scene-product.js
+@@ -692,3 +692,16 @@ class SceneDemoElement extends HTMLElement {
+   getSceneTargets() { return this.activity?.getSceneTargets() ?? []; }
+-
++
 +  getTeachingSceneContext() {
 +    const state = this.activity?.host.snapshot();
 +    if (!this.isConnected || !state || state.disposed) return null;
-+    const world = state.world;
++    const { runtime_id, layout_revision } = state.world;
 +    return {
 +      schema_version: 'companion_teaching_scene_bridge_v1',
-+      scene_instance_id: world.runtime_id,
-+      layout_revision: world.layout_revision,
-+      targets: world.entities.filter(entity => entity.kind === 'target')
-+        .map(entity => ({ entity_id: entity.id, revision: entity.revision })),
++      scene_instance_id: runtime_id,
++      layout_revision,
++      targets: this.getSceneTargets().map(({ target_entity_id, target_revision }) =>
++        ({ entity_id: target_entity_id, revision: target_revision })),
 +    };
 +  }
 +
-   static get observedAttributes() { return ['identity', 'activity-id', 'blocked', 'lang']; }
+   applySceneIntent(value) {
 ```
 
 软件测试可按 `cargo test --locked -p tutor-ui scene_` 选择当前范围。原有正式 WebGL 五例通过 B 的 `frontend/tests/companion-scene-product.browser.mjs` 运行。纯投影用例与正式 HTTP、同一 renderer 回执以及后续模型现场分别验收。

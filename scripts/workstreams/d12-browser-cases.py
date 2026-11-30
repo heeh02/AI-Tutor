@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import sys
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -40,20 +41,63 @@ def put_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def browser_identity(browser):
-    session = browser.new_browser_cdp_session()
+def file_hash(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def browser_identity(browser, configured_executable=None):
+    identity = {
+        "version": browser.version, "playwright_version": version("playwright"),
+        "fixture_sha256": file_hash(Path(__file__)),
+        "launch_source": "CHROME_BIN" if configured_executable else "playwright_default",
+        "configured_executable_sha256": None,
+        "executable_sha256": None, "executable_sha256_source": None,
+    }
+    if configured_executable:
+        try:
+            identity["configured_executable_sha256"] = file_hash(Path(configured_executable))
+        except (OSError, ValueError) as exc:
+            identity["configured_executable_sha256_unavailable"] = type(exc).__name__
+
+    # The launcher may exec a different binary. Bind the image to the browser
+    # PID reported by this session, including when Chromium omits its argv.
+    session = None
+    stage = "browser_process_query"
     try:
-        executable = Path(session.send("Browser.getBrowserCommandLine")["arguments"][0])
+        session = browser.new_browser_cdp_session()
+        info = session.send("SystemInfo.getProcessInfo")["processInfo"]
+        processes = [row for row in info if row["type"] == "browser"]
+        if len(processes) != 1 or type(processes[0].get("id")) is not int or processes[0]["id"] <= 0:
+            identity["executable_sha256_unavailable"] = "missing_or_ambiguous_browser_pid"
+            return identity
+        pid = processes[0]["id"]
+        stage = "running_image_lookup"
+        if sys.platform.startswith("linux"):
+            image = Path(f"/proc/{pid}/exe")
+            source = "cdp_browser_pid_linux_proc_exe"
+        else:
+            import psutil  # Optional on platforms without Linux procfs.
+            image = Path(psutil.Process(pid).exe())
+            if not image.is_absolute():
+                identity["executable_sha256_unavailable"] = "missing_process_image"
+                return identity
+            source = "cdp_browser_pid_psutil_exe"
+        stage = "running_image_hash"
+        identity["executable_sha256"] = file_hash(image)
+        identity["executable_sha256_source"] = source
+    except Exception as exc:
+        # Browser provenance is diagnostic. Keep its absence explicit and run
+        # the product assertions even on restricted CDP or OS process APIs.
+        identity["executable_sha256_unavailable"] = f"{stage}/{type(exc).__name__}"
     finally:
-        session.detach()
-    def file_hash(path):
-        digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for block in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(block)
-        return digest.hexdigest()
-    return {"version":browser.version, "playwright_version":version("playwright"),
-            "executable_sha256":file_hash(executable), "fixture_sha256":file_hash(Path(__file__))}
+        if session is not None:
+            with suppress(Exception):
+                session.detach()
+    return identity
 
 
 def response_for(path, body_filter=lambda _: True):
@@ -1561,12 +1605,20 @@ def scene_navigation(c, page):
             assert body["previous_owner"] == original_owner and body["scope"] == read["scope"]
             assert body["expected_identity"] == read["expected_identity"]
             assert body["renderer"] != read["renderer"] or body["backend"] != read["backend"]
-        assert view["task_id"] == task and view["goal"] == actual["goal"] and view["status"] in ("unknown","cancelled")
+        assert view["task_id"] == task and view["status"] in ("unknown","cancelled")
         assert view["identity"] == body["expected_identity"] and view["scope"] == body["scope"]
         assert view["renderer"] == body["renderer"] and view["backend"] == body["backend"]
+        assert view["virtual_only"] is True and view["actuator_execution"] is False
+        if view.get("read_only") is True:
+            assert "goal" not in view and view["can_execute"] is False and view["automatic_replay"] is False
+            assert view["step"] is None and view["task_remaining_ms"] == 0
+        else:
+            assert view["goal"] == actual["goal"]
+        assert view["completed_prefix"] == actual["completed_prefix"] and view["verified_effects"] == actual["verified_effects"]
         expect(page.locator("[data-scene-readback-status]")).to_have_text(terminal_text(view))
         expect(facts.locator("p").first).to_have_text(terminal_text(view))
-        readbacks.append({"trigger":trigger, "endpoint":op, "task_id":view["task_id"], "status":view["status"]})
+        readbacks.append({"trigger":trigger, "endpoint":op, "task_id":view["task_id"], "status":view["status"],
+                          "read_only_archive":view.get("read_only") is True})
 
     record_readback(lambda: page.locator("main.voice-view [data-scene-open]").press("Enter"), "remount")
     expect(demo.locator("ai-tutor-robot")).to_have_count(1)
@@ -1764,8 +1816,9 @@ def main():
         if mode:
             args_chrome.append("--" + ("enable" if mode == "overlay" else "disable") +
                                "-features=OverlayScrollbar,FluentOverlayScrollbar")
+        configured_executable = os.environ.get("CHROME_BIN") or None
         browser = playwright.chromium.launch(headless=args.case != "background-visibility",
-            executable_path=os.environ.get("CHROME_BIN") or None, args=args_chrome,
+            executable_path=configured_executable, args=args_chrome,
             ignore_default_args=["--hide-scrollbars"] if mode else None)
         mobile = mode is not None
         context = browser.new_context(viewport=({"width":390,"height":844} if mobile else {"width":1230,"height":900}),
@@ -1774,7 +1827,7 @@ def main():
         context.tracing.start(screenshots=True,snapshots=True,sources=True)
         case = Case(context,args)
         try:
-            case.evidence["browser_identity"] = browser_identity(browser)
+            case.evidence["browser_identity"] = browser_identity(browser, configured_executable)
             page = case.page()
             if mobile:
                 narrow_home(case, page, mode)

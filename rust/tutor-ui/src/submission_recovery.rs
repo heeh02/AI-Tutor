@@ -1,7 +1,9 @@
 //! A submission journal contains correlation metadata only. Recovery checks a
 //! receipt; it never reconstructs a write request or redisplays submitted text.
 use crate::{
-    forget_preview_state::{valid_recovery_impact, ForgetOwner, ForgetSelection},
+    forget_preview_state::{
+        valid_recovery_impact, DemonstrationLinkCounts, ForgetOwner, ForgetSelection,
+    },
     teaching_request_evidence::TeachingRequest,
 };
 use serde_json::{json, Value};
@@ -123,7 +125,7 @@ fn valid_token(value: &str, byte_limit: usize) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
 }
 
-fn valid_digest(value: &str) -> bool {
+pub(crate) fn valid_digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -808,6 +810,7 @@ impl SavedIntent {
 pub struct Attempt {
     entry: Entry,
     current: ForgetOwner,
+    selected_source_version: Option<u64>,
     live: Rc<Cell<bool>>,
     write: bool,
     used: Rc<Cell<bool>>,
@@ -886,6 +889,7 @@ struct Verified {
     submission: Option<SubmissionFact>,
     teaching_request: Option<TeachingRequest>,
     scene_allowed: bool,
+    forget_links: Option<DemonstrationLinkCounts>,
 }
 
 // Store::receipt_projection checks the live fact and returns metadata only.
@@ -938,6 +942,8 @@ fn receipt(
                 &value["impact"],
                 target["mode"].as_str()?,
                 target["target_id"].as_str()?,
+                &entry.owner,
+                attempt.selected_source_version,
             )
         {
             return None;
@@ -947,6 +953,7 @@ fn receipt(
             submission: None,
             teaching_request: None,
             scene_allowed: false,
+            forget_links: DemonstrationLinkCounts::from_impact(&value["impact"]),
         });
     }
     let keys = [
@@ -1028,6 +1035,7 @@ fn receipt(
         }),
         teaching_request,
         scene_allowed,
+        forget_links: None,
     })
 }
 
@@ -1082,6 +1090,19 @@ impl Recovery {
     }
     pub(crate) fn teaching_request(&self) -> Option<&TeachingRequest> {
         self.verified.as_ref()?.teaching_request.as_ref()
+    }
+    pub(crate) fn forget_demonstration_impact(&self, english: bool) -> Option<String> {
+        let counts = self
+            .verified
+            .as_ref()?
+            .forget_links
+            .as_ref()?
+            .summary(english);
+        Some(if english {
+            format!("Affected demonstration links — {counts}.")
+        } else {
+            format!("受影响的演示关联{counts}。")
+        })
     }
     pub(crate) fn teaching_scene_origin(&self, current: &ForgetOwner) -> Option<(String, Value)> {
         let entry = self.entry.as_ref()?;
@@ -1374,6 +1395,7 @@ impl Recovery {
         Ok(Attempt {
             entry,
             current: owner.clone(),
+            selected_source_version: None,
             live,
             write: true,
             used: Rc::default(),
@@ -1404,6 +1426,23 @@ impl Recovery {
             self.keep_for_read();
         }
         self.read_attempt(owner)
+    }
+
+    pub(crate) fn begin_selected_forget_read(
+        &mut self,
+        owner: &ForgetOwner,
+        selection: &ForgetSelection,
+        advertised: bool,
+    ) -> Option<Attempt> {
+        self.restore(owner).ok()?;
+        if !self.matches_forget_selection(selection) {
+            return None;
+        }
+        let mut attempt = self.begin_read(owner, advertised)?;
+        // A dialog can still identify the chosen source version. An older
+        // journal by itself has only the original target and preview digest.
+        attempt.selected_source_version = selection.root.version();
+        Some(attempt)
     }
 
     /// Verify that a previously saved answer or turn still has its source.
@@ -1439,6 +1478,7 @@ impl Recovery {
         Some(Attempt {
             entry,
             current: owner.clone(),
+            selected_source_version: None,
             live,
             write: false,
             used: Rc::default(),
@@ -1508,6 +1548,7 @@ impl Recovery {
                 submission: None,
                 teaching_request: None,
                 scene_allowed: false,
+                forget_links: None,
             })
         } else {
             None
@@ -2237,6 +2278,73 @@ mod tests {
             memory_id: "a".into(),
         };
         assert!(!flow.matches_forget_selection(&selection));
+    }
+
+    #[test]
+    fn recovered_forget_links_check_the_selected_version_and_expose_only_approved_counts() {
+        use crate::forget_preview_state::ForgetRoot;
+        let owner = original();
+        let store = Rc::new(TestStore::default());
+        let body = json!({"identity":owner.wire(),"mode":"withdraw_source","target_id":"q-old",
+            "learner_epoch":owner.learner_epoch,"preview_digest":"a".repeat(64)});
+        let mut original_tab = Recovery::with_store(Operation::Forget, store.clone());
+        let write = original_tab
+            .begin(&owner, "forget-graph", &body, true)
+            .unwrap();
+        assert!(write.write_body(&body).is_some());
+        let mut accepted = response(&write, "committed", json!({}));
+        accepted["impact"]["demonstration_links"] = json!([{
+            "event_id":format!("event_scene_{}", "b".repeat(64)),"event_version":1,
+            "namespace":owner.namespace,"learner_id":owner.learner_id,
+            "session_id":owner.session_id,"activity_id":owner.activity_id,
+            "question_event_id":"q-old","question_version":3,
+            "hint_turn_id":"","hint_generation":null,"hint_sequence":-1,"hint_digest":null,
+            "preceding_answer_id":null,"preceding_answer_version":null}]);
+        assert!(original_tab.finish_write(&write, false, None));
+        drop(original_tab);
+        for area in [Area::Tab, Area::Device] {
+            for raw in store.items(area).borrow().values() {
+                assert!(!raw.contains("event_scene_") && !raw.contains("demonstration_links"));
+            }
+        }
+        let mut recovered = Recovery::with_store(Operation::Forget, store);
+        let mut selection = ForgetSelection {
+            owner: owner.clone(),
+            label: "Earlier question".into(),
+            root: ForgetRoot::Source {
+                event_id: "q-old".into(),
+                event_version: 4,
+            },
+        };
+        let changed = recovered
+            .begin_selected_forget_read(&owner, &selection, true)
+            .unwrap();
+        assert!(recovered.finish_read(&changed, 200, &accepted));
+        assert_eq!(recovered.status(), Some(Status::Unknown));
+        assert!(recovered.forget_demonstration_impact(false).is_none());
+        selection.root = ForgetRoot::Source {
+            event_id: "q-old".into(),
+            event_version: 3,
+        };
+        let wrong_digest = recovered
+            .begin_selected_forget_read(&owner, &selection, true)
+            .unwrap();
+        let mut substituted = accepted.clone();
+        substituted["preview_digest"] = json!("c".repeat(64));
+        assert!(recovered.finish_read(&wrong_digest, 200, &substituted));
+        assert_eq!(recovered.status(), Some(Status::Unknown));
+        let correct = recovered
+            .begin_selected_forget_read(&owner, &selection, true)
+            .unwrap();
+        assert_eq!(correct.read_body(), write.read_body());
+        assert!(correct.write_body(&body).is_none());
+        assert!(recovered.finish_read(&correct, 200, &accepted));
+        assert_eq!(recovered.status(), Some(Status::Accepted));
+        let zh = recovered.forget_demonstration_impact(false).unwrap();
+        let en = recovered.forget_demonstration_impact(true).unwrap();
+        assert!(zh.contains("共 1 条（绑定题目 1 条"));
+        assert!(en.contains("1 total (question links 1"));
+        assert!(!zh.contains("event_scene_") && !en.contains("q-old"));
     }
 
     #[test]

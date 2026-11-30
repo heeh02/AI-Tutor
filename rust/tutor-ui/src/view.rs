@@ -305,6 +305,8 @@ impl App {
             {if !has_learner&&!self.teacher{html!{<div class="onboard"><span><strong>{t(&self.ui_language,"从一个匿名档案开始。")}</strong>{t(&self.ui_language,"教师选择档案后，Tutor 才会记录和召回这位学习者的进展。")}</span><button class="primary" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{t(&self.ui_language,"设置学习者")}{icon("arrow")}</button></div>}}else{Html::default()}}
             {if self.teacher{html!{<div id="teacher-settings" class="settings-anchor parent-center-anchor">
                 <ParentCenter parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}
+                    evidence_invalidation={self.evidence_invalidation}
+                    on_evidence_revoked={ctx.link().callback(Msg::EvidenceRevoked)}
                     answer_owner={self.answer_owner()} online={self.online} refresh={self.learning_refresh} capabilities={self.data["capabilities"].clone()}
                     privacy_owner={Some(self.forget_owner())}
                     teaching_request={self.turn_recovery.teaching_request().cloned()}
@@ -342,6 +344,9 @@ impl App {
                 AppView::Activities => html!{<ActivityGallery key={self.gallery_owner()} ui_language={self.ui_language.clone()} disabled={!self.can_choose_activity()} has_draft={!self.input.is_empty()||self.recording_draft.has_reviews()} selected={self.selected_activity} on_select={ctx.link().callback({let owner=self.gallery_owner(); move |kind| Msg::ChooseActivity(owner.clone(),kind)})}/>},
                 AppView::Conversation => self.render_conversation_workspace(ctx,camera_open),
                 AppView::Records => html!{<ParentRecordsPage parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}
+                    evidence_invalidation={self.evidence_invalidation}
+                    on_evidence_revoked={ctx.link().callback(Msg::EvidenceRevoked)}
+                    evidence_owner={Some(self.forget_owner())}
                     answer_owner={self.answer_owner()} online={self.online} refresh={self.learning_refresh} capabilities={self.data["capabilities"].clone()}
                     on_recovery_applied={ctx.link().callback(Msg::ForgetApplied)}/>},
             }}
@@ -380,6 +385,7 @@ impl App {
             return Html::default();
         }
         html! {<LearningQuestion key={format!("{}:{teacher}",self.gallery_owner())} owner={owner} teacher={teacher}
+        on_evidence_revoked={ctx.link().callback(Msg::EvidenceRevoked)}
         capabilities={self.data["capabilities"].clone()} voice={self.answer_voice.clone()}
         voice_ready={!self.sending_request() && !self.submission_unresolved() && !self.recording_draft.has_reviews()}
         on_voice={ctx.link().callback(Msg::QuestionVoice)} online={self.online}

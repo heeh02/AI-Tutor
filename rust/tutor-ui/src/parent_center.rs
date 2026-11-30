@@ -13,6 +13,10 @@ use yew::prelude::*;
 pub struct ParentCenterProps {
     pub parent_digest: Value,
     #[prop_or_default]
+    pub evidence_invalidation: u64,
+    #[prop_or_default]
+    pub on_evidence_revoked: Callback<ForgetOwner>,
+    #[prop_or_default]
     pub answer_owner: Option<ForgetOwner>,
     #[prop_or_default]
     pub privacy_owner: Option<ForgetOwner>,
@@ -166,7 +170,13 @@ fn render_records(digest: Option<&ParentDigest>, language: &str) -> Html {
 pub struct ParentRecordsPageProps {
     pub parent_digest: Value,
     #[prop_or_default]
+    pub evidence_invalidation: u64,
+    #[prop_or_default]
+    pub on_evidence_revoked: Callback<ForgetOwner>,
+    #[prop_or_default]
     pub answer_owner: Option<ForgetOwner>,
+    #[prop_or_default]
+    pub evidence_owner: Option<ForgetOwner>,
     #[prop_or(true)]
     pub online: bool,
     #[prop_or_default]
@@ -200,7 +210,8 @@ pub fn parent_records_page(props: &ParentRecordsPageProps) -> Html {
                 <div><small>{if language == "en" { "Child" } else { "孩子" }}</small><h3>{child_name.unwrap_or(if language == "en" { "No child selected" } else { "尚未选择孩子" })}</h3></div>
             </div>
             {render_records(digest.as_ref(), language)}
-            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone())}
+            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone(),props.on_evidence_revoked.clone())}
+            {parent_demonstrations(props.evidence_owner.as_ref().or(props.answer_owner.as_ref()),language,props.online,props.refresh,props.evidence_invalidation,&props.capabilities)}
         </div>
     </section>}
 }
@@ -229,7 +240,8 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
             <button class="text-button parent-all-records" onclick={props.on_records.clone()}>{icon("history")}{if language == "en" { "All records" } else { "全部记录" }}</button>
         </div>
         {render_records(digest.as_ref(), language)}
-            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone())}
+            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone(),props.on_evidence_revoked.clone())}
+            {parent_demonstrations(props.privacy_owner.as_ref().or(props.answer_owner.as_ref()),language,props.online,props.refresh,props.evidence_invalidation,&props.capabilities)}
         <section class="parent-companion-settings" aria-labelledby="parent-settings-title">
             <div class="parent-section-label"><span>{icon("settings")}</span><h3 id="parent-settings-title">{if language == "en" { "Companion settings" } else { "陪伴设置" }}</h3></div>
             <p class="parent-section-intro">{if language == "en" { "Adjust Xiao Yu's explanations and read-aloud voice." } else { "调整小宇的讲解与朗读方式。" }}</p>
@@ -300,6 +312,7 @@ fn parent_answers(
     refresh: u64,
     capabilities: &Value,
     on_applied: Callback<(ForgetOwner, Value)>,
+    on_revoked: Callback<ForgetOwner>,
 ) -> Html {
     let Some(owner) = owner.filter(|o| o.valid()) else {
         return Html::default();
@@ -307,11 +320,31 @@ fn parent_answers(
     let english = language == "en";
     html! {<>
         <LearningQuestion owner={owner.clone()} teacher={false} read_only={true} english={english} writable={false} online={online}
-            refresh={refresh} capabilities={capabilities.clone()} on_saved={Callback::noop()}/>
+            refresh={refresh} capabilities={capabilities.clone()} on_saved={Callback::noop()} on_evidence_revoked={on_revoked.clone()}/>
         {if online {parent_evidence_history(owner,english,refresh,capabilities)}else{Html::default()}}
-        <RecoveryRecords owner={owner.clone()} operation={Operation::Forget} refresh={refresh} on_applied={on_applied} english={english} online={online} available={submission_recovery::forget_available(&capabilities["forget_confirmation"])}/>
-        <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} refresh={refresh} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
+        <RecoveryRecords owner={owner.clone()} operation={Operation::Forget} refresh={refresh} on_applied={on_applied} on_evidence_revoked={on_revoked.clone()} english={english} online={online} available={submission_recovery::forget_available(&capabilities["forget_confirmation"])}/>
+        <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} refresh={refresh} on_evidence_revoked={on_revoked} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
     </>}
+}
+
+fn parent_demonstrations(
+    owner: Option<&ForgetOwner>,
+    language: &str,
+    online: bool,
+    refresh: u64,
+    invalidation: u64,
+    capabilities: &Value,
+) -> Html {
+    let capability = &capabilities["learning_evidence"];
+    let Some(owner) = owner.filter(|o| {
+        o.valid()
+            && online
+            && capability["available"] == true
+            && capability["contract_version"] == "learning_evidence_v2"
+    }) else {
+        return Html::default();
+    };
+    html! {<crate::demonstration_evidence::DemonstrationHistory owner={owner.clone()} english={language=="en"} refresh={refresh} invalidation={invalidation}/>}
 }
 
 #[derive(Properties, PartialEq)]
@@ -322,6 +355,8 @@ pub(crate) struct RecoveryRecordProps {
     pub refresh: u64,
     #[prop_or_default]
     pub on_applied: Callback<(ForgetOwner, Value)>,
+    #[prop_or_default]
+    pub on_evidence_revoked: Callback<ForgetOwner>,
     pub available: bool,
     pub online: bool,
     pub english: bool,
@@ -445,9 +480,15 @@ impl Component for RecoveryRecords {
             }
             RecordMsg::Result(a, result) if self.reading.as_ref() == Some(&a) => {
                 self.reading = None;
+                let previous = self.recovery.status();
                 let (code, reply) = result.unwrap_or((0, Value::Null));
                 if !self.recovery.finish_read(&a, code, &reply) {
                     return false;
+                }
+                if previous != Some(Status::Revoked)
+                    && self.recovery.status() == Some(Status::Revoked)
+                {
+                    p.on_evidence_revoked.emit(p.owner.clone());
                 }
                 if p.operation == Operation::Forget
                     && self.recovery.status() == Some(Status::Accepted)
@@ -485,6 +526,7 @@ impl Component for RecoveryRecords {
                     _ if !p.available=>t("此版本无法按这次提交核对。结果仍不确定。","This service version cannot check this submission. Its outcome remains unknown."),
                     _=>t("本次提交尚待核对。","This submission is awaiting verification."),
                 };html!{<><p role="status">{if busy{t("正在只读核对…","Checking the receipt…")}else{msg}}</p>
+                    {if forget && status == Status::Accepted {self.recovery.forget_demonstration_impact(p.english).map(|message|html!{<p>{message}</p>}).unwrap_or_default()}else{Html::default()}}
                     {if status.unresolved() && p.available{html!{<button type="button" class="secondary" disabled={busy || !p.online || !self.recovery.can_read()} onclick={ctx.link().callback(|_|RecordMsg::Check)}>{t("查询原提交","Check original submission")}</button>}}else{Html::default()}}
                     <button type="button" class="text-button" disabled={busy} onclick={ctx.link().callback(|_|RecordMsg::Dismiss)}>{t("移除此设备的核对记录","Remove this recovery record from this device")}</button></>}}
                 else if entries.is_empty() && error.is_some(){Html::default()}

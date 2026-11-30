@@ -1,7 +1,7 @@
 //! Product container for the one renderer owned by the formal B scene element.
 use crate::{
     api,
-    scene_evidence::{Outcome, SceneEvidence, SceneHold},
+    scene_evidence::{EvidenceScope, Outcome, SceneDisplay, SceneEvidence, SceneHold},
     scene_proposal::{self, Choice, Review},
     scene_workflow::{self, ReadRequest, SceneBlock, TaskRef},
 };
@@ -73,15 +73,36 @@ fn terminal_reference(element: &HtmlElement, view: &Value, props: &SceneProps) -
     (ticket.owner["backend"]["instance_id"] == room).then_some(ticket)
 }
 
-/// The current product binds only when B starts an explicit action. A successor bridge may
-/// provide its already accepted registration on re-entry. A missing owner cannot be synthesized.
+/// Read the registration of this element. B sets its cached connection only after Core bind.
 fn bound_read_owner(
     element: &HtmlElement,
     props: &SceneProps,
     original: &TaskRef,
 ) -> Option<Value> {
+    let activity = field(element, "activity")?;
+    let room = field(&activity, "runtimeId")?.as_string()?;
+    let validated = |owner: &Value| {
+        if owner["backend"]["instance_id"] != room {
+            return None;
+        }
+        TaskRef::from_parts(
+            owner,
+            &Value::String(original.task_id.clone()),
+            &props.identity,
+            &props.activity_id,
+        )
+        .map(|task| task.owner)
+    };
+    if let Some(owner) = field(&activity, "connection")
+        .and_then(|connection| json(&connection))
+        .and_then(|owner| validated(&owner))
+    {
+        return Some(owner);
+    }
     if let Some(task) = retained_task(element, &props.identity, &props.activity_id) {
-        return Some(task.owner);
+        if let Some(owner) = validated(&task.owner) {
+            return Some(owner);
+        }
     }
     if let Some(task) = evidence_object(element)
         .and_then(|v| json(&v))
@@ -93,18 +114,7 @@ fn bound_read_owner(
     if exposed["schema_version"] != scene_proposal::BRIDGE_VERSION {
         return None;
     }
-    let owner = &exposed["owner"];
-    let room = field(&field(element, "activity")?, "runtimeId")?.as_string()?;
-    if owner["backend"]["instance_id"] != room {
-        return None;
-    }
-    TaskRef::from_parts(
-        owner,
-        &Value::String(original.task_id.clone()),
-        &props.identity,
-        &props.activity_id,
-    )
-    .map(|r| r.owner)
+    validated(&exposed["owner"])
 }
 
 fn clock() -> f64 {
@@ -241,10 +251,9 @@ pub struct CompanionScene {
     bridge_wait: bool,
     last_evidence: Option<JsValue>,
     ticket: Option<TaskRef>,
-    evidence: Option<SceneEvidence>,
+    display: SceneDisplay,
     check: Check,
     recovering: bool,
-    read_seq: u64,
     hold: SceneHold,
     checked_readback: bool,
     holding: bool,
@@ -297,10 +306,9 @@ impl CompanionScene {
         if self.ticket.as_ref() == Some(&task) {
             return false;
         }
-        self.read_seq = self.read_seq.wrapping_add(1);
+        self.display.clear();
         self.storage_failed = !scene_workflow::remember_task(&task);
         self.ticket = Some(task);
-        self.evidence = None;
         self.check = Check::Idle;
         self.recovering = false;
         self.hold = SceneHold::default();
@@ -315,23 +323,63 @@ impl CompanionScene {
         };
         let props = ctx.props();
         let phase = node.get_attribute("data-scene-phase");
-        let wait = field(&node, "activity")
+        let activity = field(&node, "activity");
+        let wait = activity
+            .as_ref()
             .and_then(|activity| {
-                method(&activity, "waitingForRelease")?
-                    .call0(&activity)
+                method(activity, "waitingForRelease")?
+                    .call0(activity)
                     .ok()?
                     .as_bool()
             })
             .unwrap_or(false);
         let mut changed = phase != self.phase || self.bridge_wait != wait;
+        let object = evidence_object(&node);
+        if let Some(activity) = activity.as_ref() {
+            let room = field(activity, "runtimeId").and_then(|v| v.as_string());
+            let run = field(activity, "active").or_else(|| field(activity, "lastStop"));
+            let lookup = run
+                .as_ref()
+                .and_then(|r| field(r, "lookup"))
+                .and_then(|v| v.as_bool())
+                == Some(true);
+            let run_id = run
+                .as_ref()
+                .filter(|_| !lookup)
+                .and_then(|r| field(r, "id"))
+                .and_then(|v| v.as_string())
+                .filter(|s| crate::motion_adapter::valid_identifier(s, 96, true));
+            // Even a run retired before the observer samples its ID invalidates a displayed result.
+            // An explicit read of the retained ticket remains available after a pre-create failure.
+            let lost = run_id.is_none()
+                && !lookup
+                && object.is_none()
+                && self.display.evidence.is_some()
+                && phase != self.phase
+                && self.phase.as_deref() != Some("checking")
+                && matches!(
+                    phase.as_deref(),
+                    Some("starting" | "stopping" | "unknown" | "cancelled")
+                );
+            if let Some(room) =
+                room.filter(|s| crate::motion_adapter::valid_identifier(s, 96, true))
+            {
+                if self.display.observe(&room, run_id.as_deref(), lost) {
+                    self.check = Check::Idle;
+                    self.checked_readback = false;
+                    changed = true;
+                }
+            }
+        }
         self.phase = phase;
         self.bridge_wait = wait;
         if !self.recovering {
             if let Some(task) = retained_task(&node, &props.identity, &props.activity_id) {
-                changed |= self.remember(task);
+                if self.display.matches(&task) {
+                    changed |= self.remember(task);
+                }
             }
         }
-        let object = evidence_object(&node);
         if object != self.last_evidence {
             self.last_evidence = object.clone();
             if let Some(view) = object.as_ref().and_then(json) {
@@ -339,18 +387,20 @@ impl CompanionScene {
                     if let Some(evidence) = SceneEvidence::parse(&view, &ticket) {
                         // A new binding may be the reader for the predecessor. Only the
                         // original result may resolve a read-only recovery already in progress.
-                        if !self.recovering || self.ticket.as_ref() == Some(&ticket) {
+                        if self.display.matches(&ticket)
+                            && (!self.recovering || self.ticket.as_ref() == Some(&ticket))
+                        {
                             self.remember(ticket);
                             self.hold.observe(
                                 evidence.outcome,
                                 evidence.remaining_lease_ms,
                                 clock(),
                             );
-                            self.evidence = Some(evidence);
+                            self.display
+                                .show_live(evidence, self.phase.as_deref() == Some("unknown"));
                             self.check = Check::Read;
                             self.recovering = false;
                             self.checked_readback = false;
-                            self.read_seq = self.read_seq.wrapping_add(1);
                             changed = true;
                         }
                     }
@@ -405,8 +455,7 @@ impl CompanionScene {
             return false;
         };
         self.check = Check::Reading;
-        self.read_seq = self.read_seq.wrapping_add(1);
-        let seq = self.read_seq;
+        let seq = self.display.next_read();
         ctx.link().send_future(async move {
             let reply = api::api(read.path, "POST", Some(read.body.clone())).await;
             Msg::Checked(seq, ticket, read, reply)
@@ -421,12 +470,12 @@ impl CompanionScene {
         read: &ReadRequest,
         reply: api::ApiResult,
     ) -> bool {
-        if seq != self.read_seq || self.ticket.as_ref() != Some(ticket) {
+        if !self.display.accepts_read(seq) || self.ticket.as_ref() != Some(ticket) {
             return false;
         }
         let evidence = reply
             .ok()
-            .and_then(|v| SceneEvidence::parse(&v, &read.reader));
+            .and_then(|v| SceneEvidence::readback(&v, ticket, read));
         self.checked_readback = true;
         match evidence {
             Some(e) => {
@@ -439,7 +488,7 @@ impl CompanionScene {
                 {
                     self.recovering = false;
                 }
-                self.evidence = Some(e);
+                self.display.evidence = Some(e);
                 self.check = Check::Read;
             }
             None => {
@@ -449,7 +498,7 @@ impl CompanionScene {
                     self.hold.unavailable(clock());
                     self.holding = self.hold.waiting(clock());
                 }
-                self.evidence = None;
+                self.display.evidence = None;
                 self.check = Check::Unavailable;
             }
         }
@@ -530,6 +579,7 @@ impl CompanionScene {
             && (self.check == Check::Unavailable
                 || self.check == Check::Read
                     && self
+                        .display
                         .evidence
                         .as_ref()
                         .is_some_and(|e| e.outcome == Outcome::Unknown))
@@ -550,14 +600,13 @@ impl Component for CompanionScene {
             bridge_wait: false,
             last_evidence: None,
             ticket,
-            evidence: None,
+            display: SceneDisplay::default(),
             check: if recovering {
                 Check::Needed
             } else {
                 Check::Idle
             },
             recovering,
-            read_seq: 0,
             hold: SceneHold::default(),
             checked_readback: false,
             holding: false,
@@ -585,11 +634,10 @@ impl Component for CompanionScene {
         let props = ctx.props();
         if props.identity != old.identity || props.activity_id != old.activity_id {
             self.captures.clear();
-            self.read_seq = self.read_seq.wrapping_add(1);
+            self.display.reset();
             self.phase = None;
             self.bridge_wait = false;
             self.last_evidence = None;
-            self.evidence = None;
             self.choice = None;
             self.review = Review::Absent;
             self.reviewed_request = None;
@@ -659,6 +707,9 @@ impl Component for CompanionScene {
             .block_reason
             .or_else(|| props.blocked.then_some(SceneBlock::Busy));
         let blocked = reason.is_some() || self.recovering || self.holding;
+        // The B element reads this attribute synchronously when blocked first becomes true.
+        // Both are ordinary attributes. Yew applies their changes in the order below.
+        let bridge_reason = reason.and_then(SceneBlock::bridge_reason);
         let identity = props.identity.to_string();
         let owner = format!("{}:{}", identity, props.activity_id);
         let context = if let Some(reason) = reason {
@@ -703,13 +754,22 @@ impl Component for CompanionScene {
                 </section>}
             }
         };
-        let facts=self.evidence.as_ref().map(|ev|html!{
-            <details class="scene-evidence" data-scene-evidence="true"><summary>{t("查看演示依据","Check the demonstration evidence")}</summary>
-                <p>{ev.message(en)}</p>
+        let scope = self
+            .ticket
+            .as_ref()
+            .map_or(EvidenceScope::Current, |ticket| self.display.scope(ticket));
+        let result_text = self.display.evidence.as_ref().map(|e| scope.message(e, en));
+        let facts=self.display.evidence.as_ref().map(|ev|html!{
+            <details class="scene-evidence" data-scene-evidence="true"><summary>{match scope {
+                EvidenceScope::Current => t("查看演示依据","Check the demonstration evidence"),
+                EvidenceScope::EarlierTask => t("查看上一次已登记任务的依据","Check the previous task’s evidence"),
+                EvidenceScope::OriginalTarget => t("查看原目标当时的观测","Check the earlier observation of the original target")
+            }}</summary>
+                <p>{result_text.as_deref().unwrap_or_default()}</p>
                 {ev.observation_revision.map(|revision|html!{<p>{if en {format!("Scene observation in layout revision {revision}.")} else {format!("已核对的场景观察来自第 {revision} 版布局。")}}</p>}).unwrap_or_default()}
                 {if ev.arrived || ev.facing || ev.waved {html!{<ul>
-                    {ev.arrived.then(||html!{<li>{t("小宇到达了目标附近。","Xiao Yu reached the target area.")}</li>}).unwrap_or_default()}
-                    {ev.facing.then(||html!{<li>{t("小宇面向了目标。","Xiao Yu faced the target.")}</li>}).unwrap_or_default()}
+                    {ev.arrived.then(||html!{<li>{t("观察时小宇在目标附近。","Xiao Yu was near the target in the observation.")}</li>}).unwrap_or_default()}
+                    {ev.facing.then(||html!{<li>{t("观察时小宇面向目标。","Xiao Yu was facing the target in the observation.")}</li>}).unwrap_or_default()}
                     {ev.waved.then(||html!{<li>{t("渲染器回执确认了小宇挥手。","The renderer confirmed that Xiao Yu waved.")}</li>}).unwrap_or_default()}
                 </ul>}}else{Html::default()}}
                 <p>{if en {format!("The service confirmed {} steps.",ev.steps)} else {format!("服务已核对 {} 个动作步骤。",ev.steps)}}</p>
@@ -720,14 +780,14 @@ impl Component for CompanionScene {
             Check::Needed=>Some(t("有上一次演示待核对。","The previous demonstration is waiting to be checked.")),
             Check::Reading=>Some(t("正在核对原来的演示…","Checking the original demonstration…")),
             Check::Unavailable=>Some(t("服务暂时无法核对上一次演示。可以稍后再查，也可以返回活动。","The service could not verify the previous demonstration. Check again later or return to the activity.")),
-            Check::Read if self.recovering || self.checked_readback=>self.evidence.as_ref().map(|v|v.message(en)),
+            Check::Read if self.recovering || self.checked_readback=>result_text.as_deref(),
             _=>None
         };
         html! {<section class="companion-scene-activity" data-scene-gated={blocked.to_string()} aria-label={t("场景活动","Scene activity")}>
             {proposal}
             {context.map(|(key,text)|html!{<p data-scene-availability={key} role="status">{text}</p>}).unwrap_or_default()}
             <ai-tutor-scene-demo key={owner} ref={self.node.clone()} identity={identity} activity-id={props.activity_id.clone()}
-                lang={props.ui_language.clone()} blocked={blocked.to_string()}/>
+                lang={props.ui_language.clone()} blocked-reason={bridge_reason} blocked={blocked.to_string()}/>
             {read_message.map(|text| html!{<p data-scene-readback-status="true" role="status">{text}</p>}).unwrap_or_default()}
             {if self.ticket.is_some() {html!{<button type="button" class="text-button" data-scene-recovery="check"
                     disabled={self.check==Check::Reading || reason==Some(SceneBlock::Offline)} onclick={ctx.link().callback(|_|Msg::Check)}>

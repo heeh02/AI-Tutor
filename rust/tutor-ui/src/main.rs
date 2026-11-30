@@ -14,6 +14,7 @@ mod comparison_record;
 mod comparison_state;
 mod confirm_forget;
 mod conversation_history;
+mod demonstration_evidence;
 mod evidence_labels;
 mod experiment_comparison;
 mod forget_preview;

@@ -50,6 +50,11 @@ impl SceneBlock {
             Self::Busy => "busy",
         }
     }
+
+    /// B accepts voice, input or privacy. The other product gates combine several causes.
+    pub fn bridge_reason(self) -> Option<&'static str> {
+        (self == Self::Recording).then_some("voice")
+    }
 }
 
 pub(crate) fn exact(value: &Value, keys: &[&str]) -> bool {
@@ -266,6 +271,20 @@ pub(crate) mod tests {
             "expected_identity":{"namespace":"simulator","learner_id":"demo-1","learner_epoch":2,"session_id":"s-1","generation":4},
             "scope":{"activity_id":"act-1"},"renderer":{"renderer_instance_id":"renderer-1","execution_epoch":1,"rig_version":"wave_stay_v1"},
             "backend":{"kind":"kinematic_v1","instance_id":"scene-1"}})
+    }
+
+    #[test]
+    fn only_confirmed_voice_input_is_attributed_to_the_b_bridge() {
+        assert_eq!(SceneBlock::Recording.bridge_reason(), Some("voice"));
+        for reason in [
+            SceneBlock::ReadAloud,
+            SceneBlock::Teacher,
+            SceneBlock::Hidden,
+            SceneBlock::Offline,
+            SceneBlock::Busy,
+        ] {
+            assert_eq!(reason.bridge_reason(), None);
+        }
     }
 
     #[test]

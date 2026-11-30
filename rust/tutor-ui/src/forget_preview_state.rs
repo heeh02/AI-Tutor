@@ -1,4 +1,5 @@
 //! The Store returns the affected dependency graph and compares its digest at commit.
+use crate::submission_recovery::valid_digest;
 use serde_json::{json, Value};
 
 pub fn supported(capability: &Value) -> bool {
@@ -62,7 +63,7 @@ impl ForgetRoot {
             Self::Source { event_id, .. } => event_id,
         }
     }
-    fn version(&self) -> Option<u64> {
+    pub(crate) fn version(&self) -> Option<u64> {
         match self {
             Self::Summary { .. } => None,
             Self::Source { event_version, .. } => Some(*event_version),
@@ -253,8 +254,201 @@ fn extended_graph(impact: &Value) -> bool {
     })
 }
 
-pub(crate) fn valid_recovery_impact(impact: &Value, mode: &str, target_id: &str) -> bool {
-    graph_is_complete(impact)
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DemonstrationLinkCounts {
+    questions: usize,
+    whole_hints: usize,
+    hint_segments: usize,
+}
+
+impl DemonstrationLinkCounts {
+    /// Only call this on the validated graph. The receipt retains these counts
+    /// in memory so a recovered confirmation can explain the same impact.
+    pub(crate) fn from_impact(impact: &Value) -> Option<Self> {
+        let rows = impact["demonstration_links"].as_array()?;
+        let mut counts = Self {
+            questions: 0,
+            whole_hints: 0,
+            hint_segments: 0,
+        };
+        for row in rows {
+            if row["hint_turn_id"] == "" {
+                counts.questions += 1;
+            } else if row["hint_sequence"] == -1 {
+                counts.whole_hints += 1;
+            } else {
+                counts.hint_segments += 1;
+            }
+        }
+        Some(counts)
+    }
+
+    pub(crate) fn summary(&self, english: bool) -> String {
+        let Self {
+            questions,
+            whole_hints,
+            hint_segments,
+        } = self;
+        let total = questions + whole_hints + hint_segments;
+        if english {
+            format!("{total} total (question links {questions}, displayed whole hints {whole_hints}, displayed hint segments {hint_segments})")
+        } else {
+            format!("共 {total} 条（绑定题目 {questions} 条，已显示的整条提示 {whole_hints} 条，已显示的提示分段 {hint_segments} 条）")
+        }
+    }
+}
+
+fn validate_demonstration_links(
+    impact: &Value,
+    owner: &ForgetOwner,
+    target_version: Option<u64>,
+) -> Option<()> {
+    use std::collections::{HashMap, HashSet};
+    use std::hash::Hash;
+
+    fn bind<K: Eq + Hash, V: Copy + PartialEq>(map: &mut HashMap<K, V>, key: K, value: V) -> bool {
+        *map.entry(key).or_insert(value) == value
+    }
+    fn id(value: &Value) -> Option<&str> {
+        value
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && s.len() <= 160 && !s.chars().any(char::is_control))
+    }
+    fn version(value: &Value) -> Option<i64> {
+        value.as_i64().filter(|v| *v > 0)
+    }
+    let Some(value) = impact.get("demonstration_links") else {
+        return Some(());
+    };
+    let links = value
+        .as_array()
+        .filter(|rows| (1..=4096).contains(&rows.len()))?;
+    let source = impact["source_event_ids"].get(0).and_then(Value::as_str);
+    let affected: HashMap<_, _> = impact["affected_turns"]
+        .as_array()?
+        .iter()
+        .filter_map(|turn| Some((turn["turn_id"].as_str()?, turn)))
+        .collect();
+    let mut receipts = HashMap::new();
+    for r in impact["hint_receipts"].as_array()? {
+        let key = (
+            r["turn_id"].as_str()?,
+            r["sequence"].as_i64()?,
+            r["question_event_id"].as_str()?,
+        );
+        if receipts
+            .insert(key, r.get("preceding_answer_id")?)
+            .is_some()
+        {
+            return None;
+        }
+    }
+
+    // Earlier sessions are valid historical evidence. Each session still has
+    // one activity, and each event has one session, version and educational role.
+    let mut activities = HashMap::from([(owner.session_id.as_str(), owner.activity_id.as_str())]);
+    let mut sources = HashMap::new();
+    let mut questions = HashMap::new();
+    let mut turns = HashMap::new();
+    let mut texts = HashMap::new();
+    let mut seen = HashSet::new();
+    for row in links {
+        let demo = row["event_id"].as_str()?;
+        let session = id(&row["session_id"])?;
+        let activity = id(&row["activity_id"])?;
+        let question = id(&row["question_event_id"])?;
+        let question_version = version(&row["question_version"])?;
+        let hint = row["hint_turn_id"].as_str()?;
+        let sequence = row["hint_sequence"].as_i64()?;
+        let generation = row.get("hint_generation")?;
+        let text_digest = row.get("hint_digest")?;
+        let answer_id = row.get("preceding_answer_id")?;
+        let answer_version = row.get("preceding_answer_version")?;
+        // All fourteen fields are read, including explicit nulls. An extra or
+        // renamed column cannot silently enter a previously understood receipt.
+        if row.as_object()?.len() != 14
+            || row["namespace"] != owner.namespace
+            || row["learner_id"] != owner.learner_id
+            || row["event_version"].as_i64() != Some(1)
+            || !valid_digest(demo.strip_prefix("event_scene_")?)
+            || question.starts_with("event_scene_")
+            || !bind(&mut activities, session, activity)
+            || !bind(&mut questions, demo, question)
+            || !seen.insert((demo, question, hint, sequence))
+        {
+            return None;
+        }
+        let answer = if answer_id.is_null() && answer_version.is_null() {
+            None
+        } else {
+            let event = id(answer_id).filter(|s| !s.starts_with("event_scene_"))?;
+            Some((event, version(answer_version)?, "answer"))
+        };
+        let mut direct = false;
+        for (event, ver, role) in [
+            (demo, 1, "demonstration"),
+            (question, question_version, "question"),
+        ]
+        .into_iter()
+        .chain(answer)
+        {
+            if !bind(&mut sources, event, (session, ver, role)) {
+                return None;
+            }
+            if source == Some(event) {
+                if target_version.is_some_and(|v| v != ver as u64) {
+                    return None;
+                }
+                direct = true;
+            }
+        }
+        let turn = affected.get(hint);
+        if !direct && turn.is_none() {
+            return None;
+        }
+        if hint.is_empty() {
+            if sequence != -1 || !generation.is_null() || !text_digest.is_null() || answer.is_some()
+            {
+                return None;
+            }
+        } else {
+            let generation = generation.as_i64().filter(|g| *g >= 0)?;
+            let digest = text_digest.as_str().filter(|d| valid_digest(d))?;
+            if id(&row["hint_turn_id"]).is_none()
+                || !(-1..12).contains(&sequence)
+                || (session == owner.session_id && generation > owner.generation)
+                || !bind(&mut turns, hint, (session, generation))
+                || !bind(&mut texts, (hint, sequence), digest)
+                || turn.is_some_and(|t| {
+                    t["session_id"] != session
+                        || t["generation"].as_i64() != Some(generation)
+                        || t["role"] != "assistant"
+                })
+            {
+                return None;
+            }
+            // The Store includes a shown hint in the withdrawal graph when
+            // its turn, question or preceding answer is affected. Removing
+            // the demonstration alone can leave that independent hint intact.
+            let linked_receipt = receipts.get(&(hint, sequence, question)).copied();
+            if (turn.is_some() || source != Some(demo) || linked_receipt.is_some())
+                && linked_receipt != Some(answer_id)
+            {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
+pub(crate) fn valid_recovery_impact(
+    impact: &Value,
+    mode: &str,
+    target_id: &str,
+    owner: &ForgetOwner,
+    source_version: Option<u64>,
+) -> bool {
+    graph_is_complete(impact, owner, source_version)
         && extended_graph(impact)
         && graph_matches_target(impact, mode, target_id)
 }
@@ -278,7 +472,7 @@ fn graph_matches_target(impact: &Value, mode: &str, target_id: &str) -> bool {
 
 // Entries are record bindings, not counts supplied by a client. A truncated
 // turn binding would make it impossible to describe or retire the right work.
-fn graph_is_complete(impact: &Value) -> bool {
+fn graph_is_complete(impact: &Value, owner: &ForgetOwner, target_version: Option<u64>) -> bool {
     use std::collections::HashSet;
     let id = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty());
     let rows = |key: &str| {
@@ -299,6 +493,7 @@ fn graph_is_complete(impact: &Value) -> bool {
     };
     if !fields.keys().all(|f| {
         f == "affected_turns"
+            || f == "demonstration_links"
             || IMPACT_FIELDS
                 .iter()
                 .chain(EXTENDED_IMPACT_FIELDS)
@@ -306,9 +501,10 @@ fn graph_is_complete(impact: &Value) -> bool {
     }) {
         return false;
     }
-    if EXTENDED_IMPACT_FIELDS
-        .iter()
-        .any(|(f, _, _)| fields.contains_key(*f))
+    if (fields.contains_key("demonstration_links")
+        || EXTENDED_IMPACT_FIELDS
+            .iter()
+            .any(|(f, _, _)| fields.contains_key(*f)))
         && !extended_graph(impact)
     {
         return false;
@@ -395,6 +591,7 @@ fn graph_is_complete(impact: &Value) -> bool {
         && rows("tutor_segments")
             .iter()
             .all(|r| r["sequence"].is_u64())
+        && validate_demonstration_links(impact, owner, target_version).is_some()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -415,15 +612,11 @@ impl Preview {
             return None;
         }
         let version = value["preview_digest"].as_str()?;
-        if version.len() != 64
-            || !version
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
+        if !valid_digest(version) {
             return None;
         }
         let impact = &value["impact"];
-        if !graph_is_complete(impact) {
+        if !graph_is_complete(impact, &selection.owner, selection.root.version()) {
             return None;
         }
         if !graph_matches_target(impact, selection.root.operation(), selection.root.id()) {
@@ -1093,23 +1286,279 @@ mod tests {
         assert!(replacement.confirm(replacement.revision()).is_none());
     }
 
+    fn demonstration_preview() -> (ForgetSelection, Value) {
+        let selection = ForgetSelection {
+            owner: owner(),
+            root: ForgetRoot::Source {
+                event_id: "q-old".into(),
+                event_version: 3,
+            },
+            label: String::new(),
+        };
+        let mut flow = ForgetState::new(selection.clone(), owner(), true);
+        let request = flow.preview().unwrap();
+        let mut reply = snapshot(&request, "preview", "v");
+        let graph = &mut reply["impact"];
+        for (field, _, _) in EXTENDED_IMPACT_FIELDS {
+            graph[*field] = json!([]);
+        }
+        let bound = json!({"event_id":"event_scene_b99f3626c0ff52b5c5263b016c02a64828d0a16c0f7145b5c091c41271bc666a", "event_version":1,
+            "namespace":"simulator","learner_id":"l1","session_id":"s-old","activity_id":"a-old",
+            "question_event_id":"q-old","question_version":3, "hint_turn_id":"","hint_generation":null,
+            "hint_sequence":-1,"hint_digest":null,"preceding_answer_id":null,"preceding_answer_version":null});
+        let mut whole = bound.clone();
+        whole["hint_turn_id"] = json!("whole");
+        whole["hint_generation"] = json!(6);
+        whole["hint_digest"] = json!("b".repeat(64));
+        let mut segment = whole.clone();
+        segment["hint_turn_id"] = json!("turn-segment");
+        segment["hint_sequence"] = json!(0);
+        segment["hint_digest"] =
+            json!("8e9fd21bbd071526d2f3119db606210dbe42b1998b215c42b77b9cd91e5040c5");
+        segment["preceding_answer_id"] = json!("prior");
+        segment["preceding_answer_version"] = json!(2);
+        graph["turn_ids"] = json!(["whole", "turn-segment"]);
+        graph["affected_turns"] = json!(["whole","turn-segment"].map(|id| json!({"turn_id":id,"session_id":"s-old","generation":6,"request_id":"","role":"assistant","status":"shown"})));
+        graph["hint_receipts"] = json!([
+            {"turn_id":"whole","sequence":-1,"question_event_id":"q-old","preceding_answer_id":null},
+            {"turn_id":"turn-segment","sequence":0,"question_event_id":"q-old","preceding_answer_id":"prior"}]);
+        graph["demonstration_links"] = json!([bound, whole, segment]);
+        (selection, reply)
+    }
+
+    #[test]
+    fn demonstration_links_bind_the_owner_versions_and_displayed_turns() {
+        let (selection, reply) = demonstration_preview();
+        let links = reply["impact"]["demonstration_links"].clone();
+        let accepts = |value: &Value| {
+            let parsed = Preview::parse(&selection, false, value).is_some();
+            let mut committed = value.clone();
+            committed["committed"] = json!(true);
+            assert_eq!(
+                Preview::parse(&selection, true, &committed).is_some(),
+                parsed
+            );
+            let recovered = valid_recovery_impact(
+                &value["impact"],
+                "withdraw_source",
+                "q-old",
+                &selection.owner,
+                selection.root.version(),
+            );
+            (parsed, recovered)
+        };
+        let mut without_links = reply.clone();
+        without_links["impact"]
+            .as_object_mut()
+            .unwrap()
+            .remove("demonstration_links");
+        assert_eq!(accepts(&without_links), (true, true));
+        assert_eq!(accepts(&reply), (true, true));
+        for (row, field, value) in [
+            (0, "namespace", json!("real")),
+            (0, "learner_id", json!("l2")),
+            (0, "activity_id", json!("foreign")),
+            (0, "event_id", json!("q-old")),
+            (0, "event_version", json!(2)),
+            (0, "question_version", json!(0)),
+            (0, "hint_sequence", json!(0)),
+            (0, "hint_digest", json!("c".repeat(64))),
+            (0, "kind", json!("played")),
+            (1, "hint_generation", json!(5)),
+            (1, "hint_digest", json!("B".repeat(64))),
+            (1, "hint_sequence", json!(12)),
+            (1, "preceding_answer_id", json!("prior")),
+            (2, "preceding_answer_version", json!(null)),
+            (2, "preceding_answer_version", json!(0)),
+            (2, "preceding_answer_id", json!("q-old")),
+        ] {
+            let mut bad = reply.clone();
+            bad["impact"]["demonstration_links"][row][field] = value;
+            assert_eq!(accepts(&bad), (false, false), "{row} {field}");
+        }
+        for malformed in [Value::Null, json!([]), json!([links[0], links[0]])] {
+            let mut bad = reply.clone();
+            bad["impact"]["demonstration_links"] = malformed;
+            assert_eq!(accepts(&bad), (false, false));
+        }
+        let mut missing = reply.clone();
+        missing["impact"]["demonstration_links"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("hint_digest");
+        assert_eq!(accepts(&missing), (false, false));
+        let mut missing_evidence = reply.clone();
+        for (field, _, _) in EXTENDED_IMPACT_FIELDS {
+            missing_evidence["impact"]
+                .as_object_mut()
+                .unwrap()
+                .remove(*field);
+        }
+        assert_eq!(accepts(&missing_evidence), (false, false));
+        let mut no_previous_version_witness = reply.clone();
+        no_previous_version_witness["impact"]["hint_receipts"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("preceding_answer_id");
+        assert_eq!(accepts(&no_previous_version_witness), (false, false));
+        let mut wrong_turn = reply.clone();
+        wrong_turn["impact"]["affected_turns"][1]["role"] = json!("user");
+        assert_eq!(accepts(&wrong_turn), (false, false));
+        let mut substituted = reply.clone();
+        substituted["impact"]["hint_receipts"][1]["preceding_answer_id"] =
+            json!("different-answer");
+        assert_eq!(accepts(&substituted), (false, false));
+        let mut detached = reply.clone();
+        detached["impact"]["demonstration_links"] = json!([links[0]]);
+        detached["impact"]["demonstration_links"][0]["question_event_id"] = json!("other-question");
+        assert_eq!(accepts(&detached), (false, false));
+        let mut summary = reply["impact"].clone();
+        summary["source_event_ids"] = json!([]);
+        summary["memories"] = json!([{"id":"A","reason":"selected_summary"}]);
+        summary["demonstration_links"] = json!([links[1], links[2]]);
+        assert!(valid_recovery_impact(
+            &summary,
+            "forget_summary",
+            "A",
+            &selection.owner,
+            None
+        ));
+        summary["demonstration_links"] = links.clone();
+        assert!(!valid_recovery_impact(
+            &summary,
+            "forget_summary",
+            "A",
+            &selection.owner,
+            None
+        ));
+        let mut foreign = selection.owner.clone();
+        foreign.learner_id = "other".into();
+        assert!(!valid_recovery_impact(
+            &reply["impact"],
+            "withdraw_source",
+            "q-old",
+            &foreign,
+            None
+        ));
+        let mut changed = reply.clone();
+        for row in changed["impact"]["demonstration_links"]
+            .as_array_mut()
+            .unwrap()
+        {
+            row["question_version"] = json!(4);
+        }
+        assert_eq!(accepts(&changed), (false, false));
+    }
+
+    #[test]
+    fn confirming_a_demonstration_graph_requires_the_original_digest_and_every_reviewed_link() {
+        let (selection, preview) = demonstration_preview();
+        for change in ["none", "digest", "link"] {
+            let mut state = ForgetState::new(selection.clone(), owner(), true);
+            let read = state.preview().unwrap();
+            assert!(state.receive(&read, Ok((200, preview.clone()))));
+            let confirm = state.confirm(state.revision()).unwrap();
+            let mut reply = preview.clone();
+            reply["committed"] = json!(true);
+            if change == "digest" {
+                reply["preview_digest"] = json!(digest("different preview"));
+            } else if change == "link" {
+                // The replacement is well-formed and has precisely the same counts.
+                reply["impact"]["demonstration_links"][2]["hint_digest"] = json!("c".repeat(64));
+            }
+            assert!(state.receive(&confirm, Ok((200, reply))));
+            if change == "none" {
+                assert!(matches!(state.phase, Phase::Applied(_)));
+            } else {
+                assert_eq!(state.phase, Phase::Unknown);
+                assert!(state.confirm(state.revision()).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn withdrawing_the_demonstration_can_leave_the_displayed_tutor_turns_intact() {
+        let (selection, reply) = demonstration_preview();
+        let mut graph = reply["impact"].clone();
+        let demo = graph["demonstration_links"][0]["event_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        graph["source_event_ids"] = json!([demo]);
+        graph["affected_turns"] = json!([]);
+        graph["turn_ids"] = json!([]);
+        graph["hint_receipts"] = json!([]);
+        for link in graph["demonstration_links"].as_array_mut().unwrap() {
+            link["session_id"] = json!(selection.owner.session_id);
+            link["activity_id"] = json!(selection.owner.activity_id);
+            if link["hint_turn_id"] != "" {
+                link["hint_generation"] = json!(selection.owner.generation);
+            }
+        }
+        assert!(valid_recovery_impact(
+            &graph,
+            "withdraw_source",
+            &demo,
+            &selection.owner,
+            Some(1)
+        ));
+        graph["demonstration_links"][1]["hint_generation"] = json!(selection.owner.generation + 1);
+        assert!(!valid_recovery_impact(
+            &graph,
+            "withdraw_source",
+            &demo,
+            &selection.owner,
+            Some(1)
+        ));
+    }
+
     #[test]
     fn recovery_graph_requires_the_complete_extended_graph_and_exact_root() {
         let mut flow = state();
         let request = flow.preview().unwrap();
         let mut graph = snapshot(&request, "preview", "v")["impact"].clone();
-        assert!(!valid_recovery_impact(&graph, "forget_summary", "A"));
+        assert!(!valid_recovery_impact(
+            &graph,
+            "forget_summary",
+            "A",
+            &owner(),
+            None
+        ));
         for (field, _, _) in EXTENDED_IMPACT_FIELDS {
             graph[*field] = json!([]);
         }
-        assert!(valid_recovery_impact(&graph, "forget_summary", "A"));
-        assert!(!valid_recovery_impact(&graph, "withdraw_source", "A"));
+        assert!(valid_recovery_impact(
+            &graph,
+            "forget_summary",
+            "A",
+            &owner(),
+            None
+        ));
+        assert!(!valid_recovery_impact(
+            &graph,
+            "withdraw_source",
+            "A",
+            &owner(),
+            None
+        ));
         let mut malformed = graph.clone();
         malformed["submission_receipts"] =
             json!([{"status":"accepted","client_submission_id":"anything"}]);
-        assert!(!valid_recovery_impact(&malformed, "forget_summary", "A"));
+        assert!(!valid_recovery_impact(
+            &malformed,
+            "forget_summary",
+            "A",
+            &owner(),
+            None
+        ));
         graph["future_destructive_effect"] = json!([]);
-        assert!(!valid_recovery_impact(&graph, "forget_summary", "A"));
+        assert!(!valid_recovery_impact(
+            &graph,
+            "forget_summary",
+            "A",
+            &owner(),
+            None
+        ));
     }
 
     #[test]

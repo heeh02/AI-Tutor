@@ -25,6 +25,8 @@ pub struct Props {
     pub writable: bool,
     pub refresh: u64,
     pub on_saved: Callback<()>,
+    #[prop_or_default]
+    pub on_evidence_revoked: Callback<ForgetOwner>,
     #[prop_or(false)]
     pub read_only: bool,
     #[prop_or(true)]
@@ -37,6 +39,14 @@ pub struct Props {
     pub voice_ready: bool,
     #[prop_or_default]
     pub on_voice: Callback<AnswerVoiceAction>,
+}
+
+impl Props {
+    fn notify_verified_revocation(&self, previous: Option<Status>, current: Option<Status>) {
+        if previous != Some(Status::Revoked) && current == Some(Status::Revoked) {
+            self.on_evidence_revoked.emit(self.owner.clone());
+        }
+    }
 }
 
 pub(crate) fn parent_evidence_history(
@@ -751,10 +761,12 @@ impl Component for LearningQuestion {
         match msg {
             Msg::Rechecked(attempt, result) => {
                 let (code, reply) = result.unwrap_or((0, Value::Null));
-                if !self.recovery.finish_read(&attempt, code, &reply)
-                    || self.notice != Some(Status::Accepted)
-                    || self.recovery.status() == self.notice
-                {
+                let previous = self.recovery.status();
+                if !self.recovery.finish_read(&attempt, code, &reply) {
+                    return false;
+                }
+                p.notify_verified_revocation(previous, self.recovery.status());
+                if self.notice != Some(Status::Accepted) || self.recovery.status() == self.notice {
                     return false;
                 }
                 self.notice = self.recovery.status();
@@ -859,7 +871,11 @@ impl Component for LearningQuestion {
                         let refusal = result.as_ref().ok().and_then(|(code, r)| {
                             first_refusal(&body, attempt.advertised(), *code, r)
                         });
-                        self.recovery.finish_write(&attempt, exact, reply);
+                        let previous = self.recovery.status();
+                        if !self.recovery.finish_write(&attempt, exact, reply) {
+                            return false;
+                        }
+                        p.notify_verified_revocation(previous, self.recovery.status());
                         match self.recovery.status() {
                             Some(status @ (Status::Accepted | Status::Revoked)) => {
                                 self.recovered(ctx, status)
@@ -889,9 +905,11 @@ impl Component for LearningQuestion {
                     }
                     Operation::Status(attempt) => {
                         let (code, body) = result.unwrap_or((0, Value::Null));
+                        let previous = self.recovery.status();
                         if !self.recovery.finish_read(&attempt, code, &body) {
                             return false;
                         }
+                        p.notify_verified_revocation(previous, self.recovery.status());
                         if let Some(status) = self.recovery.status() {
                             self.recovered(ctx, status);
                         }
@@ -1221,6 +1239,30 @@ mod tests {
     fn report(owner: &ForgetOwner) -> Value {
         json!({"schema_version":1,"identity":owner.wire(),"can_answer":true,"question":{"event_id":"q","event_version":1,"text":"How much?"},"attempts":[],"hints":[],"latest_request_id":null,"has_older":false,"unavailable_attempts":0})
     }
+
+    #[test]
+    fn each_new_verified_revocation_notifies_the_current_reader_once() {
+        let scoped = owner();
+        let received = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let capture = received.clone();
+        let props = yew::props!(Props {
+            owner: scoped.clone(),
+            teacher: false,
+            english: true,
+            writable: true,
+            refresh: 0u64,
+            on_saved: Callback::noop(),
+            on_evidence_revoked: Callback::from(move |owner| capture.borrow_mut().push(owner)),
+        });
+        for before in [Some(Status::Accepted), Some(Status::Unknown)] {
+            props.notify_verified_revocation(before, Some(Status::Accepted));
+            props.notify_verified_revocation(before, Some(Status::Unknown));
+            props.notify_verified_revocation(before, Some(Status::Revoked));
+            props.notify_verified_revocation(Some(Status::Revoked), Some(Status::Revoked));
+        }
+        assert_eq!(received.borrow().as_slice(), &[scoped.clone(), scoped]);
+    }
+
     fn attempt(owner: &ForgetOwner, r: &Value) -> Value {
         let mut a = owner.wire();
         for (k,v) in json!({"schema_version":1,"event_id":"previous","event_version":2,"turn_id":"saved-turn","question":r["question"],"answer_text":" 2/5 ","revision_kind":"initial","previous_answer":null,"input_source":"typed","hint":null,"support_level":"unknown","assessment":"ungraded"}).as_object().unwrap(){a[k]=v.clone();}

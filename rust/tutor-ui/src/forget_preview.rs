@@ -3,8 +3,8 @@ use crate::{
     api::request,
     confirm_forget::ForgetDialog,
     forget_preview_state::{
-        ForgetOwner, ForgetRoot, ForgetSelection, ForgetState, ImpactProblem, Phase, Preview,
-        Request, EXTENDED_IMPACT_FIELDS, IMPACT_FIELDS,
+        DemonstrationLinkCounts, ForgetOwner, ForgetRoot, ForgetSelection, ForgetState,
+        ImpactProblem, Phase, Preview, Request, EXTENDED_IMPACT_FIELDS, IMPACT_FIELDS,
     },
     submission_recovery::{self, Attempt, Recovery, RecoveryError, Status},
 };
@@ -81,14 +81,12 @@ impl ForgetPreview {
     }
     fn read_receipt(&mut self, ctx: &Context<Self>) -> bool {
         let p = ctx.props();
-        if !p.enabled
-            || self.reading.is_some()
-            || !self.recovery.matches_forget_selection(&p.selection)
-        {
+        if !p.enabled || self.reading.is_some() {
             return false;
         }
-        let Some(a) = self.recovery.begin_read(
+        let Some(a) = self.recovery.begin_selected_forget_read(
             &p.current_owner,
+            &p.selection,
             submission_recovery::forget_available(&p.recovery_capability),
         ) else {
             return false;
@@ -385,6 +383,8 @@ impl Component for ForgetPreview {
             {self.storage_error.map(|e|html!{<p role="status">{e.message(english)}</p>}).unwrap_or_default()}
             {match &self.state.phase {
                 Phase::Ready(p) | Phase::Confirming(p) | Phase::Applied(p) | Phase::ReviewedAfterUnknown(p) => render_impact(p, english, matches!(self.state.phase, Phase::Applied(_)), &ctx.props().selection, &ctx.props().memories),
+                Phase::Recovered => self.recovery.forget_demonstration_impact(english)
+                    .map(|counts| html!{<p data-forget-demonstration-links="">{counts}</p>}).unwrap_or_default(),
                 _ => Html::default(),
             }}
         </ForgetDialog>}
@@ -492,6 +492,8 @@ fn render_impact(
         {descriptions}
         <dl class="evidence-fields">
             {for IMPACT_FIELDS.iter().chain(EXTENDED_IMPACT_FIELDS).enumerate().filter_map(|(i,(field,zh,en))|{let count=graph[*field].as_array()?.len();(i<3 || count!=0).then(||html!{<><dt>{t(zh,en)}</dt><dd>{count}</dd></>})})}
+            {for DemonstrationLinkCounts::from_impact(graph).map(|counts|
+                html!{<><dt>{t("受影响的演示关联","Affected demonstration links")}</dt><dd data-forget-demonstration-links="">{counts.summary(english)}</dd></>})}
             {for [("user","其中孩子的发言","Child messages among these turns"),("assistant","其中伙伴的讲解","Tutor replies among these turns")].into_iter().filter_map(|(role,zh,en)|{
                 let n=graph["affected_turns"].as_array()?.iter().filter(|r|r["role"]==role).count();
                 (n>0).then(||html!{<><dt>{t(zh,en)}</dt><dd>{n}</dd></>})
@@ -564,7 +566,23 @@ mod tests {
         ] {
             assert!(result.contains(label));
         }
+        assert!(!result.contains("Affected demonstration links"));
+        p.impact["demonstration_links"] = json!([
+            {"hint_turn_id":"","hint_sequence":-1},
+            {"hint_turn_id":"whole-private","hint_sequence":-1},
+            {"hint_turn_id":"segment-private","hint_sequence":0}]);
+        let bilingual = format!(
+            "{:?}",
+            render_impact(&p, false, false, &selection, &catalog)
+        );
+        assert!(bilingual
+            .contains("共 3 条（绑定题目 1 条，已显示的整条提示 1 条，已显示的提示分段 1 条）"));
         let applied = format!("{:?}", render_impact(&p, true, true, &selection, &catalog));
+        assert!(applied.contains("Affected demonstration links"));
+        assert!(applied.contains(
+            "3 total (question links 1, displayed whole hints 1, displayed hint segments 1)"
+        ));
+        assert!(!applied.contains("whole-private") && !applied.contains("segment-private"));
         assert!(applied.contains("Confirmed impact"));
         assert!(!applied.contains("原话") && !applied.contains("Summary B"));
     }

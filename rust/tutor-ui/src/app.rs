@@ -210,6 +210,7 @@ pub enum Msg {
     OpenForget(ForgetSelection),
     CloseForget,
     ForgetApplied((ForgetOwner, Value)),
+    EvidenceRevoked(ForgetOwner),
     LearningSaved,
     CheckSubmission,
     SubmissionChecked(SubmissionAttempt, Result<(u16, Value), String>),
@@ -286,6 +287,7 @@ pub struct App {
     pub comparison_focus: u64,
     pub recording_draft: RecordingDraft,
     pub learning_refresh: u64,
+    pub evidence_invalidation: u64,
     learning_polled_at_ms: u64,
     pub turn_recovery: Recovery,
     pub saved_submissions: Vec<SavedIntent>,
@@ -2127,6 +2129,7 @@ impl Component for App {
             comparison_focus: 0,
             recording_draft: RecordingDraft::default(),
             learning_refresh: 0,
+            evidence_invalidation: 0,
             learning_polled_at_ms: 0,
             turn_recovery: Recovery::new(Operation::Turn),
             saved_submissions: Vec::new(),
@@ -4147,6 +4150,17 @@ impl Component for App {
                 self.learning_refresh = self.learning_refresh.wrapping_add(1);
                 ctx.link().send_message(Msg::FetchState(true));
             }
+            Msg::EvidenceRevoked(owner) => {
+                let current = self.forget_owner();
+                if !owner.valid()
+                    || !owner.same_scope(&current)
+                    || current.generation < owner.generation
+                {
+                    return false;
+                }
+                self.evidence_invalidation = self.evidence_invalidation.wrapping_add(1);
+                self.learning_refresh = self.learning_refresh.wrapping_add(1);
+            }
             Msg::CheckSubmission => self.check_submission(ctx),
             Msg::SubmissionChecked(attempt, result) => {
                 let previous = self.turn_recovery.status();
@@ -4165,6 +4179,11 @@ impl Component for App {
                 ) {
                     self.recording_draft
                         .retire_submission(attempt.nonce(), &mut self.input);
+                }
+                if previous != Some(SubmissionStatus::Revoked)
+                    && self.turn_recovery.status() == Some(SubmissionStatus::Revoked)
+                {
+                    self.evidence_invalidation = self.evidence_invalidation.wrapping_add(1);
                 }
                 ctx.link().send_message(Msg::FetchState(true));
             }
@@ -4213,6 +4232,7 @@ impl Component for App {
                     return false;
                 }
                 self.learning_refresh = self.learning_refresh.wrapping_add(1);
+                self.evidence_invalidation = self.evidence_invalidation.wrapping_add(1);
                 if self.turn_recovery.reconcile_withdrawal(&current, &impact) {
                     if let Some(nonce) = self.turn_recovery.nonce().map(str::to_owned) {
                         self.recording_draft
