@@ -297,7 +297,7 @@ jobs:
           codes, _ = read_json(out/"exit-codes.json")
           inventories = {pins["manifest"]: read_json(Path("bundles")/role/"candidate-manifest.json", pins["manifest"])[0]["files"]
                          for role, pins in (("current", new), ("previous", old))}
-          bundles = {role: verify_bundle(Path(role), Path("bundles")/role, pins["manifest"], pins["build"])
+          bundles = {role: verify_bundle(Path(role), Path("bundles")/role, pins["manifest"], pins["build"], previous=(role == "previous"))
                      for role, pins in (("current", new), ("previous", old))}
           public = []
           verdict = {0: ("PASS", None), 1: ("FAIL", "PRODUCT_ASSERTION"), 2: ("NOT_RUN", "ENV_REQUIRED"), 3: ("NOT_RUN", "EXECUTOR_ERROR")}
