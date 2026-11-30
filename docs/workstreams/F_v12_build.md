@@ -57,3 +57,13 @@ Linux 在干净提交 `57343be2493c2a24b4b54e899017a7631f683281` 上实际运行
 同一源码的后端 `cargo test --tests --no-run` 退出 101。独立诊断日志第 1269–1281 行显示，Cargo 1.100.1 在 `macro_rules_attribute 0.2.3` 的目录调用未限定路径的 `rustc`。Rustup 读到该依赖的 `rust-toolchain.toml` 中的 `channel = '1.78.0'`，下载 Rust 1.78.0，随后旧编译器拒绝 Cargo 传入的 `--check-cfg`。实际下载的 crate 归档 SHA-256 为 `b3ae8f6d608c795738406608304d30a2dfbdc8e58e44f7ba43236da5208ded3c`，与 Cargo.lock 一致；依赖的工具链文件为 `ce21c6119593c883c901f87be4a36d7848f57df8d9cebadf0939061fc61bac87`。诊断任务 API 返回的完整日志按 UTF-8 编码后为 `436f155d676f139d3ac285034c9879c943dad2eb6ed3acedbb5ed0a8f69eb212`，原始编译收据为 `a070a3cdaccb62e285eff1928ae76609dc2d21301ed84c4ae8f36af0d1a69011`。[独立 Windows 编译诊断](https://github.com/heeh02/AI-Tutor/actions/runs/46439069895/job/141918869998)
 
 编译监督器现在在工程目录解析实际 `rustc`，以绝对路径传入本次 Cargo 子进程的 `RUSTC`。本地回归使用真实 Cargo、Rustup 和带 1.78.0 工具链文件的路径依赖。在禁止下载安装的隔离目录，未固定编译器的控制组退出 101，固定工程编译器后同一 `cargo check --locked --offline` 成功。显式指定的编译器和 `RUSTC_WRAPPER` 有独立覆盖。这一修复的完整 Windows 后端编译需新提交的 CI 回执。
+
+## 17f1514f 原生测试与正式候选
+
+[本轮 Windows 产品作业](https://github.com/heeh02/AI-Tutor/actions/runs/46457873460/job/141985775142)的实际后端编译成功，并完成 62 套 harness：1,132 通过、1 失败、30 忽略、15 项具名环境排除。原生 UI 285、headless SIM 20 通过。四项 Kimi I/O 测试已实际执行且均通过；普通 helper 为 217,600 字节，SHA-256 `09fd04cb56f7a072d9ebee398e9dfde208134ac523ddcda4b7ab4d469a1f7603`，其私有配对副本执行前后复核并删除。唯一剩余动作未来姿态失败已形成 [A/PM 实测交接](F_v12_windows_instant_handoff.md)，没有改写或过滤 A 的用例。Windows ASR 的固定下载清单缺失只排除一个精确名称。
+
+同作业的 [正式包](https://github.com/heeh02/AI-Tutor/actions/runs/46457873460/artifacts/15399519067)含 74 个分发文件及一份公开安装投影，四个原生程序均为 AMD64 PE。31 项程序资源包含九文件 Omni bundle；32 项 UI 的静态模块图为 18 节点、30 边。1,091 项实际源输入逐项复核，摘要 `3167d15bf0e2443eeb439f350594870b90fe0d19ce4cc86754abea46b17dca07`。原生和 UI 两份原始编译回执分别绑定实际命令及工具，Cargo 均退出 0；认证编译助手按合同单独回收，所属 Job 清零。
+
+候选清单 SHA-256 `f335bf87a484c8057f67ff5dc18fb7930b8bb8a1b695d248b8471f3c1306d272`，native build `ce1f96e926377e310325e73fbaad0982c186e401fb13f9acdb0eec990123319b`，主 exe `df8b4be83dec9a2fe697df089797300450a5a164fabe3becd9fb47e35a442982`。独立中文/空格安装根核验 68 件文件、HTTP 32/32 项及正常进程退出，公开安装投影摘要 `03467e6ed469dc96a8b00d25fec92bd6a82c31e24d0849c1c616557f48624a81`。这份构建/安装证明不覆盖仍失败的产品断言，也不等于干净现场机或真实模型推理验收。
+
+Windows 短/长路径修复另经 [固定诊断](https://github.com/heeh02/AI-Tutor/actions/runs/46461747285/job/141999552776)复测 20/20：真实 8.3 别名能与长名 Cargo 元数据匹配；源目录越界和 NTFS junction 继续拒绝；构造的 Kimi FAIL 保留失败。后续 [独立复验](https://github.com/heeh02/AI-Tutor/actions/runs/46464152313/job/142008111937)再次取得 portable 20/20、导出器 15/15，同时记录 Windows Instant 边界。它们是指定脚本版本的定向证据，不覆盖后续候选的完整验收。

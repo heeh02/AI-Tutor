@@ -63,3 +63,24 @@ gh run list --workflow release-upgrade-checks.yml --limit 5
 两个真实构建都对已核验映像的唯一残留助手请求终止，记录 `compiler_helper_retired`。两份回执均确认清理完成，`job_termination_requested` 为 `false`。
 
 历史版作业在冷安装与 HTTP 检查成功后，清点待传输包时失败。`files_under` 用相对根 `transfer/distributable` 计算已校验文件绝对路径的相对名，触发 `ValueError`。该版传输包未上传，双版本升级、占用回滚、中断恢复和降级作业均为 `SKIPPED`。历史版源码证明范围仍为 `LEGACY_BYTES_ONLY`。修复使用 `checked_path` 返回的绝对目录作遍历根。定向回归覆盖含中文和空格的相对目录、逐文件摘要、根目录之外的同级文件及不符合清单规则的文件名。[双版本验证作业](https://github.com/heeh02/AI-Tutor/actions/runs/46429595533/job/141894972233)
+
+## 已完成的 17f1514f 双版本批次
+
+[固定源码批次 46457856936](https://github.com/heeh02/AI-Tutor/actions/runs/46457856936)的三个 Windows 作业均成功。当前源码为 `17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216`，历史源码为 `35b2f521e6ef750aa34c601aac0cd5c67d1e0f97`。两个实际 exe 摘要不同。当前包的 74 个分发文件全部复核，含四原生、31 程序资源、32 UI；Omni 为九文件 v2。历史包为 51 个分发文件、19 程序资源、25 UI、无 Omni，按 `previous=True` 保留 `LEGACY_BYTES_ONLY`。
+
+| 绑定项 | 本批当前包 | 本批历史包 |
+|---|---|---|
+| 候选清单 | `a37c4eee295d25b1d87f4b8678a3c4198d823b4dde1487521a943c8c31b7d817` | `70a21946a81eaa18a3f9a12a5364ee3c88c95da52a4324168d69b0005ab22735` |
+| native build | `de7c69982ab20da2fd756301973e72dae3ae5eb99a1505b431a873ea7ea35229` | `efe5043ea3d709ed2b3795a0d092d5edac6a1754ea7c40997f182ce0ff37beb7` |
+| 主 exe | `f4fd599f3f3337f9f2b6185c9c2ac61254519a19cbe0923484b4b07625bb8b79` | `a465d2b6eac7e2a32e55b6df75f691da3a3801a7d65633ce2b123e3e97d4a61f` |
+| ZIP | `3d701d823dede6d9b802c404473674e813b25fa36b38d3ea924452ca890abe30` | `73424224310d4bd2895c61bc964bbb8685c92acfa0cf384178551dfb42e87200` |
+
+第三机位复开三份原始场景记录，按两个独立包摘要重新检查。upgrade、rollback、recovery 均 PASS、退出 0、清理确认；冷启动次数分别为 2、0、2。recovery 包含五次实际终止自有安装器及两次在线替换。退出版本独有文件的备份地图逐项核验，公开计数为 12 程序文件、7 UI，与独立下载两个包的实物差集一致。占用回滚仍使用合成旧文件，磁盘不足仍是错误注入；保护数据库/凭据是合成数据。
+
+原始 upgrade 收据 38,618 字节、SHA-256 `95e0b04bdaabd1049264516037e47de05b6679f94e9e0f7fb5f1fad27e5b3f5a`；rollback 18,943 字节、`cb9b3582f0c82df5667585e2af4468828ae7b8c4f26ae2defac0f633d2a655dd`；recovery 68,263 字节、`92a0a22b9371b4f161a1bde622aabed8ecb30cc0f6044c10bcef1c396754d309`。原件留在运行器；已下载复核的是 [公开摘要](https://github.com/heeh02/AI-Tutor/actions/runs/46457856936/artifacts/15398122540)，其 JSON 1,981 字节、SHA-256 `7b703b5f970880cda899a17d6577aac17a534f30ecb55945b1a85ef374e76b11`。本段的两版本包与同 SHA 的中央正式包为不同构建，不混用其 exe 或清单摘要。
+
+## 后续程序卸载与中文源码目录
+
+新增第四条独立 `uninstall` 场景，在三个原场景之外运行。它复用当前包的两枚固定摘要，验证提交前后两种中断恢复、幂等重复、运行中的所选实例正常退出及另一实例继续响应。随后 `release_ci_export.py --uninstall-report` 独立复核完整私有地图，只上传单份 `public-uninstall.json`；失败或证据缺失不会发布成功标记。私有收据摘要与字节数另外进入作业摘要，原始内容不上传。该场景不改变中央 31 项或历史三场景的含义，17f 的旧结果不具备卸载覆盖。
+
+同一工作流将当前源码检出放在 `source with spaces 学习`，固定 bindgen 放在 `F2 固定工具 with spaces`。构建、源码快照、候选安装及导出均消费实际路径；历史版源码保持原来的 ASCII 检出位置。正式 Windows 的中文/空格输出目录和安装根已有证据；新增源码/工具目录的结果必须由后续精确提交的 CI 单独确认。
