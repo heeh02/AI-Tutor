@@ -1,0 +1,73 @@
+{
+  "version": "b_scene_arm_reach_observation_v1",
+  "source": "production procedural Xiao Yu Three.js Object3D and BufferGeometry values, Node draw sink",
+  "parent_asset_geometry_checkpoint": "7b0ab22710fba54d5281bddb59e87cbfc24c0ec4",
+  "profile": "room scaled model, neutral initial root, actual connected model at first draw",
+  "units": "scene_unit",
+  "pose_facts": "XYZ samples are world space. Root, body origins, scales, joint segment lengths and all distal mesh dimensions fixed; articulated rigid rotations may vary. No calibrated physical scale.",
+  "algorithm": "Read joint positions through getWorldPosition(). For each wrist-descendant mesh sum parent-to-child world origin distances from wrist to mesh and add its maximum transformed vertex distance from that mesh origin. Take the maximum over all distal meshes and add shoulder-elbow and elbow-wrist lengths. The triangle inequality bounds all rigid joint rotations under these fixed scales.",
+  "arms": [
+    {
+      "side": "left",
+      "initial_shoulder_xyz": [
+        -0.8448000000000001,
+        1.7512,
+        0.0198
+      ],
+      "initial_elbow_xyz": [
+        -0.8851374928800675,
+        1.304216413424217,
+        0.0198
+      ],
+      "initial_wrist_xyz": [
+        -0.9194388994652717,
+        0.9241192718979747,
+        0.05957909639315999
+      ],
+      "shoulder_to_elbow": 0.44880000000000014,
+      "elbow_to_wrist": 0.3837092649389639,
+      "rest_wrist_to_distal_vertex_max": 0.41335205112073753,
+      "wrist_to_any_distal_vertex_conservative_rotating_chain_upper_bound": 0.42369179367510595,
+      "shoulder_to_any_distal_vertex_conservative_upper_bound": 1.25620105861407,
+      "conservative_minimum_y_at_fixed_shoulder": 0.4949989413859301
+    },
+    {
+      "side": "right",
+      "initial_shoulder_xyz": [
+        0.8448000000000001,
+        1.7512,
+        0.0198
+      ],
+      "initial_elbow_xyz": [
+        0.8851374928800675,
+        1.304216413424217,
+        0.0198
+      ],
+      "initial_wrist_xyz": [
+        0.9194388994652717,
+        0.9241192718979747,
+        0.05957909639315999
+      ],
+      "shoulder_to_elbow": 0.44880000000000014,
+      "elbow_to_wrist": 0.3837092649389639,
+      "rest_wrist_to_distal_vertex_max": 0.41335205112073753,
+      "wrist_to_any_distal_vertex_conservative_rotating_chain_upper_bound": 0.42369179367510595,
+      "shoulder_to_any_distal_vertex_conservative_upper_bound": 1.25620105861407,
+      "conservative_minimum_y_at_fixed_shoulder": 0.4949989413859301
+    }
+  ],
+  "target_example": {
+    "top_y": 0.16,
+    "touch_reachable_with_fixed_shoulder": false
+  },
+  "supported_claims": [
+    "conservative upper bound on fingertip contact reach",
+    "contact with the given low target cannot be certified by current upright arm rig"
+  ],
+  "unmeasured": [
+    "inverse kinematics",
+    "pointing-ray accuracy or occlusion",
+    "grip force, contact and friction",
+    "user observation or learning"
+  ]
+}

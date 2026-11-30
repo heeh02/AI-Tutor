@@ -210,26 +210,27 @@ impl SegmentDecoder {
             failure("output_limit", "流式输出总量超限")
         );
         self.bytes += bytes.len();
-        self.pending.extend_from_slice(bytes);
         let mut emitted = vec![];
-        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
+        // Retain only the unfinished line. Draining an entire provider burst
+        // from the front of a Vec once per newline makes blank-line bursts quadratic.
+        for part in bytes.split_inclusive(|byte| *byte == b'\n') {
+            let terminated = part.ends_with(b"\n");
+            let body = part.strip_suffix(b"\n").unwrap_or(part);
             ensure!(
-                end <= MAX_LINE_BYTES,
+                body.len() <= MAX_LINE_BYTES - self.pending.len(),
                 failure("line_limit", "流式输出单行超限")
             );
-            let line: Vec<u8> = self.pending.drain(..=end).collect();
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
-            }
-            let record = parse_record(&line)?;
-            if let Some(segment) = self.consume_record(record)? {
-                emitted.push(segment);
+            self.pending.extend_from_slice(body);
+            if terminated {
+                if !self.pending.iter().all(u8::is_ascii_whitespace) {
+                    let record = parse_record(&self.pending)?;
+                    if let Some(segment) = self.consume_record(record)? {
+                        emitted.push(segment);
+                    }
+                }
+                self.pending.clear();
             }
         }
-        ensure!(
-            self.pending.len() <= MAX_LINE_BYTES,
-            failure("line_limit", "流式输出单行超限")
-        );
         ensure!(
             self.final_reply.is_none() || self.pending.iter().all(u8::is_ascii_whitespace),
             failure("text_after_final", "final之后仍有输出")

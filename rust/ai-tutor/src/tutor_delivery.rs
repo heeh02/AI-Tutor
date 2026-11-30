@@ -9,10 +9,15 @@ use serde::Deserialize;
 use std::{fs::File, io::Read, path::Path};
 use tokio::sync::mpsc;
 
+#[path = "teaching_permission.rs"]
+mod teaching_permission;
+use teaching_permission::OperatorPermission;
+
 const TEACHING_FALLBACK_SETTING: &str = "AI_TUTOR_ALLOW_TEACHING_REMOTE_FALLBACK";
 
 pub(super) struct TeachingRoutes {
-    permission: &'static str,
+    permission: Arc<OperatorPermission>,
+    last_request: Mutex<Value>,
     active: Mutex<HashMap<String, (String, u64, TeachingRoutePolicy)>>,
 }
 
@@ -24,8 +29,10 @@ struct TeachingGuard<'a> {
 
 impl Drop for TeachingGuard<'_> {
     fn drop(&mut self) {
-        self.routes.active.lock().unwrap().remove(&self.request_id);
-        self.policy.revoke_remote_fallback();
+        let mut active = self.routes.active.lock().unwrap();
+        let evidence = self.policy.retire();
+        active.remove(&self.request_id);
+        *self.routes.last_request.lock().unwrap() = evidence;
     }
 }
 
@@ -33,6 +40,12 @@ impl TeachingRoutes {
     pub(super) fn from_environment() -> Self {
         let setting = std::env::var_os(TEACHING_FALLBACK_SETTING);
         Self::from_setting(setting.as_deref().map(|v| v.to_str().unwrap_or("")))
+    }
+
+    pub(super) fn from_root(root: &Path) -> Self {
+        let routes = Self::from_environment();
+        routes.permission.bind_root(root);
+        routes
     }
 
     fn from_setting(setting: Option<&str>) -> Self {
@@ -43,26 +56,32 @@ impl TeachingRoutes {
             _ => "invalid_disabled",
         };
         Self {
-            permission,
+            permission: Arc::new(OperatorPermission::new(permission)),
+            last_request: Mutex::new(Value::Null),
             active: Mutex::new(HashMap::new()),
         }
     }
 
     pub(super) fn status(&self) -> Value {
-        json!({"enabled":self.permission=="enabled", "configuration":self.permission,
-            "source":"operator_environment", "setting":TEACHING_FALLBACK_SETTING,
-            "startup_fixed":true, "primary":"qwen_omni", "fallback":"deepseek_flash",
-            "delivery_modes":["whole_reply","segments"]})
+        self.status_for_session(None)
     }
 
-    fn begin(&self, request: &Value, generation: u64) -> Result<TeachingGuard<'_>> {
+    fn status_for_session(&self, session: Option<&Value>) -> Value {
+        let mut status = self.permission.status(session);
+        status["active_requests"] = json!(self.active.lock().unwrap().values()
+            .map(|(_, _, policy)| policy.current_evidence()).collect::<Vec<_>>());
+        status["last_request"] = self.last_request.lock().unwrap().clone();
+        status
+    }
+
+    fn begin(&self, namespace: &str, request: &Value, generation: u64) -> Result<TeachingGuard<'_>> {
         let rid = s(request, "request_id");
         let sid = s(request, "session_id");
         ensure!(
             !rid.is_empty() && !sid.is_empty(),
             "teaching_route_identity_missing"
         );
-        let policy = TeachingRoutePolicy::new(request, generation, self.permission == "enabled")?;
+        let policy = self.permission.capture(namespace, request, generation)?;
         let mut active = self.active.lock().unwrap();
         ensure!(
             !active.contains_key(rid),
@@ -166,7 +185,55 @@ impl DeliveryMode {
     }
 }
 
+/// The waiter may disappear when its consumer closes. The spawned owner keeps
+/// the provider registration, gate and process cleanup alive until they actually finish.
+struct TeachingOperation<T> {
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    owner: JoinHandle<Result<T>>,
+    policy: Option<TeachingRoutePolicy>,
+}
+impl<T> Drop for TeachingOperation<T> {
+    fn drop(&mut self) {
+        if let Some(policy) = &self.policy { policy.revoke_remote_fallback(); }
+        self.stop.take();
+    }
+}
+impl<T: Send + 'static> TeachingOperation<T> {
+    fn start(provider: Arc<KimiProvider>, rid: String, policy: Option<TeachingRoutePolicy>, operation: impl Future<Output = Result<T>> + Send + 'static) -> Self {
+        let (stop, mut receiver) = tokio::sync::oneshot::channel();
+        let owner = tokio::spawn(async move {
+            if !matches!(receiver.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)) {
+                bail!("foreground_cancelled");
+            }
+            tokio::pin!(operation);
+            // The foreground provider registers synchronously before its first await.
+            // Only signal its request ID after that first poll.
+            if let std::task::Poll::Ready(result) = futures_util::poll!(operation.as_mut()) { return result; }
+            tokio::select! { biased;
+                _ = receiver => { provider.cancel(&rid).await?; operation.await }
+                result = &mut operation => result,
+            }
+        });
+        Self { stop: Some(stop), owner, policy }
+    }
+    fn cancel(&mut self) {
+        if let Some(policy) = &self.policy { policy.revoke_remote_fallback(); }
+        self.stop.take();
+    }
+    async fn result(&mut self) -> Result<T> {
+        let result = (&mut self.owner).await.map_err(|_| anyhow!("teaching_owner_failed"))?;
+        self.policy.take();
+        result
+    }
+}
+
 impl Workstation {
+    /// PM's existing state projection can bind the startup file and use its own current Store session.
+    pub(super) fn teaching_permission_status(&self, session: &Value) -> Value {
+        self.teaching_routes.permission.bind_root(&self.root);
+        self.teaching_routes.status_for_session(Some(session))
+    }
+
     async fn teaching_guard(
         &self,
         request: &Value,
@@ -182,7 +249,11 @@ impl Workstation {
         let generation = request["generation"]
             .as_u64()
             .ok_or_else(|| anyhow!("教学请求缺少代次"))?;
-        Ok(Some(self.teaching_routes.begin(request, generation)?))
+        let current = self.current.lock().unwrap().clone()
+            .filter(|(_, sid)| sid == s(request, "session_id"))
+            .ok_or_else(|| anyhow!("teaching_route_identity_mismatch"))?;
+        self.teaching_routes.permission.bind_root(&self.root);
+        Ok(Some(self.teaching_routes.begin(&current.0, request, generation)?))
     }
 
     pub(super) async fn generate_whole_cancellable(
@@ -193,15 +264,15 @@ impl Workstation {
         ensure!(!*cancellation.borrow(), "请求已取消");
         let route = self.teaching_guard(request, cancellation).await?;
         ensure!(!*cancellation.borrow(), "请求已取消");
-        let operation = self
-            .provider
-            .generate_whole_for_workstation(request, route.as_ref().map(|r| r.policy.clone()));
-        tokio::pin!(operation);
-        // Poll the provider first so registration exists before a simultaneous
-        // cancellation signal is forwarded. Never drop/abort its cleanup path.
+        let policy = route.as_ref().map(|r| r.policy.clone());
+        let current = request.clone();
+        let provider = self.provider.clone();
+        let mut operation = TeachingOperation::start(provider.clone(), s(request, "request_id").to_owned(), policy.clone(), async move {
+            provider.generate_whole_for_workstation(&current, policy).await
+        });
         let reply = tokio::select! { biased;
-            result=&mut operation=>result,
-            _=cancellation.changed()=>{ self.provider.cancel(s(request,"request_id")).await?; operation.await }
+            _=cancellation.changed()=>{ operation.cancel(); operation.result().await }
+            result=operation.result()=>result,
         }?;
         ensure!(!*cancellation.borrow(), "请求已取消");
         Ok(reply)
@@ -246,32 +317,34 @@ impl Workstation {
             let (sender,mut receiver)=mpsc::channel(SEGMENT_CHANNEL_CAPACITY);
             let route = self.teaching_guard(request, cancellation).await?;
             ensure!(!*cancellation.borrow(), "请求已取消");
-            let operation = async {
-                match &route {
-                    Some(guard) => self.provider.generate_segments_with_route_policy(
-                        request, generation, sender, guard.policy.clone()).await,
-                    None => self.provider.generate_segments(request, generation, sender).await,
+            let policy = route.as_ref().map(|guard| guard.policy.clone());
+            let provider = self.provider.clone();
+            let current = request.clone();
+            let mut operation = TeachingOperation::start(provider.clone(), rid.to_owned(), policy.clone(), async move {
+                match policy {
+                    Some(policy) => provider.generate_segments_with_route_policy(
+                        &current, generation, sender, policy).await,
+                    None => provider.generate_segments(&current, generation, sender).await,
                 }
-            };
-            tokio::pin!(operation);
+            });
             let mut local_error=None;
             let mut receiver_open=true;
             let mut cancellation_seen=false;
             let outcome=loop {
                 tokio::select! { biased;
-                    result=&mut operation=>break result,
+                    result=operation.result()=>break result,
                     _=cancellation.changed(),if !cancellation_seen=>{
                         cancellation_seen=true;
                         local_error=Some(anyhow!("请求已取消"));
                         receiver.close();
-                        self.provider.cancel(rid).await?;
+                        operation.cancel();
                     }
                     segment=receiver.recv(),if receiver_open=>match segment {
                         Some(segment) if local_error.is_none()=>{
                             if let Err(error)=self.persist_segment(ns,sid,rid,&segment,cancellation).await {
                                 local_error=Some(error);
                                 receiver.close();
-                                self.provider.cancel(rid).await?;
+                                operation.cancel();
                             }
                         }
                         Some(_)=>{},
@@ -314,11 +387,12 @@ impl Workstation {
             } else {
                 "failed"
             };
-            let code = contract_failure_code(error).unwrap_or(if *cancellation.borrow() {
+            let code = if *cancellation.borrow() {
                 "request_cancelled"
             } else {
-                "provider_or_delivery_failed"
-            });
+                crate::kimi::teaching_route_policy::delivery_failure_code(error)
+                    .or_else(|| contract_failure_code(error)).unwrap_or("provider_or_delivery_failed")
+            };
             let _ = self.stores.lock().unwrap()[ns].fail_tutor_stream(sid, rid, phase, code);
             self.fail_segment_speech_locked(ns, sid, rid, "provider_failed")
                 .await;

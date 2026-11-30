@@ -61,7 +61,7 @@ impl Store {
         Ok(Some(row))
     }
 
-    fn continuation_chain(&self, sid: &str) -> Result<Vec<Value>> {
+    pub(super) fn continuation_chain(&self, sid: &str) -> Result<Vec<Value>> {
         let (lid, _) = self.session_memory_activity(sid)?;
         let mut next = sid.to_owned();
         let mut links = Vec::new();

@@ -24,19 +24,35 @@ import uuid
 
 from database_compatibility_smoke import isolated_environment
 from release_artifacts import ArtifactError, check_entry, hash_file, read_json, verify_candidate
+from release_evidence import webgl_stage
 from release_http_smoke import HttpClient, SmokeFailure, read_owned_descriptor
 
 CHECKS = ("desktop_webgl", "footsteps_shadow", "reduced_motion", "hidden_restore",
           "release_whale", "character_remount", "narrow_viewport")
 ENUMERATION = ("/api/devices/cameras", "/api/audio/devices")
 SCREENSHOTS = ("left-support.png", "right-support.png", "desktop-walking.png", "desktop-whale.png", "narrow-robot.png")
-# B ships this adapter for hosts that choose it in place of the Yew coordinator.
-DISTRIBUTED_BRIDGE = "assets/companion-execution-bridge.js"
+# These optional host adapters are distributed independently of the Yew entry point.
+DISTRIBUTED_ADAPTERS = {"assets/companion-execution-bridge.js": "distributed_execution_bridge",
+                         "assets/companion-c1-transport.js": "distributed_c1_transport"}
+REGISTER_RENDERER = "/api/companion/renderer/register"
+RETIRE_RENDERER = "/api/companion/motion/execution/cancel"
+RETIRE_REASONS = ("hidden", "unmounted", "reduced_motion", "context_lost", "character_changed")
 
 class ProbeIssue(Exception):
     def __init__(self, reason, code):
         super().__init__(code)
         self.reason, self.code = reason, code
+        self.stage = None
+
+
+@contextmanager
+def failure_at(report, stage):
+    # A successful check during unwinding preserves the stage of the original exception.
+    try:
+        yield
+    except Exception:
+        report["_browser_stage"] = stage
+        raise
 
 
 def require(condition, code):
@@ -56,15 +72,24 @@ def missing(code):
 # Observe the actual decoded texture source. The product revokes blob URLs after
 # decoding. Retain only digests and associate them with the displayed material's
 # image.src; leave the native loader, URL and bytes intact.
-OBSERVERS = """(() => {
+OBSERVERS = """(textureSizes => {
   const urls = new Map(), loaded = new WeakSet(), errors = [];
+  const sizes = new Set(textureSizes), png = [137,80,78,71,13,10,26,10];
+  // Both embedded and external images can be decoded on the initial mount and remount.
+  let remainingBytes = 8 * textureSizes.reduce((total, size) => total + size, 0);
+  async function pngDigest(blob) {
+    const header = new Uint8Array(await blob.slice(0, png.length).arrayBuffer());
+    if (!png.every((value, index) => header[index] === value) || blob.size > remainingBytes) return null;
+    remainingBytes -= blob.size;
+    const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+  }
   const create = URL.createObjectURL;
   URL.createObjectURL = function(blob) {
     const url = create.call(this, blob);
-    if (blob instanceof Blob && blob.type === 'image/png' && urls.size < 128) {
-      urls.set(url, blob.arrayBuffer().then(bytes => crypto.subtle.digest('SHA-256', bytes))
-        .then(hash => Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join(''))
-        .catch(() => null));
+    // Historical releases can serve correct PNG bytes with a generic media type.
+    if (blob instanceof Blob && sizes.has(blob.size) && urls.size < 128) {
+      urls.set(url, pngDigest(blob).catch(() => null));
     }
     return url;
   };
@@ -87,8 +112,13 @@ OBSERVERS = """(() => {
       entry.after = {time:performance.now(), route:el.getPoseSnapshot().roaming};
     }));
   }, true);
-  window.__releaseProbe = {urls, loaded, errors, visibility};
-})()"""
+  window.__releaseProbe = {urls, loaded, errors, visibility, shadowDraws:new WeakMap()};
+})"""
+
+
+def texture_observers(ui):
+    sizes = [(ui / "assets" / name).stat().st_size for name in ("whale-full.png", "whale-lips.png")]
+    return OBSERVERS + "(" + json.dumps(sizes) + ");"
 
 SNAPSHOT = """el => {
   const r = el._renderer, canvas = el.shadowRoot.querySelector('canvas');
@@ -96,6 +126,20 @@ SNAPSHOT = """el => {
   const room = el.closest('.home-robot-scene')?.querySelector('ai-tutor-room');
   const roomRenderer = room?._renderer, roomGl = roomRenderer?.getContext();
   const s = el.getPoseSnapshot(), shadow = el._contactShadow;
+  const draws = window.__releaseProbe.shadowDraws;
+  let contact = shadow && draws.get(shadow);
+  if (shadow && !contact) {
+    contact = {renderer:null, frame:null};
+    draws.set(shadow, contact);
+    const previous = shadow.onAfterRender;
+    shadow.onAfterRender = function(renderer, scene, camera, geometry, material, group) {
+      previous.call(this, renderer, scene, camera, geometry, material, group);
+      if (material === this.material && material.visible && material.opacity > 0 && material.map?.image) {
+        contact.renderer = renderer;
+        contact.frame = renderer.info.render.frame;
+      }
+    };
+  }
   const p = o => o ? [o.position.x, o.position.y, o.position.z] : null;
   const box = canvas?.getBoundingClientRect();
   return {character: s.character, render: s.renderer, route:s.roaming,
@@ -105,7 +149,8 @@ SNAPSHOT = """el => {
           triangles:roomRenderer?.info?.render.triangles || 0},
     box: box && {x:box.x,y:box.y,width:box.width,height:box.height}, viewport:[innerWidth,innerHeight],
     feet:group?._feet?.map(p), root:p(group?.root), shadow:p(shadow),
-    shadowVisible:!!(r?.shadowMap.enabled && shadow?.visible && shadow.material.opacity > 0),
+    shadowDrawFrame:contact?.frame ?? null, shadowMapEnabled:!!r?.shadowMap.enabled,
+    shadowVisible:!!(r && shadow?.visible && contact?.renderer === r && contact.frame === r.info.render.frame),
     hidden:document.hidden, reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
     scheduled:el._frame !== 0, readyWhale:window.__releaseProbe.loaded.has(el)};
 }"""
@@ -145,7 +190,8 @@ def gait_evidence(samples):
         r = s["route"]
         if not r or r["activity"] != "walking":
             continue
-        if not (s["webgl"] and s["draws"] and s["triangles"] and s["shadowVisible"]):
+        if not (s["webgl"] and s["draws"] and s["triangles"] and s["shadowVisible"]
+                and s["shadowDrawFrame"] == s["frame"]):
             return None
         x, _, z = s["root"]
         sx, _, sz = s["shadow"]
@@ -158,7 +204,8 @@ def gait_evidence(samples):
         last = [x, z]
         support = supporting_foot(s["feet"])
         if support:
-            steps.setdefault(support, {"feet": s["feet"], "root": [x, z], "shadow": [sx, sz], "frame": s["frame"]})
+            steps.setdefault(support, {"feet": s["feet"], "root": [x, z], "shadow": [sx, sz], "frame": s["frame"],
+                                        "shadow_draw_frame": s["shadowDrawFrame"], "shadow_map_enabled": s["shadowMapEnabled"]})
     if len(steps) == 2 and math.dist(first, last) > .025:
         return {"supporting_feet": steps, "root_distance": math.dist(first, last), "max_shadow_error": max_error}
     return None
@@ -209,6 +256,7 @@ def open_browser(args, report):
         try:
             report["browser"] = {"engine": "chromium", "version": browser.version, "headless": args.headless,
                                  "launcher": launcher.name, "launcher_sha256": launcher_sha}
+            report["_browser_stage"] = "blank_webgl2"
             with browser.new_context() as preflight:
                 gl = preflight.new_page().evaluate("""() => {
                     const g = document.createElement('canvas').getContext('webgl2');
@@ -222,8 +270,24 @@ def open_browser(args, report):
             report["browser"]["webgl_preflight"] = gl
             yield browser
         finally:
-            browser.close()
-            report["cleanup"]["browser_closed"] = not browser.is_connected()
+            with failure_at(report, "owned_cleanup"):
+                browser.close()
+                report["cleanup"]["browser_closed"] = not browser.is_connected()
+
+
+def synthetic_session_identity(client):
+    try:
+        learner = client.api("POST", "/api/learners", {"name": "Synthetic WebGL", "namespace": "simulator"})
+        session = client.api("POST", "/api/sessions", {"learner_id": learner["learner_id"], "resume": True})
+        identity = client.api("GET", "/api/companion/world")["identity"]
+        require(isinstance(identity, dict) and identity.get("namespace") == "simulator"
+                and isinstance(learner["learner_id"], str) and bool(learner["learner_id"])
+                and isinstance(session["session_id"], str) and bool(session["session_id"])
+                and identity.get("learner_id") == learner["learner_id"]
+                and identity.get("session_id") == session["session_id"], "synthetic_session_unavailable")
+    except (KeyError, TypeError, SmokeFailure) as error:
+        raise ProbeIssue("PRODUCT_ASSERTION", "synthetic_session_unavailable") from error
+    return identity
 
 
 @contextmanager
@@ -244,11 +308,13 @@ def owned_server(args, fixture, report):
     try:
         deadline = time.monotonic() + 30
         try:
+            report["_browser_stage"] = "server_descriptor"
             info = read_owned_descriptor(descriptor, process, port, deadline)
         except SmokeFailure as error:
             reason = "EXECUTOR_ERROR" if "mismatch" in str(error) else "PRODUCT_ASSERTION"
             raise ProbeIssue(reason, str(error)) from error
         client = HttpClient(port, info["token"])
+        report["_browser_stage"] = "server_authentication"
         while True:
             try:
                 require(client.request("GET", "/api/state", authenticated=False)[0] == 401, "unauthenticated_state")
@@ -257,12 +323,8 @@ def owned_server(args, fixture, report):
                 if time.monotonic() >= deadline or process.poll() is not None:
                     raise ProbeIssue("PRODUCT_ASSERTION", "owned_server_unreachable")
                 time.sleep(.05)
-        try:
-            learner = client.api("POST", "/api/learners", {"name": "Synthetic WebGL", "namespace": "simulator"})
-            client.api("POST", "/api/sessions", {"learner_id": learner["learner_id"], "resume": True})
-        except (KeyError, SmokeFailure) as error:
-            raise ProbeIssue("PRODUCT_ASSERTION", "synthetic_session_unavailable") from error
-        yield "http://127.0.0.1:" + str(port), info["token"]
+        report["_browser_stage"] = "synthetic_session"
+        yield "http://127.0.0.1:" + str(port), info["token"], synthetic_session_identity(client)
     finally:
         if client and process.poll() is None:
             try:
@@ -293,24 +355,55 @@ def owned_server(args, fixture, report):
 
 
 class BrowserResponses:
-    def __init__(self, origin, files, report):
+    def __init__(self, origin, files, report, identity=None):
         self.origin, self.files, self.report = origin, files, report
+        self.expected_identity = (json.dumps(identity, sort_keys=True) if isinstance(identity, dict)
+                                  and identity.get("namespace") == "simulator" else None)
         self.issues = []
-        self.distribution_read = None
+        self.distribution_reads = set()
 
-    def check_distributed_bridge(self, page):
-        if DISTRIBUTED_BRIDGE not in self.files or DISTRIBUTED_BRIDGE in self.report["observed_assets"]:
-            return
-        # Keep an explicitly requested, shipped adapter distinct from modules
-        # naturally loaded by the app. Fetch bytes only; never evaluate them.
-        self.distribution_read = self.origin + "/" + DISTRIBUTED_BRIDGE + "?release_probe=distribution"
-        with page.expect_event("requestfinished", predicate=lambda req: req.url == self.distribution_read):
-            page.evaluate("url => fetch(url, {cache:'no-store'}).then(r => r.arrayBuffer()).then(b => b.byteLength)",
-                          self.distribution_read)
+    def check_distributed_adapters(self, page):
+        for name, stage in DISTRIBUTED_ADAPTERS.items():
+            if name not in self.files or name in self.report["observed_assets"]:
+                continue
+            # Fetch only bytes; never import an adapter or claim a natural page load.
+            url = self.origin + "/" + name + "?release_probe=distribution"
+            self.report["_browser_stage"] = stage
+            self.distribution_reads.add(url)
+            with page.expect_event("requestfinished", predicate=lambda req, exact=url: req.url == exact):
+                page.evaluate("url => fetch(url, {cache:'no-store'}).then(r => r.arrayBuffer()).then(b => b.byteLength)", url)
+
+    def record_issue(self, issue):
+        # Network callbacks can run long before check() re-raises the selected issue.
+        issue.stage = self.report.get("_browser_stage", "network_receipts")
+        self.issues.append(issue)
+
+    def passive_renderer_request(self, request, path):
+        if (request.method != "POST" or path not in (REGISTER_RENDERER, RETIRE_RENDERER)
+                or request.url != self.origin + path or self.expected_identity is None):
+            return False
+        try:
+            body = request.post_data_json
+            if (not isinstance(body, dict) or body.get("contract_version") != "companion_motion_c1_v1"
+                    or json.dumps(body.get("expected_identity"), sort_keys=True) != self.expected_identity):
+                return False
+        except Exception:
+            # Playwright can reject malformed JSON while reading a Request.
+            return False
+        # Core validates the actual rig, renderer epoch and predecessor. Here the
+        # probe admits only the two wire envelopes used for passive mount lifecycle.
+        if path == REGISTER_RENDERER:
+            required = {"contract_version", "expected_identity", "renderer_instance_id", "rig"}
+            return set(body) in (required, required | {"replaces_renderer"})
+        return (set(body) == {"contract_version", "expected_identity", "renderer", "request_id", "reason"}
+                and body["reason"] in RETIRE_REASONS)
 
     def route(self, route):
         url = urlsplit(route.request.url)
-        if url.scheme in ("blob", "data") or url.scheme + "://" + url.netloc == self.origin:
+        if url.scheme in ("blob", "data") and route.request.method in ("GET", "HEAD"):
+            route.continue_()
+            return
+        if url.scheme + "://" + url.netloc == self.origin:
             if url.path in ENUMERATION and route.request.method == "GET":
                 if not self.report["input"]["allow_device_enumeration"]:
                     counts = self.report["device_enumeration_blocked"]
@@ -321,10 +414,15 @@ class BrowserResponses:
                     return
                 counts = self.report["device_enumeration_allowed"]
                 counts[url.path] = counts.get(url.path, 0) + 1
-            if not (url.path.startswith("/api/") and route.request.method not in ("GET", "HEAD")):
+            if route.request.method in ("GET", "HEAD"):
                 route.continue_()
                 return
-        self.issues.append(ProbeIssue("PRODUCT_ASSERTION", "unexpected_network_operation"))
+            if self.passive_renderer_request(route.request, url.path):
+                counts = self.report["renderer_lifecycle_forwarded"]
+                counts[url.path] = counts.get(url.path, 0) + 1
+                route.continue_()
+                return
+        self.record_issue(ProbeIssue("PRODUCT_ASSERTION", "unexpected_network_operation"))
         self.report["transport_modified"] = True
         route.abort()
 
@@ -339,12 +437,12 @@ class BrowserResponses:
             integrity(response is not None, "browser_response_missing:" + name)
             if name == "index.html":
                 self.report["document_csp"] = response.header_value("content-security-policy")
-            source = "distribution_probe" if request.url == self.distribution_read else "application"
+            source = "distribution_probe" if request.url in self.distribution_reads else "application"
             asset_receipt(self.report, name, self.files[name], response.status, response.body(), source)
         except ProbeIssue as issue:
-            self.issues.append(issue)
+            self.record_issue(issue)
         except Exception:
-            self.issues.append(ProbeIssue("EXECUTOR_ERROR", "cannot_read_browser_response:" + name))
+            self.record_issue(ProbeIssue("EXECUTOR_ERROR", "cannot_read_browser_response:" + name))
 
     def check(self, complete=False):
         if self.issues:
@@ -378,12 +476,16 @@ def wait_observation(page, callback, check, seconds, code):
 def scene_checks(context, page, origin, candidate, args, report):
     checks = report["checks"]
     report["active_check"] = "desktop_webgl"
-    page.add_init_script(OBSERVERS)
+    page.add_init_script(texture_observers(args.ui))
     page.set_default_timeout(15000)
+    report["_browser_stage"] = "home_navigation"
     page.goto(origin + "/#/home", wait_until="domcontentloaded", timeout=30000)
+    report["_browser_stage"] = "home_robot_visible"
     robot = page.locator(".home-robot-scene ai-tutor-robot").first
     robot.wait_for(state="visible")
+    report["_browser_stage"] = "desktop_pose_api"
     page.wait_for_function("typeof document.querySelector('.home-robot-scene ai-tutor-robot')?.getPoseSnapshot === 'function'")
+    report["_browser_stage"] = "desktop_webgl_ready"
     current = lambda: robot.evaluate(SNAPSHOT)
     start = wait_observation(page, current, lambda s: s["webgl"] and s["render"] == "ready" and s["triangles"] > 0
                              and s["room"]["webgl"] and s["room"]["state"] == "ready" and s["room"]["triangles"] > 0,
@@ -392,30 +494,39 @@ def scene_checks(context, page, origin, candidate, args, report):
     checks["desktop_webgl"] = {"status": "PASS", "viewport": start["viewport"], "draws": start["draws"],
                                "triangles": start["triangles"], "room":start["room"], "canvas": start["box"]}
     report["active_check"] = "footsteps_shadow"
+    report["_browser_stage"] = "gait_sampling"
+    wait_observation(page, current, lambda s: s["shadowDrawFrame"] is not None,
+                     15, "alternating_footsteps_or_contact_shadow_missing")
     samples = []
     photographed = set()
 
     def walk():
+        report["_browser_stage"] = "gait_sampling"
         sample = current()
         samples.append(sample)
         checks["footsteps_shadow"]["last_sample"] = sample
         if sample["route"] and sample["route"]["activity"] == "walking" and sample["feet"]:
             support = supporting_foot(sample["feet"])
             if support and support not in photographed:
+                report["_browser_stage"] = "gait_support_capture"
                 shot = screenshot(robot.locator("canvas").first, args.output, support + "-support", report)
                 shot["trigger_frame"] = sample["frame"]
                 shot["after_capture_frame"] = current()["frame"]
                 photographed.add(support)
+                report["_browser_stage"] = "gait_sampling"
         return gait_evidence(samples)
 
     evidence = wait_observation(page, walk, bool, 24, "alternating_footsteps_or_contact_shadow_missing")
     checks["footsteps_shadow"] = {"status": "PASS", **evidence}
+    report["_browser_stage"] = "desktop_walking_capture"
     screenshot(page, args.output, "desktop-walking", report)
 
     report["active_check"] = "reduced_motion"
+    report["_browser_stage"] = "reduced_motion_pause"
     page.emulate_media(reduced_motion="reduce")
     paused = wait_observation(page, current, lambda s: s["reduced"] and s["route"]["activity"] == "paused",
                               5, "reduced_motion_did_not_pause")
+    report["_browser_stage"] = "reduced_motion_stability"
     page.wait_for_timeout(450)
     later = current()
     require(paused["route"] == later["route"], "reduced_motion_route_advanced")
@@ -425,6 +536,7 @@ def scene_checks(context, page, origin, candidate, args, report):
     # A second tab must produce a real visibility event. Some headless/display
     # backends keep all tabs visible; report that environment limitation.
     report["active_check"] = "hidden_restore"
+    report["_browser_stage"] = "hidden_tab_observation"
     event_offset = page.evaluate("window.__releaseProbe.visibility.length")
     cover = context.new_page()
     try:
@@ -433,6 +545,7 @@ def scene_checks(context, page, origin, candidate, args, report):
         while not page.evaluate("document.hidden") and time.monotonic() < end:
             page.wait_for_timeout(80)
         if page.evaluate("document.hidden"):
+            report["_browser_stage"] = "hidden_motion_stability"
             a = current()
             page.wait_for_timeout(600)
             b = current()
@@ -443,11 +556,14 @@ def scene_checks(context, page, origin, candidate, args, report):
             checks["hidden_restore"] = {"status": "NOT_RUN", "reason": "ENV_REQUIRED",
                                         "error_code": "browser_did_not_hide_background_tab"}
     finally:
-        cover.close()
-        page.bring_to_front()
+        with failure_at(report, "foreground_restore"):
+            cover.close()
+            page.bring_to_front()
+    report["_browser_stage"] = "restored_walking"
     resumed = wait_observation(page, current, lambda s: not s["hidden"] and s["route"]["activity"] == "walking",
                                18, "motion_did_not_resume")
     if checks["hidden_restore"]["status"] == "PASS":
+        report["_browser_stage"] = "restored_frame"
         event = wait_observation(page, lambda: page.evaluate(
             "offset => window.__releaseProbe.visibility.slice(offset).filter(e => !e.hidden && e.after).at(-1) || null",
             event_offset),
@@ -462,6 +578,7 @@ def scene_checks(context, page, origin, candidate, args, report):
         checks["hidden_restore"]["resumed"] = resumed["route"]
 
     report["active_check"] = "release_whale"
+    report["_browser_stage"] = "whale_switch"
     switch = page.locator("button.robot-character-switch").first
     switch.click()
     full = candidate["files"]["assets/whale-full.png"]
@@ -472,27 +589,41 @@ def scene_checks(context, page, origin, candidate, args, report):
         checks[report["active_check"]]["expected_texture_sha256"] = {"full":full, "lips":lips}
         return maps["shown"] and maps["imported"] and maps["full"] == [full] and maps["lips"] == [lips]
 
+    report["_browser_stage"] = "whale_textures"
     whale = wait_observation(page, lambda: robot.evaluate(TEXTURES), loaded, 25, "pinned_whale_textures_not_displayed")
     checks["release_whale"] = {"status": "PASS", "material_texture_sha256": whale}
+    report["_browser_stage"] = "whale_capture"
     screenshot(page, args.output, "desktop-whale", report)
     report["active_check"] = "character_remount"
+    report["_browser_stage"] = "old_mount_handle"
     old = robot.element_handle()
     try:
+        report["_browser_stage"] = "activities_navigation"
         page.locator('a[href="#/activities"]:visible').first.click()
+        report["_browser_stage"] = "old_mount_disposal"
         page.wait_for_function("e => !e.isConnected && e._disposed && !e._frame", arg=old, timeout=10000)
+        report["_browser_stage"] = "remount_home_navigation"
         page.locator('a[href="#/home"]:visible').first.click()
+        report["_browser_stage"] = "remount_robot_visible"
         robot.wait_for(state="visible")
         require(robot.evaluate("(el, old) => el !== old", old), "same_mount_after_navigation")
     finally:
-        old.dispose()
+        with failure_at(report, "old_mount_disposal"):
+            old.dispose()
+    report["_browser_stage"] = "remount_textures"
     remounted = wait_observation(page, lambda: robot.evaluate(TEXTURES), loaded, 25, "remounted_whale_not_ready")
+    report["_browser_stage"] = "robot_switch_back"
     switch.click()
+    report["_browser_stage"] = "robot_switch_recovery"
     wait_observation(page, current, lambda s: s["character"] == "robot" and s["webgl"], 8, "robot_switch_back_failed")
     checks["character_remount"] = {"status": "PASS", "old_mount_disposed": True,
                                    "reloaded_materials": remounted, "final_character": "robot"}
     report["active_check"] = "narrow_viewport"
+    report["_browser_stage"] = "narrow_viewport"
     page.set_viewport_size({"width": 390, "height": 844})
+    report["_browser_stage"] = "narrow_robot_visible"
     robot.scroll_into_view_if_needed()
+    report["_browser_stage"] = "narrow_layout"
     narrow = current()
     require(narrow["viewport"] == [390, 844] and narrow["webgl"], "narrow_webgl_unavailable")
     box = narrow["box"]
@@ -501,15 +632,18 @@ def scene_checks(context, page, origin, candidate, args, report):
             and page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "narrow_canvas_or_layout_clipped")
     checks["narrow_viewport"] = {"status": "PASS", "viewport": narrow["viewport"], "canvas": box,
                                  "touch_emulation": False}
+    report["_browser_stage"] = "narrow_capture"
     screenshot(page, args.output, "narrow-robot", report)
+    report["_browser_stage"] = "component_errors"
     require(not page.evaluate("window.__releaseProbe.errors.length"), "companion_component_error")
     report.pop("active_check", None)
 
 
 def drive_browser(browser, session, candidate, args, report):
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
-    origin, token = session
-    watch = BrowserResponses(origin, candidate["files"], report)
+    origin, token, identity = session
+    watch = BrowserResponses(origin, candidate["files"], report, identity)
+    report["_browser_stage"] = "browser_context"
     with browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, has_touch=False,
                              reduced_motion="no-preference", service_workers="block", permissions=[]) as context:
         context.add_cookies([{"name": "ai_tutor_local", "value": token, "url": origin,
@@ -518,19 +652,20 @@ def drive_browser(browser, session, candidate, args, report):
         if hasattr(context, "route_web_socket"):
             def block_socket(ws):
                 report["transport_modified"] = True
-                watch.issues.append(ProbeIssue("PRODUCT_ASSERTION", "unexpected_websocket"))
+                watch.record_issue(ProbeIssue("PRODUCT_ASSERTION", "unexpected_websocket"))
                 ws.close()
             context.route_web_socket("**/*", block_socket)
         page = context.new_page()
-        page.on("pageerror", lambda error: watch.issues.append(ProbeIssue("PRODUCT_ASSERTION", "uncaught_browser_exception")))
+        page.on("pageerror", lambda error: watch.record_issue(ProbeIssue("PRODUCT_ASSERTION", "uncaught_browser_exception")))
         page.on("requestfinished", watch.finished)
         try:
             scene_checks(context, page, origin, candidate, args, report)
-            watch.check_distributed_bridge(page)
+            watch.check_distributed_adapters(page)
         except PlaywrightTimeout as error:
             raise ProbeIssue("PRODUCT_ASSERTION", "workbench_dom_or_render_timeout") from error
         finally:
             watch.check()
+        report["_browser_stage"] = "network_receipts"
         watch.check(complete=True)
 
 
@@ -570,6 +705,8 @@ def check_receipts(report, candidate, output):
     for name, record in observed.items():
         integrity(record["expected_sha256"] == files[name] and bool(record["responses"]) and
                   all(r["http_status"] == 200 and r["sha256"] == files[name] and r["bytes"] > 0
+                      and (r.get("request_source") == "application"
+                           or (name in DISTRIBUTED_ADAPTERS and r.get("request_source") == "distribution_probe"))
                       for r in record["responses"]), "invalid_network_receipt:" + name)
     shots = report["screenshots"]
     expected = set(SCREENSHOTS)
@@ -597,7 +734,7 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
     real = browser_factory is open_browser and server_factory is owned_server and drive is drive_browser
     inputs = {"schema_version": 1, "headless": args.headless, "allow_device_enumeration": args.allow_device_enumeration,
               "desktop_viewport": [1280,800], "narrow_viewport": [390,844], "namespace": "simulator"}
-    report = {"schema_version": 1, "test_type": "release_browser_webgl", "input": inputs,
+    report = {"schema_version": 1, "test_type": "release_browser_webgl", "browser_diagnostic_version": 1, "input": inputs,
               "input_sha256": hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
               "execution_layer": "release_webgl" if real else "adapter_fixture",
               "artifacts_directory": os.path.relpath(args.output, report_path.parent),
@@ -608,6 +745,7 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
               "git": {}, "executable_sha256": None, "observed_assets": {}, "screenshots": [],
               "checks": {k: {"status": "NOT_RUN", "reason": "PRIOR_STEP"} for k in CHECKS},
               "transport_modified": False, "device_enumeration_blocked": {}, "device_enumeration_allowed": {},
+              "renderer_lifecycle_forwarded": {},
               "status": "FAIL", "passed": False, "reason": "EXECUTOR_ERROR", "error_code": "probe_incomplete",
               "physical_touch": "NOT_RUN", "acoustic_observation": "NOT_RUN", "operator_visual_approval": "NOT_RUN",
               "served_ui": "verified_private_copy", "full_native_http_acceptance": False,
@@ -615,47 +753,62 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
                                        "de.m1.story": ["de.m1_story_test_process", "d.m1_story_browser_probe"]},
               "cleanup": {"server_started": False, "browser_started": False, "browser_closed": False,
                           "forced_stop": False, "confirmed": False}}
-    def failure(reason, code):
+    def failure(reason, code, stage=None):
         report.update(status="NOT_RUN" if reason == "ENV_REQUIRED" else "FAIL",
                       reason=reason, error_code=code, passed=False, candidate_attributed=False)
+        current = stage if stage is not None else report.get("_browser_stage")
+        report.pop("failure_stage", None)
+        if webgl_stage(current):
+            report["failure_stage"] = current
     def verify(ui):
         return verify_candidate(args.root, args.exe, ui, args.manifest, expected_manifest_sha256=digest)
     fixture = None
     try:
+        report["_browser_stage"] = "candidate_verification"
         report["manifest_observed_sha256"] = hash_file(args.manifest)
         report["executable_sha256"] = hash_file(args.exe)
         candidate = verify(args.ui)
         report.update(candidate_verified=True, git=candidate["git"], ui_manifest_sha256=candidate["ui_manifest_sha256"])
+        report["_browser_stage"] = "prior_http_evidence"
         report["prior_http_report_sha256"] = verify_http(args.http_report, digest, candidate)
         staged_verified_after_exit = False
         try:
+            report["_browser_stage"] = "browser_launch"
             with browser_factory(args, report) as browser:
                 # Keep the server token, synthetic database and temporary HOME
                 # outside evidence, including when an external runner times out.
+                report["_browser_stage"] = "fixture_staging"
                 with tempfile.TemporaryDirectory(prefix="ai-tutor-browser-") as private:
                     fixture = Path(private)
                     staged = fixture / "frontend/dist"
                     shutil.copytree(args.ui, staged)
                     verify(staged)
                     try:
+                        report["_browser_stage"] = "server_start"
                         with server_factory(args, fixture, report) as session:
+                            report["_browser_stage"] = "browser_context"
                             drive(browser, session, candidate, args, report)
                     finally:
-                        verify(staged)
+                        with failure_at(report, "candidate_reverification"):
+                            verify(staged)
                         staged_verified_after_exit = True
         finally:
             if staged_verified_after_exit:
-                verify(args.ui)
+                with failure_at(report, "candidate_reverification"):
+                    verify(args.ui)
                 report["candidate_unchanged_after_run"] = True
+        report["_browser_stage"] = "scenario_receipts"
         integrity(set(report["checks"]) == set(CHECKS), "incomplete_scenario_receipts")
         check_receipts(report, candidate, args.output)
         for check in report["checks"].values():
             if check.get("status") == "NOT_RUN" and check.get("reason") == "ENV_REQUIRED":
+                if check.get("error_code") == "browser_did_not_hide_background_tab":
+                    report["_browser_stage"] = "hidden_tab_observation"
                 missing(check["error_code"])
             require(check.get("status") == "PASS", "browser_assertion_failed")
         report.update(status="PASS", passed=True, candidate_attributed=real, reason=None, error_code=None)
     except ProbeIssue as error:
-        failure(error.reason, error.code)
+        failure(error.reason, error.code, error.stage)
         active = report.pop("active_check", None)
         if active:
             report["checks"][active].update(status=report["status"], reason=error.reason, error_code=error.code)
@@ -675,12 +828,13 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
     cleanup["confirmed"] = browser_clean and server_clean and cleanup["fixture_removed"]
     if not cleanup["confirmed"]:
         report["outcome_before_cleanup"] = {"status": report["status"], "reason": report["reason"], "error_code": report["error_code"]}
-        failure("EXECUTOR_ERROR", "owned_cleanup_unconfirmed")
+        failure("EXECUTOR_ERROR", "owned_cleanup_unconfirmed", "owned_cleanup")
     elif real and report["reason"] == "PRODUCT_ASSERTION" and report["candidate_unchanged_after_run"]:
         report["candidate_attributed"] = True
     if report["passed"] and cleanup["server_started"]:
         if cleanup["server_exit_code"] != 0 or cleanup.get("shutdown_accepted") is not True:
-            failure("EXECUTOR_ERROR", "normal_server_shutdown_not_confirmed")
+            failure("EXECUTOR_ERROR", "normal_server_shutdown_not_confirmed", "owned_cleanup")
+    report.pop("_browser_stage", None)
     if report["reason"] == "ENV_REQUIRED":
         for check in report["checks"].values():
             if check.get("reason") == "PRIOR_STEP":

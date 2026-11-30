@@ -116,7 +116,7 @@ def named_wave(reply, rid, world, provider, fallback):
             "execution_status": "planned_only", "executed": False}
 
 
-def run(args, report):
+def run(args, report, client=None):
     case = args.case
     fallback = case in ("fallback", "cancel-fallback")
     remote = fallback or case == "deepseek-direct"
@@ -131,7 +131,8 @@ def run(args, report):
     require_env(not fault_case or args.local_fault is not None, "fault_origin_required")
     check(fault_case or args.local_fault is None, "fault_origin_only_applies_to_fault_case")
     check(0 <= args.cancel_delay_ms <= 5000, "cancel_delay_out_of_range")
-    client = workstation(args, report)
+    if client is None:
+        client = workstation(args, report)
     selected = "deepseek_flash" if case == "deepseek-direct" else "qwen_omni"
     provider = "deepseek_flash" if remote else "qwen_omni"
     world = current_context(client, args.learner_id, selected, report)

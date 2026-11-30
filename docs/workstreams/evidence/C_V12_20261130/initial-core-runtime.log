@@ -1,0 +1,264 @@
+
+running 233 tests
+test audio::capability_evidence_tests::whisper_capability_evidence_rejects_file_presence_and_other_asr_history ... ok
+test audio::capability_evidence_tests::whisper_capability_snapshot_reads_cached_owner_evidence_and_honors_close ... ok
+test audio::pcm_output::tests::cancellation_silences_queued_pcm_and_zero_pcm_still_counts_as_submitted ... ok
+test audio::pcm_output::tests::decoded_samples_wait_for_nonzero_native_frame_and_real_tail_callback ... ok
+test audio::pcm_output::tests::device_rate_conversion_preserves_duration_and_replicates_channels ... ok
+test audio::pcm_output::tests::prebuffer_is_bounded_and_short_eof_flushes_without_claiming_audible_completion ... ok
+test audio::pcm_output::tests::starvation_inserts_silence_and_rebuffers_without_dropping_future_samples ... ok
+test audio::speech_output::configuration_tests::an_installer_that_abandons_its_receipt_cannot_change_the_client_later ... ok
+test audio::speech_output::configuration_tests::busy_stale_or_closing_configuration_keeps_the_existing_client ... ok
+test audio::speech_output::configuration_tests::configure_public_api_installs_through_a_fake_owner_without_a_speak_command ... ok
+test audio::speech_output::tests::actual_start_receipt_is_once_and_distinguishes_submission_from_sapi_acceptance ... ok
+test audio::speech_output::tests::delayed_stop_never_purges_a_new_request_in_the_new_epoch ... ok
+test audio::speech_output::tests::missing_platform_sapi_reports_failure_without_a_playback_receipt ... ok
+test audio::speech_output::tests::new_speak_queued_before_an_old_stop_survives_the_command_reordering ... ok
+test audio::speech_output::tests::partial_or_silent_pcm_submission_and_cancellation_forbid_whole_text_fallback ... ok
+test audio::streaming_tts::tests::cancellation_interrupts_full_pcm_queue_without_waiting_for_consumer ... ok
+test audio::streaming_tts::tests::cold_warmup_has_separate_header_and_chunk_limits_without_relaxing_foreground ... ok
+test audio::streaming_tts::tests::largest_raw_chunk_is_decoded_one_packet_at_each_backpressure_point ... ok
+test audio::streaming_tts::tests::normal_stream_is_complete_and_non_normal_speed_is_never_ignored ... ok
+test audio::streaming_tts::tests::pcm_contract_rejects_l16_and_conflicting_rate_or_channels ... ok
+test audio::streaming_tts::tests::pcm_network_splits_keep_every_signed_sample_and_reject_truncation ... ok
+test audio::streaming_tts::tts_voice::tests::a_model_cannot_silently_ignore_or_invent_reference_audio ... ok
+test audio::streaming_tts::tts_voice::tests::bilingual_reference_selection_is_explicit_and_content_bound ... ok
+test audio::wav_pcm::tests::playable_wav_checks_real_fmt_data_padding_and_signal ... ok
+test audio::wav_pcm::tests::wav_duration_and_container_have_independent_bounds ... ok
+test gpu_resource_policy::resources::tests::cancelled_waiter_never_releases_an_active_model ... ok
+test gpu_resource_policy::resources::tests::only_captured_qwen_pair_may_coexist_and_policy_edits_do_not_retroactively_grant ... ok
+test gpu_resource_policy::resources::tests::queue_is_bounded_and_dropped_waiters_remove_only_their_entries ... ok
+test gpu_resource_policy::resources::tests::stopping_progress_is_monotone_and_explicit_cleanup_releases ... ok
+test gpu_resource_policy::resources::tests::unresolved_owner_remains_quarantined_after_waiter_abort ... ok
+test gpu_resource_policy::tests::gpu_sharing_requires_the_named_profile ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_and_raw_omni_cancellation_cannot_cross_call_kinds ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_attempts_receive_remaining_registration_budget_after_queue_wait ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_cancel_wins_over_ready_reply_and_never_falls_back ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_completed_candidate_can_expire_before_delivery ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_completed_candidate_remains_cancellable_until_delivery ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_delivery_wait_retires_while_the_host_lock_is_unavailable ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_expired_omni_does_not_start_a_remote_attempt ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_fallback_uses_identical_snapshot_and_holds_gate_ahead_of_waiter ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_invalid_input_never_preempts_a_registered_background_call ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_late_reply_cannot_complete_or_retire_a_reused_request_id ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_queue_cancellation_and_expiry_release_registration_without_a_transport_call ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_rejects_invalid_models_plans_on_each_attempt_without_retries ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_session_invalidation_drops_a_late_fallback_and_preserves_other_calls ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_shared_deadline_drops_pending_remote_and_releases_gate ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_sidecar_deadline_never_spends_remote_fallback_permission ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_sidecar_disconnect_or_owner_stop_never_enters_remote_fallback ... ok
+test kimi::acp_stream::foreground_provider::motion_routing::tests::motion_without_fallback_permission_keeps_failed_omni_input_local ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::authenticated_keepalive_and_fresh_connection_each_deliver_to_owned_service ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::authenticated_owned_endpoint_recovers_and_cannot_be_started_twice ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::budget_clamps_long_calls_and_rejects_exhausted_time_before_dispatch ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::cancelled_stop_waiter_retains_cleanup_and_only_escalates_after_grace ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::chunked_oversize_is_rejected_before_server_finishes_sending ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::installed_owner_requires_one_complete_bundle_and_never_mixes_checkout_files ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::invalid_private_proof_never_authorizes_start_or_interpreter_exit_claim ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::manifest_requires_the_complete_official_qwen_repository ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::missing_transport_and_invalid_private_anchor_never_create_client ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::model_start_failure_observation_retires_owned_service_before_readiness_deadline ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::occupied_port_is_preserved_without_sending_a_model_or_credential_request ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::owner_exit_after_tls_headers_before_body_cannot_retarget_inflight_stream ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::prepare_rejects_oversized_manifest_before_launching_anything ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::prior_pipe_proof_and_retired_tls_client_cannot_authorize_new_instance ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::production_start_waits_before_spawn_retries_after_failure_and_holds_lease_through_stop ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::ready_observations_keep_legacy_models_and_project_only_known_facts ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::recycled_port_receives_zero_http_bytes_before_owner_exit_is_observed ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::stale_service_identity_cannot_certify_readiness_or_deliver_an_old_reply ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::stop_confirms_its_child_exit_and_leaves_unrelated_process_running ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::teaching_envelope_and_pcm_structure_are_checked_on_authenticated_wire ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::unexpected_owned_child_exit_invalidates_a_still_open_http_call ... ok
+test kimi::acp_stream::foreground_provider::omni::tests::wire_disconnect_and_inflight_owner_stop_are_distinct_terminal_results ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::cold_candidate_prepares_real_teaching_prompts_from_only_its_runtime_inventory ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::revoking_fallback_waiting_for_transport_capacity_sends_nothing ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_cancel_after_first_remote_handoff_drops_blocked_remaining_segments ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_cancel_or_closed_consumer_before_remote_admission_never_dispatches ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_cancel_revoke_or_late_primary_receipt_discards_inflight_fallback ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_closed_consumer_cannot_preempt_registered_background_work ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_consumer_closing_in_queue_retires_call_while_gate_stays_held ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_direct_deepseek_preserves_selected_arm_without_fallback_permission ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_external_delivery_and_revocation_prevent_remote_admission ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_fallback_receipts_for_its_own_first_segment_allow_remaining_segments ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_mismatched_policy_fails_before_preempting_registered_background_work ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_permitted_fallback_pins_request_agent_and_policy_across_both_formats ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_policy_hashes_the_entire_bounded_request_and_claims_once_across_clones ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_request_text_cannot_grant_fallback_and_default_entry_retains_readiness ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_second_failure_has_no_third_attempt_and_consumes_the_one_permission ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_shared_deadline_includes_queue_local_and_remote_wait ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_sidecar_deadline_disconnect_and_owner_stop_are_terminal ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_strict_local_failure_after_upstream_handoff_preserves_prefix_without_retry ... ok
+test kimi::acp_stream::foreground_provider::teaching_routing::tests::teaching_unavailable_runtime_can_fallback_and_successful_local_stays_local ... ok
+test kimi::acp_stream::foreground_provider::tests::close_cancels_the_exact_foreground_and_rejects_unretired_calls ... ok
+test kimi::acp_stream::foreground_provider::tests::invalid_selection_blocks_foreground_before_any_registration ... ok
+test kimi::acp_stream::foreground_provider::tests::policy_is_bounded_explicit_and_does_not_silently_fall_back ... ok
+test kimi::acp_stream::foreground_provider::tests::profile_invalidation_cancels_only_calls_owned_by_that_learner ... ok
+test kimi::acp_stream::foreground_provider::tests::selected_flash_preempts_background_without_a_second_gate ... ok
+test kimi::acp_stream::foreground_provider::tests::whole_reply_consumes_the_selected_stream_with_one_registration ... ok
+test kimi::acp_stream::tests::already_low_reuses_verified_profile_without_sending_configuration_rpc ... ok
+test kimi::acp_stream::tests::blank_line_burst_limits_unfinished_storage_to_one_record ... ok
+test kimi::acp_stream::tests::cleanup_does_not_overwrite_operation_failure_or_copy_unknown_error_context ... ok
+test kimi::acp_stream::tests::complete_local_workflow_keeps_receipts_and_separate_cleanup_failure ... ok
+test kimi::acp_stream::tests::early_rejected_call_replaces_previous_metrics_with_its_own_binding ... ok
+test kimi::acp_stream::tests::full_two_segment_queue_is_cancellable_without_delivering_a_third ... ok
+test kimi::acp_stream::tests::handshake_cannot_leak_text_and_input_write_is_bounded ... ok
+test kimi::acp_stream::tests::low_configuration_receipt_without_durable_change_is_rejected ... ok
+test kimi::acp_stream::tests::low_option_claim_still_requires_matching_durable_no_tools_profile ... ok
+test kimi::acp_stream::tests::malformed_record_in_same_wire_chunk_keeps_only_validated_prefix ... ok
+test kimi::acp_stream::tests::metadata_prompt_changes_only_the_final_record_schema_and_keeps_request_data ... ok
+test kimi::acp_stream::tests::metadata_prompt_rejects_incompatible_reply_schema_without_legacy_fallback ... ok
+test kimi::acp_stream::tests::non_low_session_changes_effort_and_verifies_the_new_durable_record ... ok
+test kimi::acp_stream::tests::opt_in_prompt_changes_only_output_format_and_keeps_private_request_fields_out ... ok
+test kimi::acp_stream::tests::production_workflow_wait_classifies_cancel_deadline_and_stderr_failure ... ok
+test kimi::acp_stream::tests::prompt_write_attempt_does_not_claim_completion_when_pipe_write_fails ... ok
+test kimi::acp_stream::tests::provider_scripted_transport_binds_citation_failure_then_clears_on_success ... ok
+test kimi::acp_stream::tests::reverse_permission_is_explicitly_denied_and_other_capabilities_rejected ... ok
+test kimi::acp_stream::tests::wire_discards_thoughts_and_exposes_only_assistant_text_events ... ok
+test kimi::acp_stream::tests::wire_failures_keep_only_typed_codes_and_numeric_remote_code ... ok
+test kimi::acp_stream::tests::wire_rejects_stale_session_tools_unknown_events_and_response_ids ... ok
+test kimi::acp_stream::tests::workflow_distinguishes_prompt_response_eof_rpc_and_segment_contract_failure ... ok
+test kimi::acp_stream::tests::workflow_keeps_segment_and_clean_eof_final_citation_causes_without_text ... ok
+test kimi::tutor_segments::tests::audited_clean_end_accepts_a_complete_final_without_newline_only ... ok
+test kimi::tutor_segments::tests::clean_end_rejects_incomplete_tail_segment_missing_final_and_extra_objects ... ok
+test kimi::tutor_segments::tests::clean_end_uses_the_same_final_content_evidence_schema_and_count_validation ... ok
+test kimi::tutor_segments::tests::closing_speech_before_display_keeps_text_validation_and_dom_receipts_open ... ok
+test kimi::tutor_segments::tests::contract_bounds_each_line_segment_total_text_and_record_count ... ok
+test kimi::tutor_segments::tests::contract_diagnostics_report_shapes_without_retaining_generated_text ... ok
+test kimi::tutor_segments::tests::failure_retains_delivered_prefix_but_rejects_late_completion_and_final ... ok
+test kimi::tutor_segments::tests::final_is_terminal_even_when_later_data_arrives_in_a_different_chunk ... ok
+test kimi::tutor_segments::tests::final_requires_exact_text_evidence_count_and_full_tutor_schema ... ok
+test kimi::tutor_segments::tests::incomplete_json_or_unterminated_line_never_becomes_a_segment ... ok
+test kimi::tutor_segments::tests::incremental_segments_preserve_multibyte_utf8_and_exact_whitespace ... ok
+test kimi::tutor_segments::tests::interrupted_prefix_never_authorizes_later_speech_or_restoration_as_completed ... ok
+test kimi::tutor_segments::tests::ledger_requires_matching_generation_and_ordered_actual_receipts ... ok
+test kimi::tutor_segments::tests::metadata_final_derives_exact_fragmented_utf8_text_without_rewriting ... ok
+test kimi::tutor_segments::tests::metadata_final_keeps_outer_shape_inner_schema_count_and_citation_guards ... ok
+test kimi::tutor_segments::tests::metadata_forbids_any_model_reply_text_including_null_and_exact_echo ... ok
+test kimi::tutor_segments::tests::metadata_mode_does_not_bypass_segment_limits_or_accept_a_tail_segment ... ok
+test kimi::tutor_segments::tests::metadata_protocol_is_explicit_without_legacy_fallback_and_is_terminal ... ok
+test kimi::tutor_segments::tests::segment_rejects_wrong_request_sequence_evidence_unknown_or_duplicate_fields ... ok
+test kimi::tutor_segments::tests::unknown_stage_rejects_newline_and_clean_eof_final_without_completing_prefix ... ok
+test local_speech::managed::managed_resource_tests::failed_bootstrap_keeps_owned_bridge_and_gpu_until_its_cleanup_receipt ... ok
+test local_speech::managed::tests::cleanup_failure_is_not_a_stopped_receipt ... ok
+test local_speech::managed::tests::generic_failure_or_incomplete_proof_cannot_confirm_cleanup ... ok
+test local_speech::managed::tests::managed_gpu_wait_is_not_starting_and_cannot_send_prepared_early ... ok
+test local_speech::managed::tests::managed_gpu_wait_rejects_fake_child_identity_or_ready_flags ... ok
+test local_speech::managed::tests::managed_receipts_bind_instance_engine_endpoint_and_do_not_forward_unknown_fields ... ok
+test local_speech::managed::tests::managed_wait_cancellation_preserves_no_child_cleanup_proof ... ok
+test local_speech::managed::tests::preflight_failure_can_prove_no_child_cleanup_without_claiming_a_successful_run ... ok
+test local_speech::managed::tests::service_failure_retains_confirmed_group_cleanup_without_claiming_normal_stop ... ok
+test local_speech::tests::absent_policy_never_contacts_an_available_external_voice ... ok
+test local_speech::tests::both_languages_share_one_total_deadline ... FAILED
+test local_speech::tests::cancellation_interrupts_cold_headers_and_blocks_overlapping_preparation ... ok
+test local_speech::tests::cancellation_returning_before_owner_commit_rejects_the_queued_prepared_client ... FAILED
+test local_speech::tests::descriptor_without_opt_in_does_not_enable_local_speech ... ok
+test local_speech::tests::local_policy_requires_explicit_bounded_supported_warmup ... ok
+test local_speech::tests::managed_policy_requires_explicit_distribution_engine_and_cosy_references ... ok
+test local_speech::tests::owner_commit_before_cancellation_is_kept_even_before_the_installer_polls_its_receipt ... FAILED
+test local_speech::tests::readiness_and_a_partial_warmup_cannot_claim_bilingual_warm_success ... ok
+test local_speech::tests::ready_model_gets_exactly_two_synthetic_probes_and_waits_for_explicit_installation ... FAILED
+test local_speech::tests::shared_gpu_profile_requires_managed_qwen_and_real_bilingual_warmup ... ok
+test server::final_asr_runtime::tests::bounded_stop_wait_keeps_owned_cleanup_and_residency_until_late_confirmation ... ok
+test server::final_asr_runtime::tests::canceled_preparation_cannot_install_and_old_finish_cannot_clear_new_epoch ... ok
+test server::final_asr_runtime::tests::no_policy_does_not_adopt_an_external_service ... ok
+test server::final_asr_runtime::tests::old_stop_cannot_take_a_new_preparation_task ... ok
+test server::final_asr_runtime::tests::old_stop_response_does_not_mislabel_a_new_retry_as_failed_cleanup ... ok
+test server::gpu_queue::tests::a_new_distribution_is_allowed_only_after_both_roles_are_safely_idle ... ok
+test server::gpu_queue::tests::a_transitional_status_with_running_false_is_not_cleanup_proof ... ok
+test server::gpu_queue::tests::changing_both_disk_policies_cannot_replace_a_loading_or_resident_distribution ... ok
+test server::gpu_queue::tests::disabling_a_disk_peer_or_changing_disk_mode_does_not_release_its_live_pin ... ok
+test server::gpu_queue::tests::simultaneous_queues_validate_and_publish_under_one_pin_lock ... ok
+test server::gpu_queue::tests::unconfirmed_cleanup_blocks_admission_and_does_not_clear_the_pin ... ok
+test server::local_speech_runtime::tests::bounded_stop_wait_keeps_owned_cleanup_and_residency_until_late_confirmation ... ok
+test server::local_speech_runtime::tests::deactivation_rechecks_a_stale_epoch_instead_of_claiming_the_client_was_removed ... ok
+test server::local_speech_runtime::tests::disabled_runtime_does_not_create_a_task_or_claim_a_ready_voice ... ok
+test server::local_speech_runtime::tests::managed_qwen_configuration_stays_in_memory_and_has_a_fixed_endpoint ... ok
+test server::local_speech_runtime::tests::old_voice_stop_cannot_take_or_abort_a_new_retry_task ... ok
+test server::local_speech_runtime::tests::preflight_cleanup_proof_allows_explicit_retry_but_cleanup_failure_does_not ... ok
+test server::local_speech_runtime::tests::retry_status_excludes_live_tasks_and_unconfirmed_linux_cleanup ... ok
+test server::local_speech_runtime::tests::voice_drain_without_handle_waits_for_the_same_epoch_owner ... ok
+test server::local_speech_runtime::tests::voice_stop_failure_update_requires_nonce_and_original_local_arc ... ok
+test server::local_speech_runtime::tests::workstation_model_queue_cancel_does_not_launch_or_release_other_resident ... ok
+test server::local_speech_runtime::tests::workstation_queue_rejects_changed_disk_distribution_while_captured_peer_runs ... ok
+test server::recording::tests::answer_sources_reject_client_original_and_ticket_bearing_mixed_text ... ok
+test server::recording::tests::answer_ticket_replays_committed_sqlite_receipt_before_live_ticket_and_preserves_exact_words ... ok
+test server::recording::tests::current_question_version_and_all_identity_fields_gate_capture_before_side_effects ... ok
+test server::recording::tests::exact_discard_can_clean_its_capture_after_teaching_generation_changed ... ok
+test server::recording::tests::final_rechecks_session_language_epoch_and_owner_after_unlocked_asr ... ok
+test server::recording::tests::invalid_stable_device_binding_never_cancels_teaching_or_reserves_audio ... ok
+test server::recording::tests::invalidated_binding_does_not_block_next_recording_start ... ok
+test server::recording::tests::legacy_recording_stop_uses_registered_context_without_inventing_it ... ok
+test server::recording::tests::old_recording_controls_and_final_cannot_consume_or_clear_new_binding ... ok
+test server::recording::tests::recording_partial_or_mismatched_context_never_consumes_capture ... ok
+test server::recording::tests::recording_start_binds_actual_context_and_bumps_only_once ... ok
+test server::recording::tests::shared_voice_answer_fixture_pins_exact_unicode_payload_digest_and_rejected_sources ... ok
+test server::recording::tests::stale_start_and_text_submit_do_not_cancel_or_change_input_debounce ... ok
+test server::recording::tests::verified_final_receipt_binds_store_words_and_rejects_replaced_or_stale_recordings ... ok
+test server::speech_delivery::segment_speech::tests::a_changed_learner_epoch_prevents_a_late_display_from_starting_speech ... ok
+test server::speech_delivery::segment_speech::tests::a_failed_persistent_close_does_not_allow_late_ack_to_renew_the_gate_epoch ... ok
+test server::speech_delivery::segment_speech::tests::bound_close_invalidates_audio_before_waiting_for_the_teaching_lock ... ok
+test server::speech_delivery::segment_speech::tests::close_before_first_ack_and_its_retry_cannot_stop_a_later_manual_epoch ... ok
+test server::speech_delivery::segment_speech::tests::failed_start_receipt_commit_stops_the_flow_and_never_synthesizes_the_tail ... ok
+test server::speech_delivery::segment_speech::tests::failed_terminal_receipt_commit_never_advances_to_the_next_segment ... ok
+test server::speech_delivery::segment_speech::tests::final_before_display_ack_still_plays_once_in_order_and_text_complete_is_not_audio_complete ... ok
+test server::speech_delivery::segment_speech::tests::provider_failure_closes_the_current_segment_and_already_displayed_tail ... ok
+test server::speech_delivery::segment_speech::tests::selective_retirement_only_invalidates_the_exact_manual_or_stream_owner ... ok
+test server::speech_delivery::segment_speech::voice_installation_tests::completed_or_closed_voice_flow_allows_installation_only_after_worker_retires ... ok
+test server::speech_delivery::segment_speech::voice_installation_tests::silent_gap_and_text_final_cannot_switch_a_reply_voice ... ok
+test server::speech_delivery::tests::cancelling_the_receipt_waiter_releases_its_foreground_guard ... ok
+test server::speech_delivery::tests::completion_requires_a_matching_started_playback_and_keeps_engine_milestones ... ok
+test server::speech_delivery::tests::old_start_and_terminal_cannot_take_a_new_attempt_of_the_same_turn ... ok
+test server::speech_delivery::tests::playback_invalidated_before_its_task_runs_keeps_the_shown_turn ... ok
+test server::speech_delivery::tests::queueing_without_a_start_receipt_does_not_change_delivered_state ... ok
+test server::speech_delivery::tests::receipts_require_owner_session_generation_learner_and_audio_epochs ... ok
+test server::speech_delivery::tests::replaying_an_older_turn_does_not_rewind_the_teaching_checkpoint ... ok
+test server::speech_delivery::tests::same_poll_start_and_outcome_are_consumed_in_that_order ... ok
+test server::tutor_delivery::tests::active_and_retired_policy_evidence_identifies_the_exact_same_generation_request ... ok
+test server::tutor_delivery::tests::cancellation_interrupts_segment_waiting_for_control_without_aborting_cleanup ... ok
+test server::tutor_delivery::tests::final_application_failure_keeps_actual_prefix_and_retries_once_without_audio ... ok
+test server::tutor_delivery::tests::final_evidence_upgrade_preserves_the_displayed_reply_during_its_own_correction ... ok
+test server::tutor_delivery::tests::final_failure_preserves_displayed_prefix_and_marks_next_context_incomplete ... ok
+test server::tutor_delivery::tests::incomplete_last_hint_keeps_its_phase_after_dialogue_window_trimming ... ok
+test server::tutor_delivery::tests::invalid_foreground_policy_does_not_prevent_workstation_construction ... ok
+test server::tutor_delivery::tests::real_loopback_poll_and_display_require_auth_origin_and_current_generation ... ok
+test server::tutor_delivery::tests::segment_speech_requires_explicit_configuration_without_enabling_whole_reply_autoplay ... ok
+test server::tutor_delivery::tests::selected_flash_late_generation_cannot_apply_candidates_or_renew_delivery ... ok
+test server::tutor_delivery::tests::teaching_matrix::dropping_workstation_provider_waiter_signals_without_dropping_cleanup ... ok
+test server::tutor_delivery::tests::teaching_matrix::failed_workstation_provider_setup_cannot_orphan_an_omni_start ... ok
+test server::tutor_delivery::tests::teaching_matrix::observed_scope_removal_never_resurrects_the_old_capture_and_other_grants_continue ... ok
+test server::tutor_delivery::tests::teaching_matrix::operator_scopes_and_expiry_survive_restart_and_reject_conflicts ... ok
+test server::tutor_delivery::tests::teaching_matrix::operator_update_in_progress_excludes_the_actual_fallback_send ... ok
+test server::tutor_delivery::tests::teaching_matrix::segments_submitted_story_matrix ... ok
+test server::tutor_delivery::tests::teaching_matrix::segments_with_speech_submitted_story_matrix ... ok
+test server::tutor_delivery::tests::teaching_matrix::whole_reply_submitted_story_matrix ... ok
+test server::tutor_delivery::tests::text_stream_requires_explicit_bounded_configuration ... ok
+test server::tutor_delivery::tests::workstation_operator_permission_controls_whole_and_segment_fallback_without_early_shown ... ok
+
+failures:
+
+---- local_speech::tests::both_languages_share_one_total_deadline stdout ----
+
+thread 'local_speech::tests::both_languages_share_one_total_deadline' (224) panicked at rust/ai-tutor/src/local_speech_tests.rs:199:5:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- local_speech::tests::cancellation_returning_before_owner_commit_rejects_the_queued_prepared_client stdout ----
+Error: Local TTS returned empty or silent PCM
+
+---- local_speech::tests::owner_commit_before_cancellation_is_kept_even_before_the_installer_polls_its_receipt stdout ----
+Error: Local TTS returned empty or silent PCM
+
+---- local_speech::tests::ready_model_gets_exactly_two_synthetic_probes_and_waits_for_explicit_installation stdout ----
+Error: Local TTS returned empty or silent PCM
+
+
+failures:
+    local_speech::tests::both_languages_share_one_total_deadline
+    local_speech::tests::cancellation_returning_before_owner_commit_rejects_the_queued_prepared_client
+    local_speech::tests::owner_commit_before_cancellation_is_kept_even_before_the_installer_polls_its_receipt
+    local_speech::tests::ready_model_gets_exactly_two_synthetic_probes_and_waits_for_explicit_installation
+
+test result: FAILED. 229 passed; 4 failed; 0 ignored; 0 measured; 623 filtered out; finished in 31.72s
+

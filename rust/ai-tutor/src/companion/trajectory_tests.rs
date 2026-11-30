@@ -1,4 +1,5 @@
 use super::*;
+use crate::companion::motion::MAX_TARGETS;
 use serde_json::json;
 
 fn rig(sides: &[&str]) -> ExecutionRig {
@@ -570,4 +571,66 @@ fn same_ownership_table_permits_new_angle_samples_and_requires_identical_owner_s
     let fewer = ReportedJointPose::from_wire(&updated).unwrap();
     assert!(!initial.same_owners(&fewer));
     assert!(!fewer.same_owners(&initial));
+}
+
+#[test]
+fn exact_rendered_elbow_and_targeted_owners_survive_json_and_detect_one_ulp_change() {
+    let f = Fixture::new(&["left"]);
+    let measured: f64 = 2.0053522829578814;
+    let mut wire = pose("left", 7);
+    wire["joints"]["elbow_left"]["axes"]["bend"] = json!(measured);
+    let through_json: Value = serde_json::from_str(&wire.to_string()).unwrap();
+    let actual = ReportedJointPose::from_wire_for_rig(&through_json, &f.rig).unwrap();
+    let sample = f.snapshot(&through_json, 3, f.now);
+    let plan = plan(vec![frame(0, "elbow_left", "bend", measured)]);
+    let seal = f.claim(&plan, 7, &sample, f.now).unwrap();
+    assert_eq!(
+        seal.start_angles["elbow_left"]["bend"].to_bits(),
+        measured.to_bits()
+    );
+    assert!(actual.matches_binding(&seal));
+    let mut changed = through_json.clone();
+    changed["joints"]["wrist_left"]["axes"]["pitch"] = json!(8);
+    assert!(
+        ReportedJointPose::from_wire_for_rig(&changed, &f.rig)
+            .unwrap()
+            .matches_binding(&seal)
+    );
+    changed["joints"]["elbow_left"]["axes"]["bend"] = json!(f64::from_bits(measured.to_bits() + 1));
+    assert!(
+        !ReportedJointPose::from_wire_for_rig(&changed, &f.rig)
+            .unwrap()
+            .matches_binding(&seal)
+    );
+    let failure = f
+        .claim(&plan, 7, &f.snapshot(&changed, 4, f.now), f.now)
+        .unwrap_err();
+    let location = failure.downcast_ref::<MotionRejection>().unwrap();
+    assert_eq!(
+        (
+            location.code,
+            location.frame_index,
+            location.joint,
+            location.axis
+        ),
+        (
+            "motion_start_pose_speed",
+            Some(0),
+            Some("elbow_left"),
+            Some("bend")
+        )
+    );
+    changed = through_json.clone();
+    changed["joints"]["elbow_left"]["owner"] = json!("speech");
+    assert!(
+        !ReportedJointPose::from_wire_for_rig(&changed, &f.rig)
+            .unwrap()
+            .matches_binding(&seal)
+    );
+    assert_eq!(
+        ReportedJointPose::from_wire_for_rig(&pose("right", 7), &f.rig)
+            .unwrap_err()
+            .to_string(),
+        "motion_joint_pose_side_unsupported"
+    );
 }

@@ -1,0 +1,26 @@
+{
+  "start_utc": "2026-11-30T13:12:29.367+00:00",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+    "-B",
+    "-u",
+    "/workspace/scratch/ec36e808e301/d12-tools/candidate-results.py",
+    "--backend",
+    "c-voice",
+    "--executable",
+    "/tmp/d12-c-handoff-twaf11cj/c-d12-lib-test",
+    "question-voice"
+  ],
+  "service_sha256": "f08822fb82596f59ff1dba894d899b425e71cc46f55a847a088544f86b01f650",
+  "candidate": "c6b8e856643895ad54039be39551a135c48ee4b1",
+  "manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+  "driver_sha256": "cd6dd03ec23bb63c47cb73c176ecdd277eddfd3c85d7a5423bb6b7271978bf14",
+  "summary": "/workspace/scratch/ec36e808e301/d12-tools/final-c-voice-6o6j8zos/summary.json",
+  "process_exit": 0,
+  "end_utc": "2026-11-30T13:13:13.894+00:00",
+  "summary_sha256": "7db3bd82f2530aed15e6fbb5627d5ecce04a715a04cedec4c4a369a631f857ac",
+  "case_results": {
+    "question-voice": "PASS"
+  },
+  "all_selected_cases_passed": true
+}

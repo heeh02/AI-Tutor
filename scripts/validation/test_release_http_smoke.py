@@ -17,11 +17,13 @@ import release_http_smoke as smoke
 
 
 @contextmanager
-def static_server(files):
+def static_server(files, media_types=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             content = files.get(self.path)
             self.send_response(200 if content is not None else 404)
+            if media_types and self.path in media_types:
+                self.send_header("Content-Type", media_types[self.path])
             self.end_headers()
             self.wfile.write(content if content is not None else b"missing")
 
@@ -40,6 +42,21 @@ def static_server(files):
 
 
 class ReleaseHttpEvidenceTests(unittest.TestCase):
+    def test_visual_media_need_the_registered_type_as_well_as_identical_bytes(self):
+        content = {"/assets/model.glb": b"glTF", "/assets/texture.png": b"image data"}
+        pins = {name[1:]: hashlib.sha256(data).hexdigest() for name, data in content.items()}
+        types = {"/assets/model.glb": "model/gltf-binary", "/assets/texture.png": "image/png"}
+        with static_server(content, types) as client:
+            smoke.verify_served_files(client, pins, {}, check_visual_media=True)
+        for asset in types:
+            with self.subTest(asset=asset), static_server(content, {**types, asset: "application/octet-stream"}) as client:
+                observed = {}
+                with self.assertRaisesRegex(smoke.SmokeFailure, "asset_media_type_mismatch"):
+                    smoke.verify_served_files(client, pins, observed, check_visual_media=True)
+                self.assertEqual(observed[asset[1:]]["sha256"], pins[asset[1:]])
+                self.assertEqual(observed[asset[1:]]["content_type"], "application/octet-stream")
+                smoke.verify_served_files(client, pins, {})  # Historical install receipts verify the original bytes.
+
     def test_live_http_hashes_cover_index_wasm_and_texture(self):
         contents = {"index.html": b"<html>Synthetic</html>",
                     "assets/tutor_ui_bg.wasm": b"\0asm\x01\0\0\0",

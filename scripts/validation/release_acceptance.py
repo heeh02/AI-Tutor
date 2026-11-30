@@ -6,6 +6,7 @@ creates a new directory; --previous links evidence and never imports its passes.
 """
 import argparse
 import ctypes
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -14,7 +15,6 @@ from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import signal
-import stat
 import string
 import subprocess
 import sys
@@ -88,10 +88,10 @@ def project_files(root, files):
     return result
 
 
-def native_provenance(location, expected_sha, candidate, manifest_sha, root):
+def native_provenance(location, expected_sha, candidate, manifest_sha, root, ui=None):
     require(bool(location) == bool(expected_sha), "supply --build-report and an independently recorded --build-report-sha256 together")
     if not location:
-        return {"status": "EXE_BYTES_ONLY"}
+        return {"status": "EXE_BYTES_ONLY", "source_input_attestation": "UNVERIFIED"}
     build, sha = read_json(location, expected_sha)
     exe = candidate["executable"]
     commands = build.get("commands", [])
@@ -106,14 +106,55 @@ def native_provenance(location, expected_sha, candidate, manifest_sha, root):
                                               "--target", "x86_64-pc-windows-msvc", "--bin", "ai-tutor"))
     frontend = step("/frontend/build.ps1", ("-OutputDirectory",))
     manifest = step("/scripts/validation/release_artifacts.py", ("create", "--exe", "--ui", "--manifest"))
-    require(build.get("schema_version") == 1 and build.get("git") == candidate["git"]
+    version = build.get("schema_version")
+    require(type(version) is int and version in (1, 2) and build.get("git") == candidate["git"]
             and build.get("status") in {"built_http_not_run", "verified_http"}
             and build.get("candidate_manifest_sha256") == manifest_sha
             and build.get("build_script_sha256") == hash_file(root / "scripts/build-release-candidate.ps1")
             and build.get("native_files", {}).get(exe["name"]) == exe["sha256"]
             and native < frontend < manifest,
             "native build report does not bind this candidate, Git revision and completed build")
-    return {"status": "BUILD_REPORT_LINKED", "sha256": sha}
+    result = {"status": "BUILD_REPORT_LINKED", "sha256": sha, "source_input_attestation": "LEGACY_BYTES_ONLY"}
+    require(version == 2 or 'compiler_receipts' not in build, 'compiler lifecycle belongs to a v2 build report')
+    if version == 2:
+        from release_source import validate_snapshot, validate_tools
+        snapshot = validate_snapshot(build.get("source_inputs"), git=candidate["git"], require_clean=True)
+        validate_tools(build.get("tools"), windows=True)
+        require(candidate.get("ui_build") == {"schema_version": 2, "build_mode": "release",
+                "source_inputs_sha256": snapshot["sha256"]}, "native/UI release source input snapshots do not match")
+        require(ui is not None, "v2 native provenance requires the pinned UI build manifest")
+        ui_build, _ = read_json(Path(ui) / "build-manifest.json", candidate["ui_manifest_sha256"])
+        shared_tools = validate_tools(ui_build.get("tools"))
+        require(all(build["tools"][name] == tool for name, tool in shared_tools.items()),
+                "native and UI build used different shared tools")
+        source_steps = [(i, c["arguments"]) for i, c in enumerate(commands)
+                        if c["arguments"] and str(c["arguments"][0]).replace("\\", "/").endswith("/scripts/validation/release_source.py")]
+        require(len(source_steps) == 3 and [a[1:2] for _, a in source_steps] == [["capture"], ["check"], ["check"]]
+                and source_steps[0][0] < native < frontend < source_steps[1][0] < manifest < source_steps[2][0],
+                "native release did not check its captured source before and after packaging")
+        for flag in ("--root", "--record", "--native-tools"):
+            values = []
+            for _, argv in source_steps:
+                require(argv.count(flag) == 1 and argv.index(flag) + 1 < len(argv), "incomplete source comparison arguments")
+                values.append(argv[argv.index(flag) + 1])
+            require(len(set(values)) == 1, "source checks use different inputs or workspaces")
+        require("--tool-paths" in source_steps[0][1] and "-Release" in commands[frontend]["arguments"]
+                and "-PythonExecutable" in commands[frontend]["arguments"], "UI was not built with the release toolchain")
+        if 'compiler_receipts' in build:
+            from release_source import compiler_receipts
+            roles = ('native', 'ui')
+            embedded = build['compiler_receipts']
+            require(isinstance(embedded, dict) and set(embedded) == set(roles), 'native and UI compiler receipts are required')
+            directory = checked_path(Path(location).parent/'compiler-receipts', directory=True)
+            require({p.name for p in directory.iterdir()} == {role+'.json' for role in roles}, 'unexpected compiler receipt inventory')
+            require(all(checked_path(directory/(role+'.json')).stat().st_size <= 16384 for role in roles), 'oversize compiler receipt')
+            observed = compiler_receipts(directory, build['tools'])
+            require(encoded(observed) == encoded(embedded), 'embedded compiler receipt or SHA-256 differs from original bytes')
+            require(observed['native']['receipt']['invocation_id'] != observed['ui']['receipt']['invocation_id'],
+                    'native and UI reused the same compiler invocation')
+            result['compiler_receipts'] = {role: observed[role]['sha256'] for role in roles}
+        result.update(source_input_attestation="MATCHED", source_inputs_sha256=snapshot["sha256"])
+    return result
 
 
 def prior_install_spec(path):
@@ -147,12 +188,12 @@ def frozen_state(paths, pin, build_pin=None):
             "executable_sha256": record["executable"]["sha256"], "ui_manifest_sha256": record["ui_manifest_sha256"],
             "wasm_sha256": record["files"][WASM_PATH], "ui_files": record["files"],
             "catalog_version": spec["catalog_version"], "catalog_sha256": catalog_sha,
-            "native_provenance": native_provenance(paths.get("build_report"), build_pin, record, pin, root),
+            "native_provenance": native_provenance(paths.get("build_report"), build_pin, record, pin, root, ui=ui),
             "previous_install": prior_install_spec(paths.get("previous_install")),
             "observations": field.frozen_spec(paths.get("observations"), snapshots),
             "executor_modules": {name: hash_file(Path(__file__).with_name(name))
                                  for name in ("release_acceptance.py", "release_preflight.py", "release_artifacts.py",
-                                              "release_field_observation.py")},
+                                              "release_field_observation.py", "release_evidence.py", "release_source.py")},
             "case_order": [c["case_id"] for c in cases], "cases": snapshots}
 
 
@@ -272,6 +313,12 @@ class WindowsJob:
                      "AssignProcessToJobObject": ([w.HANDLE, w.HANDLE], w.BOOL),
                      "QueryInformationJobObject": ([w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, w.LPVOID], w.BOOL),
                      "TerminateJobObject": ([w.HANDLE, w.UINT], w.BOOL),
+                     "OpenProcess": ([w.DWORD, w.BOOL, w.DWORD], w.HANDLE),
+                     "IsProcessInJob": ([w.HANDLE, w.HANDLE, ctypes.POINTER(w.BOOL)], w.BOOL),
+                     "QueryFullProcessImageNameW": ([w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)], w.BOOL),
+                     "WaitForSingleObject": ([w.HANDLE, w.DWORD], w.DWORD),
+                     "GetExitCodeProcess": ([w.HANDLE, ctypes.POINTER(w.DWORD)], w.BOOL),
+                     "TerminateProcess": ([w.HANDLE, w.UINT], w.BOOL),
                      "CloseHandle": ([w.HANDLE], w.BOOL)}
         for name, (args, result) in functions.items():
             getattr(k, name).argtypes, getattr(k, name).restype = args, result
@@ -307,13 +354,111 @@ class WindowsJob:
         if not result:
             raise ctypes.WinError(ctypes.get_last_error())
 
-    def active(self):
+    def active_count(self):
         data = self.accounting()
         self.check(self.api.QueryInformationJobObject(self.handle, 1, ctypes.byref(data), ctypes.sizeof(data), None))
-        return bool(data.active)
+        return int(data.active)
+
+    def active(self):
+        return bool(self.active_count())
+
+    def after_exit(self, allow_settling):
+        first = active = self.active_count()
+        grace = TREE_SETTLE_SECONDS if allow_settling else 0
+        started = time.monotonic()
+        while active and grace:
+            remaining = started + grace - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(.015, remaining))
+            active = self.active_count()
+        measured_ms = round((time.monotonic() - started) * 1000)
+        tree = self.describe(active)
+        tree.update(active_at_gate_exit=first, settle_grace_ms=round(grace*1000), observed_wait_ms=measured_ms)
+        return active, tree
+
+    def describe(self, active_count):
+        """Sample only handles proven to still belong to this job; never read command lines."""
+        from ctypes import wintypes as w
+        tree = {"method": "windows_job", "active_before_cleanup": active_count, "samples": [], "samples_truncated": False}
+        if not active_count:
+            return tree
+        class IdList(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("listed", w.DWORD), ("pids", ctypes.c_size_t * 128)]
+        data = IdList()
+        ok = self.api.QueryInformationJobObject(self.handle, 3, ctypes.byref(data), ctypes.sizeof(data), None)
+        if not ok:
+            tree["enumeration_error"] = ctypes.get_last_error()
+        tree["samples_truncated"] = bool(data.assigned > TREE_SAMPLES or data.listed > TREE_SAMPLES or not ok)
+        for pid in data.pids[:min(data.listed, TREE_SAMPLES)]:
+            process = self.api.OpenProcess(0x00101000, False, pid)  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+            name, state = None, "handle_unavailable"
+            if process:
+                try:
+                    owned = w.BOOL()
+                    if self.api.IsProcessInJob(process, self.handle, ctypes.byref(owned)) and owned.value:
+                        wait = self.api.WaitForSingleObject(process, 0)
+                        state = {0: "exited", 258: "alive"}.get(wait, "state_unavailable")
+                        length = w.DWORD(32768)
+                        path = ctypes.create_unicode_buffer(length.value)
+                        if self.api.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(length)):
+                            name = PureWindowsPath(path.value).name
+                    else:
+                        state = "job_membership_changed"
+                finally:
+                    self.api.CloseHandle(process)
+            tree_sample(tree, pid, name, state)
+        return tree
 
     def close(self):
         self.api.CloseHandle(self.handle)
+
+    def sole_member(self):
+        from ctypes import wintypes as w
+        class Ids(ctypes.Structure):
+            _fields_ = [("assigned", w.DWORD), ("listed", w.DWORD), ("pids", ctypes.c_size_t * 2)]
+        ids = Ids()
+        self.check(self.api.QueryInformationJobObject(self.handle, 3, ctypes.byref(ids), ctypes.sizeof(ids), None))
+        require(ids.assigned == ids.listed and ids.listed <= 1, "UNEXPECTED_JOB_MEMBERS")
+        return int(ids.pids[0]) if ids.listed else None
+
+    @contextmanager
+    def owned_handle(self, pid):
+        # Keep this exact kernel handle open across identification, waiting and retirement.
+        process = self.api.OpenProcess(0x101001, False, pid)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION | TERMINATE
+        self.check(process)
+        try:
+            self.check_membership(process)
+            yield process
+        finally:
+            self.api.CloseHandle(process)
+
+    def check_membership(self, process):
+        from ctypes import wintypes as w
+        owned = w.BOOL()
+        self.check(self.api.IsProcessInJob(process, self.handle, ctypes.byref(owned)))
+        require(owned.value, "MEMBERSHIP_CHANGED")
+
+    def image_path(self, process):
+        from ctypes import wintypes as w
+        size = w.DWORD(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        self.check(self.api.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)))
+        return Path(path.value)
+
+    def exited(self, process, milliseconds):
+        result = self.api.WaitForSingleObject(process, milliseconds)
+        require(result in (0, 258), "PROCESS_WAIT_FAILED")
+        return result == 0
+
+    def retire(self, process):
+        self.check(self.api.TerminateProcess(process, COMPILER_RETIRED_EXIT))
+
+    def exit_code(self, process):
+        from ctypes import wintypes as w
+        code = w.DWORD()
+        self.check(self.api.GetExitCodeProcess(process, ctypes.byref(code)))
+        return code.value
 
 
 def group_active(pid):
@@ -324,12 +469,246 @@ def group_active(pid):
         return False
 
 
+TREE_SAMPLES = 16
+TREE_SETTLE_SECONDS = 0.4
+
+# This private lifecycle applies only to an explicit Cargo compile inside a separate Windows Job.
+# A distinct nonzero exit value lets the receipt prove exactly which retirement action completed.
+COMPILER_RETIRED_EXIT = 0x4352
+COMPILER_WAIT_MS = 20000
+COMPILER_ERRORS = {"SETUP_FAILED", "COMPILE_LAUNCH_FAILED", "UNEXPECTED_JOB_MEMBERS", "MEMBERSHIP_CHANGED",
+                   "HELPER_IMAGE_MISMATCH", "HELPER_ABNORMAL_EXIT", "TOOL_IDENTITY_CHANGED", "PROCESS_WAIT_FAILED", "RETIREMENT_UNCONFIRMED",
+                   "JOB_CLEANUP_UNCONFIRMED", "COMPILE_INTERRUPTED", "JOB_QUERY_FAILED"}
+
+
+def compile_kind(argv):
+    require(len(argv) >= 2 and Path(argv[0]).name.casefold() == 'cargo.exe' and '--' not in argv[2:],
+            'expected an explicit Cargo compile without test-program arguments')
+    require(not {'-h', '--help', '-V', '--version', '--list'}.intersection(argv[2:]), 'informational Cargo command is not a compile')
+    if argv[1] == 'build':
+        return 'build'
+    require(argv[1] == 'test' and '--no-run' in argv[2:], 'actual test execution must use the normal strict supervisor')
+    return 'test_no_run'
+
+
+def cargo_argv_digest(arguments):
+    """SHA-256 of UTF-8 compact ASCII-escaped JSON argv[1:], without an executable path or trailing newline."""
+    data = json.dumps(list(arguments), ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(data).hexdigest()
+
+
+def finish_compiler_helper(job, expected_path, receipt, deadline):
+    """Handle one pinned compiler worker only; the caller fails closed on every other live member."""
+    pid = job.sole_member()
+    if pid is None:
+        require(not job.active(), 'UNEXPECTED_JOB_MEMBERS')
+        receipt['disposition'] = 'absent'
+        return
+    require(bool(receipt['sha256']), 'HELPER_IMAGE_MISMATCH')
+    with job.owned_handle(pid) as process:
+        def verify_image():
+            job.check_membership(process)
+            actual = checked_path(job.image_path(process)).resolve()
+            require(actual == expected_path and hash_file(actual) == receipt['sha256'], 'HELPER_IMAGE_MISMATCH')
+
+        verify_image()
+        receipt['pid'] = pid
+        started = time.monotonic()
+        natural = job.exited(process, max(0, min(COMPILER_WAIT_MS, int((deadline - started) * 1000))))
+        receipt['wait_ms'] = round((time.monotonic() - started) * 1000)
+        if not natural:
+            # Recheck after waiting. Never terminate by an unverified PID, name or process listing.
+            current = job.sole_member()
+            natural = job.exited(process, 0)
+            if not natural:
+                require(current == pid, 'MEMBERSHIP_CHANGED')
+                verify_image()
+                receipt['termination_requested'] = True
+                job.retire(process)
+                require(job.exited(process, 3000), 'RETIREMENT_UNCONFIRMED')
+        receipt['exit_code'] = job.exit_code(process)
+        require(natural or receipt['exit_code'] == COMPILER_RETIRED_EXIT, 'RETIREMENT_UNCONFIRMED')
+        require(not natural or receipt['exit_code'] == 0, 'HELPER_ABNORMAL_EXIT')
+        receipt['disposition'] = 'natural_exit' if natural else 'compiler_helper_retired'
+
+
+def checked_compile_receipt(value, *, expected_kind=None, expected_linker_sha256=None, expected_cargo_sha256=None,
+                            expected_exit=None, expected_argv_sha256=None):
+    """Validate the complete path-free record before embedding or publishing its digest and facts."""
+    fields = {'schema_version', 'kind', 'compile_kind', 'invocation_id', 'cargo_argv_sha256', 'status', 'reason', 'cargo_sha256', 'linker_sha256',
+              'cargo_exit_code', 'active_at_cargo_exit', 'active_after_cleanup', 'cleanup', 'helper'}
+    require(isinstance(value, dict) and set(value) == fields and type(value['schema_version']) is int
+            and value['schema_version'] == 1 and value['kind'] == 'windows_compile_lifecycle'
+            and isinstance(value['invocation_id'], str) and re.fullmatch('[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}', value['invocation_id'])
+            and isinstance(value['cargo_argv_sha256'], str) and re.fullmatch('[a-f0-9]{64}', value['cargo_argv_sha256'])
+            and value['compile_kind'] in ('build', 'test_no_run') and value['status'] in ('PASS', 'FAIL', 'ERROR'),
+            'invalid compiler lifecycle envelope')
+    def nullable_number(n):
+        return n is None or (type(n) is int and 0 <= n <= 0xffffffff)
+    def nullable_digest(d):
+        return d is None or (isinstance(d, str) and re.fullmatch('[a-f0-9]{64}', d))
+    helper, cleanup = value['helper'], value['cleanup']
+    require(isinstance(helper, dict) and set(helper) == {'disposition','pid','sha256','wait_ms','termination_requested','exit_code'}
+            and isinstance(cleanup, dict) and set(cleanup) == {'confirmed','job_termination_requested'}
+            and all(type(v) is bool for v in cleanup.values()) and type(helper['termination_requested']) is bool
+            and all(nullable_number(v) for v in (value['cargo_exit_code'], value['active_at_cargo_exit'],
+                    value['active_after_cleanup'], helper['pid'], helper['exit_code']))
+            and type(helper['wait_ms']) is int and 0 <= helper['wait_ms'] <= 0xffffffff
+            and all(nullable_digest(d) for d in (value['cargo_sha256'], value['linker_sha256'], helper['sha256'])),
+            'invalid compiler lifecycle fields')
+    require(helper['disposition'] in ('absent', 'unverified', 'natural_exit', 'compiler_helper_retired'), 'invalid compiler helper result')
+    if helper['disposition'] == 'absent':
+        require(helper['pid'] is None and helper['exit_code'] is None and helper['wait_ms'] == 0
+                and not helper['termination_requested'], 'unobserved helper has process actions')
+    if helper['disposition'] in ('natural_exit', 'compiler_helper_retired'):
+        retired = helper['disposition'] == 'compiler_helper_retired'
+        require(helper['pid'] and helper['sha256'] and helper['exit_code'] is not None
+                and helper['termination_requested'] == retired and helper['exit_code'] == (COMPILER_RETIRED_EXIT if retired else 0)
+                and value['active_at_cargo_exit'], 'invalid compiler helper exit proof')
+    require(not cleanup['confirmed'] or value['active_after_cleanup'] == 0, 'compiler Job is still active')
+    if value['status'] == 'ERROR':
+        require(isinstance(value['reason'], str) and value['reason'] in COMPILER_ERRORS, 'unrecognized compiler lifecycle error')
+    else:
+        success = value['status'] == 'PASS'
+        require(value['cargo_sha256'] and value['linker_sha256'] and type(value['cargo_exit_code']) is int
+                and type(value['active_at_cargo_exit']) is int and cleanup['confirmed'] and not cleanup['job_termination_requested']
+                and helper['disposition'] != 'unverified' and (value['cargo_exit_code'] == 0) == success
+                and value['reason'] == (None if success else 'CARGO_FAILED')
+                and (success or helper['disposition'] == 'absent'), 'inconsistent compiler completion evidence')
+    for key, expected in (('compile_kind',expected_kind), ('linker_sha256',expected_linker_sha256),
+                          ('cargo_sha256',expected_cargo_sha256), ('cargo_exit_code',expected_exit), ('cargo_argv_sha256',expected_argv_sha256)):
+        require(expected is None or value[key] == expected, 'compiler receipt differs from expected '+key)
+    require(expected_exit is None or value['status'] == ('PASS' if expected_exit == 0 else 'FAIL'),
+            'compiler cleanup did not complete for the expected Cargo exit')
+    return value
+
+
+def windows_compile(argv):
+    parser = argparse.ArgumentParser(prog='_windows_compile')
+    parser.add_argument('--linker', required=True, type=Path)
+    parser.add_argument('--report', required=True, type=Path)
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    require(os.name == 'nt' and args.command[:1] == ['--'], 'requires Windows and an explicit Cargo argv')
+    command = args.command[1:]
+    kind = compile_kind(command)
+    report = args.report
+    require(report.is_absolute() and not os.path.lexists(report) and Path(command[0]).is_absolute() and args.linker.is_absolute()
+            and args.linker.name.casefold() == 'link.exe', 'expected new absolute receipt and selected Cargo/MSVC paths')
+    report.parent.mkdir(parents=True, exist_ok=True)
+    checked_path(report.parent, directory=True)
+    helper = {'disposition':'unverified', 'pid':None, 'sha256':None, 'wait_ms':0, 'termination_requested':False, 'exit_code':None}
+    cleanup = {'confirmed':False, 'job_termination_requested':False}
+    value = {'schema_version':1, 'kind':'windows_compile_lifecycle', 'compile_kind':kind, 'invocation_id':uuid.uuid4().hex,
+             'cargo_argv_sha256':cargo_argv_digest(command[1:]), 'status':'ERROR', 'reason':'SETUP_FAILED',
+             'cargo_sha256':None, 'linker_sha256':None, 'cargo_exit_code':None, 'active_at_cargo_exit':None,
+             'active_after_cleanup':None, 'helper':helper, 'cleanup':cleanup}
+    job, gate, error = None, None, None
+    try:
+        from release_source import cargo_rustc_environment, selected_binary
+        cargo = selected_binary(command[0], Path.cwd())
+        command = [str(cargo), *command[1:]]
+        linker = checked_path(args.linker).resolve()
+        helper_path = linker.with_name('vctip.exe')
+        value['cargo_sha256'], value['linker_sha256'] = hash_file(cargo), hash_file(linker)
+        helper['sha256'] = hash_file(helper_path) if helper_path.exists() else None
+        job = WindowsJob()
+        with tempfile.TemporaryDirectory(dir=report.parent) as temporary:
+            cargo_result = Path(temporary)/'cargo-result.json'
+            gate = subprocess.Popen([sys.executable, '-B', str(Path(__file__).resolve()), '_compile_gate', str(cargo_result), *command],
+                                    stdin=subprocess.PIPE, env=cargo_rustc_environment(Path.cwd()))
+            job.check(job.api.AssignProcessToJobObject(job.handle, int(gate._handle)))
+            gate.stdin.write(b'1')
+            gate.stdin.close()
+            code = gate.wait()
+            require(cargo_result.is_file() and read_json(cargo_result)[0] == {'cargo_exit_code':code}, 'COMPILE_LAUNCH_FAILED')
+            value['cargo_exit_code'] = code
+        deadline = time.monotonic() + COMPILER_WAIT_MS/1000
+        count, tree = job.after_exit(code == 0)
+        value['active_at_cargo_exit'] = tree['active_at_gate_exit']
+        if count:
+            require(code == 0 and count == 1, 'UNEXPECTED_JOB_MEMBERS')
+            finish_compiler_helper(job, helper_path, helper, deadline)
+        else:
+            helper['disposition'] = 'absent'
+        require(hash_file(cargo) == value['cargo_sha256'] and hash_file(linker) == value['linker_sha256']
+                and (hash_file(helper_path) if helper_path.exists() else None) == helper['sha256'], 'TOOL_IDENTITY_CHANGED')
+    except KeyboardInterrupt:
+        error = 'COMPILE_INTERRUPTED'
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        error = str(exc) if isinstance(exc, RunnerError) and str(exc) in COMPILER_ERRORS else ('JOB_QUERY_FAILED' if job else 'SETUP_FAILED')
+    finally:
+        try:
+            if gate is not None and gate.poll() is None:
+                gate.kill()  # The gate may still be waiting for permission to launch Cargo.
+                gate.wait(timeout=3)
+            if job:
+                # A signalled helper can precede its Job accounting update. No other live process is excused.
+                try:
+                    if not error and helper['pid'] and job.active():
+                        end = time.monotonic() + 1
+                        while job.active() and time.monotonic() < end:
+                            require(job.sole_member() in (None, helper['pid']), 'UNEXPECTED_JOB_MEMBERS')
+                            time.sleep(.015)
+                except (OSError, ValueError):
+                    error = 'UNEXPECTED_JOB_MEMBERS'
+                if job.active():
+                    error = error or 'UNEXPECTED_JOB_MEMBERS'
+                    cleanup['job_termination_requested'] = True
+                    job.check(job.api.TerminateJobObject(job.handle, 1))
+                    end = time.monotonic() + 3
+                    while job.active() and time.monotonic() < end:
+                        time.sleep(.015)
+                value['active_after_cleanup'] = job.active_count()
+                cleanup['confirmed'] = value['active_after_cleanup'] == 0
+                if not cleanup['confirmed']:
+                    error = 'JOB_CLEANUP_UNCONFIRMED'
+        except (OSError, ValueError, subprocess.SubprocessError):
+            error = 'JOB_CLEANUP_UNCONFIRMED'
+        finally:
+            if job:
+                job.close()
+    if error is None:
+        value['status'] = 'PASS' if value['cargo_exit_code'] == 0 else 'FAIL'
+        value['reason'] = None if value['status'] == 'PASS' else 'CARGO_FAILED'
+    else:
+        value['reason'] = error
+    new_file(report, checked_compile_receipt(value))
+    return 3 if error else value['cargo_exit_code']
+
+
+def process_name(value):
+    # An executable may choose an arbitrary title. Publish only a short basename.
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.+-]{1,64}", value) else None
+
+
+def tree_sample(tree, pid, name, state):
+    if len(tree["samples"]) < TREE_SAMPLES:
+        tree["samples"].append({"pid": int(pid), "name": process_name(name), "state": state})
+    else:
+        tree["samples_truncated"] = True
+
+
+def linux_process(pid):
+    try:
+        data = Path(f"/proc/{pid}/stat").read_bytes()
+        prefix, values = data.rsplit(b") ", 1)
+        state, parent = values.split()[:2]
+        name = prefix.split(b"(", 1)[1].decode("utf-8", errors="replace")
+        return int(parent), state, name
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return None, None, None
+
+
 def linux_gate(control, argv):
     """A private subreaper also owns orphan grandchildren that open a new session."""
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
     child = None
-    info = {"confirmed": False, "forced": False, "exit_code": None, "error": None}
+    tree = {"method": "linux_subreaper", "settle_grace_ms": round(TREE_SETTLE_SECONDS * 1000),
+            "scope": "adopted_descendants", "live_at_grace_start": 0, "naturally_reaped": 0,
+            "sigkill_attempts": 0, "sigkill_reaped": 0, "samples": [], "samples_truncated": False}
+    info = {"confirmed": False, "forced": False, "exit_code": None, "error": None, "owned_tree": tree}
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
@@ -338,54 +717,78 @@ def linux_gate(control, argv):
         def direct_children():
             if children.exists():
                 return [int(pid) for pid in children.read_text().split()]
-            # Some kernels omit CONFIG_PROC_CHILDREN. Read only parent IDs and
-            # signal only direct children of this dedicated, single-case reaper.
-            own = []
-            for proc in Path("/proc").iterdir():
-                if proc.name.isdigit():
-                    try:
-                        stat = (proc / "stat").read_bytes().rsplit(b") ", 1)[1].split()
-                        if int(stat[1]) == os.getpid():
-                            own.append(int(proc.name))
-                    except (FileNotFoundError, ProcessLookupError, PermissionError):
-                        continue
-            return own
+            # Some kernels omit CONFIG_PROC_CHILDREN. Only children of this
+            # dedicated single-threaded reaper may be signalled or identified.
+            return [int(proc.name) for proc in Path("/proc").iterdir() if proc.name.isdigit()
+                    and linux_process(proc.name)[0] == os.getpid()]
         direct_children()
         child = subprocess.Popen(argv, stdin=subprocess.DEVNULL)
         info["pid"] = child.pid
         while child.poll() is None and not stopping:
             time.sleep(.025)
         if child.poll() is None:
-            info["forced"] = True
             child.kill()
+            info["forced"] = child.wait(timeout=2) == -signal.SIGKILL
         info["exit_code"] = child.wait(timeout=2)
-        deadline = time.monotonic() + 2
+        outstanding_kills = set()
+        sampled_grace = False
+        settle_until = time.monotonic() + TREE_SETTLE_SECONDS
+        deadline = settle_until + 2
         while time.monotonic() < deadline:
             try:
-                while os.waitpid(-1, os.WNOHANG)[0]:
-                    info["forced"] = True  # an uncollected descendant
+                # Inspect the waitable child before consuming its status. A zombie
+                # already stopped itself; waitpid only frees a kernel bookkeeping entry.
+                while ended := os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                    pid = ended.si_pid
+                    _, _, name = linux_process(pid)
+                    _, status = os.waitpid(pid, 0)
+                    killed = pid in outstanding_kills and os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL
+                    outstanding_kills.discard(pid)
+                    if killed:
+                        tree["sigkill_reaped"] += 1
+                        info["forced"] = True
+                    else:
+                        tree["naturally_reaped"] += 1
+                    tree_sample(tree, pid, name, "sigkill_reaped" if killed else "exited_reaped")
             except ChildProcessError:
                 info["confirmed"] = True
                 break
-            for pid in direct_children():
-                # These direct children cannot have their PID recycled before
-                # this single-threaded reaper waits for them.
-                try:
-                    os.kill(int(pid), signal.SIGKILL)
-                    info["forced"] = True
-                except ProcessLookupError:
-                    pass
-            time.sleep(.025)
+            if stopping or time.monotonic() >= settle_until:
+                for pid in direct_children():
+                    if pid in outstanding_kills:
+                        continue
+                    # No other thread can reap this PID, so it cannot be recycled
+                    # before our wait. An exit racing kill is classified by wait status.
+                    _, state, name = linux_process(pid)
+                    if state in (b"Z", b"X") or os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                        continue
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                        outstanding_kills.add(pid)
+                        tree["sigkill_attempts"] += 1
+                        tree_sample(tree, pid, name, "live_sigkill_requested")
+                    except ProcessLookupError:
+                        pass
+            elif not sampled_grace:
+                sampled_grace = True
+                for pid in direct_children():
+                    _, state, name = linux_process(pid)
+                    if state and state not in (b"Z", b"X"):
+                        tree["live_at_grace_start"] += 1
+                        tree_sample(tree, pid, name, "alive_at_grace_start")
+            time.sleep(.015)
+        if outstanding_kills:
+            info["forced"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         info["error"] = "owned_supervisor_error: " + str(exc)
         if child is None:
             info["confirmed"] = True
     new_file(control, info)
 
-
 def linux_launch(argv, cwd, env, timeout, log):
+    import release_evidence as logs
     control = log.parent / "process-tree.json"
-    with log.open("xb") as out:
+    with logs.capture(log) as out:
         gate = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "_linux_child", str(control), *argv],
                                 cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
         error = None
@@ -411,12 +814,13 @@ def linux_launch(argv, cwd, env, timeout, log):
 
 
 def launch(argv, cwd, env, timeout, log):
+    import release_evidence as logs
     if sys.platform.startswith("linux"):
         return linux_launch(argv, cwd, env, timeout, log)
     cleanup = {"confirmed": False, "forced": False}
     error = None
     process, job, assigned = None, None, False
-    with log.open("xb") as out:
+    with logs.capture(log) as out:
         try:
             if os.name == "nt":
                 job = WindowsJob()
@@ -448,7 +852,14 @@ def launch(argv, cwd, env, timeout, log):
                         cleanup["confirmed"] = True
                     else:
                         active = job.active if job else lambda: group_active(process.pid)
-                        if active():
+                        if job:
+                            # A normally exiting compiler/worker can still be draining after its launcher exits.
+                            # Cancellation, failed argv or timeout must start cleanup immediately.
+                            count, cleanup["owned_tree"] = job.after_exit(process.returncode == 0 and error is None)
+                            was_active = bool(count)
+                        else:
+                            was_active = active()
+                        if was_active:
                             cleanup["forced"] = True
                             if job:
                                 job.check(job.api.TerminateJobObject(job.handle, 1))
@@ -470,7 +881,10 @@ def launch(argv, cwd, env, timeout, log):
                 job.close()
     if cleanup["forced"] or not cleanup["confirmed"]:
         error = error or "probe_left_processes_or_cleanup_unconfirmed"
-    return process.returncode if process else None, cleanup, error
+    code = process.returncode if process else None
+    if os.name == "nt":
+        new_file(log.parent / "process-tree.json", {**cleanup, "exit_code": code, "error": error})
+    return code, cleanup, error
 
 
 def reserve(resources, run_id, cid, directory):
@@ -506,29 +920,74 @@ def release_locks(locks, run_id, cid):
 
 
 def log_record(path):
-    checked_path(path.parent, directory=True)
-    info = path.lstat()
-    require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
-            "probe log is not a regular file")
-    sha = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            sha.update(block)
-    return {"file": path.name, "bytes": info.st_size, "sha256": sha.hexdigest()}
+    import release_evidence as logs
+    return logs.file_record(path)
 
 
 def evidence_digest(work, name):
     path = work / safe_name(name)
     # No output from a compiler is itself an observation. Keep empty log files
     # distinguishable from missing evidence; other v1 artifacts are non-empty.
-    return log_record(path)["sha256"] if name.casefold().endswith(".log") else hash_file(path)
+    record = log_record(path)
+    require(record["bytes"] > 0 or name.casefold().endswith(".log"), "empty evidence attachment")
+    return record["sha256"]
 
 
-def parse_probe(case, work, binding, code):
+NODE_ASSERTIONS = (
+    "producer examples adapt register/plan/fresh observation/claim without crossing epochs",
+    "v2 refuses the default wave mount, changed capabilities and a foreign plan identity or action",
+    "extended named requests retain click action and use the same receipt path",
+    "guarded start failures retain their actual cancellation reason before a started receipt",
+    "each profile advertises only its named actions and mapped joint ranges",
+    "both single-arm reservations seal exact sparse angles and transfer once through positive presentation",
+    "same-session live data, stale hold, reconnect and demo exit preserve real pose",
+)
+
+
+def exit_observation(case, work, code):
+    cid = case["case_id"]
+    data = {"exit_code": code}
+    if code != 0:
+        return data
+    path = work / "probe.log"
+    require(log_record(path)["bytes"] > 0, "successful exit-only probe has no assertion log")
+    log = path.read_text(encoding="utf-8", errors="replace")
+    if cid == "f.release.python_fixtures":
+        summary = re.search(r"(?m)^Ran (\d+) tests? in [^\n]+\n\s*OK(?: \(skipped=(\d+)\))?\s*\Z", log)
+        require(summary and int(summary[1]) > int(summary[2] or 0), "no executed unittest assertions")
+        data.update(tests=int(summary[1]), passed=int(summary[1]) - int(summary[2] or 0), skipped=int(summary[2] or 0))
+    elif cid in {"b.renderer.node", "b.rig_interruption"}:
+        counts = {k: int(v) for k, v in re.findall(r"(?m)^# (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$", log)}
+        names = NODE_ASSERTIONS if cid == "b.rig_interruption" else NODE_ASSERTIONS[-1:]
+        require(set(counts) == {"tests", "pass", "fail", "cancelled", "skipped", "todo"}
+                and counts["tests"] == counts["pass"] >= len(names) and all(counts[k] == 0 for k in ("fail", "cancelled", "skipped", "todo"))
+                and all(re.search(r"(?m)^ok \d+ - " + re.escape(name) + r"\s*$", log) for name in names),
+                "missing, skipped or incomplete named Node assertions")
+        data.update(counts)
+    elif cid == "f.toolchain.fixtures":
+        total = re.search(r"(?m)^(\d+) toolchain fixture checks passed\.\s*$", log)
+        require(total and int(total[1]) > 0 and len(re.findall(r"(?m)^PASS .+", log)) >= int(total[1]),
+                "toolchain fixture exited without its assertion count")
+        data["passed"] = int(total[1])
+    elif cid in {"f.install.portable", "f.windows.ntfs_transactions"}:
+        total = re.search(r"(?m)^PASS (\d+) install receipts using synthetic SQLite", log)
+        require(total and int(total[1]) > 0 and "PASS project ownership, staged binary/UI/voice/ASR/retrieval assets" in log,
+                "installation fixture lacks its receipt count or final rollback checks")
+        data["install_receipts"] = int(total[1])
+        if cid == "f.windows.ntfs_transactions":
+            require("PASS four Windows locked-target transaction checks." in log, "missing Windows NTFS lock assertions")
+            data["locked_target_checks"] = 4
+    return data
+
+
+def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_identity=None, bounded=True,
+                microphone_pin=None, legacy_capture=False):
+    import release_evidence as logs
+    preflight.validate_model_device_case(case)
     fmt = case["result_format"]
     if fmt == "exit_code":
         return ("PASS" if code == 0 else "FAIL", None if code == 0 else "PRODUCT_ASSERTION",
-                {"exit_code": code}, True, {})
+                (exit_observation(case, work, code) if bounded else {"exit_code": code}), True, {})
     path = work / ("probe/report.json" if fmt == "http_v1" else "probe-report.json")
     require(path.stat().st_size <= 16 * 1024 * 1024, "probe report is too large")
     data, sha = read_json(path)
@@ -558,7 +1017,7 @@ def parse_probe(case, work, binding, code):
     used = {name.casefold() for name in evidence}
     for name, pin in extra.items():
         require(len(safe_name(name)) <= 255 and name.casefold() not in used
-                and name.casefold() not in {"result.json", "probe.log", "process-tree.json"},
+                and name.casefold() not in {"result.json", "probe.log", "process-tree.json", logs.CAPTURE_RECEIPT},
                 "invalid or duplicate probe evidence path")
         check_hash(name, pin, evidence_digest(work, name))
         evidence[name] = pin
@@ -595,8 +1054,14 @@ def parse_probe(case, work, binding, code):
     status, reason = data.get("status"), data.get("reason")
     clean = data.get("cleanup", {}).get("confirmed")
     require(type(clean) is bool and status in {"PASS", "FAIL", "NOT_RUN"}, "invalid probe status or cleanup")
+    stage = {}
     if fmt == "browser_v1":
         require(data.get("test_type") == "release_browser_webgl", "wrong browser report type")
+        version = data.get("browser_diagnostic_version")
+        if (case["case_id"] == "f.release.webgl" and status != "PASS"
+                and reason in ("PRODUCT_ASSERTION", "ENV_REQUIRED", "EXECUTOR_ERROR")
+                and type(version) is int and version == 1 and logs.webgl_stage(data.get("failure_stage"))):
+            stage = {"browser_failure_stage": data["failure_stage"]}
         if status == "PASS":
             require(data.get("passed") is True and data.get("execution_layer") == "release_webgl"
                     and data.get("candidate_attributed") is True and data.get("browser", {}).get("engine") == "chromium"
@@ -604,10 +1069,15 @@ def parse_probe(case, work, binding, code):
     else:
         require(fmt == "receipt_v1" and data.get("freeze_sha256") == binding["freeze_sha256"],
                 "unknown or stale acceptance probe receipt")
+    if case["case_id"] in preflight.MODEL_DEVICE_SCOPES:
+        from release_model_batch import recheck_receipt
+        require(snapshot is not None and window, "missing central model/device run context")
+        recheck_receipt(case["case_id"], work, data, binding, snapshot, *window, site_identity,
+                        microphone_pin=microphone_pin, legacy_capture=legacy_capture)
     if reason == "EXECUTOR_ERROR":
         require(status in {"NOT_RUN", "FAIL"} and code == 3, "executor-error receipt and exit code disagree")
         return "NOT_RUN", reason, {"reported_status": status, "detail": data.get("observation"),
-                                   "error_code": data.get("error_code")}, clean, evidence
+                                   "error_code": data.get("error_code"), **stage}, clean, evidence
     require((status == "PASS" and reason is None and code == 0) or
             (status == "FAIL" and reason == "PRODUCT_ASSERTION" and code == 1) or
             (status == "NOT_RUN" and reason in {"ENV_REQUIRED", "DEP_REQUIRED", "NOT_AUTHORIZED"} and code == 2),
@@ -627,7 +1097,7 @@ def parse_probe(case, work, binding, code):
         if "installed_sha256" in raw:
             require(observed.get("installed_sha256", {}).get("observed") == raw["installed_sha256"],
                     "installed file observation changed on import")
-    return status, reason, {"status": status, "detail": data.get("observation", data.get("error_code"))}, clean, evidence
+    return status, reason, {"status": status, "detail": data.get("observation", data.get("error_code")), **stage}, clean, evidence
 
 
 def binding_for(freeze, sha, run_id, cid):
@@ -651,9 +1121,34 @@ def fresh_row(case, binding):
             "cleanup": {"confirmed": True, "forced": False}, "evidence": {}, "runner_errors": []}
 
 
+def case_environment(case, binding, context):
+    """Scope a child to this run's grants. A host shell cannot supply a device or C operator slot."""
+    env = {**os.environ, **{"AI_TUTOR_ACCEPTANCE_" + key.upper(): str(value) for key, value in binding.items()}}
+    for name in ("AI_TUTOR_ACCEPTANCE_MODEL_BATCH", "AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS",
+                 "AI_TUTOR_ACCEPTANCE_PHYSICAL_MICROPHONE_KEY_SET_SHA256", "AI_TUTOR_C_SLOT_FILE", "AI_TUTOR_C_SLOT_SHA256"):
+        env.pop(name, None)
+    cid = case["case_id"]
+    if cid in preflight.MODEL_DEVICE_SCOPES:
+        preflight.validate_model_device_case(case)
+        scopes = set(case["requirements"].get("authorizations", ())).intersection(context.get("authorizations", ()))
+        env["AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS"] = json.dumps(sorted(scopes))
+        if cid == "c.field_microphone":
+            physical_pin = context.get(preflight.MICROPHONE_PIN)
+            require("physical_microphone" in scopes and isinstance(physical_pin, str) and preflight.SHA256.fullmatch(physical_pin),
+                    "physical capture lacks its authorization or endpoint pin")
+            env["AI_TUTOR_ACCEPTANCE_PHYSICAL_MICROPHONE_KEY_SET_SHA256"] = physical_pin
+        else:
+            env["AI_TUTOR_ACCEPTANCE_MODEL_BATCH"] = json.dumps(context.get("model_batch"))
+    return env
+
+
 def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
+    import release_evidence as logs
     cid, binding = case["case_id"], row["binding"]
     issues = missing(case, freeze["cases"][cid], root, context, freeze)
+    if (cid in {"c.real_omni_motion", "c.real_deepseek_fallback", "c.synthetic_voice"}
+            and "scripts/validation/release_model_batch.py" in case["argv"] and work.is_relative_to(root)):
+        issues.append({"reason": "ENV_REQUIRED", "detail": "C6 requires a new --output outside the source checkout."})
     if issues:
         row.update(reason=issues[0]["reason"], observed={"issues": issues})
         return
@@ -664,7 +1159,7 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
         row.update(reason="ENV_REQUIRED", observed={"busy_resource": busy})
         return
     try:
-        env = {**os.environ, **{"AI_TUTOR_ACCEPTANCE_" + key.upper(): str(value) for key, value in binding.items()}}
+        env = case_environment(case, binding, context)
         env["AI_TUTOR_ACCEPTANCE_UI_MANIFEST_SHA256"] = freeze["ui_manifest_sha256"]
         overrides = context.get("tools", {})
         directories = [str(Path(overrides[k]).parent) for k in case["requirements"].get("tools", []) if k in overrides]
@@ -674,8 +1169,21 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
         require(program is not None, f"case executable is unavailable: {argv[0]}")
         real_program = Path(program).resolve()
         row["launch_program"] = {"path": str(real_program), "sha256": hash_file(real_program)}
-        row.update(argv=argv, started_at=now(), cleanup={"confirmed": False, "forced": False})
-        code, cleanup, error = launch(argv, root, env, case["timeout_seconds"], work / "probe.log")
+        timeout = case["timeout_seconds"]
+        if cid in {"c.real_omni_motion", "c.real_deepseek_fallback", "c.synthetic_voice"} and context.get("model_batch"):
+            site = context["model_batch"]
+            require(checked_path(site["config"]).stat().st_size <= 65536, "oversize private C6 environment")
+            config, _ = read_json(site["config"], site["config_sha256"])
+            end = config.get("slot_window", {}).get("end_utc")
+            if end:
+                remaining = (logs.timestamp(end) - datetime.now(timezone.utc)).total_seconds()
+                if remaining <= 0:
+                    row.update(reason="ENV_REQUIRED", observed={"detail": "Reserved C6 slot has ended."},
+                               cleanup={"confirmed": True, "forced": False}, ended_at=now())
+                    return
+                timeout = min(remaining, timeout)
+        row.update(argv=argv, started_at=now(), timeout_seconds=timeout, cleanup={"confirmed": False, "forced": False})
+        code, cleanup, error = launch(argv, root, env, timeout, work / "probe.log")
         row.update(probe_started="pid" in cleanup, exit_code=code, cleanup=cleanup, ended_at=now())
         if error:
             row.update(reason="EXECUTOR_ERROR", observed={"process_error": error})
@@ -686,13 +1194,19 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
             # Resource recovery needs the structured probe's receipt as well as
             # the OS process check. A broken report cannot free a GPU/device slot.
             cleanup["confirmed"] = False
-        row["log"] = log_record(work / "probe.log")
+        row["log"] = logs.captured_log(work / "probe.log")
+        tree_path = work / "process-tree.json"
+        if tree_path.exists():
+            row["process_tree_sha256"] = hash_file(tree_path)
         if case["result_format"] != "exit_code":
             raw_name = "probe/report.json" if case["result_format"] == "http_v1" else "probe-report.json"
             if (work / raw_name).exists():
-                row["evidence"][raw_name] = hash_file(work / raw_name)
-        if row["probe_started"] and code is not None and (not error or error == "probe_left_processes_or_cleanup_unconfirmed"):
-            status, reason, observed, probe_clean, evidence = parse_probe(case, work, binding, code)
+                row["evidence"][raw_name] = evidence_digest(work, raw_name)
+        if row["probe_started"] and code is not None and not error:
+            status, reason, observed, probe_clean, evidence = parse_probe(case, work, binding, code,
+                snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
+                site_identity=preflight.model_site_identity(context.get("model_batch")),
+                microphone_pin=context.get(preflight.MICROPHONE_PIN))
             row.update(status=status, reason=reason, executed=status in {"PASS", "FAIL"},
                        observed=observed, evidence=evidence)
             cleanup["confirmed"] = tree_confirmed and probe_clean
@@ -713,6 +1227,7 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
 
 def audit_run(directory, freeze, sha, expected_run=None):
     """Re-open every required report, including its raw probe evidence, before counting it."""
+    import release_evidence as logs
     directory = checked_path(directory, directory=True)
     run, run_sha = read_json(directory / "run.json", expected_run)
     require(run.get("kind") == "acceptance_run" and run.get("schema_version") == 1
@@ -722,7 +1237,7 @@ def audit_run(directory, freeze, sha, expected_run=None):
     require({**original, "paths": freeze["paths"]} == freeze, "run has a different freeze snapshot")
     for field in ("environment_sha256", "start_sha256"):
         require(isinstance(run.get(field), str) and re.fullmatch("[0-9a-f]{64}", run[field]), "missing run evidence digest")
-    read_json(directory / "environment.json", run["environment_sha256"])
+    environment, _ = read_json(directory / "environment.json", run["environment_sha256"])
     start, _ = read_json(directory / "run-start.json", run["start_sha256"])
     require(all(start.get(k) == run.get(k) for k in (
         "run_id", "source_sha", "freeze_sha256", "requested", "selected", "previous", "started_at",
@@ -731,6 +1246,9 @@ def audit_run(directory, freeze, sha, expected_run=None):
     require(isinstance(run_id, str) and re.fullmatch("[0-9a-f]{32}", run_id), "missing or invalid run ID")
     requested, selected = selection(freeze, run.get("requested", []))
     require(run.get("selected") == selected, "run selection is inconsistent")
+    started, ended = logs.timestamp(run["started_at"]), logs.timestamp(run["finished_at"])
+    require(started <= ended, "run ends before it starts")
+    bounded = "release_evidence.py" in freeze.get("executor_modules", {})
     order = freeze["case_order"]
     errors = list(run.get("runner_errors", []))
     integrity_errors = []
@@ -748,21 +1266,41 @@ def audit_run(directory, freeze, sha, expected_run=None):
                     "missing case receipt digest")
             row, receipt_sha = read_json(work / "result.json", expected_sha)
             require(row.get("schema_version") == 1 and row.get("binding") == binding
-                    and row.get("required") is case["required"] and row.get("expected") == case["expected"],
+                    and row.get("required") is case["required"] and row.get("expected") == case["expected"]
+                    and row.get("input_sha256") == freeze["cases"][cid]["inputs"]
+                    and row.get("probe_sha256") == freeze["cases"][cid]["probes"],
                     "stale case, candidate, input, run or expected assertion")
             require(isinstance(row.get("runner_errors"), list) and type(row.get("executed")) is bool
-                    and type(row.get("cleanup", {}).get("confirmed")) is bool, "invalid case receipt")
+                    and type(row.get("probe_started")) is bool and type(row.get("cleanup", {}).get("confirmed")) is bool, "invalid case receipt")
             if row.get("probe_started") or "log" in row:
-                require(row.get("log") == log_record(work / "probe.log"), "probe log digest mismatch")
+                read_log = logs.captured_log if bounded else log_record
+                require(row.get("log") == read_log(work / "probe.log"), "probe log digest mismatch")
+                require(started <= logs.timestamp(row["started_at"]) <= logs.timestamp(row["ended_at"]) <= ended,
+                        "case execution outside its run window")
+            if bounded and case["result_format"] != "exit_code":
+                report_name = "probe/report.json" if case["result_format"] == "http_v1" else "probe-report.json"
+                require(not (work / report_name).exists() or report_name in row["evidence"], "late or unregistered probe report")
+            if "process_tree_sha256" in row:
+                tree, _ = read_json(work / "process-tree.json", row["process_tree_sha256"])
+                require(tree.get("pid") == row["cleanup"].get("pid") and tree["exit_code"] == row["exit_code"]
+                        and tree["confirmed"] == row["cleanup"].get("process_tree_confirmed")
+                        and tree["forced"] == row["cleanup"]["forced"], "owned process tree receipt mismatch")
             status = row.get("status")
             require(status in {"PASS", "FAIL", "NOT_RUN"} and row["executed"] == (status in {"PASS", "FAIL"}),
                     "invalid case outcome")
             require((cid in selected or (status == "NOT_RUN" and row.get("reason") == "NOT_SELECTED"))
                     and (status != "NOT_RUN" or bool(row.get("reason"))), "selected case mismatch")
-            if status in {"PASS", "FAIL"} or row.get("probe_reported_executor_error") is True:
+            known_receipt = row.get("probe_started") and row["reason"] in {"ENV_REQUIRED", "DEP_REQUIRED", "NOT_AUTHORIZED"}
+            if status in {"PASS", "FAIL"} or row.get("probe_reported_executor_error") is True or known_receipt:
                 require(row.get("probe_started") and type(row.get("exit_code")) is int,
                         "tested case is missing execution evidence")
-                outcome, expected_reason, observation, clean, expected_evidence = parse_probe(case, work, binding, row["exit_code"])
+                require(set(case["requirements"].get("authorizations", ())) <= set(environment.get("authorizations", ())),
+                        "case executed without its recorded authorization")
+                outcome, expected_reason, observation, clean, expected_evidence = parse_probe(case, work, binding, row["exit_code"],
+                    snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
+                    site_identity=environment.get("model_site"), bounded=bounded,
+                    microphone_pin=environment.get(preflight.MICROPHONE_PIN),
+                    legacy_capture=preflight.MICROPHONE_PIN not in environment)
                 require(outcome == status and expected_reason == row["reason"] and row.get("evidence") == expected_evidence
                         and row["observed"] == observation, "case outcome, observation or report digest mismatch")
                 require(status != "PASS" or (clean and row["cleanup"]["confirmed"]), "PASS without verified cleanup")
@@ -924,14 +1462,20 @@ def options():
     summary.add_argument("--freeze", type=Path, required=True)
     summary.add_argument("--run", type=Path, required=True)
     summary.add_argument("--run-sha256")
-    for cmd in (before, run, summary):
-        cmd.add_argument("--freeze-sha256", help="independently recorded acceptance freeze hash")
+    export = commands.add_parser("export", help="write an allowlisted public evidence index after a pinned audit")
+    export.add_argument("--freeze", type=Path, required=True)
+    export.add_argument("--run", type=Path, required=True)
+    export.add_argument("--run-sha256", required=True)
+    export.add_argument("--output", type=Path, required=True)
+    for cmd in (before, run, summary, export):
+        cmd.add_argument("--freeze-sha256", required=cmd is export, help="independently recorded acceptance freeze hash")
         cmd.add_argument("--at", action="append", default=[], metavar="KEY=PATH",
                          help="relocate identical root/exe/ui/manifest/catalog/build_report onto this host")
     return parser
 
 
 def main(argv=None):
+    import release_evidence as logs
     args = options().parse_args(argv)
     try:
         locations = {}
@@ -977,6 +1521,13 @@ def main(argv=None):
         else:
             freeze, sha = load_freeze(args.freeze, args.freeze_sha256, locations=locations)
             result = audit_run(args.run, freeze, sha, args.run_sha256)
+            if args.operation == "export":
+                index = logs.public_index(args.run, freeze, result)
+                payload = encoded(index)
+                require(len(payload) <= logs.PUBLIC_LIMIT, "public evidence index exceeds 1 MiB")
+                new_file(args.output, payload)
+                result = {"kind": index["kind"], "index_sha256": hash_file(args.output),
+                          "outcome": index["outcome"], "exit_code": index["exit_code"]}
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return result["exit_code"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
@@ -986,6 +1537,21 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["_compile_gate"]:
+        if sys.stdin.buffer.read(1) != b"1":
+            raise SystemExit(125)
+        try:
+            cargo_exit = subprocess.call(sys.argv[3:], stdin=subprocess.DEVNULL)
+            new_file(sys.argv[2], {"cargo_exit_code": cargo_exit})
+        except (OSError, ValueError):
+            raise SystemExit(125)
+        raise SystemExit(cargo_exit)
+    if sys.argv[1:2] == ["_windows_compile"]:
+        try:
+            raise SystemExit(windows_compile(sys.argv[2:]))
+        except (OSError, ValueError) as exc:
+            print(f"Compiler lifecycle setup failed: {exc}", file=sys.stderr)
+            raise SystemExit(3)
     if sys.argv[1:2] == ["_linux_child"]:
         linux_gate(sys.argv[2], sys.argv[3:])
         raise SystemExit(0)

@@ -58,6 +58,56 @@ impl DisplayRect {
     fn nonempty(self) -> bool {
         self.left < self.right && self.top < self.bottom
     }
+    fn clip(self, other: Self, horizontal: bool, vertical: bool) -> Self {
+        Self {
+            left: if horizontal {
+                self.left.max(other.left)
+            } else {
+                self.left
+            },
+            right: if horizontal {
+                self.right.min(other.right)
+            } else {
+                self.right
+            },
+            top: if vertical {
+                self.top.max(other.top)
+            } else {
+                self.top
+            },
+            bottom: if vertical {
+                self.bottom.min(other.bottom)
+            } else {
+                self.bottom
+            },
+        }
+    }
+}
+
+fn clipping(value: &str) -> bool {
+    matches!(value, "hidden" | "clip" | "auto" | "scroll")
+}
+
+fn paints(display: &str, opacity: &str, content_visibility: &str) -> bool {
+    display != "none"
+        && content_visibility != "hidden"
+        && opacity
+            .parse::<f64>()
+            .is_ok_and(|value| value.is_finite() && value > 0.0)
+}
+
+fn computed_style(window: &Window, element: &Element) -> Option<wasm_bindgen::JsValue> {
+    // Keep the existing F-owned web-sys feature set. This is the browser's
+    // computed style, never a copy of stylesheet rules or a cached DOM flag.
+    let method = js_sys::Reflect::get(window.as_ref(), &"getComputedStyle".into())
+        .ok()?
+        .dyn_into::<js_sys::Function>()
+        .ok()?;
+    method.call1(window.as_ref(), element.as_ref()).ok()
+}
+
+fn style_property(style: &wasm_bindgen::JsValue, name: &str) -> Option<String> {
+    js_sys::Reflect::get(style, &name.into()).ok()?.as_string()
 }
 fn intersects_display(text: DisplayRect, viewport: DisplayRect, screen: DisplayRect) -> bool {
     [text, viewport, screen].iter().all(|r| r.nonempty())
@@ -110,8 +160,47 @@ impl DisplaySurface {
         ) else {
             return false;
         };
+        let mut text = DisplayRect::from_dom(self.body.get_bounding_client_rect());
+        let mut node = Some(self.body.clone());
+        let mut first = true;
+        while let Some(element) = node {
+            let Some(style) = computed_style(&window, &element) else {
+                return false;
+            };
+            let Some(opacity) = style_property(&style, "opacity") else {
+                return false;
+            };
+            let Some(display) = style_property(&style, "display") else {
+                return false;
+            };
+            if !paints(
+                &display,
+                &opacity,
+                style_property(&style, "contentVisibility")
+                    .as_deref()
+                    .unwrap_or("visible"),
+            ) {
+                return false;
+            }
+            if first {
+                if style_property(&style, "visibility").as_deref() != Some("visible") {
+                    return false;
+                }
+                first = false;
+            } else {
+                text = text.clip(
+                    DisplayRect::from_dom(element.get_bounding_client_rect()),
+                    style_property(&style, "overflowX").is_some_and(|value| clipping(&value)),
+                    style_property(&style, "overflowY").is_some_and(|value| clipping(&value)),
+                );
+                if !text.nonempty() {
+                    return false;
+                }
+            }
+            node = element.parent_element();
+        }
         intersects_display(
-            DisplayRect::from_dom(self.body.get_bounding_client_rect()),
+            text,
             DisplayRect::from_dom(self.viewport.get_bounding_client_rect()),
             DisplayRect {
                 left: 0.0,
@@ -384,6 +473,29 @@ impl Component for WholeTutorDisplay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transparent_or_suppressed_ancestors_are_not_display_facts() {
+        assert!(paints("block", "1", "visible"));
+        assert!(!paints("block", "0", "visible"));
+        assert!(!paints("none", "1", "visible"));
+        assert!(!paints("block", "1", "hidden"));
+        assert!(!paints("block", "NaN", "visible"));
+        let body = DisplayRect {
+            left: 0.0,
+            top: 50.0,
+            right: 200.0,
+            bottom: 70.0,
+        };
+        let parent = DisplayRect {
+            left: 0.0,
+            top: 0.0,
+            right: 200.0,
+            bottom: 20.0,
+        };
+        assert!(!body.clip(parent, false, clipping("hidden")).nonempty());
+        assert!(body.clip(parent, false, clipping("visible")).nonempty());
+    }
     use serde_json::json;
 
     #[test]

@@ -1,0 +1,19 @@
+test_candidate_change_during_failed_install_is_an_executor_error (test_release_install_smoke.InstallSmokeTests.test_candidate_change_during_failed_install_is_an_executor_error) ... ok
+test_child_uses_the_same_system_temp_and_retains_redacted_bounded_errors (test_release_install_smoke.InstallSmokeTests.test_child_uses_the_same_system_temp_and_retains_redacted_bounded_errors) ... ok
+test_cold_teaching_assets_are_exact_complete_and_bound_to_source_and_staging (test_release_install_smoke.InstallSmokeTests.test_cold_teaching_assets_are_exact_complete_and_bound_to_source_and_staging) ... ok
+test_driver_and_installer_load_edition_local_modules (test_release_install_smoke.InstallSmokeTests.test_driver_and_installer_load_edition_local_modules) ... skipped 'PowerShell required for edition-local module regression'
+test_driver_refuses_an_unowned_path (test_release_install_smoke.InstallSmokeTests.test_driver_refuses_an_unowned_path) ... skipped 'PowerShell needed to exercise its path guard'
+test_independent_build_pin_blocks_rewritten_auxiliary_manifest (test_release_install_smoke.InstallSmokeTests.test_independent_build_pin_blocks_rewritten_auxiliary_manifest) ... ok
+test_missing_or_identical_previous_is_not_real_upgrade_evidence (test_release_install_smoke.InstallSmokeTests.test_missing_or_identical_previous_is_not_real_upgrade_evidence) ... ok
+test_nested_omni_vendor_destinations_are_exactly_allowlisted (test_release_install_smoke.InstallSmokeTests.test_nested_omni_vendor_destinations_are_exactly_allowlisted) ... ok
+test_nonwindows_receipt_is_not_a_pass_and_starts_no_driver (test_release_install_smoke.InstallSmokeTests.test_nonwindows_receipt_is_not_a_pass_and_starts_no_driver) ... ok
+test_product_failure_and_unsupported_child_are_distinct (test_release_install_smoke.InstallSmokeTests.test_product_failure_and_unsupported_child_are_distinct) ... ok
+test_real_production_driver_fresh_and_distinct_upgrade (test_release_install_smoke.InstallSmokeTests.test_real_production_driver_fresh_and_distinct_upgrade) ... skipped 'PowerShell needed for the production transaction'
+test_real_second_target_lock_restores_every_byte (test_release_install_smoke.InstallSmokeTests.test_real_second_target_lock_restores_every_byte) ... skipped 'Actual Windows file-sharing semantics required'
+test_reject_reused_output_and_bundle_overlapping_evidence (test_release_install_smoke.InstallSmokeTests.test_reject_reused_output_and_bundle_overlapping_evidence) ... ok
+test_tampered_auxiliary_program_and_extra_native_file_rejected (test_release_install_smoke.InstallSmokeTests.test_tampered_auxiliary_program_and_extra_native_file_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.343s
+
+OK (skipped=4)

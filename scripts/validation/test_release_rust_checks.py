@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -24,6 +25,14 @@ def artifact(root, package, output, kind="lib", testing=True, source=None, fresh
     return json.dumps({"reason": "compiler-artifact", "fresh": fresh, "manifest_path": str(root/"rust"/package/"Cargo.toml"),
                        "filenames": [str(executable)], "profile": {"test": testing},
                        "target": {"kind": [kind], "src_path": str(root/"rust"/package/source)}, "executable": str(executable) if testing else None})
+
+
+def wasm_event(root, target):
+    package = root/"rust/tutor-ui"
+    path = str(target/"debug/tutor-ui.wasm")
+    return {"reason": "compiler-artifact", "fresh": False, "manifest_path": str(package/"Cargo.toml"),
+            "profile": {"test": False}, "target": {"kind": ["bin"], "name": "tutor-ui", "src_path": str(package/"src/main.rs")},
+            "executable": path, "filenames": [path]}
 
 
 def harness(source, rows=(), filtered=0, executable="target/debug/fixture"):
@@ -113,15 +122,44 @@ class RustEvidenceTests(unittest.TestCase):
                 self.assertEqual(result[2], expected)
 
     def test_wasm_requires_current_package_and_target_compile_evidence_without_test_counts(self):
-        ok = artifact(self.root, "tutor-ui", self.target, "bin", False)
-        result = self.analyze("wasm", [ok, DONE])
+        target = self.root/"target/wasm32-unknown-unknown"
+        event = wasm_event(self.root, target)
+        path = Path(event["executable"])
+        path.parent.mkdir(parents=True)
+        module = rust.WASM_HEADER + b"\x00\x05\x04meta"
+        path.write_bytes(module)
+
+        def check(events):
+            lines = [json.dumps(e) for e in events] + [DONE]
+            wasm = rust.WasmArtifact(self.root, target)
+            for line in lines:
+                wasm.observe(line.encode())
+            return rust.parse_log(lines, "wasm", self.root, "tutor-ui", target, 0, wasm_artifact=wasm)
+
+        result = check([event])
         self.assertEqual(result[:3], ("PASS", None, 0))
         self.assertEqual(result[3]["executed_tests"], 0)
-        for line in (artifact(self.root, "wrong", self.target, "bin", False),
-                     artifact(self.root, "tutor-ui", self.root/"other-target", "bin", False),
-                     artifact(self.root, "tutor-ui", self.target, "bin", False, fresh=True),
-                     artifact(self.root, "tutor-ui", self.target, "bin", True)):
-            self.assertEqual(self.analyze("wasm", [line, DONE])[2], 3)
+        sha = hashlib.sha256(module).hexdigest()
+        self.assertEqual(result[3]["wasm_artifact"], {"file_under_target": "debug/tutor-ui.wasm", "bytes": len(module),
+                                                     "compiler_artifact_sha256": sha, "after_build_sha256": sha})
+        metadata = str(path.with_suffix(".rmeta"))
+        for changes in ({"manifest_path": str(self.root/"other/Cargo.toml")}, {"fresh": True}, {"profile": {"test": True}},
+                        {"target": {**event["target"], "src_path": str(self.root/"other.rs")}},
+                        {"target": {**event["target"], "name": "other"}}, {"target": {**event["target"], "kind": ["lib"]}},
+                        {"executable": None}, {"executable": metadata, "filenames": [metadata]},
+                        {"filenames": [event["executable"], metadata]}, {"filenames": [event["executable"]]*2},
+                        {"executable": str(target/"release/tutor-ui.wasm"), "filenames": [str(target/"release/tutor-ui.wasm")]}):
+            with self.subTest(changes=changes):
+                self.assertEqual(check([{**event, **changes}])[:3], ("NOT_RUN", "EXECUTOR_ERROR", 3))
+        self.assertEqual(check([event, event])[2], 3)
+        for bad in (b"", b"\x00asm", b"\x00asm\x02\x00\x00\x00", b"abcdefgh"):
+            with self.subTest(wasm=bad):
+                path.write_bytes(bad)
+                self.assertEqual(check([event])[2], 3)
+        path.unlink()
+        self.assertEqual(check([event])[2], 3)
+        path.mkdir()
+        self.assertEqual(check([event])[2], 3)
 
     def test_command_fixes_feature_filter_no_network_and_target(self):
         for mode in rust.MODES:
@@ -134,6 +172,25 @@ class RustEvidenceTests(unittest.TestCase):
             self.assertEqual(rust.FACE in argv, mode == "face")
             self.assertEqual("--exact" in argv, mode == "face")
         self.assertIn("fn native_face_model_contract_and_blank_inference()", (ROOT/"rust/ai-tutor/src/vision.rs").read_text(encoding="utf-8"))
+
+    def test_compiler_phase_cannot_execute_tests_or_inherit_test_filters(self):
+        for mode in rust.MODES:
+            argv, _, _, _ = rust.command(mode, self.root, Path('powershell'), self.root/'owned target')
+            compiled, kind = rust.compile_command(argv)
+            self.assertNotIn('--', compiled)
+            self.assertNotIn(rust.FACE, compiled)
+            self.assertNotIn('--exact', compiled)
+            self.assertEqual('--no-run' in compiled, mode != 'wasm')
+            self.assertEqual(kind, 'build' if mode == 'wasm' else 'test_no_run')
+            self.assertEqual(compiled[compiled.index('--target-dir')+1], str(self.root/'owned target'))
+
+    def test_real_test_child_cannot_inherit_compile_cleanup_permission(self):
+        log = self.root/'child.log'
+        code = "import os,json; print(json.dumps([os.environ.get(k) for k in ('AI_TUTOR_COMPILE_RECEIPT','AI_TUTOR_COMPILE_PYTHON')]))"
+        with patch.dict(os.environ, AI_TUTOR_COMPILE_RECEIPT='forbidden', AI_TUTOR_COMPILE_PYTHON='forbidden'):
+            result = rust.invoke([sys.executable, '-I', '-c', code], self.root, log, lambda row: None)
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(log.read_text()), [None, None])
 
     def test_running_test_must_match_observed_compiler_executable_and_source(self):
         executable = self.target/"debug/probe"
@@ -225,6 +282,50 @@ class RustDispatchTests(unittest.TestCase):
         self.assertEqual(receipt["evidence_files"], {"probe/cargo-output.log": hashlib.sha256(b"").hexdigest()})
         self.assertEqual(receipt["cargo_output_bytes"], 0)
         self.assertTrue(receipt["cleanup"]["confirmed"])
+
+    def test_wasm_dispatch_rechecks_all_bytes_after_live_event_before_removing_target(self):
+        # A valid custom section spans the hash reader boundary. Only its final byte changes.
+        original = rust.WASM_HEADER + b"\x00\x82\x80\x40\x01x" + b"a"*(1024*1024)
+        self.args.mode = "wasm"
+        for scenario in ("stable", "changed", "deleted", "late", "unobserved", "duplicate-log"):
+            with self.subTest(scenario=scenario):
+                self.args.output, self.args.report = self.work/scenario, self.work/(scenario+".json")
+                target = self.args.output/"cargo-build/wasm32-unknown-unknown"
+                event = json.dumps(wasm_event(self.checkout, target))
+                wasm = target/"debug/tutor-ui.wasm"
+
+                def launch(argv, root, log, observe):
+                    self.assertEqual(argv[argv.index("--target-dir")+1], str(self.args.output/"cargo-build"))
+                    wasm.parent.mkdir(parents=True)
+                    if scenario != "late":
+                        wasm.write_bytes(original)
+                    if scenario != "unobserved":
+                        observe(event.encode())
+                    if scenario == "changed":
+                        with wasm.open("r+b") as stream:
+                            stream.seek(-1, os.SEEK_END)
+                            stream.write(b"b")
+                    elif scenario == "deleted":
+                        wasm.unlink()
+                    elif scenario == "late":
+                        wasm.write_bytes(original)
+                    log.write_text("\n".join(([event]*2 if scenario == "duplicate-log" else [event])+[DONE]), encoding="utf-8")
+                    return 0
+
+                with patch.object(rust, "verified", return_value=self.record), patch.object(rust, "check_requirements", return_value=[]):
+                    self.assertEqual(rust.run(self.args, launcher=launch), 0 if scenario == "stable" else 3)
+                receipt = self.report()
+                self.assertTrue(receipt["cleanup"]["target_directory_removed"])
+                self.assertFalse(target.exists())
+                if scenario == "stable":
+                    recorded = receipt["observation"]["wasm_artifact"]
+                    self.assertEqual(recorded["bytes"], len(original))
+                    self.assertEqual(recorded["compiler_artifact_sha256"], hashlib.sha256(original).hexdigest())
+                    self.assertEqual(recorded["after_build_sha256"], recorded["compiler_artifact_sha256"])
+                    self.assertEqual(receipt["observation"]["executed_tests"], 0)
+                else:
+                    self.assertEqual(receipt["reason"], "EXECUTOR_ERROR")
+                    self.assertNotIn("wasm_artifact", receipt["observation"])
 
     def test_source_drift_after_positive_child_stays_executor_error(self):
         target = rust.command("ui", self.checkout, Path(sys.executable), self.args.output/"cargo-build")[3]

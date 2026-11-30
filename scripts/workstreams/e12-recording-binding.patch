@@ -1,0 +1,150 @@
+--- a/rust/ai-tutor/src/recording.rs
++++ b/rust/ai-tutor/src/recording.rs
+@@ -8,6 +8,7 @@
+     learner_id: String,
+     learner_epoch: i64,
+     session_id: String,
++    activity_id: String,
+     session_generation: i64,
+     language: String,
+     recording_generation: u64,
+@@ -182,6 +183,7 @@
+                 .as_i64()
+                 .ok_or_else(|| anyhow!("档案版本无效"))?,
+             session_id: sid.into(),
++            activity_id: s(&session, "activity_id").to_owned(),
+             session_generation: session["generation"]
+                 .as_i64()
+                 .ok_or_else(|| anyhow!("会话代次无效"))?,
+@@ -639,6 +641,131 @@
+         Ok(())
+     }
+ 
++    // Only the ASR final is synthetic. Exercise the existing recording owner, completed
++    // ticket, v2 workstation submission and SQLite transactions for both cases.
++    async fn v2_reviewed_answer(
++        app: &Workstation,
++        sid: &str,
++        lid: &str,
++        owner: &mut TestRecordingOwner,
++        replace_activity: bool,
++    ) -> Result<crate::store::AnswerSubmissionV2> {
++        use crate::store::{AnswerIdentity, QuestionIntent};
++        start(app, sid, owner).await?;
++        let binding = app.recording.lock().unwrap().clone().unwrap();
++        pump(
++            owner,
++            app.audio
++                .stop_recording_expected(&binding.language, binding.recording_generation),
++        )
++        .await?;
++        let final_text =
++            app.finish_bound_recording(&binding, json!({"text":"  第三结 synthetic ASR final\n"}))?;
++        let ticket = s(&final_text, "transcript_receipt_id");
++        assert!(!ticket.is_empty());
++        let identity = {
++            let stores = app.stores.lock().unwrap();
++            let store = &stores["simulator"];
++            if replace_activity {
++                // Legacy activity instances can lack a session_activity_kinds row.
++                assert_eq!(store.session_activity_kind(sid)?, "unknown");
++                store.db.execute(
++                    "UPDATE sessions SET activity_id='other-instance' WHERE session_id=?",
++                    [sid],
++                )?;
++            }
++            let session = store.session(sid)?;
++            assert_eq!(session["generation"], binding.session_generation);
++            AnswerIdentity {
++                namespace: "simulator".into(),
++                learner_id: lid.into(),
++                learner_epoch: store.learner(lid)?["epoch"].as_i64().unwrap(),
++                session_id: sid.into(),
++                activity_id: s(&session, "activity_id").into(),
++                generation: binding.session_generation,
++            }
++        };
++        let question = app
++            .record_learning_question(&QuestionIntent {
++                identity: identity.clone(),
++                text: " 读到哪一节？".into(),
++            })
++            .await?;
++        Ok(serde_json::from_value(json!({
++            "schema_version":2,"identity":identity,"client_submission_id":"audio-answer",
++            "text":"  第三节 🌙\n","input_origin":{"kind":"confirmed_transcript","receipt_id":ticket},
++            "question":{"event_id":question["event_id"],"event_version":question["event_version"]},
++            "revision":{"kind":"initial"},"hint":null
++        }))?)
++    }
++
++    #[tokio::test]
++    async fn v2_recording_ticket_saves_one_answer_and_replays_after_consumption() -> Result<()> {
++        let (_dir, app, sid, lid, mut owner) = fixture().await?;
++        let intent = v2_reviewed_answer(&app, &sid, &lid, &mut owner, false).await?;
++        let accepted = app.submit_answer_v2(&intent).await?;
++        assert_eq!(accepted["replayed"], false);
++        assert_eq!(accepted["teaching"]["state"], "not_requested");
++        assert!(app.completed_transcript.lock().unwrap().is_none());
++        let recovered = app.submit_answer_v2(&intent).await?;
++        assert_eq!(recovered["submission_id"], accepted["submission_id"]);
++        assert_eq!(recovered["event_id"], accepted["event_id"]);
++        assert_eq!(recovered["replayed"], true);
++        let mut different = intent.clone();
++        different.client_submission_id.push_str("-other");
++        let error = app.submit_answer_v2(&different).await.unwrap_err();
++        assert_eq!(
++            Workstation::learning_recovery_conflict(&error).unwrap()["code"],
++            "recording_receipt_used"
++        );
++        {
++            let stores = app.stores.lock().unwrap();
++            let store = &stores["simulator"];
++            let records = store.source_events(&lid, &[s(&accepted, "event_id").into()])?;
++            assert_eq!(
++                records[0]["content"]["asr_transcript"],
++                "  第三结 synthetic ASR final\n"
++            );
++            assert_eq!(records[0]["content"]["text"], intent.text);
++            assert_eq!(records[0]["content"]["input_source"], "asr_confirmed");
++            let counts=store.one("SELECT (SELECT count(*) FROM learner_answer_records) AS answers,
++                (SELECT count(*) FROM teaching_outbox_v2) AS tasks,(SELECT count(*) FROM provider_runs) AS runs",[])?.unwrap();
++            assert_eq!(counts, json!({"answers":1,"tasks":0,"runs":0}));
++        }
++        pump(&mut owner, app.close()).await;
++        Ok(())
++    }
++
++    #[tokio::test]
++    async fn v2_recording_ticket_rejects_a_rewritten_legacy_instance_in_the_same_generation()
++    -> Result<()> {
++        let (_dir, app, sid, lid, mut owner) = fixture().await?;
++        let intent = v2_reviewed_answer(&app, &sid, &lid, &mut owner, true).await?;
++        assert_eq!(intent.identity.activity_id, "other-instance");
++        let error = app.submit_answer_v2(&intent).await.unwrap_err();
++        assert_eq!(
++            Workstation::learning_recovery_conflict(&error).unwrap()["code"],
++            "recording_receipt_unavailable"
++        );
++        {
++            let stores = app.stores.lock().unwrap();
++            let store = &stores["simulator"];
++            let count: i64 =
++                store
++                    .db
++                    .query_row("SELECT count(*) FROM submission_receipts_v2", [], |r| {
++                        r.get(0)
++                    })?;
++            assert_eq!(count, 0);
++            assert_eq!(
++                store.session(&sid)?["generation"],
++                intent.identity.generation
++            );
++        }
++        pump(&mut owner, app.close()).await;
++        Ok(())
++    }
++
+     #[tokio::test]
+     async fn recording_partial_or_mismatched_context_never_consumes_capture() -> Result<()> {
+         let (_dir, app, sid, _, mut owner) = fixture().await?;

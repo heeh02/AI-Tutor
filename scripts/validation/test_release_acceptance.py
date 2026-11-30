@@ -1,5 +1,5 @@
 """Exercise the centralized runner with a real Git/asset freeze and short native child processes."""
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import hashlib
 import io
 import json
@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, patch
 
 import release_acceptance as runner
 import release_artifacts as assets
@@ -87,6 +88,11 @@ if mode.startswith("browser-"):
         data["screenshots"][0]["file"] = "../private.png"
     if mode == "browser-duplicate":
         data["screenshots"][-1] = data["screenshots"][0]
+    if mode == "browser-stage-timeout":
+        data.pop("observation")
+        data.update(status="FAIL", passed=False, reason="PRODUCT_ASSERTION",
+                    active_check="desktop_webgl", error_code="workbench_dom_or_render_timeout",
+                    browser_diagnostic_version=1, failure_stage="home_robot_visible")
 if mode.startswith("attachment-"):
     name = mode.removeprefix("attachment-")
     private = report.parent / "raw-camera" / "report.json"
@@ -103,7 +109,7 @@ if mode.startswith("attachment-"):
         log.write_bytes(b"")
         data["evidence_files"]["probe/cargo-output.log"] = hashlib.sha256(log.read_bytes()).hexdigest()
 report.write_text(json.dumps(data), encoding="utf-8")
-raise SystemExit(3 if mode == "attachment-executor" else 1 if mode == "fail" else 0)
+raise SystemExit(3 if mode == "attachment-executor" else 1 if mode in ("fail", "browser-stage-timeout") else 0)
 '''
 
 
@@ -121,6 +127,119 @@ def case(cid, mode="pass", **changes):
               "input_files": ["sample.txt"], "argv": ["{python}", "{root}/probe.py", mode, "{report}"],
               "result_format": "receipt_v1", "timeout_seconds": 8, "cleanup": "owned processes exited"}
     return {**fields, **changes}
+
+
+def fixture_compile_receipt(role):
+    return {'schema_version':1, 'kind':'windows_compile_lifecycle', 'compile_kind':'build',
+            'invocation_id':('1' if role=='native' else '2')+'0000000000040008000000000000001',
+            'cargo_argv_sha256':runner.cargo_argv_digest(['build','-p',role]), 'status':'PASS', 'reason':None,
+            'cargo_sha256':'f'*64, 'linker_sha256':'f'*64, 'cargo_exit_code':0, 'active_at_cargo_exit':1,
+            'active_after_cleanup':0, 'cleanup':{'confirmed':True,'job_termination_requested':False},
+            'helper':{'disposition':'compiler_helper_retired','pid':82,'sha256':'c'*64,'wait_ms':44,
+                      'termination_requested':True,'exit_code':runner.COMPILER_RETIRED_EXIT}}
+
+
+class CompilerLifecycleTests(unittest.TestCase):
+    def test_compile_gate_preserves_stdout_and_records_only_an_executed_child_exit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            receipt = Path(temporary)/'child.json'
+            cmd = [sys.executable, '-B', runner.__file__, '_compile_gate', str(receipt), sys.executable,
+                   '-c', 'import sys;sys.stdout.buffer.write(b"compiler-json\\n");sys.exit(23)']
+            denied = subprocess.run(cmd, input=b'', capture_output=True, timeout=20)
+            self.assertEqual(denied.returncode, 125)
+            self.assertFalse(receipt.exists())
+            complete = subprocess.run(cmd, input=b'1', capture_output=True, timeout=20)
+            self.assertEqual((complete.returncode, complete.stdout), (23,b'compiler-json\n'))
+            self.assertEqual(assets.read_json(receipt)[0], {'cargo_exit_code':23})
+
+    def test_compile_only_argv_and_receipt_ownership(self):
+        self.assertEqual(runner.compile_kind(['cargo.exe','test','--tests','--no-run']), 'test_no_run')
+        self.assertEqual(runner.compile_kind(['cargo.exe','build','--release']), 'build')
+        for command in (['cargo.exe','test'], ['cargo.exe','test','--','--no-run'],
+                        ['cargo.exe','run'], ['cargo.exe','build','--help'], ['other.exe','build']):
+            with self.assertRaises(runner.RunnerError):
+                runner.compile_kind(command)
+        record = fixture_compile_receipt('native')
+        self.assertEqual(runner.checked_compile_receipt(record, expected_kind='build', expected_exit=0), record)
+        for changed in ({'cargo_exit_code':1}, {'active_after_cleanup':1}, {'compile_kind':'test'}, {'private_command':'value'},
+                        {'invocation_id':'0'*32}, {'cargo_argv_sha256':'x'},
+                        {'helper':{**record['helper'],'termination_requested':False}}, {'helper':{**record['helper'],'exit_code':0}},
+                        {'cleanup':{'confirmed':True,'job_termination_requested':True}}):
+            with self.assertRaises(runner.RunnerError):
+                runner.checked_compile_receipt({**record, **changed}, expected_exit=0)
+
+    def test_only_a_pinned_sole_member_can_be_retired(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            image = root/'vctip.exe'
+            image.write_bytes(b'pinned fixture')
+            other = root/'other'/image.name
+            other.parent.mkdir()
+            other.write_bytes(image.read_bytes())
+            baseline = {'disposition':'unverified','pid':None,'sha256':assets.hash_file(image),'wait_ms':0,
+                        'termination_requested':False,'exit_code':None}
+            for mode in ('natural', 'abnormal_exit', 'retire', 'lookalike', 'changed_hash', 'different_pid', 'not_owned', 'unconfirmed'):
+                with self.subTest(mode=mode):
+                    receipt = dict(baseline)
+                    job = Mock()
+                    job.sole_member.side_effect = [13, 99 if mode=='different_pid' else 13]
+                    handle = object()
+                    job.owned_handle.return_value = nullcontext(handle)
+                    job.image_path.return_value = other if mode=='lookalike' else image
+                    job.exited.side_effect = [True] if mode in ('natural','abnormal_exit') else [False,False,mode!='unconfirmed']
+                    job.exit_code.return_value = 0 if mode=='natural' else runner.COMPILER_RETIRED_EXIT
+                    if mode == 'changed_hash':
+                        receipt['sha256'] = '0'*64
+                    if mode == 'not_owned':
+                        job.check_membership.side_effect = runner.RunnerError('MEMBERSHIP_CHANGED')
+                    if mode in ('retire','natural'):
+                        runner.finish_compiler_helper(job,image,receipt,time.monotonic()+1)
+                        self.assertEqual(receipt['disposition'], 'natural_exit' if mode=='natural' else 'compiler_helper_retired')
+                    else:
+                        with self.assertRaises(runner.RunnerError):
+                            runner.finish_compiler_helper(job,image,receipt,time.monotonic()+1)
+                    if mode in ('retire','unconfirmed'):
+                        job.retire.assert_called_once_with(handle)
+                        self.assertTrue(receipt['termination_requested'])
+                    else:
+                        job.retire.assert_not_called()
+
+    @unittest.skipUnless(os.name == 'nt', 'real nested Windows Job, query handles and explicit compiler retirement')
+    def test_windows_nested_compile_with_natural_retired_and_foreign_image(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            cargo, linker, helper = root/'cargo.exe', root/'link.exe', root/'vctip.exe'
+            for target in (cargo, helper):
+                shutil.copyfile(sys.executable,target)
+            linker.write_bytes(b'selected fixture toolchain')
+            other = root/'other'/helper.name
+            other.parent.mkdir()
+            shutil.copyfile(helper,other)
+            env = {'PYTHONHOME':sys.base_prefix,'PATH':os.pathsep.join((sys.base_prefix,str(Path(sys.executable).parent),os.environ['PATH']))}
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ,env), patch.object(runner,'COMPILER_WAIT_MS',1800):
+                    for mode, image, duration in (('natural',helper,.9),('retired',helper,10),('foreign',other,10)):
+                        with self.subTest(mode=mode):
+                            (root/'build').write_text('import subprocess\nsubprocess.Popen('+repr([str(image),'-c',f'import time;time.sleep({duration})'])+
+                                                     ',stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n')
+                            report = root/(mode+'.json')
+                            code = runner.windows_compile(['--linker',str(linker),'--report',str(report),'--',str(cargo),'build'])
+                            data = runner.checked_compile_receipt(json.loads(report.read_bytes()))
+                            self.assertEqual(data['cargo_exit_code'],0)
+                            self.assertEqual(data['active_after_cleanup'],0)
+                            self.assertTrue(data['cleanup']['confirmed'])
+                            if mode=='foreign':
+                                self.assertEqual((code,data['status'],data['reason']),(3,'ERROR','HELPER_IMAGE_MISMATCH'))
+                                self.assertTrue(data['cleanup']['job_termination_requested'])
+                            else:
+                                self.assertEqual((code,data['status']),(0,'PASS'))
+                                self.assertEqual(data['helper']['disposition'],'natural_exit' if mode=='natural' else 'compiler_helper_retired')
+                                self.assertEqual(data['helper']['termination_requested'],mode=='retired')
+                                self.assertFalse(data['cleanup']['job_termination_requested'])
+            finally:
+                os.chdir(previous)
 
 
 class AcceptanceRunnerTests(unittest.TestCase):
@@ -256,6 +375,45 @@ class AcceptanceRunnerTests(unittest.TestCase):
         code, result = self.audit()
         self.assertEqual((code, result["counts"]["PASS"]), (3, 0))
 
+    def test_webgl_stages_survive_independent_raw_readback_only_on_supported_failed_receipts(self):
+        cid = "f.release.webgl"
+        definition = case(cid, "browser-stage-timeout", result_format="browser_v1")
+        self.prepare([definition])
+        code, summary = self.run_cases()
+        self.assertEqual((code, summary["counts"]["FAIL"]), (1, 1), summary)
+        work = self.temp / "run/cases" / cid
+        row = assets.read_json(work / "result.json")[0]
+        original = work / "probe-report.json"
+        data = assets.read_json(original)[0]
+        historical = {"status": "FAIL", "detail": "workbench_dom_or_render_timeout"}
+        self.assertEqual(row["observed"], {**historical, "browser_failure_stage": "home_robot_visible"})
+        self.assertEqual(row["evidence"]["probe-report.json"], assets.hash_file(original))
+        self.assertEqual(self.audit()[0], 1)
+
+        def reparse(raw, returncode=1):
+            write(original, raw)
+            status, reason, observed, clean, evidence = runner.parse_probe(definition, work, row["binding"], returncode)
+            self.assertTrue(clean)
+            self.assertEqual(evidence["probe-report.json"], assets.hash_file(original))
+            return observed
+
+        old = dict(data)
+        old.pop("browser_diagnostic_version")
+        self.assertEqual(reparse(old), historical)
+        for version, stage in ((True, "home_robot_visible"), ("1", "home_robot_visible"), (2, "home_robot_visible"),
+                               (1, "home_robot_visible:SECRET"), (1, "SECRET" * 1000), (1, ["SECRET"])):
+            with self.subTest(version=version, stage_type=type(stage)):
+                self.assertEqual(reparse({**data, "browser_diagnostic_version": version, "failure_stage": stage}), historical)
+        env = dict(data, status="NOT_RUN", reason="ENV_REQUIRED", error_code="browser_did_not_hide_background_tab",
+                   failure_stage="hidden_tab_observation")
+        self.assertEqual(reparse(env, 2), {"status": "NOT_RUN", "detail": env["error_code"],
+                                          "browser_failure_stage": "hidden_tab_observation"})
+        executor = dict(data, reason="EXECUTOR_ERROR", error_code="owned_cleanup_unconfirmed", failure_stage="owned_cleanup")
+        self.assertEqual(reparse(executor, 3), {"reported_status": "FAIL", "detail": None,
+                         "error_code": "owned_cleanup_unconfirmed", "browser_failure_stage": "owned_cleanup"})
+        self.assertEqual(reparse(dict(data, status="PASS", reason=None, passed=True, error_code=None), 0),
+                         {"status": "PASS", "detail": None})
+
     def test_case_evidence_attachment_paths_and_reopen(self):
         modes = ("good", "path", "reserved", "executor")
         self.prepare([case(m, "attachment-" + m) for m in modes])
@@ -386,6 +544,142 @@ class AcceptanceRunnerTests(unittest.TestCase):
         second = runner.run_matrix(self.freeze, None, self.temp / "second", ["next"], settings, lockdir=lockdir)
         self.assertEqual(second["cases"][1]["reason"], "ENV_REQUIRED")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux child subreaper")
+    def test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup(self):
+        fixture = r"""
+import os, sys, time
+from pathlib import Path
+mode, marker = sys.argv[1:3]
+parent = os.getpid()
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    if mode == "delayed":
+        while os.getppid() == parent:
+            time.sleep(.002)
+        time.sleep(.12)
+    elif mode == "leak":
+        time.sleep(25)
+    os._exit(0)
+Path(marker).write_text(str(pid))
+if mode == "zombie":
+    # Wait for completion without consuming the child's kernel exit status.
+    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+os._exit(0)
+"""
+        for mode in ("zombie", "delayed", "leak"):
+            with self.subTest(mode=mode):
+                work = self.temp/mode
+                work.mkdir()
+                marker = work/"child.pid"
+                cmd = [sys.executable, "-c", fixture, mode, str(marker)]
+                code, cleanup, error = runner.launch(cmd, work, dict(os.environ), 8, work/"probe.log")
+                self.assertEqual(code, 0)
+                self.assertTrue(cleanup["confirmed"], cleanup)
+                pid = int(marker.read_text())
+                self.assertFalse(Path(f"/proc/{pid}").exists())
+                tree, _ = assets.read_json(work/"process-tree.json")
+                self.assertEqual(cleanup["owned_tree"], tree["owned_tree"])
+                diag = tree["owned_tree"]
+                samples = [row for row in diag["samples"] if row["pid"] == pid]
+                self.assertTrue(samples, diag)
+                self.assertTrue(all(set(r) == {"name", "pid", "state"} for r in samples))
+                self.assertLessEqual(len(diag["samples"]), runner.TREE_SAMPLES)
+                self.assertNotIn(str(work), json.dumps(diag))
+                if mode == "leak":
+                    self.assertEqual(error, "probe_left_processes_or_cleanup_unconfirmed")
+                    self.assertTrue(cleanup["forced"])
+                    self.assertEqual((diag["sigkill_attempts"], diag["sigkill_reaped"]), (1, 1))
+                    self.assertIn("sigkill_reaped", [row["state"] for row in samples])
+                else:
+                    self.assertIsNone(error)
+                    self.assertFalse(cleanup["forced"])
+                    self.assertEqual((diag["naturally_reaped"], diag["sigkill_attempts"]), (1, 0))
+                    self.assertIn("exited_reaped", [row["state"] for row in samples])
+                    if mode == "delayed":
+                        self.assertIn("alive_at_grace_start", [row["state"] for row in samples])
+
+    def test_windows_job_grace_rechecks_current_membership_and_never_delays_error_cleanup(self):
+        class Accounting:
+            def __init__(self, counts):
+                self.counts = iter(counts)
+            def active_count(self):
+                return next(self.counts, 1)
+            def describe(self, count):
+                return {"active_before_cleanup": count}
+
+        for counts, allow, initial, final in (([0], True, 0, 0), ([2, 1, 0], True, 2, 0),
+                                               ([1], True, 1, 1), ([1, 0], False, 1, 1)):
+            with self.subTest(counts=counts, allow=allow):
+                elapsed = [0.0]
+                def advance(seconds):
+                    elapsed[0] += seconds
+                with patch.object(runner.time, "sleep", side_effect=advance), patch.object(
+                        runner.time, "monotonic", side_effect=lambda: elapsed[0]):
+                    active, tree = runner.WindowsJob.after_exit(Accounting(counts), allow)
+                self.assertEqual((tree["active_at_gate_exit"], tree["active_before_cleanup"], active), (initial, final, final))
+                self.assertEqual(tree["settle_grace_ms"], 400 if allow else 0)
+                self.assertLessEqual(elapsed[0], .400001)
+                if not allow:
+                    self.assertEqual(elapsed[0], 0)
+                if allow and final:
+                    self.assertGreaterEqual(elapsed[0], .4)
+
+    @unittest.skipUnless(os.name == "nt", "real Windows Job and naturally finishing worker")
+    def test_windows_normal_exit_permits_bounded_natural_child_shutdown(self):
+        work = self.temp/"settling job"
+        work.mkdir()
+        (work/"worker.py").write_text("""import sys, time
+from pathlib import Path
+base = Path(sys.argv[1])
+(base/"ready").write_text("1")
+while not (base/"done").exists():
+    time.sleep(.002)
+time.sleep(.10)
+""")
+        fixture = """import os, subprocess, sys, time
+from pathlib import Path
+base = Path(sys.argv[1])
+subprocess.Popen([sys.executable, str(base/"worker.py"), str(base)])
+until = time.monotonic()+5
+while not (base/"ready").exists() and time.monotonic()<until:
+    time.sleep(.005)
+if not (base/"ready").exists():
+    os._exit(9)
+(base/"done").write_text("1")
+os._exit(0)
+"""
+        code, cleanup, error = runner.launch([sys.executable, "-c", fixture, str(work)], work,
+                                             dict(os.environ), 10, work/"probe.log")
+        self.assertEqual((code, error, cleanup["confirmed"], cleanup["forced"]), (0, None, True, False), cleanup)
+        self.assertEqual(cleanup["owned_tree"]["active_before_cleanup"], 0)
+
+    @unittest.skipUnless(os.name == "nt", "real Windows Job accounting and process membership query")
+    def test_windows_job_identifies_only_owned_live_image_and_still_requires_cleanup(self):
+        work = self.temp/"job evidence"
+        work.mkdir()
+        marker = work/"owned.pid"
+        fixture = """import os, subprocess, sys
+from pathlib import Path
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(40)", "private-command-argument"])
+Path(sys.argv[1]).write_text(str(child.pid))
+os._exit(0)
+"""
+        code, cleanup, error = runner.launch([sys.executable, "-c", fixture, str(marker)],
+                                             work, dict(os.environ), 10, work/"probe.log")
+        self.assertEqual(code, 0)
+        self.assertEqual(error, "probe_left_processes_or_cleanup_unconfirmed")
+        self.assertTrue(cleanup["forced"] and cleanup["confirmed"], cleanup)
+        tree, _ = assets.read_json(work/"process-tree.json")
+        diag = tree["owned_tree"]
+        self.assertGreaterEqual(diag["active_before_cleanup"], 1)
+        pid = int(marker.read_text())
+        self.assertTrue(any(row["pid"] == pid and row["state"] == "alive"
+                            and row["name"].casefold() == Path(sys.executable).name.casefold()
+                            for row in diag["samples"]), diag)
+        self.assertNotIn("private-command-argument", json.dumps(diag))
+        self.assertNotIn(str(work), json.dumps(diag))
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "SIGTERM and Linux subreaper")
     def test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases(self):
         self.prepare([case("interrupt", "timeout", timeout_seconds=15), case("later")])
@@ -407,6 +701,132 @@ class AcceptanceRunnerTests(unittest.TestCase):
             finally:
                 if process.poll() is None:
                     process.kill()
+
+    def test_export_indexes_only_pinned_hashes_and_omits_text_media_and_paths(self):
+        self.prepare([case("attachment", "attachment-good"), case("other")])
+        _, result = self.run_cases("--case", "attachment")
+        target = self.temp / "index.json"
+        argv = ["export", "--freeze", self.freeze, "--freeze-sha256", assets.hash_file(self.freeze), "--run", self.temp / "run",
+                "--run-sha256", result["run_sha256"], "--output", target]
+        self.assertEqual(self.call(argv)[0], 2)
+        data = target.read_bytes()
+        index = json.loads(data)
+        self.assertEqual(index["derivative"], "allowlisted_metadata_only")
+        self.assertEqual(index["counts"], {"PASS": 1, "FAIL": 0, "NOT_RUN": 1})
+        source = self.temp / "run/cases/attachment/raw-camera/report.json"
+        self.assertIn(assets.hash_file(source), index["cases"][0]["evidence_sha256"])
+        for private in (str(self.temp).encode(), b"raw-camera", source.read_bytes(), b"synthetic expected observation", b"attachment-good"):
+            self.assertNotIn(private, data)
+        self.assertEqual(self.call(argv)[0], 3)  # Cannot overwrite a previous export.
+        argv[-1] = self.temp / "corrupt-index.json"
+        source.unlink()
+        self.assertEqual(self.call(argv)[0], 3)
+        self.assertFalse(argv[-1].exists())
+
+    def test_late_report_after_preflight_and_same_candidate_run_reuse_fail_audit(self):
+        self.prepare([case("one"), case("external", requirements={"dependencies":["owner.unavailable"]})])
+        self.assertEqual(self.run_cases(name="earlier")[0], 2)
+        self.assertEqual(self.run_cases(name="later")[0], 2)
+        first = self.temp / "earlier/cases/one/probe-report.json"
+        later = self.temp / "later/cases"
+        shutil.copyfile(first, later / "external/probe-report.json")
+        shutil.copyfile(first, later / "one/probe-report.json")
+        code, result = self.audit("later")
+        self.assertEqual((code, result["counts"]["PASS"]), (3, 0))
+        self.assertTrue(any("late or unregistered" in s for s in result["integrity_errors"]))
+
+    def test_exit_zero_or_filtered_node_and_unittest_suites_cannot_claim_coverage(self):
+        work = self.temp / "checks"
+        work.mkdir()
+        log = work / "probe.log"
+        for cid, stdout in (("f.release.python_fixtures", "Ran 0 tests in 0.001s\n\nOK\n"),
+                             ("f.release.python_fixtures", "Ran 10 tests in 0.001s\n\nOK (skipped=10)\n"),
+                             ("b.rig_interruption", "# tests 100\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 100\n# todo 0\n"),
+                             ("f.windows.ntfs_transactions","PASS 5 install receipts using synthetic SQLite\n"
+                               "PASS project ownership, staged binary/UI/voice/ASR/retrieval assets\n"),
+                             ("other", "")):
+            with self.subTest(case=cid, stdout=stdout):
+                log.write_text(stdout)
+                with self.assertRaises(ValueError):
+                    runner.parse_probe(case(cid, result_format="exit_code"), work, {}, 0)
+        log.write_text("Ran 10 tests in 0.1s\n\nOK (skipped=2)\n")
+        _, _, observed, _, _ = runner.parse_probe(case("f.release.python_fixtures", result_format="exit_code"), work, {}, 0)
+        self.assertEqual((observed["tests"], observed["passed"], observed["skipped"]), (10, 8, 2))
+
+    def test_native_source_attestation_needs_v2_ordered_checks_and_pinned_matching_ui_tools(self):
+        import release_source as source
+        self.prepare([case("one")])
+        build_path = self.temp / "native.json"
+        git = {"sha": self.git("rev-parse", "HEAD"), "dirty": False}
+        snapshot_files = [{"path": name, "mode": "100644", "size": 1, "sha256": "a" * 64} for name in sorted(source.REQUIRED)]
+        snapshot = {"schema_version": 1, "kind": "build_source_inputs", "git": git, "files": snapshot_files,
+                    "sha256": source.inventory_digest(snapshot_files)}
+        tools = {name: {"version": {"cargo":"cargo 1.0","rustc":"rustc 1.0","wasm_bindgen":"wasm-bindgen " + assets.BINDGEN_VERSION,"node":"v22.8.0"}.get(name,"1.0"),
+                        "sha256":"f"*64} for name in source.UI_TOOLS | source.WINDOWS_TOOLS}
+        ui = self.temp / "v2-ui"
+        ui.mkdir()
+        write(ui / "build-manifest.json", {"tools":{k: tools[k] for k in source.UI_TOOLS}})
+        exe = {"name":self.exe.name, "sha256":assets.hash_file(self.exe)}
+        candidate = {"git":git,"executable":exe,"ui_manifest_sha256":assets.hash_file(ui/"build-manifest.json"),
+                     "ui_build":{"schema_version":2, "build_mode":"release","source_inputs_sha256":snapshot["sha256"]}}
+        manifest_pin = assets.hash_file(self.manifest)
+        build = self.synthetic_build_report({exe["name"]:exe["sha256"]})
+        def observe():
+            write(build_path, build)
+            return runner.native_provenance(build_path, assets.hash_file(build_path), candidate, manifest_pin, self.root, ui=ui)
+        self.assertEqual(observe()["source_input_attestation"], "LEGACY_BYTES_ONLY")
+        build['compiler_receipts'] = {}
+        with self.assertRaisesRegex(ValueError, 'belongs to a v2'):
+            observe()
+        del build['compiler_receipts']
+        build.update(schema_version=2, tools=tools, source_inputs=snapshot)
+        native, frontend, manifest = build["commands"]
+        frontend["arguments"].extend(["-Release","-PythonExecutable","{python}"])
+        def step(op):
+            args = [str(self.root/"scripts/validation/release_source.py"), op, "--root", "{root}", "--record", "source.json",
+                    "--native-tools", "native.json"]
+            if op == "capture":
+                args.extend(["--tool-paths","tools.json"])
+            return {"exit_code":0, "arguments":args}
+        build["commands"] = [step("capture"),native,frontend,step("check"),manifest,step("check")]
+        self.assertEqual(observe()["source_input_attestation"], "MATCHED")
+        original = self.temp/'compiler-receipts'
+        original.mkdir()
+        def bind(role, receipt):
+            raw = original/(role+'.json')
+            write(raw, receipt)
+            return {'receipt':receipt,'sha256':assets.hash_file(raw)}
+        evidence = {role:bind(role,fixture_compile_receipt(role)) for role in ('native','ui')}
+        build['compiler_receipts'] = evidence
+        self.assertEqual(observe()['compiler_receipts'], {role:entry['sha256'] for role,entry in evidence.items()})
+        (original/'unexpected.json').write_text('{}')
+        with self.assertRaisesRegex(ValueError,'inventory'):
+            observe()
+        (original/'unexpected.json').unlink()
+        evidence['ui'] = bind('ui',fixture_compile_receipt('native'))
+        with self.assertRaisesRegex(ValueError,'invocation'):
+            observe()
+        evidence['ui'] = bind('ui',{**fixture_compile_receipt('ui'),'cargo_argv_sha256':evidence['native']['receipt']['cargo_argv_sha256']})
+        self.assertEqual(observe()['compiler_receipts']['ui'],evidence['ui']['sha256'])
+        evidence['ui'] = bind('ui',{**fixture_compile_receipt('ui'),'linker_sha256':'e'*64})
+        with self.assertRaisesRegex(ValueError,'expected linker_sha256'):
+            observe()
+        evidence['ui'] = bind('ui',fixture_compile_receipt('ui'))
+        with (original/'ui.json').open('a') as f:
+            f.write('\n')
+        with self.assertRaisesRegex(ValueError,'differs from original bytes'):
+            observe()
+        (original/'ui.json').unlink()
+        with self.assertRaisesRegex(ValueError,'inventory'):
+            observe()
+        del build['compiler_receipts']
+        build["commands"].pop()
+        with self.assertRaisesRegex(ValueError,"before and after"):
+            observe()
+        build["commands"].append(step("check"))
+        tools["cargo"] = {"version":"cargo 2.0","sha256":"d"*64}
+        with self.assertRaisesRegex(ValueError,"different shared tools"):
+            observe()
 
     def test_targeted_retest_keeps_prior_failure_and_never_borrows_old_passes(self):
         self.prepare([case("prior-pass"), case("fixed", "fail")])

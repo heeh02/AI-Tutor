@@ -6,16 +6,38 @@ use std::collections::{BTreeSet, HashMap};
 
 const SUMMARY: &str = "forget_summary";
 const SOURCE: &str = "withdraw_source";
+// Count all rows contributing to the consent digest (including private source
+// links), not just the smaller list of erasures displayed by the client.
+const MAX_IMPACT_RECORDS: usize = 4096;
+const MAX_IMPACT_ROUNDS: usize = 64;
+const MAX_PREVIEW_BYTES: usize = 2 * 1024 * 1024;
+
+fn impact_limit() -> anyhow::Error {
+    SelectiveForgetConflict(
+        json!({"code":"impact_limit_exceeded","action":"review_scope",
+        "preview":null,"max_records":MAX_IMPACT_RECORDS,"max_dependency_rounds":MAX_IMPACT_ROUNDS,
+        "max_preview_bytes":MAX_PREVIEW_BYTES}),
+    )
+    .into()
+}
+
+pub(super) fn forget_conflict(code: &str, action: &str) -> anyhow::Error {
+    SelectiveForgetConflict(json!({"code":code,"action":action,"preview":null})).into()
+}
 
 #[derive(Debug)]
 struct SelectiveForgetConflict(Value);
 
 impl std::fmt::Display for SelectiveForgetConflict {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(if self.0["code"] == "stale_preview" {
-            "影响预览已过期，请重新确认最新影响"
-        } else {
-            "所选目标已不可用，请重新选择"
+        formatter.write_str(match s(&self.0, "code") {
+            "stale_preview" => "影响预览已过期，请重新确认最新影响",
+            "target_unavailable" => "所选目标已不可用，请重新选择",
+            "impact_limit_exceeded" => "影响图超过完整预览上限",
+            "inconsistent_source_links" => "摘要和来源绑定不一致，请核对来源记录",
+            "confirmation_payload_mismatch" => "同一遗忘确认编号已用于不同意图",
+            "confirmation_scope_changed" => "遗忘确认的档案或活动已变化",
+            _ => "活动代次已变化，请重新核对",
         })
     }
 }
@@ -29,7 +51,22 @@ fn unavailable_target() -> SelectiveForgetConflict {
 }
 
 fn digest(value: &Value) -> Result<String> {
-    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, value)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+// Count the exact UTF-8 wire size without allocating a second body.
+#[derive(Default)]
+struct PreviewSize(usize);
+impl std::io::Write for PreviewSize {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn summary_key(kind: &str, scope: &str, content: &str, ids: &[String]) -> Result<String> {
@@ -59,6 +96,7 @@ struct ForgetPlan {
     jobs: Vec<String>,
     cancelled_sessions: Vec<String>,
     indexes: Vec<Value>,
+    submission_impact: Value,
 }
 
 impl Store {
@@ -73,6 +111,26 @@ impl Store {
              CREATE TABLE IF NOT EXISTS selective_forget_decisions(
                 namespace TEXT NOT NULL, learner_id TEXT NOT NULL, signature TEXT NOT NULL,
                 PRIMARY KEY(namespace,learner_id,signature));
+             CREATE TABLE IF NOT EXISTS selective_embedding_revisions(
+                namespace TEXT NOT NULL, learner_id TEXT NOT NULL,memory_id TEXT NOT NULL,model_key TEXT NOT NULL,
+                revision BLOB NOT NULL, PRIMARY KEY(namespace,learner_id,memory_id,model_key));
+             INSERT INTO selective_embedding_revisions
+               SELECT m.namespace,m.learner_id,m.memory_id,m.model_key,randomblob(16) FROM memory_embeddings m
+               WHERE NOT EXISTS(SELECT 1 FROM selective_embedding_revisions v WHERE v.namespace=m.namespace
+                    AND v.learner_id=m.learner_id AND v.memory_id=m.memory_id AND v.model_key=m.model_key);
+             CREATE TRIGGER IF NOT EXISTS selective_embedding_insert AFTER INSERT ON memory_embeddings BEGIN
+                INSERT INTO selective_embedding_revisions VALUES(NEW.namespace,NEW.learner_id,NEW.memory_id,NEW.model_key,randomblob(16))
+                  ON CONFLICT(namespace,learner_id,memory_id,model_key) DO UPDATE SET revision=excluded.revision;
+             END;
+             CREATE TRIGGER IF NOT EXISTS selective_embedding_update AFTER UPDATE ON memory_embeddings BEGIN
+                DELETE FROM selective_embedding_revisions WHERE namespace=OLD.namespace AND learner_id=OLD.learner_id
+                    AND memory_id=OLD.memory_id AND model_key=OLD.model_key;
+                INSERT INTO selective_embedding_revisions VALUES(NEW.namespace,NEW.learner_id,NEW.memory_id,NEW.model_key,randomblob(16));
+             END;
+             CREATE TRIGGER IF NOT EXISTS selective_embedding_delete AFTER DELETE ON memory_embeddings BEGIN
+                DELETE FROM selective_embedding_revisions WHERE namespace=OLD.namespace AND learner_id=OLD.learner_id
+                    AND memory_id=OLD.memory_id AND model_key=OLD.model_key;
+             END;
              DROP TRIGGER IF EXISTS selective_memory_deleted;
              CREATE TRIGGER selective_memory_deleted AFTER DELETE ON memories BEGIN
                 DELETE FROM memory_summary_dependencies WHERE learner_id=OLD.learner_id AND derived_memory_id=OLD.memory_id;
@@ -84,7 +142,8 @@ impl Store {
         )?;
         let foreign: bool = self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM memory_summary_dependencies WHERE namespace!=?1
-             UNION ALL SELECT 1 FROM selective_forget_decisions WHERE namespace!=?1)",
+             UNION ALL SELECT 1 FROM selective_forget_decisions WHERE namespace!=?1
+             UNION ALL SELECT 1 FROM selective_embedding_revisions WHERE namespace!=?1)",
             [&self.namespace],
             |row| row.get(0),
         )?;
@@ -257,6 +316,36 @@ impl Store {
         self.tx(|| Ok(self.selective_forget_plan(lid, mode, target_id)?.preview))
     }
 
+    // Read one extra record as an overflow witness. No truncated list can
+    // enter a preview. SQL and all bind parameters are internal constants.
+    pub(super) fn forget_impact_rows(&self, sql: &str, args: impl Params) -> Result<Vec<Value>> {
+        let records = self.rows(&format!("{sql} LIMIT {}", MAX_IMPACT_RECORDS + 1), args)?;
+        if records.len() > MAX_IMPACT_RECORDS {
+            return Err(impact_limit());
+        }
+        Ok(records)
+    }
+
+    pub(super) fn selective_forget_target_exists(
+        &self,
+        lid: &str,
+        mode: &str,
+        target: &str,
+    ) -> Result<()> {
+        let found: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM memories WHERE ?1='forget_summary' AND learner_id=?2
+                AND memory_id=?3 AND status NOT IN('forgotten','withdrawn')
+                UNION ALL SELECT 1 FROM events e JOIN education_event_meta m ON m.event_id=e.event_id
+                AND m.learner_id=e.learner_id AND m.session_id=e.session_id
+                JOIN sessions s ON s.session_id=e.session_id AND s.learner_id=e.learner_id
+                WHERE ?1='withdraw_source' AND e.learner_id=?2 AND e.event_id=?3 AND m.namespace=?4)",
+            params![mode,lid,target,self.namespace], |r| r.get(0))?;
+        if !found {
+            return Err(unavailable_target().into());
+        }
+        Ok(())
+    }
+
     fn selective_forget_plan(&self, lid: &str, mode: &str, target: &str) -> Result<ForgetPlan> {
         ensure!(
             matches!(mode, SUMMARY | SOURCE) && !target.is_empty() && target.len() <= 160,
@@ -273,16 +362,7 @@ impl Store {
                  WHERE e.learner_id=? AND e.event_id=? AND m.namespace=?",
                 params![lid,target,self.namespace])?.ok_or_else(unavailable_target)?)
         } else {
-            if self
-                .one(
-                    "SELECT 1 FROM memories WHERE learner_id=? AND memory_id=?
-                AND status NOT IN('forgotten','withdrawn')",
-                    params![lid, target],
-                )?
-                .is_none()
-            {
-                return Err(unavailable_target().into());
-            }
+            self.selective_forget_target_exists(lid, mode, target)?;
             None
         };
         let direct_turns = if source.is_some() {
@@ -295,60 +375,77 @@ impl Store {
         // Reading an affected summary can produce a shown hint, which can
         // condition an answer, which in turn can supply another summary and reply.
         // Grow only actual registered inputs and outputs until no new turn is found.
-        let (answers, memories, context_requests) = loop {
+        let mut round = 0;
+        let (answers, memories, request_inputs, context_ids) = loop {
+            round += 1;
+            if round > MAX_IMPACT_ROUNDS || turn_ids.len() > MAX_IMPACT_RECORDS {
+                return Err(impact_limit());
+            }
             let answers = self.answer_events_dependent_on_source(
                 lid,
                 raw,
                 &turn_ids.iter().cloned().collect::<Vec<_>>(),
             )?;
             let memories = self.selective_memory_rows(lid, mode, target, &answers)?;
-            let contexts=self.rows("SELECT c.*,r.status AS run_status FROM tutor_request_contexts c
-                JOIN provider_runs r ON r.request_id=c.request_id AND r.session_id=c.session_id AND r.learner_id=c.learner_id
-                WHERE c.namespace=?1 AND c.learner_id=?2 AND EXISTS(SELECT 1 FROM tutor_request_context_inputs i
-                    WHERE i.request_id=c.request_id AND i.namespace=c.namespace AND i.learner_id=c.learner_id AND (
-                        (i.input_kind='event' AND i.input_id=?3) OR
-                        (i.input_kind='memory' AND i.input_id IN(SELECT value FROM json_each(?4))) OR
-                        (i.input_kind='turn' AND i.input_id IN(SELECT value FROM json_each(?5))) OR
-                        (i.input_kind='legacy_hint' AND i.input_id IN(SELECT value FROM json_each(?5)) AND NOT EXISTS(
-                            SELECT 1 FROM tutor_request_context_inputs w JOIN turns wt ON wt.turn_id=w.input_id AND wt.learner_id=c.learner_id AND wt.session_id=c.session_id
-                            WHERE w.request_id=c.request_id AND w.namespace=c.namespace AND w.learner_id=c.learner_id AND w.input_kind='legacy_hint'
-                                AND w.input_id NOT IN(SELECT value FROM json_each(?5)))) OR
-                        (i.input_kind='answer' AND i.input_id IN(SELECT value FROM json_each(?6)))))
-                ORDER BY c.request_id",
+            let inputs = self.forget_impact_rows(
+                "SELECT i.request_id,i.input_kind,i.input_id,i.event_version,i.input_digest FROM tutor_request_context_inputs i
+                 JOIN tutor_request_contexts c ON c.request_id=i.request_id AND c.learner_id=i.learner_id AND c.namespace=i.namespace
+                 JOIN provider_runs r ON r.request_id=c.request_id AND r.learner_id=c.learner_id AND r.session_id=c.session_id
+                 WHERE i.namespace=?1 AND i.learner_id=?2 AND (
+                    (i.input_kind='event' AND i.input_id=?3)
+                    OR (i.input_kind='memory' AND i.input_id IN(SELECT value FROM json_each(?4)))
+                    OR (i.input_kind='turn' AND i.input_id IN(SELECT value FROM json_each(?5)))
+                    OR (i.input_kind='answer' AND i.input_id IN(SELECT value FROM json_each(?6)))
+                    OR (i.input_kind='legacy_hint' AND i.input_id IN(SELECT value FROM json_each(?5)) AND NOT EXISTS(
+                        SELECT 1 FROM tutor_request_context_inputs w JOIN tutor_context_delivered_turns wt ON wt.turn_id=w.input_id
+                        AND wt.learner_id=c.learner_id AND wt.session_id=c.session_id WHERE w.namespace=c.namespace
+                        AND w.learner_id=c.learner_id AND w.request_id=c.request_id AND w.input_kind='legacy_hint'
+                        AND w.input_id NOT IN(SELECT value FROM json_each(?5)))))
+                 ORDER BY i.request_id,i.input_kind,i.input_id",
                 params![self.namespace,lid,raw,json!(ids(&memories,"memory_id")).to_string(),
                     json!(turn_ids).to_string(),json!(answers).to_string()])?;
-            let bound = ids(&contexts, "request_id");
-            let outputs=self.rows("SELECT t.turn_id FROM turns t JOIN tutor_request_contexts c
+            // The query orders by request ID. Preserve the matching inputs for
+            // both the digest and the explanation, without exposing unrelated inputs.
+            let mut bound = ids(&inputs, "request_id");
+            bound.dedup();
+            let outputs=self.forget_impact_rows("SELECT t.turn_id FROM turns t JOIN tutor_request_contexts c
                 ON c.request_id=t.request_id AND c.session_id=t.session_id AND c.learner_id=t.learner_id AND c.generation=t.generation
                 WHERE c.namespace=? AND c.learner_id=? AND t.role='assistant'
                     AND c.request_id IN(SELECT value FROM json_each(?))",params![self.namespace,lid,json!(bound).to_string()])?;
             let before = turn_ids.len();
             turn_ids.extend(ids(&outputs, "turn_id"));
             if turn_ids.len() == before {
-                break (answers, memories, contexts);
+                break (answers, memories, inputs, bound);
             }
         };
-        let turns = self.rows(
+        let turns = self.forget_impact_rows(
             "SELECT * FROM turns WHERE learner_id=? AND turn_id IN(SELECT value FROM json_each(?))
             ORDER BY turn_id",
             params![lid, json!(turn_ids).to_string()],
         )?;
-        let context_ids = ids(&context_requests, "request_id");
         let cjson = json!(context_ids).to_string();
+        let context_requests = self.forget_impact_rows(
+            "SELECT c.*,r.status AS run_status FROM tutor_request_contexts c
+             JOIN provider_runs r ON r.request_id=c.request_id AND r.learner_id=c.learner_id AND r.session_id=c.session_id
+             WHERE c.namespace=? AND c.learner_id=? AND c.request_id IN(SELECT value FROM json_each(?))
+             ORDER BY c.request_id",params![self.namespace,lid,cjson])?;
         let ajson = json!(answers).to_string();
-        let answer_versions = self.rows(
-            "SELECT event_id,version,status FROM education_event_meta WHERE namespace=? AND learner_id=?
-             AND event_id IN (SELECT value FROM json_each(?)) ORDER BY event_id",
+        let answer_versions = self.forget_impact_rows(
+            "SELECT m.event_id,m.version,m.status,a.answer_version,a.question_event_id,a.question_version,
+                a.previous_event_id,a.previous_version,a.revision_kind,a.hint_turn_id,a.hint_generation,a.hint_sequence,a.hint_digest
+             FROM education_event_meta m LEFT JOIN learner_answer_records a ON a.answer_event_id=m.event_id
+                AND a.learner_id=m.learner_id AND a.namespace=m.namespace
+             WHERE m.namespace=? AND m.learner_id=? AND m.event_id IN (SELECT value FROM json_each(?)) ORDER BY m.event_id",
             params![self.namespace, lid, ajson],
         )?;
         let mids = ids(&memories, "memory_id");
         let mjson = json!(mids).to_string();
-        let links = self.rows("SELECT l.memory_id,l.event_id,l.event_version,l.status,
+        let links = self.forget_impact_rows("SELECT l.memory_id,l.event_id,l.event_version,l.status,
                 e.version AS live_version,e.status AS live_status FROM memory_source_links l
                 LEFT JOIN education_event_meta e ON e.event_id=l.event_id AND e.learner_id=l.learner_id AND e.namespace=l.namespace
                 WHERE l.namespace=? AND l.learner_id=? AND l.memory_id IN (SELECT value FROM json_each(?))
                 ORDER BY l.memory_id,l.event_id",params![self.namespace,lid,mjson])?;
-        let edges = self.rows("SELECT derived_memory_id,input_memory_id FROM memory_summary_dependencies
+        let edges = self.forget_impact_rows("SELECT derived_memory_id,input_memory_id FROM memory_summary_dependencies
             WHERE namespace=? AND learner_id=? AND derived_memory_id IN (SELECT value FROM json_each(?))
             ORDER BY derived_memory_id,input_memory_id",params![self.namespace,lid,mjson])?;
         // A preserved input still supplies evidence for the selected summary.
@@ -356,7 +453,7 @@ impl Store {
         let input_versions = if edges.is_empty() {
             Vec::new()
         } else {
-            self.rows("WITH RECURSIVE inputs(id) AS (
+            self.forget_impact_rows("WITH RECURSIVE inputs(id) AS (
                 SELECT d.input_memory_id FROM memory_summary_dependencies d WHERE d.namespace=?1 AND d.learner_id=?2
                    AND d.derived_memory_id IN (SELECT value FROM json_each(?3)) UNION
                 SELECT d.input_memory_id FROM inputs i JOIN memory_summary_dependencies d ON d.derived_memory_id=i.id
@@ -369,18 +466,46 @@ impl Store {
                 LEFT JOIN education_event_meta em ON em.event_id=l.event_id AND em.namespace=l.namespace AND em.learner_id=l.learner_id
                 ORDER BY i.id,d.input_memory_id,l.event_id",params![self.namespace,lid,mjson])?
         };
-        let indexes = self.rows("SELECT me.memory_id,me.model_key,me.memory_digest,me.source_digest,me.learner_epoch
-            FROM memory_embeddings me WHERE me.namespace=?1 AND me.learner_id=?2 AND (
+        let indexes = self.forget_impact_rows("SELECT me.memory_id,me.model_key,me.memory_digest,me.source_digest,me.learner_epoch,
+            hex(v.revision) AS write_revision FROM memory_embeddings me
+            LEFT JOIN selective_embedding_revisions v ON v.namespace=me.namespace AND v.learner_id=me.learner_id
+               AND v.memory_id=me.memory_id AND v.model_key=me.model_key WHERE me.namespace=?1 AND me.learner_id=?2 AND (
               me.memory_id IN (SELECT value FROM json_each(?3)) OR (?4='withdraw_source' AND EXISTS(
                 SELECT 1 FROM memory_source_links l JOIN experiment_comparisons c ON c.learner_id=l.learner_id
                  AND c.namespace=l.namespace AND c.active=1 AND l.event_id IN(c.observation_id,c.untested_id,c.pending_id)
                 WHERE l.memory_id=me.memory_id AND l.namespace=me.namespace AND l.learner_id=me.learner_id
                   AND ?5 IN(c.observation_id,c.untested_id,c.pending_id))))
             ORDER BY me.memory_id,me.model_key",params![self.namespace,lid,mjson,mode,target])?;
+        ensure!(
+            indexes
+                .iter()
+                .all(|index| s(index, "write_revision").len() == 32),
+            "向量索引缺少写入版本"
+        );
         let tids = turn_ids;
         let tjson = json!(tids).to_string();
+        let hint_receipts = self.forget_impact_rows(
+            "SELECT h.turn_id,h.sequence,h.question_event_id,h.preceding_answer_id
+             FROM learner_answer_shown_turns h JOIN turns t ON t.turn_id=h.turn_id AND t.learner_id=?1
+             WHERE h.turn_id IN(SELECT value FROM json_each(?2))
+                OR (?3='withdraw_source' AND (h.question_event_id=?4 OR h.preceding_answer_id=?4))
+             ORDER BY h.turn_id,h.sequence,h.question_event_id",
+            params![lid,tjson,mode,target])?;
+        let source_ids: Vec<String> = source.iter().map(|_| target.to_owned()).collect();
+        let submission_impact = self.submission_forget_impact(
+            lid,
+            &source_ids,
+            &tids.iter().cloned().collect::<Vec<_>>(),
+            &context_ids,
+        )?;
+        let receipt_impact = submission_impact["submission_receipts"]
+            .as_array()
+            .ok_or_else(|| anyhow!("提交回执影响无效"))?;
+        let outbox_impact = submission_impact["teaching_outbox"]
+            .as_array()
+            .ok_or_else(|| anyhow!("教学任务影响无效"))?;
         let states = self.selective_state_changes(lid, source.as_ref(), &mids, &tids)?;
-        let runs = self.rows("SELECT r.request_id,r.session_id,r.status,
+        let runs = self.forget_impact_rows("SELECT r.request_id,r.session_id,r.status,
             COALESCE(c.generation,(SELECT max(t.generation) FROM turns t WHERE t.learner_id=r.learner_id
                 AND t.session_id=r.session_id AND t.request_id=r.request_id AND t.turn_id IN(SELECT value FROM json_each(?2)))) AS generation
             FROM provider_runs r LEFT JOIN tutor_request_contexts c ON c.request_id=r.request_id AND c.learner_id=r.learner_id
@@ -390,9 +515,15 @@ impl Store {
             ORDER BY r.request_id",params![lid,tjson,cjson,self.namespace])?;
         // An old unfinished turn cannot cancel independent work in the
         // current generation. A live speech gate can outlive text delivery.
-        let cancellation_bindings = self.rows(
+        let cancellation_bindings = self.forget_impact_rows(
             "SELECT s.session_id,s.generation,l.epoch FROM sessions s JOIN learners l ON l.learner_id=s.learner_id
-             WHERE s.learner_id=?1 AND (EXISTS(SELECT 1 FROM tutor_request_contexts c JOIN provider_runs r ON r.request_id=c.request_id
+             WHERE s.learner_id=?1 AND (EXISTS(
+                SELECT 1 FROM submission_receipts_v2 receipt JOIN json_each(?5) task
+                   ON json_extract(task.value,'$.request_id')=receipt.request_id
+                WHERE receipt.namespace=?4 AND receipt.learner_id=s.learner_id AND receipt.session_id=s.session_id
+                   AND receipt.activity_id=s.activity_id AND receipt.learner_epoch=l.epoch AND receipt.generation=s.generation
+                   AND json_extract(task.value,'$.status') IN('pending','claimed','sending'))
+                OR EXISTS(SELECT 1 FROM tutor_request_contexts c JOIN provider_runs r ON r.request_id=c.request_id
                 AND r.learner_id=c.learner_id AND r.session_id=c.session_id WHERE c.namespace=?4 AND c.learner_id=s.learner_id
                 AND c.session_id=s.session_id AND c.generation=s.generation AND c.learner_epoch=l.epoch
                 AND r.status='running' AND c.request_id IN (SELECT value FROM json_each(?3)))
@@ -404,9 +535,9 @@ impl Store {
                   OR EXISTS(SELECT 1 FROM tutor_streams st WHERE st.turn_id=t.turn_id AND st.learner_id=t.learner_id
                     AND st.session_id=t.session_id AND st.generation=s.generation AND st.learner_epoch=l.epoch
                     AND (st.phase IN('generating','final_pending') OR st.speech_gate='open')))))
-             ORDER BY s.session_id",params![lid,tjson,cjson,self.namespace])?;
+             ORDER BY s.session_id",params![lid,tjson,cjson,self.namespace,json!(outbox_impact).to_string()])?;
         let cancelled = ids(&cancellation_bindings, "session_id");
-        let deliveries = self.rows(
+        let deliveries = self.forget_impact_rows(
             "SELECT st.*,CASE WHEN st.turn_id IN(SELECT value FROM json_each(?2)) THEN 'turn_erased'
                     ELSE 'generation_cancelled' END AS reason
              FROM tutor_streams st JOIN sessions s ON s.session_id=st.session_id AND s.learner_id=st.learner_id
@@ -418,7 +549,7 @@ impl Store {
                         EXISTS(SELECT 1 FROM tutor_segments seg WHERE seg.request_id=st.request_id AND seg.shown=0))))))
              ORDER BY st.request_id",params![lid,tjson,json!(cancelled).to_string()])?;
         let delivery_ids = ids(&deliveries, "request_id");
-        let segments = self.rows(
+        let segments = self.forget_impact_rows(
             "SELECT seg.*,CASE WHEN st.turn_id IN(SELECT value FROM json_each(?2)) THEN 'turn_erased'
                     WHEN seg.shown=0 AND st.phase!='completed' THEN 'pending_segment_cancelled'
                     ELSE 'speech_interrupted' END AS reason
@@ -432,8 +563,8 @@ impl Store {
             .map(|state| state.sid.as_str())
             .chain(cancelled.iter().map(String::as_str))
             .collect();
-        let jobs = self.rows(
-            "SELECT job_id,status,epoch,generation,state_revision,source_snapshot FROM memory_jobs j
+        let jobs = self.forget_impact_rows(
+            "SELECT job_id,status,epoch,generation,state_revision,source_snapshot,attempts,lease_owner,lease_token,lease_until_ms FROM memory_jobs j
              WHERE learner_id=?1 AND namespace=?2 AND status!='invalidated' AND (
                 EXISTS(SELECT 1 FROM json_each(j.source_snapshot) WHERE
                     (?3='withdraw_source' AND json_extract(value,'$.event_id')=?4) OR
@@ -441,7 +572,11 @@ impl Store {
                 OR (j.status IN('pending','leased','shadow_ready') AND session_id IN (SELECT value FROM json_each(?5))))
              ORDER BY job_id",params![lid,self.namespace,mode,target,json!(changed_sids).to_string(),ajson])?;
         let job_ids = ids(&jobs, "job_id");
-        let candidates = self.rows("SELECT candidate_id,job_id,memory_id,status,payload FROM education_memory_candidates
+        let active_attempts = self.forget_impact_rows("SELECT job_id,attempt_no,status,claimed_at_ms,started_at_ms
+            FROM memory_job_attempts WHERE namespace=? AND learner_id=? AND status IN('reserved','started')
+            AND job_id IN(SELECT value FROM json_each(?)) ORDER BY job_id,attempt_no",
+            params![self.namespace,lid,json!(job_ids).to_string()])?;
+        let candidates = self.forget_impact_rows("SELECT candidate_id,job_id,memory_id,status,payload FROM education_memory_candidates
             WHERE namespace=? AND learner_id=? AND status!='invalidated' AND (memory_id IN (SELECT value FROM json_each(?))
               OR job_id IN (SELECT value FROM json_each(?))) ORDER BY candidate_id",
             params![self.namespace,lid,mjson,json!(job_ids).to_string()])?;
@@ -456,17 +591,43 @@ impl Store {
             }
         }
         let comparisons = if source.is_some() {
-            self.rows("SELECT comparison_id FROM experiment_comparisons WHERE namespace=? AND learner_id=? AND active=1
+            self.forget_impact_rows("SELECT * FROM experiment_comparisons WHERE namespace=? AND learner_id=? AND active=1
                 AND ? IN(observation_id,untested_id,pending_id) ORDER BY comparison_id",params![self.namespace,lid,target])?
         } else {
             Vec::new()
         };
         let continuations = if source.is_some() {
-            self.rows("SELECT session_id FROM session_continuations WHERE namespace=? AND learner_id=? AND selection_event_id=?
+            self.forget_impact_rows("SELECT session_id,activity_id,source_session_id,source_activity_id,selection_event_id,selection_event_version FROM session_continuations WHERE namespace=? AND learner_id=? AND selection_event_id=?
                 ORDER BY session_id",params![self.namespace,lid,target])?
         } else {
             Vec::new()
         };
+        let records = source_ids.len()
+            + memories.len()
+            + links.len()
+            + edges.len()
+            + input_versions.len()
+            + indexes.len()
+            + turns.len()
+            + states.len()
+            + jobs.len()
+            + candidates.len()
+            + request_inputs.len()
+            + hint_receipts.len()
+            + active_attempts.len()
+            + runs.len()
+            + context_requests.len()
+            + comparisons.len()
+            + continuations.len()
+            + answers.len()
+            + cancellation_bindings.len()
+            + deliveries.len()
+            + segments.len()
+            + receipt_impact.len()
+            + outbox_impact.len();
+        if records > MAX_IMPACT_RECORDS {
+            return Err(impact_limit());
+        }
         let state_versions: Vec<_> = states
             .iter()
             .map(|v| json!([v.sid, v.revision, v.fields, v.state]))
@@ -487,17 +648,21 @@ impl Store {
             turns,
             state_versions,
             jobs,
+            active_attempts,
             candidates,
             runs,
             context_requests,
+            request_inputs,
             comparisons,
             continuations,
             answers,
             answer_versions,
+            hint_receipts,
             cancellation_bindings,
             deliveries,
             segments,
-            candidate_ids
+            candidate_ids,
+            submission_impact
         ]))?;
         let memory_impact: Vec<_> = memories
             .iter()
@@ -542,13 +707,23 @@ impl Store {
         let preview = json!({"schema_version":1,"namespace":self.namespace,"learner_id":lid,"learner_epoch":epoch,
             "mode":mode,"target_id":target,"preview_digest":preview_digest,
             "target_event_version":source.as_ref().map(|event| &event["version"]),
-            "impact":{"source_event_ids":source.iter().map(|_|target).collect::<Vec<_>>(),"memories":memory_impact,
+            "impact":{"source_event_ids":source_ids,"memories":memory_impact,
+                "submission_receipts":receipt_impact,"teaching_outbox":outbox_impact,
                 "summary_dependencies":edges,"turn_ids":tids,"affected_turns":turn_bindings,
                 "state_fields":state_impact,"embedding_indexes":index_impact,
-                "job_ids":job_ids,"candidate_ids":candidate_ids,"provider_request_ids":run_ids,"affected_provider_requests":provider_bindings,
+                "job_ids":job_ids,"active_job_attempts":active_attempts.iter().map(|row|
+                    json!({"job_id":row["job_id"],"attempt_no":row["attempt_no"],"status":row["status"]})).collect::<Vec<_>>(),
+                "candidate_ids":candidate_ids,"provider_request_ids":run_ids,"affected_provider_requests":provider_bindings,
+                "request_inputs":request_inputs.iter().map(|r| json!({"request_id":r["request_id"],
+                    "input_kind":r["input_kind"],"input_id":r["input_id"],"event_version":r["event_version"]})).collect::<Vec<_>>(),
                 "tutor_streams":stream_impact,"tutor_segments":segment_impact,
-                "answer_event_ids_losing_context":answers,"sessions_cancelling_pending_work":cancelled,
+                "hint_receipts":hint_receipts,"answer_event_ids_losing_context":answers,"sessions_cancelling_pending_work":cancelled,
                 "comparison_ids":ids(&comparisons,"comparison_id"),"continuation_session_ids":ids(&continuations,"session_id")}});
+        let mut size = PreviewSize::default();
+        serde_json::to_writer(&mut size, &preview)?;
+        if size.0 > MAX_PREVIEW_BYTES {
+            return Err(impact_limit());
+        }
         Ok(ForgetPlan {
             preview,
             memories,
@@ -560,6 +735,7 @@ impl Store {
             jobs: job_ids,
             cancelled_sessions: cancelled,
             indexes,
+            submission_impact,
         })
     }
 
@@ -571,18 +747,39 @@ impl Store {
         answers: &[String],
     ) -> Result<Vec<Value>> {
         let ajson = json!(answers).to_string();
-        self.rows(
+        // Older databases also record the primary IDs on the summary itself.
+        // A missing reverse link must not strand its text on withdrawal. A
+        // conflicting reverse link is ambiguous, so require an integrity check.
+        if mode == SOURCE || !answers.is_empty() {
+            let inconsistent: bool = self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM memory_source_links l JOIN memories m ON m.memory_id=l.memory_id
+                 WHERE (l.learner_id=?1 OR m.learner_id=?1) AND m.status NOT IN('forgotten','withdrawn')
+                    AND ((?2='withdraw_source' AND l.event_id=?3) OR l.event_id IN(SELECT value FROM json_each(?4)))
+                    AND (l.namespace!=?5 OR l.learner_id!=m.learner_id OR NOT EXISTS(
+                        SELECT 1 FROM json_each(m.source_event_ids) ids WHERE ids.value=l.event_id)))",
+                params![lid,mode,target,ajson,self.namespace], |row|row.get(0))?;
+            if inconsistent {
+                return Err(forget_conflict(
+                    "inconsistent_source_links",
+                    "inspect_sources",
+                ));
+            }
+        }
+        self.forget_impact_rows(
             "WITH RECURSIVE roots(id) AS (
                 SELECT memory_id FROM memories WHERE learner_id=?2 AND memory_id=?4 AND ?3='forget_summary'
                 UNION SELECT memory_id FROM memory_source_links WHERE namespace=?1 AND learner_id=?2
-                    AND ((?3='withdraw_source' AND event_id=?4) OR event_id IN (SELECT value FROM json_each(?5)))),
+                    AND ((?3='withdraw_source' AND event_id=?4) OR event_id IN (SELECT value FROM json_each(?5)))
+                UNION SELECT m.memory_id FROM memories m WHERE m.learner_id=?2 AND m.status NOT IN('forgotten','withdrawn')
+                    AND (?3='withdraw_source' OR json_array_length(?5)>0) AND EXISTS(SELECT 1 FROM json_each(m.source_event_ids) raw
+                        WHERE (?3='withdraw_source' AND raw.value=?4) OR raw.value IN(SELECT value FROM json_each(?5)))),
              affected(id) AS (SELECT id FROM roots UNION
                 SELECT d.derived_memory_id FROM memory_summary_dependencies d JOIN affected a ON d.input_memory_id=a.id
                 WHERE d.namespace=?1 AND d.learner_id=?2)
              SELECT m.*,CASE WHEN m.memory_id NOT IN (SELECT id FROM roots) THEN 'derived_from_summary'
                     WHEN ?3='forget_summary' AND m.memory_id=?4 THEN 'selected_summary'
-                    WHEN ?3='withdraw_source' AND EXISTS(SELECT 1 FROM memory_source_links l WHERE l.namespace=?1 AND l.learner_id=?2
-                        AND l.memory_id=m.memory_id AND l.event_id=?4) THEN 'cites_source' ELSE 'answer_evidence_withdrawn' END AS reason
+                    WHEN ?3='withdraw_source' AND EXISTS(SELECT 1 FROM json_each(m.source_event_ids) raw
+                        WHERE raw.value=?4) THEN 'cites_source' ELSE 'answer_evidence_withdrawn' END AS reason
              FROM affected a JOIN memories m ON m.memory_id=a.id WHERE m.learner_id=?2
                 AND m.status NOT IN('forgotten','withdrawn') ORDER BY m.memory_id",
             params![self.namespace,lid,mode,target,ajson],
@@ -614,8 +811,8 @@ impl Store {
     }
 
     fn turns_using_source(&self, lid: &str, target: &str) -> Result<Vec<Value>> {
-        self.rows(
-            "WITH direct AS (SELECT t.turn_id,t.request_id,t.session_id,t.role FROM turns t
+        self.forget_impact_rows(
+            "WITH direct AS MATERIALIZED (SELECT t.turn_id,t.request_id,t.session_id,t.role FROM turns t
                 WHERE t.learner_id=?1 AND (EXISTS(SELECT 1 FROM json_each(t.evidence) WHERE value=?2)
                 OR EXISTS(SELECT 1 FROM tutor_streams st JOIN tutor_segments seg ON seg.request_id=st.request_id
                     JOIN json_each(seg.evidence) j ON j.value=?2 WHERE st.turn_id=t.turn_id)))
@@ -634,24 +831,56 @@ impl Store {
     ) -> Result<Vec<StateChange>> {
         let mut result = Vec::new();
         let defaults = empty_state();
-        for row in self.rows("SELECT s.session_id,s.state,v.revision FROM sessions s
-                JOIN session_state_versions v ON v.session_id=s.session_id AND v.learner_id=s.learner_id
-                WHERE s.learner_id=? AND v.namespace=? ORDER BY s.session_id",params![lid,self.namespace])? {
-            let sid = s(&row,"session_id");
-            let mut state: Value = serde_json::from_str(s(&row,"state"))?;
+        let target = source.map(|row| s(row, "event_id")).unwrap_or("");
+        let source_session = source.map(|row| s(row, "session_id")).unwrap_or("");
+        let affected_turns = json!(turns).to_string();
+        // Restrict the state scan to fields referring to an affected object.
+        // Thousands of other activities must not exhaust this preview's cap.
+        let rows = self.forget_impact_rows(
+            "SELECT s.session_id,s.state,v.revision FROM sessions s
+             JOIN session_state_versions v ON v.session_id=s.session_id AND v.learner_id=s.learner_id
+             WHERE s.learner_id=?1 AND v.namespace=?2 AND (
+               (?3!='' AND (s.session_id=?4 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.field_evidence') f,
+                    json_each(f.value,'$.source_event_ids') e WHERE e.value=?3)
+                 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.attempts') a,json_each(a.value,'$.source_event_ids') e WHERE e.value=?3)
+                 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.session_preferences.source_event_ids') e WHERE e.value=?3)))
+               OR EXISTS(SELECT 1 FROM json_each(s.state,'$.finish_memory_ids') f WHERE f.value IN(SELECT value FROM json_each(?5)))
+               OR EXISTS(SELECT 1 FROM turns t WHERE t.turn_id IN(SELECT value FROM json_each(?6))
+                 AND t.learner_id=s.learner_id AND t.session_id=s.session_id AND (t.turn_id=json_extract(s.state,'$.last_delivered_turn_id')
+                    OR (coalesce(json_extract(s.state,'$.last_delivered_turn_id'),'')='' AND t.role='assistant'
+                     AND t.content=json_extract(s.state,'$.last_delivered_hint'))))) ORDER BY s.session_id",
+            params![lid,self.namespace,target,source_session,json!(memories).to_string(),affected_turns])?;
+        for row in rows {
+            let sid = s(&row, "session_id");
+            let mut state: Value = serde_json::from_str(s(&row, "state"))?;
             let mut fields = Vec::new();
             if let Some(source) = source {
                 let target = &source["event_id"];
-                let cites = |refs:&Value| refs.as_array().is_some_and(|list| list.contains(target));
-                for field in ["goal","stage","reported_result","pending_step","modules"] {
+                let cites =
+                    |refs: &Value| refs.as_array().is_some_and(|list| list.contains(target));
+                for field in [
+                    "goal",
+                    "stage",
+                    "reported_result",
+                    "pending_step",
+                    "modules",
+                ] {
                     if cites(&state["field_evidence"][field]["source_event_ids"]) {
                         state[field] = defaults[field].clone();
-                        state.as_object_mut().unwrap().remove(&format!("{field}_source"));
-                        state["field_evidence"].as_object_mut().unwrap().remove(field);
-                        if field=="modules" {
+                        state
+                            .as_object_mut()
+                            .unwrap()
+                            .remove(&format!("{field}_source"));
+                        state["field_evidence"]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove(field);
+                        if field == "modules" {
                             state["modules_source"] = json!("unknown");
-                            state["requires_inventory_confirmation"] = json!(
-                                matches!(self.session_activity_kind(sid)?.as_str(),"unknown"|"modular_rover"));
+                            state["requires_inventory_confirmation"] = json!(matches!(
+                                self.session_activity_kind(sid)?.as_str(),
+                                "unknown" | "modular_rover"
+                            ));
                         }
                         fields.push(field.to_owned());
                     }
@@ -659,7 +888,9 @@ impl Store {
                 if let Some(attempts) = state.get_mut("attempts").and_then(Value::as_array_mut) {
                     let before = attempts.len();
                     attempts.retain(|attempt| !cites(&attempt["source_event_ids"]));
-                    if before != attempts.len() { fields.push("attempts".into()); }
+                    if before != attempts.len() {
+                        fields.push("attempts".into());
+                    }
                 }
                 if cites(&state["session_preferences"]["source_event_ids"]) {
                     state["session_preferences"] = json!({});
@@ -667,38 +898,55 @@ impl Store {
                 }
                 // This legacy scalar carries no event ID. Check the latest
                 // actual matching learner turn in this session before clearing it.
-                let latest = s(&state,"latest_input");
+                let latest = s(&state, "latest_input");
                 if source["session_id"] == sid && !latest.is_empty() {
-                    if let Some(turn) = self.one("SELECT turn_id FROM turns WHERE learner_id=? AND session_id=?
-                        AND role='user' AND content=? ORDER BY rowid DESC LIMIT 1",params![lid,sid,latest])? {
-                        if turns.contains(s(&turn,"turn_id")) {
+                    if let Some(turn) = self.one(
+                        "SELECT turn_id FROM turns WHERE learner_id=? AND session_id=?
+                        AND role='user' AND content=? ORDER BY rowid DESC LIMIT 1",
+                        params![lid, sid, latest],
+                    )? {
+                        if turns.contains(s(&turn, "turn_id")) {
                             state["latest_input"] = json!("");
                             fields.push("latest_input".into());
                         }
                     }
                 }
             }
-                let hint_turn = s(&state,"last_delivered_turn_id");
-                let mut remove_hint = turns.contains(hint_turn);
-                let hint = s(&state,"last_delivered_hint");
-                if hint_turn.is_empty() && !hint.is_empty() && !turns.is_empty() {
-                    let delivered = self.rows("SELECT turn_id FROM turns WHERE learner_id=? AND session_id=?
-                        AND role='assistant' AND status IN('shown','speech_started','speech_completed','speech_interrupted')
-                        AND content=?",params![lid,sid,hint])?;
-                    remove_hint = !delivered.is_empty() && delivered.iter().all(|row| turns.contains(s(row,"turn_id")));
-                }
-                if remove_hint {
-                    state["last_delivered_hint"] = json!("");
-                    state.as_object_mut().unwrap().remove("last_delivered_turn_id");
-                    fields.push("last_delivered_hint".into());
-                }
-            if let Some(finished) = state.get_mut("finish_memory_ids").and_then(Value::as_array_mut) {
+            let hint_turn = s(&state, "last_delivered_turn_id");
+            let mut remove_hint = turns.contains(hint_turn);
+            let hint = s(&state, "last_delivered_hint");
+            if hint_turn.is_empty() && !hint.is_empty() && !turns.is_empty() {
+                remove_hint = self.db.query_row(
+                        "SELECT COALESCE(MIN(turn_id IN(SELECT value FROM json_each(?4))),0) FROM tutor_context_delivered_turns
+                         WHERE learner_id=?1 AND session_id=?2 AND role='assistant'
+                            AND status IN('shown','speech_started','speech_completed','speech_interrupted') AND content=?3",
+                        params![lid,sid,hint,affected_turns], |row| row.get(0))?;
+            }
+            if remove_hint {
+                state["last_delivered_hint"] = json!("");
+                state
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("last_delivered_turn_id");
+                fields.push("last_delivered_hint".into());
+            }
+            if let Some(finished) = state
+                .get_mut("finish_memory_ids")
+                .and_then(Value::as_array_mut)
+            {
                 let before = finished.len();
                 finished.retain(|value| !memories.iter().any(|id| value == id));
-                if finished.len()!=before { fields.push("finish_memory_ids".into()); }
+                if finished.len() != before {
+                    fields.push("finish_memory_ids".into());
+                }
             }
             if !fields.is_empty() {
-                result.push(StateChange {sid:sid.into(),revision:row["revision"].as_i64().unwrap(),fields,state});
+                result.push(StateChange {
+                    sid: sid.into(),
+                    revision: row["revision"].as_i64().unwrap(),
+                    fields,
+                    state,
+                });
             }
         }
         Ok(result)
@@ -721,6 +969,8 @@ impl Store {
                     "code":"stale_preview","action":"preview","preview":plan.preview
                 })).into());
             }
+            self.revoke_submission_impact(lid, &plan.submission_impact)?;
+            self.retire_tutor_request_ids(lid, &plan.runs, &plan.turns)?;
             for memory in &plan.memories {
                 let sources = strings(&serde_json::from_str::<Value>(s(memory,"source_event_ids"))?);
                 let signature = summary_key(s(memory,"kind"),s(memory,"scope"),s(memory,"content"),&sources)?;

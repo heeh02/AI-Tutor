@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, PropertyMock, call, patch
 
 import release_artifacts as artifacts
 import release_browser_smoke as probe
@@ -79,7 +79,8 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual((fixture / "frontend/dist" / artifacts.WASM_PATH).read_bytes(), WASM)
         report["cleanup"]["server_started"] = True
         try:
-            yield ("http://127.0.0.1:1","fixture-secret-not-for-publication")
+            yield ("http://127.0.0.1:1", "fixture-secret-not-for-publication",
+                   {"namespace": "simulator", "learner_id": "fixture-learner", "session_id": "fixture-session"})
         finally:
             report["cleanup"].update(server_exit_code=0, shutdown_accepted=True, descriptor_removed=True, port_released=True)
 
@@ -106,6 +107,9 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual((row["run_id"],row["case_id"]),("batch-123","f.release.browser"))
         self.assertEqual(row["candidate_manifest_sha256"],self.args.manifest_sha256)
         self.assertEqual(row["execution_layer"],"adapter_fixture")
+        self.assertEqual(row["browser_diagnostic_version"], 1)
+        self.assertNotIn("failure_stage", row)
+        self.assertNotIn("_browser_stage", row)
         self.assertFalse(row["candidate_attributed"])
         self.assertTrue(row["candidate_unchanged_after_run"] and row["cleanup"]["confirmed"])
         self.assertEqual(set(row["observed_assets"]),set(self.bodies))
@@ -120,6 +124,7 @@ class BrowserEvidence(unittest.TestCase):
         code, row = self.run_probe(browser=probe.open_browser, server=server)
         self.assertEqual((code,row["status"],row["reason"]),(2,"NOT_RUN","ENV_REQUIRED"))
         self.assertTrue(row["candidate_verified"])
+        self.assertEqual(row["failure_stage"], "browser_launch")
         self.assertTrue(row["cleanup"]["confirmed"])
         server.assert_not_called()
 
@@ -160,12 +165,36 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual(row["checks"]["footsteps_shadow"]["error_code"],"footsteps_not_alternating")
         self.assertTrue(row["cleanup"]["confirmed"])
 
+    def test_separate_playwright_waits_retain_their_actual_stage_in_the_original_receipt(self):
+        for stage in ("home_navigation", "home_robot_visible", "desktop_pose_api"):
+            with self.subTest(stage=stage):
+                self.args.output = self.args.output.parent / stage
+                self.args.report = self.args.report.parent / (stage + ".json")
+                browser = MagicMock()
+                page = browser.new_context.return_value.__enter__.return_value.new_page.return_value
+                target = {"home_navigation": page.goto,
+                          "home_robot_visible": page.locator.return_value.first.wait_for,
+                          "desktop_pose_api": page.wait_for_function}[stage]
+                target.side_effect = TimeoutError("PRIVATE_SELECTOR_and_runtime_URL")
+                def drive(unused_browser, *args):
+                    return probe.drive_browser(browser, *args)
+                with patch.dict(sys.modules, {"playwright.sync_api": argparse.Namespace(TimeoutError=TimeoutError)}):
+                    code, row = self.run_probe(drive)
+                target.assert_called_once()
+                self.assertEqual((code, row["status"], row["reason"], row["error_code"]),
+                                 (1, "FAIL", "PRODUCT_ASSERTION", "workbench_dom_or_render_timeout"))
+                self.assertEqual((row["browser_diagnostic_version"], row["failure_stage"]), (1, stage))
+                self.assertTrue(row["cleanup"]["confirmed"])
+                self.assertNotIn("PRIVATE_SELECTOR", json.dumps(row))
+                self.assertNotIn("_browser_stage", row)
+
     def test_stale_http_receipt_prevents_launch(self):
         self.args.http_report = self.args.report.with_name("old-http.json")
         json_file(self.args.http_report,{"passed":True,"candidate_manifest_sha256":"0"*64})
         browser = Mock(side_effect=AssertionError("browser must not start"))
         code, row = self.run_probe(browser=browser)
         self.assertEqual((code,row["error_code"]),(3,"http_evidence_mismatch"))
+        self.assertEqual(row["failure_stage"], "prior_http_evidence")
         browser.assert_not_called()
 
     def test_prior_http_binds_this_run_every_http_body_and_normal_shutdown(self):
@@ -245,32 +274,69 @@ class BrowserEvidence(unittest.TestCase):
             watch.check()
         self.assertEqual(len(report["observed_assets"]["index.html"]["responses"]),2)
 
-    def test_optional_distributed_bridge_uses_a_separately_labeled_browser_response(self):
-        origin, name, body = "http://127.0.0.1:4321", probe.DISTRIBUTED_BRIDGE, b"export default 'synthetic';"
-        report = {"observed_assets":{}}
-        watch = probe.BrowserResponses(origin,{name:digest(body)},report)
-        page, req = MagicMock(), Mock()
+    def test_optional_host_adapters_use_independent_browser_receipts(self):
+        origin = "http://127.0.0.1:4321"
+        bridge = "assets/companion-execution-bridge.js"
+        transport = "assets/companion-c1-transport.js"
+        bodies = {bridge: b"export default 'bridge';", transport: b"export default 'transport';"}
+        files = {name: digest(body) for name, body in bodies.items()}
+        for natural in (None, bridge, transport):
+            with self.subTest(natural=natural):
+                report = {"observed_assets": {}}
+                watch = probe.BrowserResponses(origin, files, report)
+                page = MagicMock()
+
+                def complete(url):
+                    req = Mock()
+                    req.url = url
+                    name = probe.urlsplit(url).path.lstrip("/")
+                    req.response.return_value.status = 200
+                    req.response.return_value.body.return_value = bodies[name]
+                    watch.finished(req)
+
+                if natural:
+                    complete(origin + "/" + natural)
+                page.evaluate.side_effect = lambda script, url: complete(url)
+                watch.check_distributed_adapters(page)
+                watch.check(complete=True)
+                watch.check_distributed_adapters(page)
+                self.assertEqual(page.evaluate.call_count, 2 if natural is None else 1)
+                for name in files:
+                    receipt, = report["observed_assets"][name]["responses"]
+                    self.assertEqual(receipt["sha256"], files[name])
+                    source = "application" if name == natural else "distribution_probe"
+                    self.assertEqual(receipt["request_source"], source)
+
+        report = {"observed_assets": {}}
+        watch = probe.BrowserResponses(origin, files, report)
+        req = Mock()
+        req.url = origin + "/" + transport + "?release_probe=distribution"
         req.response.return_value.status = 200
-        req.response.return_value.body.return_value = body
-        def respond(script, url):
-            req.url = url
-            watch.finished(req)
-        page.evaluate.side_effect = respond
-        watch.check_distributed_bridge(page)
-        watch.check(complete=True)
-        self.assertEqual(report["observed_assets"][name]["responses"][0]["request_source"],"distribution_probe")
-        watch.check_distributed_bridge(page)
-        page.evaluate.assert_called_once()
-        req.url = origin + "/" + name
-        watch.finished(req)
-        self.assertEqual(report["observed_assets"][name]["responses"][1]["request_source"],"application")
+        req.response.return_value.body.return_value = b"different"
+        page = MagicMock()
+        page.evaluate.side_effect = lambda script, url: watch.finished(req) if url == req.url else None
+        watch.check_distributed_adapters(page)
+        report["_browser_stage"] = "network_receipts"
+        with self.assertRaisesRegex(probe.ProbeIssue, "browser_asset_identity:" + transport) as caught:
+            watch.check(complete=True)
+        self.assertEqual(caught.exception.stage, "distributed_c1_transport")
+
+    def test_nonoptional_asset_cannot_use_a_distribution_receipt(self):
+        def mislabeled(*args):
+            self.drive(*args)
+            receipt, = args[-1]["observed_assets"][artifacts.WASM_PATH]["responses"]
+            receipt["request_source"] = "distribution_probe"
+        code, row = self.run_probe(mislabeled)
+        self.assertEqual((code, row["error_code"]), (3, "invalid_network_receipt:" + artifacts.WASM_PATH))
 
     def test_incomplete_visibility_is_environment_required_even_if_other_scenes_pass(self):
         def no_background(*args):
             self.drive(*args)
-            args[-1]["checks"]["hidden_restore"] = {"status":"NOT_RUN","reason":"ENV_REQUIRED","error_code":"no_hidden_tab"}
+            args[-1]["checks"]["hidden_restore"] = {"status":"NOT_RUN","reason":"ENV_REQUIRED",
+                                                   "error_code":"browser_did_not_hide_background_tab"}
         code, row = self.run_probe(no_background)
-        self.assertEqual((code,row["status"],row["error_code"]),(2,"NOT_RUN","no_hidden_tab"))
+        self.assertEqual((code,row["status"],row["error_code"]),(2,"NOT_RUN","browser_did_not_hide_background_tab"))
+        self.assertEqual(row["failure_stage"], "hidden_tab_observation")
         self.assertEqual(row["checks"]["narrow_viewport"]["status"],"PASS")
 
     def test_failed_owned_cleanup_takes_precedence_over_otherwise_good_receipts(self):
@@ -281,6 +347,7 @@ class BrowserEvidence(unittest.TestCase):
             report["cleanup"]["forced_stop"] = True
         code, row = self.run_probe(server=unclean)
         self.assertEqual((code,row["reason"]),(3,"EXECUTOR_ERROR"))
+        self.assertEqual(row["failure_stage"], "owned_cleanup")
         self.assertFalse(row["cleanup"]["confirmed"])
         self.assertFalse(row["passed"])
 
@@ -301,6 +368,76 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual(code,3)
         self.assertEqual(row["outcome_before_cleanup"]["error_code"],"owned_server_descriptor_mismatch")
         self.assertTrue(fake.wait.called)
+
+    def test_private_renderer_identity_comes_from_the_owned_simulator_session(self):
+        learner_id, session_id = "private-fixture-learner", "private-fixture-session"
+        identity = {"namespace": "simulator", "learner_id": learner_id, "session_id": session_id,
+                    "learner_epoch": 1, "generation": 2}
+        for change in ({}, {"namespace": "real"}, {"learner_id": "another"}, {"session_id": "stale"}):
+            with self.subTest(change=change):
+                client = Mock()
+                client.api.side_effect = [{"learner_id": learner_id}, {"session_id": session_id},
+                                          {"identity": {**identity, **change}}]
+                if change:
+                    with self.assertRaisesRegex(probe.ProbeIssue, "synthetic_session_unavailable"):
+                        probe.synthetic_session_identity(client)
+                else:
+                    self.assertEqual(probe.synthetic_session_identity(client), identity)
+                self.assertEqual(client.api.call_args_list, [
+                    call("POST", "/api/learners", {"name": "Synthetic WebGL", "namespace": "simulator"}),
+                    call("POST", "/api/sessions", {"learner_id": learner_id, "resume": True}),
+                    call("GET", "/api/companion/world")])
+
+    def test_only_owned_passive_renderer_posts_are_forwarded(self):
+        origin = "http://127.0.0.1:123"
+        identity = {"namespace": "simulator", "learner_id": "private-learner", "session_id": "private-session",
+                    "learner_epoch": 1, "generation": 2}
+        report = {"renderer_lifecycle_forwarded": {}, "transport_modified": False}
+        watch = probe.BrowserResponses(origin, {}, report, identity)
+        common = {"contract_version": "companion_motion_c1_v1", "expected_identity": identity}
+        register = {**common, "renderer_instance_id": "private-mount", "rig": {}}
+        retire = {**common, "request_id": "private-retirement", "renderer": {"renderer_instance_id": "private-mount"},
+                  "reason": "unmounted"}
+
+        def request(url, body, method="POST"):
+            route = Mock()
+            route.request.url, route.request.method = url, method
+            if isinstance(body, Exception):
+                type(route.request).post_data_json = PropertyMock(side_effect=body)
+            else:
+                route.request.post_data_json = body
+            watch.route(route)
+            return route
+
+        for body in (register, {**register, "replaces_renderer": retire["renderer"]}):
+            request(origin + probe.REGISTER_RENDERER, body).continue_.assert_called_once()
+        for reason in ("hidden", "unmounted", "reduced_motion", "context_lost", "character_changed"):
+            request(origin + probe.RETIRE_RENDERER, {**retire, "reason": reason}).continue_.assert_called_once()
+        self.assertEqual(report["renderer_lifecycle_forwarded"], {probe.REGISTER_RENDERER: 2, probe.RETIRE_RENDERER: 5})
+        self.assertFalse(report["transport_modified"])
+        watch.check()
+        for url, body, method in (
+            (origin + probe.REGISTER_RENDERER + "?other=1", register, "POST"),
+            ("https://example.invalid" + probe.REGISTER_RENDERER, register, "POST"),
+            (origin + probe.REGISTER_RENDERER, register, "PUT"),
+            (origin + probe.REGISTER_RENDERER, ValueError("invalid fixture JSON"), "POST"),
+            (origin + probe.REGISTER_RENDERER, {**register, "expected_identity": {**identity, "session_id":"other"}}, "POST"),
+            (origin + probe.REGISTER_RENDERER, {**register, "expected_identity": {**identity, "learner_epoch": True}}, "POST"),
+            (origin + probe.RETIRE_RENDERER, {**retire, "execution_id": "active"}, "POST"),
+            (origin + probe.RETIRE_RENDERER, {**retire, "reason": "explicit_cancel"}, "POST"),
+            (origin + "/api/companion/renderer/observe", register, "POST"),
+            (origin + "/api/companion/motion/plan", register, "POST"),
+            (origin + "/api/companion/motion/execution/claim", register, "POST"),
+            (origin + "/api/audio/record/start", register, "POST"),
+        ):
+            with self.subTest(url=url, method=method):
+                route = request(url, body, method)
+                route.abort.assert_called_once()
+                route.continue_.assert_not_called()
+        self.assertTrue(report["transport_modified"])
+        self.assertNotIn("private-", json.dumps(report))
+        with self.assertRaisesRegex(probe.ProbeIssue, "unexpected_network_operation"):
+            watch.check()
 
     def test_enumeration_and_external_network_policies_are_observable(self):
         origin = "http://127.0.0.1:123"
@@ -341,16 +478,70 @@ class BrowserEvidence(unittest.TestCase):
         def sample(x,left):
             return {"route":{"activity":"walking","x":x,"z":0}, "webgl":True,"draws":3,"triangles":10,
                     "shadowVisible":True,"root":[x,0,0],"shadow":[x,0,0],"frame":1 if left else 2,
+                    "shadowMapEnabled":False,"shadowDrawFrame":1 if left else 2,
                     "feet":[[0,.025,.04],[0,0,-.04]] if left else [[0,0,-.04],[0,.025,.04]]}
         self.assertIsNotNone(probe.gait_evidence([sample(0,True),sample(.06,False)]))
         self.assertIsNone(probe.gait_evidence([sample(0,True),sample(.06,True)]))
         self.assertIsNone(probe.gait_evidence([sample(0,True),{**sample(.06,False),"shadow":[0,0,0]}]))
+        self.assertIsNone(probe.gait_evidence([sample(0,True),{**sample(.06,False),"shadowDrawFrame":1}]))
+        self.assertIsNone(probe.gait_evidence([sample(0,True),{**sample(.06,False),"shadowVisible":False}]))
 
     @unittest.skipUnless(shutil.which("node"),"Node needed for browser observer syntax check")
     def test_injected_observers_and_readers_parse_as_javascript(self):
-        for script in (probe.OBSERVERS,probe.SNAPSHOT,probe.TEXTURES):
+        for script in (probe.texture_observers(self.ui),probe.SNAPSHOT,probe.TEXTURES):
             result = subprocess.run(["node","--check"],input=script,text=True,capture_output=True)
             self.assertEqual(result.returncode,0,result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed for native Blob and Web Crypto")
+    def test_texture_observation_binds_real_blob_bytes_to_displayed_images_with_bounded_reads(self):
+        script = """
+        const assert = require('node:assert/strict'), input = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+        globalThis.crypto ??= require('node:crypto').webcrypto;
+        globalThis.window = globalThis; globalThis.document = {addEventListener() {}};
+        eval(input.observer);
+        const readMaterials = eval(input.reader), urls = window.__releaseProbe.urls;
+        let total = 0;
+        class Counted extends Blob {
+          slice(a,b) { assert.equal(a,0); assert.equal(b,8); this.headers = (this.headers || 0)+1; return super.slice(a,b); }
+          arrayBuffer() { this.full = (this.full || 0)+1; total += this.size; return super.arrayBuffer(); }
+        }
+        async function observe(bytes,type) {
+          const blob = new Counted([Buffer.from(bytes)],{type}), url = URL.createObjectURL(blob);
+          const digest = await urls.get(url);
+          URL.revokeObjectURL(url);
+          return {blob,url,digest};
+        }
+        (async () => {
+          const full = await observe(input.full,'application/octet-stream'), lips = await observe(input.lips,'image/png');
+          assert.equal(full.digest,input.fullPin); assert.equal(lips.digest,input.lipsPin);
+          assert.equal(full.blob.headers,1); assert.equal(full.blob.full,1);
+          const image = src => ({width:1,height:1,src});
+          const material = (name,src) => ({name,map:{image:image(src)}});
+          const mats = [material('GLTF_MAT_C02_Skin_Full',full.url), material('GLTF_MAT_C02_Projected_Lips',lips.url)];
+          const el = {_characters:{whale:{root:{visible:true,traverse(fn){fn({material:mats});}}},robot:{root:{visible:false}}}};
+          window.__releaseProbe.loaded.add(el);
+          assert.deepEqual(await readMaterials(el), {full:[input.fullPin],lips:[input.lipsPin],shown:true,imported:true});
+          mats[0].map.image.src = lips.url;
+          assert.deepEqual((await readMaterials(el)).full,[input.lipsPin]);
+          mats[0].map.image.src = 'blob:unobserved';
+          assert.equal((await readMaterials(el)).full[0], undefined);
+
+          const badHeader = input.full.slice(); badHeader[7] ^= 1;
+          const disguised = await observe(badHeader,'image/png');
+          assert.equal(disguised.digest,null); assert.equal(disguised.blob.headers,1); assert.equal(disguised.blob.full,undefined);
+          const wrongSize = await observe([...input.full,1,2,3,4,5,6,7,8,9],'application/octet-stream');
+          assert.equal(wrongSize.digest,undefined); assert.equal(wrongSize.blob.headers,undefined); assert.equal(wrongSize.blob.full,undefined);
+          const altered = input.full.slice(); altered[altered.length-1] ^= 1;
+          assert.notEqual((await observe(altered,'application/octet-stream')).digest,input.fullPin);
+          for (let i=0; i<140; ++i) await observe(input.full,'application/octet-stream');
+          assert.ok(total <= 8*(input.full.length+input.lips.length)); assert.ok(urls.size<=128);
+        })().catch(error => { console.error(error); process.exitCode=1; });
+        """
+        full, lips = (self.bodies["assets/whale-"+name+".png"] for name in ("full", "lips"))
+        data = {"observer":probe.texture_observers(self.ui), "reader":probe.TEXTURES, "full":list(full), "lips":list(lips),
+                "fullPin":digest(full), "lipsPin":digest(lips)}
+        result = subprocess.run(["node", "-e", script], input=json.dumps(data), text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

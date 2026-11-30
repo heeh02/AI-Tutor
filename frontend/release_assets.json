@@ -31,7 +31,12 @@
       "companion-pose-guard.js",
       "companion-c1-transport.js",
       "companion-upper-body-rig.js",
-      "companion-wave-rig.js"
+      "companion-wave-rig.js",
+      "companion-scene-world.js",
+      "companion-scene-controller.js",
+      "companion-scene-host.js",
+      "companion-scene-pointing.js",
+      "companion-scene-product.js"
     ]
   },
   "vendor_sha256": {

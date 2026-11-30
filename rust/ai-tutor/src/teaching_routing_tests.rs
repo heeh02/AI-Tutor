@@ -17,20 +17,30 @@ pub(super) async fn scripted_candidate(
     trace: &mut Value,
 ) -> CandidateResult {
     let (response, receive) = tokio::sync::oneshot::channel();
-    transport
-        .send(ScriptedTeachingRequest {
+    let permit = transport.reserve().await.map_err(|_| Failure::Unavailable)?;
+    let record = ScriptedTeachingRequest {
             selected,
             system: call.prompts.system.clone(),
             prompt: prompt.into(),
             snapshot_id: call.policy.snapshot_id().into(),
+            request: call.request.clone(),
             remaining: call.deadline.saturating_duration_since(Deadline::now()),
             response,
-        })
-        .await
-        .map_err(|_| Failure::Unavailable)?;
+        };
+    let fallback = selected != Selection::Omni && call.owner.foreground.selected == Selection::Omni;
+    call.check_current(fallback)?;
+    {
+    let at_send = call.cancellation.borrow();
+    if *at_send { return Err(Failure::Cancelled); }
+    if fallback {
+        call.policy.dispatch(|| permit.send(record)).ok_or(Failure::Invalidated)?;
+    } else {
+        permit.send(record);
+    }
+    }
     let reply = receive
         .await
-        .map_err(|_| Failure::Provider)?
+        .map_err(|_| Failure::DeliveryUnknown)?
         .map_err(|err| Failure::from_error(err, Failure::Provider))?;
     match (selected, reply) {
         (Selection::Omni, Reply::Complete(content)) => deepseek_client::complete_omni_reply(
@@ -698,6 +708,12 @@ async fn teaching_consumer_closing_in_queue_retires_call_while_gate_stays_held()
 async fn teaching_sidecar_deadline_disconnect_and_owner_stop_are_terminal() -> Result<()> {
     let req = request();
     for (error, terminal) in [
+        ("omni_delivery_unknown", "teaching_delivery_unknown"),
+        ("omni_response_failed", "teaching_delivery_unknown"),
+        (
+            "omni_response_instance_mismatch",
+            "teaching_delivery_unknown",
+        ),
         ("omni_deadline", "teaching_deadline"),
         ("omni_client_disconnected", "foreground_cancelled"),
         ("omni_service_stopping", "foreground_cancelled"),
@@ -709,5 +725,25 @@ async fn teaching_sidecar_deadline_disconnect_and_owner_stop_are_terminal() -> R
         assert!(fixture.metrics()["fallback_from"].is_null());
         fixture.assert_idle();
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn revoking_fallback_waiting_for_transport_capacity_sends_nothing() -> Result<()> {
+    let req = request();
+    let mut fixture = Fixture::new(Selection::Omni, false)?;
+    let transport = fixture.provider.foreground.teaching_transport.as_ref().unwrap().requests.clone();
+    let held = transport.reserve_many(transport.max_capacity()).await?;
+    let policy = TeachingRoutePolicy::new(&req, 7, true)?;
+    let (task, mut output) = fixture.start(&req, policy.clone());
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while policy.evidence()["fallback_claimed"] != true { tokio::task::yield_now().await; }
+    }).await?;
+    policy.revoke_remote_fallback();
+    drop(held);
+    assert!(finish(task).await?.is_err());
+    assert!(output.recv().await.is_none());
+    assert_eq!(policy.evidence()["fallback_transport"], "not_dispatched");
+    fixture.assert_idle();
     Ok(())
 }

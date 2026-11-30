@@ -1,6 +1,6 @@
 //! Workstation actions for explicit learner evidence and a confirmed forgetting preview.
 use super::*;
-use crate::store::{AnswerIdentity, AnswerIntent, QuestionIntent};
+use crate::store::{AnswerIdentity, AnswerIntent, ForgetConfirmationIntentV2, QuestionIntent};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
@@ -132,6 +132,44 @@ impl Workstation {
         self.notify("memory.updated");
         self.notify("state.changed");
         Ok(result)
+    }
+
+    pub(crate) async fn forget_confirmation_status_v2(
+        &self,
+        intent: &ForgetConfirmationIntentV2,
+    ) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        self.with_recovery_evidence_store(&intent.identity, |store| {
+            store.lookup_forget_confirmation_v2(intent)
+        })
+    }
+
+    pub(crate) async fn commit_forget_confirmation_v2(
+        &self,
+        intent: &ForgetConfirmationIntentV2,
+    ) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        let (mut receipt, cleanup) =
+            self.with_recovery_evidence_store(&intent.identity, |store| {
+                let receipt = store.commit_forget_confirmation_v2(intent)?;
+                // Parse the versioned graph before COMMIT, and never reuse an old
+                // cancellation list while replaying a completed confirmation.
+                let cleanup = if receipt["replayed"] == true {
+                    None
+                } else {
+                    Some(serde_json::from_value::<ConfirmedImpact>(
+                        receipt["impact"].clone(),
+                    )?)
+                };
+                Ok((receipt, cleanup))
+            })?;
+        if let Some(impact) = cleanup {
+            receipt["runtime_cleanup"] =
+                self.retire_forgotten_work(&intent.identity, &impact).await;
+            self.notify("memory.updated");
+            self.notify("state.changed");
+        }
+        Ok(receipt)
     }
 
     // Store has already removed the affected rows and invalidated the recorded

@@ -37,6 +37,41 @@ fn label(value: Option<Label>, en: bool) -> &'static str {
     }
 }
 
+/// Read the current-session permission. Transport evidence belongs to each request.
+pub(crate) fn teaching_fallback_notice(permission: &Value, en: bool) -> String {
+    let unknown = (
+        "The workstation could not confirm whether this session permits remote teaching fallback to DeepSeek Flash.",
+        "工作台暂时无法确认此会话是否允许将教学请求转交远端 DeepSeek Flash。",
+    );
+    let scope = &permission["current_session"];
+    let notice = if permission["version"] == "teaching_fallback_permission_v1"
+        && permission["purpose"] == "ordinary_teaching_omni_to_deepseek"
+        && permission["configuration_checked"] == true
+    {
+        match (
+            scope["all_future_requests_in_session"].as_bool(),
+            scope["unexpired_request_grants"].as_u64(),
+        ) {
+            (Some(true), Some(_)) => (
+                "This session permits remote fallback to DeepSeek Flash for all ordinary teaching requests.",
+                "此会话允许在需要时将所有常规教学请求转交远端 DeepSeek Flash。",
+            ),
+            (Some(false), Some(0)) => (
+                "Remote teaching fallback to DeepSeek Flash is off for this session.",
+                "此会话未启用面向 DeepSeek Flash 的远端教学回退。",
+            ),
+            (Some(false), Some(_)) => (
+                "This session permits remote fallback to DeepSeek Flash only for individually authorized teaching requests.",
+                "此会话只允许将单独获得授权的教学请求转交远端 DeepSeek Flash。",
+            ),
+            _ => unknown,
+        }
+    } else {
+        unknown
+    };
+    label(Some(notice), en).into()
+}
+
 fn flag(value: &Value, yes: Label, no: Label, en: bool) -> &'static str {
     label(value.as_bool().map(|v| if v { yes } else { no }), en)
 }
@@ -222,6 +257,49 @@ mod tests {
     use serde_json::json;
 
     const PIN: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    #[test]
+    fn teaching_fallback_notice_uses_only_verified_current_session_grants() {
+        let document = json!({
+            "version":"teaching_fallback_permission_v1","purpose":"ordinary_teaching_omni_to_deepseek",
+            "configuration_checked":true,"current_session":{"all_future_requests_in_session":false,"unexpired_request_grants":0},
+            "enabled":true,"active_grants":3,"last_request":{"fallback_transport":"response_headers_received"}
+        });
+        let text = |value: &Value| teaching_fallback_notice(value, true);
+        assert!(text(&document).contains("off for this session"));
+        let mut individual = document.clone();
+        individual["current_session"]["unexpired_request_grants"] = json!(2);
+        assert!(text(&individual).contains("individually authorized"));
+        let mut all = individual;
+        all["current_session"]["all_future_requests_in_session"] = json!(true);
+        assert!(text(&all).contains("all ordinary teaching requests"));
+        assert!(teaching_fallback_notice(&all, false).contains("所有常规教学请求"));
+
+        let unknown = text(&Value::Null);
+        for (field, bad) in [
+            ("version", json!("future_version")),
+            ("purpose", json!("motion")),
+            ("configuration_checked", json!(false)),
+            ("current_session", Value::Null),
+            (
+                "current_session",
+                json!({"all_future_requests_in_session":true}),
+            ),
+            (
+                "current_session",
+                json!({"all_future_requests_in_session":false,"unexpired_request_grants":-1}),
+            ),
+            (
+                "current_session",
+                json!({"all_future_requests_in_session":"false","unexpired_request_grants":0}),
+            ),
+        ] {
+            let mut malformed = all.clone();
+            malformed[field] = bad;
+            assert_eq!(text(&malformed), unknown, "{field}");
+        }
+        assert!(teaching_fallback_notice(&Value::Null, false).contains("暂时无法确认"));
+    }
 
     fn rows(models: &[Value]) -> Vec<ProviderEvidenceRow> {
         FrozenEvidenceContract::verify(Some(PIN), PIN)

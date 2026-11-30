@@ -1,0 +1,23 @@
+--- a/frontend/home.css
++++ b/frontend/home.css
+@@ -421,3 +421,20 @@
+ .motion-controls .text-button { margin: 0 5px; }
+ .motion-controls p { margin: 6px auto; max-width: 34em; font-size: .9rem; color: #4a6176; }
+ .motion-controls p:empty { display: none; }
++
++/* Keep shared GPU time available for an articulated companion on a measured slow device. */
++.app-shell:has(ai-tutor-robot:is([data-graphics-quality="economy"], [data-graphics-quality="minimal"])) > .ambient-scene {
++  background: radial-gradient(ellipse at 12% 22%, #dfedf5, transparent 48%),
++    radial-gradient(ellipse at 95% 38%, #f3ecdc, transparent 43%),
++    radial-gradient(ellipse at 46% 100%, #e2eee5, transparent 45%), #f5f8f8;
++}
++.app-shell:has(ai-tutor-robot:is([data-graphics-quality="economy"], [data-graphics-quality="minimal"])) > .ambient-scene .ambient-orb {
++  display: none;
++}
++.app-shell:has(ai-tutor-robot:is([data-graphics-quality="economy"], [data-graphics-quality="minimal"]))
++  :is(.topbar, .learning-nav, .home-profile, .voice-controls, .robot-presence, .robot-motion-panel[open]),
++.app-shell:has(ai-tutor-robot:is([data-graphics-quality="economy"], [data-graphics-quality="minimal"])) .home-topbar::before {
++  -webkit-backdrop-filter: none;
++  backdrop-filter: none;
++  background-color: #f3f8fc;
++}

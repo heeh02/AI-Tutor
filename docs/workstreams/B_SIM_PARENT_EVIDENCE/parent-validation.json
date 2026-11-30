@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "production_source": "b63c3fd9919c26e5dd77887dc6ca30ba098ea23f",
+  "production_tree": "bf64ff7ff5885194ba19e9c7e296b9b0ee8b82e0",
+  "driver_source": "a858240518b25d963fec1486bb9b49f0f6337a0f",
+  "command": "node --test --test-reporter=tap frontend/tests/companion-*.test.mjs frontend/tests/robot-companion.test.mjs",
+  "clean_worktree": true,
+  "exit_code": 0,
+  "passed": 301,
+  "failed": 0,
+  "skipped": 0,
+  "raw_log": "node-clean-b63c3fd-301.log",
+  "scope": "Production JavaScript, actual Three.js geometry and lifecycle with controlled DOM, renderer sinks, clocks, authority and transport. No GPU or Core acceptance inferred.",
+  "additional_source_checks": {
+    "f_asset_patch_apply_check": "passed",
+    "f_existing_asset_contract_renderer_group": 11,
+    "f_new_production_modules": 4,
+    "f_production_manifest_modified_in_b_branch": false,
+    "f_trial_bundle_verify": "passed"
+  },
+  "earlier_development_failure": {
+    "log": "node-development-298-1.log",
+    "passed": 298,
+    "failed": 1,
+    "reason": "Oversized graph test still expected scene_geometry_budget while the local geometry API had changed to unsupported_scene_or_budget. The exact assertion was aligned before freezing; no arbitrary failure code is accepted."
+  },
+  "raw_logs": {
+    "b-sim-build-b63c3fd.log": {
+      "bytes": 4299,
+      "sha256": "44b3baa01a58042c50d6bdc0421862ee944363d17cf978d6ceb4203033eb14a7"
+    },
+    "b-sim-build-f-assets-064b1ee.log": {
+      "bytes": 4278,
+      "sha256": "00718277e4901d0dde3e90fdc51f633252906544defb83d077be3d4f5189d657"
+    },
+    "node-301.log": {
+      "bytes": 75116,
+      "sha256": "99dab4716a612e4d105423fdc7ca875660f6bc97d0c238e924035efe02b56225"
+    },
+    "node-clean-b63c3fd-301.log": {
+      "bytes": 75133,
+      "sha256": "a8949c1da88833976cf6c99e81435c623c0311cd21162eff63bd3c135e4603e1"
+    },
+    "node-development-298-1.log": {
+      "bytes": 75667,
+      "sha256": "eabbe7fb94bb4f98183b5281bc65359f896264831c039df45308ba2ade37e8d9"
+    }
+  }
+}

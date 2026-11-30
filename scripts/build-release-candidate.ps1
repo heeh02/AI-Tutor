@@ -1,7 +1,8 @@
 param(
     [string]$OutputDirectory,
     [string]$PythonExecutable = 'python',
-    [switch]$NoHttpSmoke
+    [switch]$NoHttpSmoke,
+    [string]$NativeTempRoot
 )
 $ErrorActionPreference = 'Stop'
 # A caller running PowerShell 7 can pass its module search path to Windows
@@ -17,7 +18,7 @@ $taskRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $taskPreviousLocation = Get-Location
 $taskRunId = [Guid]::NewGuid().ToString('N')
 $taskReport = [ordered]@{
-    schema_version = 1
+    schema_version = 2
     run_id = $taskRunId
     status = 'preparing'
     production_data_used = $false
@@ -25,10 +26,31 @@ $taskReport = [ordered]@{
     browser_requested = $false
     commands = @()
 }
+$taskDestination = $null
+$taskOutput = $null
+$taskNativeBuild = $null
+$taskEnvironment = @{}
+$taskReady = $false
+function Get-CandidateReportArgument([string]$Argument) {
+    foreach ($entry in @(@($taskNativeBuild,'{native-target}'),@($taskOutput,'{candidate}'),@($taskRoot,'{root}'))) {
+        $prefix = $entry[0]
+        if (!$prefix) { continue }
+        if ($Argument -eq $prefix) { return $entry[1] }
+        if ($Argument.StartsWith($prefix + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+            return ($entry[1] + $Argument.Substring($prefix.Length).Replace('\','/'))
+        }
+    }
+    if ($taskPython -and $Argument -eq $taskPython.Source) { return '{python}' }
+    return $Argument
+}
+function Set-CandidateBuildVariable([string]$Name, [string]$Value) {
+    if (!$taskEnvironment.ContainsKey($Name)) { $taskEnvironment[$Name] = [Environment]::GetEnvironmentVariable($Name) }
+    [Environment]::SetEnvironmentVariable($Name, $Value)
+}
 function Invoke-CandidateCommand([string]$Program, [string[]]$Arguments) {
     $taskCommand = [ordered]@{
-        program = $Program
-        arguments = $Arguments
+        program = [IO.Path]::GetFileName($Program)
+        arguments = @($Arguments | ForEach-Object { Get-CandidateReportArgument $_ })
         started_at = [DateTime]::UtcNow.ToString('o')
         exit_code = $null
     }
@@ -63,6 +85,38 @@ function Assert-CandidateDirectoryPath([string]$Path) {
         $taskInspect = [IO.Path]::GetDirectoryName($taskInspect)
     }
 }
+function Publish-CandidateDirectory([string]$Stage, [string]$Destination) {
+    Assert-CandidateDirectoryPath $Stage
+    Assert-CandidateDirectoryPath $Destination
+    # Same volume, no overwrite even if a competing publisher won the race.
+    [IO.Directory]::Move($Stage,$Destination)
+}
+function New-CandidateNativeTarget([string]$RequestedParent) {
+    # MSBuild FileTracker can lose non-ASCII characters in its intermediate log paths.
+    # Keep the CMake/Cargo tree short and independent of the final publication path.
+    $parents = if ($RequestedParent) { @($RequestedParent) } else {
+        @($env:RUNNER_TEMP, [IO.Path]::GetTempPath(), (Join-Path $taskRoot 'target'))
+    }
+    $separator = [IO.Path]::DirectorySeparatorChar
+    $sourcePrefix = $taskRoot + $separator
+    $targetPrefix = [IO.Path]::Combine($taskRoot, 'target') + $separator
+    foreach ($parent in $parents) {
+        if (!$parent -or ![IO.Path]::IsPathRooted($parent) -or ![IO.Directory]::Exists($parent)) { continue }
+        $path = [IO.Path]::Combine([IO.Path]::GetFullPath($parent), 'f1-' + [IO.Path]::GetRandomFileName())
+        # The observed MSBuild tracking suffix was 174 characters. Leave room
+        # below its 260-character Windows limit on the selected native volume.
+        if ($path.Length -gt 80 -or $path -cmatch '[^\x20-\x7E]') { continue }
+        if ($path.StartsWith($sourcePrefix,[StringComparison]::OrdinalIgnoreCase) -and
+            !$path.StartsWith($targetPrefix,[StringComparison]::OrdinalIgnoreCase)) { continue }
+        try {
+            Assert-CandidateDirectoryPath $path
+            return (New-Item -ItemType Directory -Path $path -ErrorAction Stop).FullName
+        } catch {
+            if ($RequestedParent) { throw }
+        }
+    }
+    throw 'Specify -NativeTempRoot with a writable ASCII directory outside the checkout or under target. Its generated child path must fit in 80 characters.'
+}
 function Get-CandidateProgramAssets([string]$SourceRoot) {
     # Use the production installer's reviewed bundle list; never package weights,
     # local policies, reference recordings or credentials alongside program code.
@@ -72,36 +126,79 @@ function Get-CandidateProgramAssets([string]$SourceRoot) {
         $asset
     }
 }
+function Invoke-CandidateSourceCheck([string]$Operation, [switch]$CheckCompilerReceipts) {
+    $environment = @{}
+    Get-ChildItem Env: | ForEach-Object { $environment[$_.Name] = $_.Value }
+    $native = Get-WindowsNativeBuildTools $environment
+    [IO.File]::WriteAllText($taskToolInfo, ($native | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+    $arguments = @((Join-Path $PSScriptRoot 'validation\release_source.py'),$Operation,'--root',$taskRoot,
+        '--record',$taskCapture,'--native-tools',$taskToolInfo)
+    if ($Operation -eq 'capture') { $arguments += @('--tool-paths',$taskToolPaths) }
+    if ($CheckCompilerReceipts) { $arguments += @('--compile-receipts',$taskCompilerReceipts) }
+    Invoke-CandidateCommand $taskPython.Source $arguments
+}
 try {
     Assert-CandidateDirectoryPath $taskRoot
     Set-Location -LiteralPath $taskRoot
     $taskBefore = Get-CandidateGitState
     if ($taskBefore.dirty) { throw 'Commit or isolate source edits before creating a release candidate.' }
-    $taskOutput = if ($OutputDirectory) {
+    $taskDestination = if ($OutputDirectory) {
         [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))
     } else { Join-Path $taskRoot ('target\rc-' + $taskRunId) }
     $taskRepoPrefix = $taskRoot.TrimEnd('\') + '\'
     $taskTargetPrefix = (Join-Path $taskRoot 'target').TrimEnd('\') + '\'
-    if ($taskOutput.StartsWith($taskRepoPrefix, [StringComparison]::OrdinalIgnoreCase) -and
-        -not $taskOutput.StartsWith($taskTargetPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    if ($taskDestination.StartsWith($taskRepoPrefix, [StringComparison]::OrdinalIgnoreCase) -and
+        -not $taskDestination.StartsWith($taskTargetPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Within the checkout, put candidate output below target so release evidence cannot dirty its own source.'
     }
-    if (Test-Path -LiteralPath $taskOutput) { throw 'Candidate output must be a new directory; previous candidates are retained.' }
-    Assert-CandidateDirectoryPath $taskOutput
-    $taskPython = Get-Command $PythonExecutable -CommandType Application -ErrorAction Stop
+    Assert-CandidateDirectoryPath $taskDestination
+    if (Test-Path -LiteralPath $taskDestination) { throw 'Candidate output must be a new directory; previous candidates are retained.' }
+    $taskPython = Get-Command $PythonExecutable -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $taskPowerShell = Join-Path $PSHOME 'powershell.exe'
     if (-not (Test-Path -LiteralPath $taskPowerShell)) {
-        $taskPowerShell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop).Source
+        $taskPowerShell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     }
-    New-Item -ItemType Directory -Path $taskOutput | Out-Null
+    $taskParent = [IO.Path]::GetDirectoryName($taskDestination)
+    [void][IO.Directory]::CreateDirectory($taskParent)
+    $taskOutput = Join-Path $taskParent ('.' + [IO.Path]::GetFileName($taskDestination) + '.build-' + $taskRunId)
+    New-Item -ItemType Directory -Path $taskOutput -ErrorAction Stop | Out-Null
+    . (Join-Path $PSScriptRoot 'windows-toolchain.ps1')
     $taskReport.git = $taskBefore
     $taskReport.started_at = [DateTime]::UtcNow.ToString('o')
     $taskReport.host = [ordered]@{ os=[Environment]::OSVersion.VersionString; powershell=$PSVersionTable.PSVersion.ToString() }
     $taskReport.build_script_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $PSCommandPath).Hash.ToLowerInvariant()
+    $taskReport.status = 'capturing_build_inputs'
+    $taskPrivate = Join-Path $taskOutput '.source-check'
+    [void][IO.Directory]::CreateDirectory($taskPrivate)
+    $taskCapture = Join-Path $taskPrivate 'source.json'
+    $taskToolInfo = Join-Path $taskPrivate 'native-tools.json'
+    $taskToolPaths = Join-Path $taskPrivate 'selected-tools.json'
+    $taskCompilerReceipts = Join-Path $taskOutput 'compiler-receipts'
+    [void][IO.Directory]::CreateDirectory($taskCompilerReceipts)
+    Set-CandidateBuildVariable 'VSCMD_SKIP_SENDTELEMETRY' '1'
+    Invoke-CandidateSourceCheck 'capture'
+    $captured = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($taskCapture))
+    $selected = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($taskToolPaths))
+    if ($captured.source_inputs.git.dirty -or $captured.source_inputs.git.sha -cne $taskBefore.sha) { throw 'Candidate source Git changed before compilation.' }
+    $taskReport.source_inputs = $captured.source_inputs
+    $taskReport.tools = $captured.tools
+    $taskSourceHashes = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($inputFile in $captured.source_inputs.files) { $taskSourceHashes.Add($inputFile.path,$inputFile.sha256) }
+    Set-CandidateBuildVariable 'AI_TUTOR_BUILD_CARGO' $selected.cargo
+    Set-CandidateBuildVariable 'RUSTC' $selected.rustc
+    Set-CandidateBuildVariable 'AI_TUTOR_BUILD_NODE' $selected.node
+    Set-CandidateBuildVariable 'AI_TUTOR_WASM_BINDGEN' $selected.wasm_bindgen
+    Set-CandidateBuildVariable 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER' $selected.msvc_link
+    Set-CandidateBuildVariable 'LIBCLANG_PATH' $selected.libclang
+    Set-CandidateBuildVariable 'CMAKE_x86_64-pc-windows-msvc' $selected.cmake
+    Set-CandidateBuildVariable 'CC_x86_64-pc-windows-msvc' $selected.msvc_cl
+    Set-CandidateBuildVariable 'CXX_x86_64-pc-windows-msvc' $selected.msvc_cl
     $taskReport.status = 'building_native'
     # A private target directory and explicit target prevent environment overrides
     # or another build from causing this run to copy a pre-existing executable.
-    $taskNativeBuild = Join-Path $taskOutput 'native-build'
+    $taskNativeBuild = New-CandidateNativeTarget $NativeTempRoot
+    Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_PYTHON' $taskPython.Source
+    Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_RECEIPT' (Join-Path $taskCompilerReceipts 'native.json')
     $taskNativeRelease = Join-Path $taskNativeBuild 'x86_64-pc-windows-msvc\release'
     Invoke-CandidateCommand $taskPowerShell @('-NoProfile','-ExecutionPolicy','Bypass','-File',
         (Join-Path $PSScriptRoot 'build-rust.ps1'),'build','--locked','--release','-p','ai-tutor',
@@ -109,11 +206,18 @@ try {
         '--target-dir',$taskNativeBuild,'--target','x86_64-pc-windows-msvc',
         '--bin','ai-tutor','--bin','ptz-read-probe','--bin','tutorctl','--bin','ptz-calibrate-probe')
     $taskReport.status = 'building_ui'
+    Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_RECEIPT' (Join-Path $taskCompilerReceipts 'ui.json')
     $taskUi = Join-Path $taskOutput 'ui'
     Invoke-CandidateCommand $taskPowerShell @('-NoProfile','-ExecutionPolicy','Bypass','-File',
-        (Join-Path $taskRoot 'frontend\build.ps1'),'-OutputDirectory',$taskUi)
-    $taskAfter = Get-CandidateGitState
-    if ($taskAfter.sha -ne $taskBefore.sha -or $taskAfter.dirty) { throw 'Source changed during the candidate build; do not use this output as release evidence.' }
+        (Join-Path $taskRoot 'frontend\build.ps1'),'-OutputDirectory',$taskUi,'-Release','-PythonExecutable',$taskPython.Source)
+    $taskUiManifest = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $taskUi 'build-manifest.json')))
+    if ($taskUiManifest.schema_version -ne 2 -or $taskUiManifest.build_mode -cne 'release' -or
+        $taskUiManifest.source_inputs.sha256 -cne $captured.source_inputs.sha256) { throw 'Native and release UI build source inventories differ.' }
+    foreach ($name in 'cargo','rustc','wasm_bindgen','node') {
+        if ($captured.tools.$name.sha256 -cne $taskUiManifest.tools.$name.sha256 -or
+            $captured.tools.$name.version -cne $taskUiManifest.tools.$name.version) { throw "Native and UI selected different tools: $name" }
+    }
+    Invoke-CandidateSourceCheck 'check'
     $taskBin = Join-Path $taskOutput 'bin'
     New-Item -ItemType Directory -Path $taskBin | Out-Null
     $taskReport.native_files = [ordered]@{}
@@ -129,15 +233,21 @@ try {
             throw 'Invalid or duplicate program bundle destination.'
         }
         $taskSource = Join-Path $taskRoot $taskAsset.Source
-        $taskDestination = Join-Path (Join-Path $taskOutput 'program-files') $taskRelative
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($taskDestination)) | Out-Null
+        $taskProgramTarget = Join-Path (Join-Path $taskOutput 'program-files') $taskRelative
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($taskProgramTarget)) | Out-Null
         $taskSourceDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskSource).Hash.ToLowerInvariant()
-        [IO.File]::Copy($taskSource, $taskDestination)
-        $taskDestinationDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskDestination).Hash.ToLowerInvariant()
+        $taskSourceName = $taskAsset.Source.Replace('\','/')
+        if (!$taskSourceHashes.ContainsKey($taskSourceName) -or $taskSourceDigest -cne $taskSourceHashes[$taskSourceName]) {
+            throw ('Program bundle source differs from the pre-build inventory: ' + $taskRelative)
+        }
+        [IO.File]::Copy($taskSource, $taskProgramTarget)
+        $taskDestinationDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskProgramTarget).Hash.ToLowerInvariant()
         if ($taskSourceDigest -cne $taskDestinationDigest) { throw ('Program bundle changed during copy: ' + $taskRelative) }
         $taskReport.program_files[$taskRelative] = $taskDestinationDigest
     }
+    Assert-CandidateDirectoryPath $taskNativeBuild
     Remove-Item -LiteralPath $taskNativeBuild -Recurse -Force
+    $taskNativeBuild = $null
     $taskExe = Join-Path $taskBin 'ai-tutor.exe'
     $taskManifest = Join-Path $taskOutput 'candidate-manifest.json'
     Invoke-CandidateCommand $taskPython.Source @((Join-Path $PSScriptRoot 'validation\release_artifacts.py'),
@@ -154,23 +264,41 @@ try {
             '--manifest-sha256',$taskDigest,'--output',(Join-Path $taskOutput 'http'),'--no-browser')
         $taskReport.status = 'verified_http'
     }
-    $taskFinalSource = Get-CandidateGitState
-    if ($taskFinalSource.sha -ne $taskBefore.sha -or $taskFinalSource.dirty) { throw 'Source changed before the candidate run completed.' }
-    Write-Host ('Candidate retained at: ' + $taskOutput)
+    Invoke-CandidateSourceCheck 'check' -CheckCompilerReceipts
+    $taskReport.compiler_receipts = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $taskPrivate 'compiler-receipts.json')))
+    $taskReady = $true
 } catch {
     $taskReport.failed_phase = $taskReport.status
     $taskReport.status = 'failed'
     $taskReport.error = $_.Exception.Message
     throw
 } finally {
+    foreach ($name in $taskEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name,$taskEnvironment[$name]) }
+    Set-Location -LiteralPath $taskPreviousLocation
+    if ($taskNativeBuild -and [IO.Directory]::Exists($taskNativeBuild)) {
+        try {
+            Assert-CandidateDirectoryPath $taskNativeBuild
+            Remove-Item -LiteralPath $taskNativeBuild -Recurse -Force -ErrorAction Stop
+        } catch {
+            Write-Warning ('Could not remove this run''s native compilation directory: ' + $taskNativeBuild)
+        }
+    }
     $taskReport.finished_at = [DateTime]::UtcNow.ToString('o')
     if ($taskOutput -and (Test-Path -LiteralPath $taskOutput -PathType Container) -and $taskReport.git) {
+        if ($taskPrivate -and [IO.Directory]::Exists($taskPrivate)) { [IO.Directory]::Delete($taskPrivate,$true) }
         [IO.File]::WriteAllText((Join-Path $taskOutput 'release-build.json'),
             ($taskReport | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
         $taskBuildDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $taskOutput 'release-build.json')).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText((Join-Path $taskOutput 'release-build.sha256'),
             $taskBuildDigest + '  release-build.json' + [Environment]::NewLine)
-        Write-Host ('Release build report SHA-256: ' + $taskBuildDigest)
+        if ($taskReady) {
+            # Directory.Move is same-volume and never replaces an existing candidate,
+            # including one published by another builder while we were compiling.
+            Publish-CandidateDirectory $taskOutput $taskDestination
+            Write-Host ('Release build report SHA-256: ' + $taskBuildDigest)
+            Write-Host ('Candidate retained at: ' + $taskDestination)
+        } else {
+            Write-Warning ('Failed build diagnostics retained at: ' + $taskOutput)
+        }
     }
-    Set-Location -LiteralPath $taskPreviousLocation
 }

@@ -1,0 +1,131 @@
+{
+  "candidate": "f6eb0744e5b988b704b1ce534efbdb297dffba9d",
+  "boundary": "A diagnostic copy of the original B browser test adds original bridge receipt reasons before unchanged assertions; production renderer assets and Core are unchanged. No automatic retries.",
+  "original_driver_sha256": "6889661ae957299b14f806b4b72960e92c800ba3818622e8ce5b5df4f7d42bce",
+  "diagnostic_driver_sha256": "24713ea7e0fcaa5503070c4809d5b46806f2ea88ba8eb7eb1ecc168c7fc23f14",
+  "node_wrapper_sha256": "8944f6e282341e637a97b46d43dacef63a5b67982da13c43bcb0552d2d19eba0",
+  "driver_active": true,
+  "child_exit": 0,
+  "result": "PASS",
+  "original_assertions_unchanged": true,
+  "receipts": [
+    {
+      "instruction": "wave",
+      "events": [
+        {
+          "sequence": 1,
+          "status": "started",
+          "reason": null,
+          "elapsed_ms": 8.333333333333334
+        },
+        {
+          "sequence": 2,
+          "status": "completed",
+          "reason": null,
+          "elapsed_ms": 1200
+        }
+      ]
+    },
+    {
+      "instruction": "nod",
+      "events": [
+        {
+          "sequence": 1,
+          "status": "started",
+          "reason": null,
+          "elapsed_ms": 8.333333333333334
+        },
+        {
+          "sequence": 2,
+          "status": "completed",
+          "reason": null,
+          "elapsed_ms": 1200
+        }
+      ]
+    },
+    {
+      "instruction": "left",
+      "events": [
+        {
+          "sequence": 1,
+          "status": "started",
+          "reason": null,
+          "elapsed_ms": 25
+        },
+        {
+          "sequence": 2,
+          "status": "completed",
+          "reason": null,
+          "elapsed_ms": 1200
+        }
+      ]
+    },
+    {
+      "instruction": "right",
+      "events": [
+        {
+          "sequence": 1,
+          "status": "started",
+          "reason": null,
+          "elapsed_ms": 50
+        },
+        {
+          "sequence": 2,
+          "status": "interrupted",
+          "reason": "explicit_cancel",
+          "elapsed_ms": 200
+        }
+      ]
+    }
+  ],
+  "browser_cases": {
+    "browser": "158.0.8127.0",
+    "model": "scripted",
+    "cases": [
+      {
+        "version": "companion_motion_c1_v1",
+        "instruction": "wave",
+        "outcome": "completed",
+        "receipt_sequences": [
+          1,
+          2
+        ],
+        "observation_seq": 1,
+        "measured_start": false
+      },
+      {
+        "version": "companion_motion_c1_v2",
+        "instruction": "nod",
+        "outcome": "completed",
+        "receipt_sequences": [
+          1,
+          2
+        ],
+        "observation_seq": 1,
+        "measured_start": false
+      },
+      {
+        "version": "companion_motion_c1_v2",
+        "instruction": "left",
+        "outcome": "completed",
+        "receipt_sequences": [
+          1,
+          2
+        ],
+        "observation_seq": 2,
+        "measured_start": true
+      },
+      {
+        "version": "companion_motion_c1_v2",
+        "instruction": "right",
+        "outcome": "interrupted",
+        "receipt_sequences": [
+          1,
+          2
+        ],
+        "observation_seq": 3,
+        "measured_start": true
+      }
+    ]
+  }
+}

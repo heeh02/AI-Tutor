@@ -23,6 +23,15 @@ mod pcm_output;
 #[cfg(test)]
 pub(crate) mod recording_test;
 mod speech_output;
+mod wav_pcm;
+
+pub(crate) fn validate_omni_wav(encoded: &str) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    anyhow::ensure!(!encoded.is_empty() && encoded.len() <= wav_pcm::MAX_WAV_BASE64, "omni_audio_size");
+    let bytes = STANDARD.decode(encoded).map_err(|_| anyhow!("omni_audio_encoding"))?;
+    wav_pcm::validate(&bytes).map_err(anyhow::Error::msg)?;
+    Ok(())
+}
 mod streaming_asr;
 #[cfg(all(test, windows))]
 pub(crate) mod voice_loop_source;

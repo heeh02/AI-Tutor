@@ -1,0 +1,24 @@
+
+running 311 tests
+................................... 35/311
+activity_start::tests::refreshed_start_cannot_dispatch_or_move_drafts_without_a_fresh_receipt --- FAILED
+....................................................................................... 123/311
+....................................................................................... 210/311
+....................................................................................... 297/311
+..............
+failures:
+
+---- activity_start::tests::refreshed_start_cannot_dispatch_or_move_drafts_without_a_fresh_receipt stdout ----
+
+thread 'activity_start::tests::refreshed_start_cannot_dispatch_or_move_drafts_without_a_fresh_receipt' (70) panicked at rust/tutor-ui/src/activity_start.rs:1426:9:
+assertion failed: reload.complete(&request, Ok((200, receipt(&request, &dest, false))),
+        &dest).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    activity_start::tests::refreshed_start_cannot_dispatch_or_move_drafts_without_a_fresh_receipt
+
+test result: FAILED. 310 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p tutor-ui --bin tutor-ui`

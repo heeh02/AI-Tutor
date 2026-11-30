@@ -35,6 +35,128 @@ pub async fn api(path: &str, method: &str, body: Option<Value>) -> ApiResult {
     Ok(data)
 }
 
+/// Only exact, versioned pre-transaction checks prove that this original write
+/// did not run. Generic HTTP 400/409 and network failure remain uncertain.
+pub enum TurnWriteResult {
+    Accepted(Value),
+    RejectedBeforeWrite(String),
+    NeverDispatched,
+    Unknown(String),
+}
+
+fn turn_write_result(result: Result<(u16, Value), String>, legacy: bool) -> TurnWriteResult {
+    match result {
+        Ok((status, value)) if (200..300).contains(&status) => TurnWriteResult::Accepted(value),
+        Ok((400, value))
+            if legacy
+                && matches!(
+                    value["detail"].as_str(),
+                    Some(
+                        "输入过于频繁，请稍后"
+                            | "请先结束录音"
+                            | "录音终稿凭据已过期，请核对当前草稿"
+                    )
+                ) =>
+        {
+            TurnWriteResult::RejectedBeforeWrite(error_detail(&value))
+        }
+        Ok((409, value))
+            if !legacy
+                && value.as_object().is_some_and(|object| object.len() == 2)
+                && value["schema_version"] == 2
+                && matches!(
+                    value["code"].as_str(),
+                    Some(
+                        "local_action_required"
+                            | "submission_rate_limited"
+                            | "recording_in_progress"
+                            | "recording_receipt_unavailable"
+                    )
+                ) =>
+        {
+            let message = match value["code"].as_str() {
+                Some("local_action_required") => "请从家长页选择需要遗忘的内容，并预览影响后确认。",
+                Some("submission_rate_limited") => "输入过于频繁，请稍后",
+                Some("recording_in_progress") => "请先结束录音",
+                _ => "录音终稿凭据已过期，请核对当前草稿",
+            };
+            TurnWriteResult::RejectedBeforeWrite(message.into())
+        }
+        Ok((_, value)) => TurnWriteResult::Unknown(error_detail(&value)),
+        Err(error) => TurnWriteResult::Unknown(error),
+    }
+}
+
+pub async fn submit_turn(path: &str, body: Value) -> TurnWriteResult {
+    let legacy = body.get("schema_version").is_none();
+    turn_write_result(request(path, "POST", Some(body)).await, legacy)
+}
+
+#[cfg(test)]
+mod turn_write_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_known_legacy_preflight_failures_restore_text() {
+        let detail = json!({"detail":"录音终稿凭据已过期，请核对当前草稿"});
+        assert!(matches!(
+            turn_write_result(Ok((400, detail.clone())), true),
+            TurnWriteResult::RejectedBeforeWrite(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Ok((400, detail.clone())), false),
+            TurnWriteResult::Unknown(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Ok((500, detail)), true),
+            TurnWriteResult::Unknown(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Ok((409, json!({"detail":"duplicate"}))), true),
+            TurnWriteResult::Unknown(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Err("connection lost".into()), true),
+            TurnWriteResult::Unknown(_)
+        ));
+    }
+
+    #[test]
+    fn recovery_preflight_requires_the_exact_negotiated_conflict() {
+        for code in [
+            "local_action_required",
+            "submission_rate_limited",
+            "recording_in_progress",
+            "recording_receipt_unavailable",
+        ] {
+            let body = json!({"schema_version":2,"code":code});
+            assert!(matches!(
+                turn_write_result(Ok((409, body.clone())), false),
+                TurnWriteResult::RejectedBeforeWrite(_)
+            ));
+            assert!(matches!(
+                turn_write_result(Ok((409, body.clone())), true),
+                TurnWriteResult::Unknown(_)
+            ));
+            assert!(matches!(
+                turn_write_result(Ok((500, body)), false),
+                TurnWriteResult::Unknown(_)
+            ));
+        }
+        for body in [
+            json!({"schema_version":1,"code":"recording_in_progress"}),
+            json!({"schema_version":2,"code":"submission_generation_changed"}),
+            json!({"schema_version":2,"code":"submission_rate_limited","request_id":"ambiguous"}),
+        ] {
+            assert!(matches!(
+                turn_write_result(Ok((409, body)), false),
+                TurnWriteResult::Unknown(_)
+            ));
+        }
+    }
+}
+
 fn error_detail(data: &Value) -> String {
     data["detail"]
         .as_str()

@@ -228,6 +228,44 @@ impl MotionSession {
             self.click_feedback.unwrap_or(self.intent.phase())
         }
     }
+    /// Stable product projection. A claim, a locally rendered terminal, and a
+    /// Core-confirmed terminal remain separate facts. No status read initiates motion.
+    pub fn state(&self) -> Value {
+        let phase = self.phase();
+        let lifecycle = if !self.enabled || self.owner.is_none() {
+            "retired"
+        } else if matches!(
+            self.primary.as_ref().map(|p| &p.value),
+            Some(Primary::Register { .. } | Primary::ReadPredecessor { .. })
+        ) {
+            "registering"
+        } else {
+            match phase {
+                MotionPhase::Idle if self.binding.is_none() => "registering",
+                MotionPhase::Idle => "ready",
+                MotionPhase::Planning | MotionPhase::PlannedOnly | MotionPhase::Claiming => {
+                    "planning"
+                }
+                MotionPhase::Authorized => "claimed",
+                MotionPhase::Started => "executing",
+                _ => "terminal",
+            }
+        };
+        let outcome = match phase {
+            MotionPhase::Completed => Some("completed"),
+            MotionPhase::Interrupted => Some("interrupted"),
+            MotionPhase::Unconfirmed
+            | MotionPhase::RevokedUnconfirmed
+            | MotionPhase::ExpiredUnconfirmed
+            | MotionPhase::Cancelling => Some("unknown"),
+            _ => None,
+        };
+        json!({"version":"b_product_motion_state_v1", "contract_version":C1_VERSION,
+            "phase":lifecycle, "detail":phase.id(), "outcome":outcome,
+            "can_start":self.can_start(), "registered":self.binding.is_some(),
+            "binding":self.local, "request_id":if self.click.is_some() { None } else { self.intent.ticket().map(|t| &t.request_id) },
+            "pending_receipts":self.reports.len()})
+    }
     pub fn busy(&self) -> bool {
         self.click.is_some() || self.intent.busy()
     }
@@ -904,6 +942,11 @@ impl MotionSession {
                         if let Some(click) = self.click.as_mut() {
                             click.until = now.saturating_add(CONTROL_MS);
                             self.command = binding.request_command(click.intent_id);
+                        } else {
+                            // This acknowledgement is what makes a registered owner
+                            // ready. Renderer construction alone cannot assert it.
+                            self.command = Some(json!({"kind":"state", "binding":local,
+                                "state":{"phase":"ready"}}));
                         }
                     } else if retry && reply.is_none() {
                         let post = capture.request();
@@ -1078,7 +1121,7 @@ impl MotionSession {
         }
     }
     fn apply_core_stop(&mut self, end: &CoreMotionEnd) {
-        if self.intent.core_ended(end) {
+        if self.intent.core_ended(end) && self.click.is_none() {
             self.status_at = None;
             self.command = Some(json!({"kind":"cancel","request_id":end.ticket.request_id}));
         }
@@ -1104,9 +1147,28 @@ impl MotionSession {
                 v["replay"].is_boolean()
             }) && report.grant.confirmed_report(&report.post, v).is_some()
         }) {
-            self.intent
+            let applied = self
+                .intent
                 .accepted_receipt(&ticket, &report.post, accepted, now);
             let terminal = report.post.body["status"] != "started";
+            if applied
+                && terminal
+                && self.click.is_none()
+                && self.local.as_ref().is_some_and(|local| {
+                    ticket
+                        .scope
+                        .renderer
+                        .as_ref()
+                        .is_some_and(|renderer| renderer.local_value() == *local)
+                })
+            {
+                // Preserve the original request and actual terminal; a delayed ACK
+                // for an earlier page or intention cannot update the next owner.
+                self.command = Some(json!({"kind":"state","binding":self.local,
+                    "state":{"phase":"terminal","request_id":ticket.request_id,
+                        "execution_id":report.grant.execution_id(), "outcome":report.post.body["status"],
+                        "reason":report.post.body["reason"]}}));
+            }
             self.reports.pop_front();
             if terminal {
                 self.grants
@@ -1507,6 +1569,66 @@ mod tests {
         s.tick(20000);
         assert!(s.take_effects().is_empty());
     }
+
+    #[test]
+    fn product_state_reports_registration_permission_and_confirmed_outcome_separately() {
+        let disabled = MotionSession::default();
+        assert_eq!(disabled.state()["phase"], "retired");
+        assert_eq!(disabled.state()["can_start"], false);
+        let mut session = enabled();
+        session.set_context(Some(scope("page")), None, 1);
+        assert_eq!(session.state()["phase"], "registering");
+        assert_eq!(session.state()["registered"], false);
+        let ready = setup();
+        assert_eq!(ready.state()["phase"], "ready");
+        assert_eq!(ready.state()["registered"], true);
+        assert_eq!(
+            ready.motion_command().unwrap(),
+            json!({"kind":"state",
+            "binding":local(), "state":{"phase":"ready"}})
+        );
+
+        let mut session = authorized();
+        assert_eq!(session.state()["phase"], "claimed");
+        assert!(session.state()["outcome"].is_null());
+        session.bridge_event(&scope("page"), &real_event("started", 1), 650);
+        let (job, post) = take(&mut session, RECEIPT);
+        assert_eq!(session.state()["phase"], "claimed");
+        assert_eq!(session.state()["pending_receipts"], 1);
+        session.http_result(job, Ok(&confirmed(&post, false)), 660);
+        assert_eq!(session.state()["phase"], "executing");
+        session.bridge_event(&scope("page"), &real_event("completed", 2), 1700);
+        let (job, post) = take(&mut session, RECEIPT);
+        assert!(session.state()["outcome"].is_null());
+        session.http_result(job, Ok(&confirmed(&post, false)), 1701);
+        assert_eq!(session.state()["phase"], "terminal");
+        assert_eq!(session.state()["outcome"], "completed");
+        assert_eq!(session.state()["pending_receipts"], 0);
+        let terminal = session.motion_command().unwrap();
+        assert_eq!(terminal["kind"], "state");
+        assert_eq!(terminal["state"]["outcome"], "completed");
+        assert_eq!(terminal["state"]["execution_id"], "wave-39-wave-blue");
+        assert_eq!(terminal["binding"], local());
+    }
+
+    #[test]
+    fn product_state_preserves_unknown_and_a_retired_page_cannot_restore_ready() {
+        let mut session = authorized();
+        session.tick(5505);
+        assert_eq!(session.state()["phase"], "terminal");
+        assert_eq!(session.state()["detail"], "expired_unconfirmed");
+        assert_eq!(session.state()["outcome"], "unknown");
+        session.set_context(None, None, 5506);
+        assert_eq!(session.state()["phase"], "retired");
+        session.binding_event(
+            &scope("page"),
+            &json!({"kind":"binding","binding":local()}),
+            Some(&local()),
+            5507,
+        );
+        assert_eq!(session.state()["phase"], "retired");
+        assert_eq!(session.state()["can_start"], false);
+    }
     #[test]
     fn definitive_start_loss_stops_the_same_local_grant_immediately() {
         for (error, phase) in [
@@ -1757,6 +1879,9 @@ mod tests {
         assert_eq!(again, first);
         s.http_result(retry, Err(MotionApiError::Unknown), 7);
         assert!(s.take_effects().is_empty() && s.can_start());
+        assert_eq!(s.state()["phase"], "registering");
+        assert_eq!(s.state()["registered"], false);
+        assert_eq!(s.state()["can_start"], true);
         s.make_id = || Some("fresh-registration".into());
         assert!(s.start("wave", 10));
         assert!(!s.start("duplicate", 10));
@@ -1797,6 +1922,42 @@ mod tests {
         s.http_result(receipt, Ok(&confirmed(&post, false)), 650);
         assert_eq!(s.phase(), MotionPhase::Interrupted);
     }
+    #[test]
+    fn a_late_terminal_ack_cannot_replace_the_next_click_before_its_bridge_request() {
+        let mut s = authorized();
+        s.stop(MotionCancelReason::ExplicitCancel, 620);
+        let (cancel, _) = take(&mut s, CANCEL);
+        s.bridge_event(&scope("page"), &real_event("interrupted", 1), 630);
+        let (report, post) = take(&mut s, RECEIPT);
+        s.http_result(cancel, Err(MotionApiError::Unknown), 640);
+        assert_eq!(s.phase(), MotionPhase::Unconfirmed);
+        assert!(s.start("next click", 645));
+        let next = s.motion_command().unwrap();
+        assert_eq!(next["kind"], "request");
+        assert_eq!(s.state()["request_id"], Value::Null);
+        s.http_result(report, Ok(&confirmed(&post, false)), 650);
+        assert_eq!(s.motion_command(), Some(next));
+        assert_eq!(s.phase(), MotionPhase::Planning);
+        assert!(s.reports.is_empty());
+    }
+
+    #[test]
+    fn a_late_core_revocation_cannot_cancel_the_next_click_before_its_bridge_request() {
+        let mut s = authorized();
+        s.stop(MotionCancelReason::ExplicitCancel, 620);
+        let _ = take(&mut s, CANCEL);
+        s.bridge_event(&scope("page"), &real_event("interrupted", 1), 630);
+        let (report, _) = take(&mut s, RECEIPT);
+        assert!(s.start("next click", 645));
+        let next = s.motion_command().unwrap();
+        assert_eq!(next["kind"], "request");
+        s.http_result(report, Err(MotionApiError::Revoked), 650);
+        assert_eq!(s.motion_command(), Some(next));
+        assert_eq!(s.phase(), MotionPhase::Planning);
+        assert_eq!(s.state()["request_id"], Value::Null);
+        assert!(s.reports.is_empty());
+    }
+
     #[test]
     fn a_real_unrepresentable_timing_interruption_retires_the_grant_without_a_fake_core_receipt() {
         for reason in ["frame_gap", "invalid_clock", "clock_regression"] {

@@ -1,0 +1,212 @@
+--- a/scripts/workstreams/d12-browser-cases.py
++++ b/scripts/workstreams/d12-browser-cases.py
+@@ -168,8 +168,13 @@
+ 
+ 
+ def voice(page):
+-    page.locator("nav a[href='#/home']").click()
+-    page.locator(".home-talk-button").click()
++    if not page.locator("main.home-view").is_visible():
++        page.locator("nav a[href='#/home']").click()
++    talk = page.locator("main.home-view .home-talk-button")
++    # Wait for the real hit target before spending the click budget on the
++    # new 3-D scene. This still uses a normal browser pointer for activation.
++    talk.click(trial=True)
++    talk.click()
+     expect(page.locator("main.voice-view")).to_be_visible()
+ 
+ 
+@@ -199,6 +204,27 @@
+         return record["question"]
+     return record
+ 
++
++
++def pending_unshown_stream(c, sid, receipt):
++    rid = receipt["request_id"]
++    stream = urljoin(c.args.url, f"/api/sessions/{sid}/streams/{rid}")
++    deadline = time.monotonic() + 20
++    samples = 0
++    while time.monotonic() < deadline:
++        received = successful(c.context.request.get(stream, timeout=max(1,round((deadline-time.monotonic())*1000))))
++        samples += 1
++        assert received["request_id"] == rid and received["session_id"] == sid
++        assert received["generation"] == receipt["generation"] and received["shown_through"] is None
++        assert received["phase"] in ("generating", "final_pending"), received
++        if received["phase"] == "final_pending":
++            assert received["final_validated"] is True
++            assert [(part["sequence"],part["text"]) for part in received["segments"]] == [(0,"小鲸鱼望向月亮。")]
++            c.evidence["unseen_stream_read"] = {"samples":samples,"session_id":sid,"request_id":rid,
++                "generation":received["generation"],"phase":received["phase"],"shown_through":received["shown_through"]}
++            return
++        time.sleep(.05)
++    raise AssertionError(f"Timed out waiting for the unshown segment of stream {rid}")
+ 
+ def activity(c, page):
+     started_at = []
+@@ -222,12 +248,7 @@
+     expect(caption).to_have_js_property("open", False)
+     assert not c.sent(display)
+     (c.args.gates / "caption-closed").touch(exist_ok=False)
+-    page.wait_for_function("""async path => {
+-        const response = await fetch(path);
+-        if (!response.ok) return false;
+-        const stream = await response.json();
+-        return stream.phase === 'final_pending' && stream.shown_through === null;
+-    }""", arg=f"/api/sessions/{sid}/streams/{rid}")
++    pending_unshown_stream(c, sid, reply)
+     expect(caption).to_have_js_property("open", False)
+     unseen = c.one("""SELECT st.phase, st.shown_through, seg.shown FROM tutor_streams st
+         JOIN tutor_segments seg USING(request_id) WHERE st.request_id=? AND st.session_id=? AND seg.sequence=0""", rid, sid)
+@@ -334,15 +355,7 @@
+     hidden = wait_transition(True, before_hide)
+     # The real model request cannot answer until this operating-browser transition.
+     (c.args.gates / "tab-hidden").touch(exist_ok=False)
+-    deadline = time.monotonic() + 20
+-    while time.monotonic() < deadline:
+-        actual = successful(c.context.request.get(urljoin(c.args.url, stream)))
+-        assert actual["shown_through"] is None, actual
+-        if actual["phase"] == "final_pending":
+-            break
+-        time.sleep(.1)
+-    else:
+-        raise AssertionError("The genuine teaching stream did not reach final_pending in the background")
++    pending_unshown_stream(c, sid, receipt)
+     stored = c.one("""SELECT st.phase,st.shown_through,seg.shown FROM tutor_streams st
+         JOIN tutor_segments seg USING(request_id) WHERE st.request_id=? AND st.session_id=? AND seg.sequence=0""",rid,sid)
+     assert stored == {"phase":"final_pending","shown_through":-1,"shown":0} and not c.sent(display)
+@@ -688,11 +701,24 @@
+ 
+         page.route(lambda url: urlsplit(url).path == COMMIT, lose_confirmation, times=1)
+         page.locator("#forget-confirm").press("Enter")
+-        check = page.get_by_role("button", name="Check this confirmation", exact=True)
++        expect(page.locator("[data-forget-phase='unknown']")).to_be_visible()
++        expect(page.get_by_role("button", name="Check this confirmation", exact=True)).to_be_enabled()
++        status_path = "/api/learning/forget/status"
++        expected = c.sent(COMMIT)[-1]
++        previews_before_reload = list(c.sent(PREVIEW))
++        assert not c.sent(status_path) and len(c.sent(COMMIT)) == 3
++        # The forgotten target and its dialog disappear on reload. Use the
++        # parent's saved receipt metadata without opening a new preview.
++        page.reload(wait_until="domcontentloaded")
++        expect(page.locator(".connection.connected")).to_have_count(1)
++        expect(page.locator("#forget-dialog")).to_have_count(0)
++        page.locator("nav a[href='#/records']").click()
++        recovery = page.locator("main.records-view [data-recovery-operation='forget']")
++        recovery.get_by_role("button", name="Check a previous forget confirmation", exact=True).click()
++        check = recovery.get_by_role("button", name="Check original submission", exact=True)
+         expect(check).to_be_enabled()
+-        status_path = "/api/learning/forget/status"
++        assert not c.sent(status_path) and c.sent(PREVIEW) == previews_before_reload
+         final = submit(page, status_path, check.click)
+-        expected = c.sent(COMMIT)[-1]
+         assert len(committed) == 1 and c.sent(status_path) == [expected]
+         for field in ("schema_version", "confirmation_id", "identity", "mode", "target_id", "preview_digest"):
+             assert final[field] == expected[field] == committed[0][field]
+@@ -706,8 +732,11 @@
+         assert receipt["generation_before"] == identity["generation"] and receipt["generation_after"] == final["generation_after"]
+         assert all(receipt[field] == final[field] for field in ("mode","target_id","preview_digest"))
+         assert json.loads(receipt["impact_json"]) == final["impact"] == committed[0]["impact"]
+-        expect(page.locator("[data-forget-phase='recovered']")).to_be_visible()
+-        c.evidence.update(durable_readback="PASS", confirmation_id=final["confirmation_id"],
++        expect(recovery.get_by_text("The service verified that this submission was completed.",exact=True)).to_be_visible()
++        assert c.sent(PREVIEW) == previews_before_reload and len(c.sent(COMMIT)) == 3
++        c.evidence.update(durable_readback="PASS", recovery_surface="records_after_same_tab_reload",
++                          extra_previews_after_reload=0, original_target_missing_before_reload=True,
++                          confirmation_id=final["confirmation_id"],
+                           confirmation_status_reads=1, automatically_repeated_commits=0)
+     else:
+         final = submit(page, COMMIT, lambda: page.locator("#forget-confirm").press("Enter"))
+@@ -777,8 +806,47 @@
+         b["reason"] == "explicit_cancel" and b["request_id"] == first["request_id"])
+     matching_stop = response_for(receipt_path, lambda b:
+         b["status"] == "interrupted" and b["execution_id"] == first["execution_id"])
+-    with page.expect_response(matching_cancel) as cancelled, page.expect_response(matching_stop) as stopped:
+-        cancel.press("Enter")
++    delay_terminal = os.environ.get("D12_MOTION_TERMINAL_ORDER") == "after-replacement"
++    timing = {"delayed_requests":0, "replacement":None}
++    receipt_route = "**" + receipt_path
++
++    def forward_after_replacement(route):
++        body = route.request.post_data_json or {}
++        if body.get("execution_id") != first["execution_id"] or body.get("status") != "interrupted":
++            route.continue_()
++            return
++        timing["delayed_requests"] += 1
++        timing["receipt_seq"] = body.get("receipt_seq")
++        began_wait = time.monotonic()
++        deadline = began_wait + 1.8
++        try:
++            while time.monotonic() < deadline:
++                response = c.context.request.get(urljoin(c.args.url, "/api/state"), timeout=350)
++                world = successful(response)["companion"]["world"]["virtual"]
++                old = world.get("previous_mount_action") or {}
++                if (old.get("execution_id") == first["execution_id"]
++                        and old.get("status") == "revoked_unconfirmed" and old.get("lease_remaining_ms",0) > 0):
++                    timing["replacement"] = {key:old[key] for key in
++                        ("request_id", "execution_id", "identity", "renderer", "status", "source", "lease_remaining_ms")}
++                    break
++                time.sleep(.025)
++        except PlaywrightTimeout:
++            timing["read_timed_out"] = True
++        finally:
++            timing["held_ms"] = round((time.monotonic() - began_wait) * 1000)
++            # Forward the original method, identity, body and headers. The actual
++            # Core decides whether this retired renderer can file its last receipt.
++            route.continue_()
++
++    if delay_terminal:
++        c.evidence["terminal_network_order"] = timing
++        page.route(receipt_route, forward_after_replacement)
++    try:
++        with page.expect_response(matching_cancel) as cancelled, page.expect_response(matching_stop) as stopped:
++            cancel.press("Enter")
++    finally:
++        if delay_terminal:
++            page.unroute(receipt_route, forward_after_replacement)
+     cancelled_http = cancelled.value
+     stopped_http = stopped.value
+     if cancelled_http.ok:
+@@ -788,6 +856,10 @@
+     else:
+         assert cancelled_http.status == 400 and cancelled_http.json() == {"detail":"motion_renderer_mismatch"}
+         authority = None
++    if delay_terminal:
++        assert timing["delayed_requests"] == 1 and timing["receipt_seq"] == 2 and timing["replacement"], timing
++        assert timing["replacement"]["identity"] == first["identity"] and timing["replacement"]["renderer"] == first["renderer"]
++        assert timing["replacement"]["source"] == "server_revocation" and stopped_http.status == 400
+     if stopped_http.ok:
+         terminal = successful(stopped_http)
+         assert terminal["request_id"] == first["request_id"] and terminal["execution_id"] == first["execution_id"]
+@@ -849,6 +921,9 @@
+         assert released["status"] == "interrupted" or (
+             released["status"] == "revoked_unconfirmed" and released["lease_remaining_ms"] == 0), released
+         c.evidence["eligible_again"] = {"status":released["status"],"remaining_ms":released["lease_remaining_ms"]}
++        if delay_terminal:
++            assert c.evidence.get("held_lease", {}).get("observed_ms", 0) > 0, c.evidence
++            assert released["status"] == "revoked_unconfirmed" and released["lease_remaining_ms"] == 0
+     else:
+         expect(button).to_be_enabled()
+     interrupted_ui = controls.evaluate("""el => ({phase:el.dataset.motionPhase,
+--- a/docs/workstreams/d12_browser_acceptance.md
++++ b/docs/workstreams/d12_browser_acceptance.md
+@@ -23,10 +23,18 @@
+ | `recording` | 键盘按住录音、松开、编辑、查看识别原文、确认 | 审阅前零教学调用和普通回合。确认后一次提交，服务端签发票据，SQLite 保存接受文字与另一份识别原文。 |
+ | `question` | 发布题目、写下错误原答、单独请求提示、看到提示、选择提示后改答 | 模型只能引用真实输入上下文中的先前答案。已显示段有精确回合、代次和序号。改答关联该提示和原答，两次均未评分。 |
+ | `question-voice` | 明确题目下录音、审阅、编辑并确认；第二次录音后另一标签发布同文新题 | 正向要求 `learning_answers_v1` 的 `voice_input_contract` 明确为 `voice_answer_v1`，并启用 `confirmed_input_v1`。签发票据只能产生一条 `answers`，普通提交和教学启动均为零；原票不得用于新题。缺能力时实际检查按钮禁用、零业务写入并记录 `WAIT_DEP`。 |
+-| `forget` | 甲预览撤回来源 x，乙先确认忘记引用 x 的摘要 A，甲提交旧预览、重读并再次确认 | 种子为 A→x、B→x+y、C→y。真实竞争返回 409 `stale_preview`，无自动重提。新预览删去 A，确认后 B 被撤回、C 与 y 保留。有 `forget_confirmation_v2` 时丢弃最后一次成功回包，用原确认编号只读恢复，并核对 SQLite 中的影响与代次。 |
++| `forget` | 甲预览撤回来源 x，乙先确认忘记引用 x 的摘要 A，甲提交旧预览、重读并再次确认 | 种子为 A→x、B→x+y、C→y。真实竞争返回 409 `stale_preview`，无自动重提。新预览删去 A，确认后 B 被撤回、C 与 y 保留。有 `forget_confirmation_v2` 时丢弃最后一次成功回包。原标签刷新后，家长从成长记录中的遗忘确认入口读取原收据，核对同编号、先前代次与 SQLite 影响，额外预览和写入均为零。 |
+ | `motion` | 原生键盘发起挥手，真实开始回执后取消，再用鼠标发起新动作 | 第一次由 Core 确认中断或撤权，分别记录。已撤权且没有末帧不能显示完成。第二次独立执行有 started/completed 与 Core 状态回读。SQLite 学习计数保持一致，全部为虚拟动作。 |
+ | `motion-preempt` | 伙伴报告开始后按下录音；下一次伙伴报告开始后，另一标签确认选择新活动 | 两个真实授权的旧身份均被 Core 拒绝，未出现完成回执。原录音经人工丢弃，无普通输入、答案或教学。 |
+ | `accessibility` | 390×844、减少动态效果、Tab/Enter 选择四张卡中的故事、切换中英、键入家长中心并关闭 | 实例全程相同。顺序焦点能到达控件，关闭后回到触发按钮，无水平溢出。八项模型诊断逐项核对身份，Qwen Omni 的五类证据显示中英文，真实断网后收回陈旧提供方行，连接恢复后重读。 |
++
++## 旧动作租期的网络时序复验
++
++```bash
++D12_MOTION_TERMINAL_ORDER=after-replacement python3 scripts/workstreams/d12-product-browser.py --dist frontend/dist --case motion
++```
++
++PowerShell 可先执行 `$env:D12_MOTION_TERMINAL_ORDER = 'after-replacement'`，再运行同一 Python 命令。该开关仅作用于 `motion`。浏览器暂缓首个已开始动作的中断回执，在同源 Core 报告新渲染实例已替换旧实例后，原样转发这一个 HTTP 请求。观察设 1.8 秒期限，回执的接收结果由真实服务决定。通过时，证据需同时包含旧授权身份、真实正租期、禁用的按钮、等待文案、零额外计划，以及租期归零后由显式点击完成的新动作。默认运行保留服务接受中断末帧或替换实例先撤权两种实际时序。
+ 
+ ## 有窗口的后台标签验收
+ 

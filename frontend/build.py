@@ -12,20 +12,8 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/validation"))
 from release_artifacts import (ArtifactError, BINDGEN_VERSION, BUILD_MANIFEST, asset_contract,
-                               check_entry, check_hash, checked_path, checkout_git, collect_files, hash_file)
-
-
-def bindgen_path(root):
-    windows = root / ("runtime/tools/wasm-bindgen/wasm-bindgen-" + BINDGEN_VERSION
-                      + "-x86_64-pc-windows-msvc/wasm-bindgen.exe")
-    program = windows if os.name == "nt" or windows.exists() else shutil.which("wasm-bindgen")
-    if not program:
-        raise ArtifactError(f"install wasm-bindgen {BINDGEN_VERSION} before building")
-    checked_path(program)
-    actual = subprocess.check_output([str(program), "--version"], text=True).strip()
-    if actual != "wasm-bindgen " + BINDGEN_VERSION:
-        raise ArtifactError(f"expected wasm-bindgen {BINDGEN_VERSION}, observed {actual!r}")
-    return str(program)
+                               check_entry, check_hash, checked_path, collect_files)
+from release_source import capture_snapshot, check_unchanged, observe_tools, ui_binaries
 
 
 def publish(stage, output):
@@ -55,8 +43,8 @@ def publish(stage, output):
             lock.unlink()
 
 
-def build(root, output):
-    root = Path(root).resolve()
+def build(root, output, *, release=False):
+    root = checked_path(root, directory=True)
     output = Path(os.path.abspath(output))
     assets = asset_contract(root)
     inputs = [root / asset.source for asset in assets.values() if asset.source]
@@ -65,6 +53,9 @@ def build(root, output):
     source_dirs = [root / name for name in ("rust", "scripts", "vendor", ".cargo", ".git", "models", "runtime/tools")]
     if (any(path.is_relative_to(output) for path in inputs + source_dirs)
             or any(output.is_relative_to(path) for path in source_dirs)):
+        raise ArtifactError(f"output overlaps build inputs: {output}")
+    before = capture_snapshot(root, require_clean=release)
+    if any((root / row["path"]).is_relative_to(output) for row in before["files"]):
         raise ArtifactError(f"output overlaps build inputs: {output}")
     for parent in reversed(output.parents):
         if not parent.exists():
@@ -79,15 +70,12 @@ def build(root, output):
         check_entry(cargo_root, directory=True)
         if cargo_root.stat().st_dev == output.parent.stat().st_dev:
             work_parent = cargo_root
-    expected = {}
-    for name, asset in assets.items():
-        if asset.source:
-            expected[name] = hash_file(root / asset.source)
-            if asset.pin:
-                check_hash(asset.source, asset.pin, expected[name])
-    git = checkout_git(root)
-    bindgen = bindgen_path(root)
-    cargo = ["cargo"]
+    source_hashes = {row["path"]: row["sha256"] for row in before["files"]}
+    expected = {name: source_hashes[asset.source] for name, asset in assets.items() if asset.source}
+    programs = ui_binaries(root)
+    tools = observe_tools(root, programs, release=release)
+    environment = {**os.environ, "RUSTC": str(programs["rustc"]), "AI_TUTOR_BUILD_CARGO": str(programs["cargo"])}
+    cargo = [str(programs["cargo"])]
     if os.name == "nt":
         cargo = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                  "-File", str(root / "scripts/build-rust.ps1")]
@@ -96,11 +84,11 @@ def build(root, output):
         # The private target directory keeps concurrent builds' inputs distinct.
         target = Path(temp) / "cargo"
         subprocess.run(cargo + ["build", "--locked", "-p", "tutor-ui", "--target-dir", str(target),
-                                "--target", "wasm32-unknown-unknown", "--release"], cwd=root, check=True)
+                                "--target", "wasm32-unknown-unknown", "--release"], cwd=root, check=True, env=environment)
         wasm = checked_path(target / "wasm32-unknown-unknown/release/tutor-ui.wasm")
         stage = Path(temp) / "dist"
         (stage / "assets").mkdir(parents=True)
-        subprocess.run([bindgen, "--target", "web", "--no-typescript", "--out-dir", str(stage / "assets"),
+        subprocess.run([str(programs["wasm_bindgen"]), "--target", "web", "--no-typescript", "--out-dir", str(stage / "assets"),
                         "--out-name", "tutor_ui", str(wasm)], cwd=root, check=True)
         collect_files(stage, {name: asset for name, asset in assets.items() if not asset.source})
         for name in expected:
@@ -112,9 +100,13 @@ def build(root, output):
             raise ArtifactError("asset inventory changed during the UI build")
         for name, digest in expected.items():
             check_hash(name, digest, files[name])
-        if checkout_git(root, staging=Path(temp)) != git:
-            raise ArtifactError("source checkout changed during the UI build")
-        manifest = {"schema_version": 1, "git": git, "wasm_bindgen_version": BINDGEN_VERSION, "files": files}
+        after = capture_snapshot(root, require_clean=release, staging=Path(temp))
+        check_unchanged(before, after)
+        if observe_tools(root, ui_binaries(root), release=release) != tools:
+            raise ArtifactError("selected tools changed during the UI build")
+        manifest = {"schema_version": 2, "git": before["git"], "wasm_bindgen_version": BINDGEN_VERSION,
+                    "files": files, "build_mode": "release" if release else "development",
+                    "source_inputs": before, "tools": tools}
         (stage / BUILD_MANIFEST).write_bytes((json.dumps(manifest, separators=(",", ":")) + "\n").encode("ascii"))
         publish(stage, output)
     return {"output": str(output), "files": len(files)}
@@ -123,9 +115,10 @@ def build(root, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--release", action="store_true", help="require clean, content-identified Git inputs for release evidence")
     args = parser.parse_args()
     try:
-        print(json.dumps(build(ROOT, args.output)))
+        print(json.dumps(build(ROOT, args.output, release=args.release)))
     except (ArtifactError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")
 

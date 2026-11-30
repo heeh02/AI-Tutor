@@ -7,7 +7,9 @@ use web_sys::{Blob, BlobPropertyBag, Event, HtmlAudioElement, Url};
 use yew::Callback;
 
 // Same encoded output bound as the production Omni client.
-const MAX_WAV_BASE64: usize = 24 * 1024 * 1024;
+#[path = "../../ai-tutor/src/audio/wav_pcm.rs"]
+mod wav_pcm;
+use wav_pcm::MAX_WAV_BASE64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AudioPhase {
@@ -85,6 +87,7 @@ struct Attempt {
 #[derive(Clone, Copy, Debug)]
 enum Signal {
     Started,
+    OutputMuted,
     Blocked,
     Ended,
     Interrupted,
@@ -170,7 +173,9 @@ impl Lifecycle {
         self.phase = match (self.phase, event.signal) {
             (Starting, Signal::Started) => Playing,
             (Starting, Signal::Blocked) => AutoplayBlocked,
-            (Starting | Playing, Signal::Ended) => Completed,
+            (Starting, Signal::Ended) => Interrupted,
+            (Playing, Signal::Ended) => Completed,
+            (Playing, Signal::OutputMuted) => Interrupted,
             (Starting | Playing, Signal::Interrupted) => Interrupted,
             (Starting | Playing, Signal::Failed) => DecodeError,
             _ => return false,
@@ -210,6 +215,50 @@ impl Drop for WavUrl {
     }
 }
 
+struct MediaObservation {
+    muted: bool,
+    volume: f64,
+    paused: bool,
+    ended: bool,
+    ready_state: u16,
+}
+
+impl MediaObservation {
+    /// A browser element can prove its playback state and configured output level.
+    /// System volume, speakers and sound reaching the listener remain outside its observations.
+    fn signal(&self, kind: &str, trusted: bool, playing_seen: &mut bool) -> Option<Signal> {
+        if !trusted {
+            return None;
+        }
+        let output_enabled =
+            !self.muted && self.volume.is_finite() && self.volume > 0.0 && self.volume <= 1.0;
+        match kind {
+            "playing" | "volumechange" => {
+                if kind == "playing" {
+                    *playing_seen = true;
+                }
+                if !output_enabled {
+                    return Some(Signal::OutputMuted);
+                }
+                (*playing_seen
+                    && !self.paused
+                    && !self.ended
+                    && self.ready_state >= web_sys::HtmlMediaElement::HAVE_CURRENT_DATA)
+                    .then_some(Signal::Started)
+            }
+            "waiting" => {
+                *playing_seen = false;
+                None
+            }
+            "ended" if self.ended && output_enabled => Some(Signal::Ended),
+            "pause" if self.ended && output_enabled => Some(Signal::Ended),
+            "ended" | "pause" => Some(Signal::Interrupted),
+            "error" => Some(Signal::Failed),
+            _ => None,
+        }
+    }
+}
+
 // Each attempt gets its own element. Events already queued on a rejected
 // autoplay attempt cannot be mistaken for events from its gesture retry.
 struct Player {
@@ -224,27 +273,28 @@ impl Player {
         let element = HtmlAudioElement::new().ok()?;
         let notify = Rc::new(notify);
         let weak = Rc::downgrade(&notify);
+        let mut playing_seen = false;
         let listener = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
             let Some(notify) = weak.upgrade() else {
                 return;
             };
-            let signal = match event.type_().as_str() {
-                "playing" => Signal::Started,
-                "ended" => Signal::Ended,
-                "pause" => {
-                    // A normal end can dispatch pause before ended.
-                    if event
-                        .current_target()
-                        .and_then(|element| element.dyn_into::<HtmlAudioElement>().ok())
-                        .is_some_and(|audio| audio.ended())
-                    {
-                        Signal::Ended
-                    } else {
-                        Signal::Interrupted
-                    }
-                }
-                "error" => Signal::Failed,
-                _ => return,
+            let Some(audio) = event
+                .current_target()
+                .and_then(|target| target.dyn_into::<HtmlAudioElement>().ok())
+            else {
+                return;
+            };
+            let observation = MediaObservation {
+                muted: audio.muted(),
+                volume: audio.volume(),
+                paused: audio.paused(),
+                ended: audio.ended(),
+                ready_state: audio.ready_state(),
+            };
+            let Some(signal) =
+                observation.signal(&event.type_(), event.is_trusted(), &mut playing_seen)
+            else {
+                return;
             };
             notify.emit(PlaybackEvent {
                 attempt: attempt.clone(),
@@ -253,6 +303,8 @@ impl Player {
         });
         let function = Some(listener.as_ref().unchecked_ref());
         element.set_onplaying(function);
+        element.set_onvolumechange(function);
+        element.set_onwaiting(function);
         element.set_onended(function);
         element.set_onpause(function);
         element.set_onerror(function);
@@ -280,6 +332,8 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         self.element.set_onplaying(None);
+        self.element.set_onvolumechange(None);
+        self.element.set_onwaiting(None);
         self.element.set_onended(None);
         self.element.set_onpause(None);
         self.element.set_onerror(None);
@@ -366,12 +420,11 @@ impl BrowserAudio {
         match promise {
             Ok(promise) => spawn_local(async move {
                 let result = JsFuture::from(promise).await;
-                if let Some(notify) = weak.upgrade() {
-                    let signal = match result {
-                        Ok(_) => Signal::Started,
-                        Err(error) => rejection(&error),
-                    };
-                    notify.emit(PlaybackEvent { attempt, signal });
+                if let (Err(error), Some(notify)) = (result, weak.upgrade()) {
+                    notify.emit(PlaybackEvent {
+                        attempt,
+                        signal: rejection(&error),
+                    });
                 }
             }),
             Err(error) => {
@@ -466,59 +519,7 @@ fn base64_value(value: u8) -> Option<u8> {
 }
 
 fn valid_pcm_wav(bytes: &[u8]) -> bool {
-    if bytes.len() < 44
-        || bytes.get(..4) != Some(b"RIFF")
-        || bytes.get(8..12) != Some(b"WAVE")
-        || u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize != bytes.len() - 8
-    {
-        return false;
-    }
-    let mut chunks = &bytes[12..];
-    let mut block = None;
-    let mut data_len = None;
-    while !chunks.is_empty() {
-        let Some(header) = chunks.get(..8) else {
-            return false;
-        };
-        let len = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
-        let rest = &chunks[8..];
-        let Some(body) = rest.get(..len) else {
-            return false;
-        };
-        match &header[..4] {
-            b"fmt " => {
-                if block.is_some() || len < 16 {
-                    return false;
-                }
-                let channels = u16::from_le_bytes(body[2..4].try_into().unwrap());
-                let align = u16::from_le_bytes(body[12..14].try_into().unwrap());
-                let rate = u32::from_le_bytes(body[4..8].try_into().unwrap());
-                let byte_rate = u32::from_le_bytes(body[8..12].try_into().unwrap());
-                if body[..2] != [1, 0]
-                    || body[14..16] != [16, 0]
-                    || channels == 0
-                    || channels.checked_mul(2) != Some(align)
-                    || rate != 24000
-                    || byte_rate != rate * u32::from(align)
-                {
-                    return false;
-                }
-                block = Some(usize::from(align));
-            }
-            b"data" => {
-                if data_len.is_some() || len == 0 {
-                    return false;
-                }
-                data_len = Some(len);
-            }
-            _ => {}
-        }
-        let Some(next) = rest.get(len + (len % 2)..) else {
-            return false;
-        };
-        chunks = next;
-    }
-    matches!((block, data_len), (Some(align), Some(len)) if len % align == 0)
+    wav_pcm::validate(bytes).is_ok()
 }
 
 #[cfg(test)]
@@ -554,6 +555,7 @@ mod tests {
         let mut audio = BrowserAudio::default();
         ready(&mut audio.lifecycle);
         let old = audio.lifecycle.start().unwrap();
+        assert!(audio.observe(event(&old, Signal::Started)));
         assert!(audio.observe(event(&old, Signal::Ended)));
         assert_eq!(audio.phase(), AudioPhase::Completed);
         audio.reset();
@@ -643,19 +645,70 @@ mod tests {
     }
 
     #[test]
-    fn short_clips_can_end_before_the_promise_and_a_pause_remains_an_interruption() {
+    fn ended_without_playing_never_counts_as_completed_and_pause_interrupts() {
         let mut state = Lifecycle::default();
         ready(&mut state);
         let clip = state.start().unwrap();
         assert!(state.observe(&event(&clip, Signal::Ended)));
         assert!(!state.observe(&event(&clip, Signal::Started)));
-        assert_eq!(state.phase, AudioPhase::Completed);
+        assert_eq!(state.phase, AudioPhase::Interrupted);
         ready(&mut state);
         let interrupted = state.start().unwrap();
         state.observe(&event(&interrupted, Signal::Started));
         assert!(state.observe(&event(&interrupted, Signal::Interrupted)));
         assert!(!state.observe(&event(&interrupted, Signal::Ended)));
         assert_eq!(state.phase, AudioPhase::Interrupted);
+    }
+
+    #[test]
+    fn browser_output_requires_native_playing_and_nonmuted_positive_volume() {
+        let mut state = Lifecycle::default();
+        ready(&mut state);
+        let attempt = state.start().unwrap();
+        let mut playing = false;
+        let mut media = MediaObservation {
+            muted: true,
+            volume: 1.0,
+            paused: false,
+            ended: false,
+            ready_state: 4,
+        };
+        assert!(media.signal("playing", false, &mut playing).is_none());
+        assert!(!playing);
+        assert!(!state.observe(&event(
+            &attempt,
+            media.signal("playing", true, &mut playing).unwrap()
+        )));
+        media.muted = false;
+        for volume in [0.0, f64::NAN] {
+            media.volume = volume;
+            assert!(!state.observe(&event(
+                &attempt,
+                media.signal("volumechange", true, &mut playing).unwrap()
+            )));
+        }
+        assert_eq!(state.phase, AudioPhase::Starting);
+        media.volume = 0.5;
+        assert!(media.signal("waiting", true, &mut playing).is_none());
+        assert!(media.signal("volumechange", true, &mut playing).is_none());
+        media.ready_state = 1;
+        assert!(media.signal("playing", true, &mut playing).is_none());
+        media.ready_state = 4;
+        assert!(state.observe(&event(
+            &attempt,
+            media.signal("playing", true, &mut playing).unwrap()
+        )));
+        media.volume = 0.0;
+        assert!(state.observe(&event(
+            &attempt,
+            media.signal("volumechange", true, &mut playing).unwrap()
+        )));
+        assert_eq!(state.phase, AudioPhase::Interrupted);
+        media.ended = true;
+        assert!(!state.observe(&event(
+            &attempt,
+            media.signal("ended", true, &mut playing).unwrap()
+        )));
     }
 
     #[test]
@@ -676,6 +729,12 @@ mod tests {
         let mut bad = bytes.clone();
         bad[24] ^= 1; // Sample rate conflicts with the producer's 24 kHz.
         assert!(!valid_pcm_wav(&bad));
+        let mut silent = bytes.clone();
+        silent[44..].fill(0);
+        assert!(!valid_pcm_wav(&silent));
+        let mut stereo = bytes.clone();
+        stereo[22..24].copy_from_slice(&2_u16.to_le_bytes());
+        assert!(!valid_pcm_wav(&stereo));
         let mut empty = bytes[..44].to_vec();
         empty[4..8].copy_from_slice(&36_u32.to_le_bytes());
         empty[40..44].copy_from_slice(&0_u32.to_le_bytes());

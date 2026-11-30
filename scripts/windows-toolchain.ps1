@@ -4,7 +4,8 @@ function Find-WindowsBuildFile([string]$SearchPath, [string]$Name) {
         $directory = $entry.Trim().Trim('"')
         if (!$directory) { continue }
         $file = [IO.Path]::Combine($directory, $Name)
-        if ([IO.File]::Exists($file)) { return $file }
+        # VsDevCmd may leave redundant separators inside valid LIB and PATH entries.
+        if ([IO.File]::Exists($file)) { return [IO.Path]::GetFullPath($file) }
     }
 }
 
@@ -73,6 +74,9 @@ function Get-VsDeveloperEnvironment([string]$Installation, [hashtable]$Environme
             $inputEnvironment.Remove($name)
         }
     }
+    if ($Environment.ContainsKey('VSCMD_SKIP_SENDTELEMETRY')) {
+        $inputEnvironment.VSCMD_SKIP_SENDTELEMETRY = $Environment['VSCMD_SKIP_SENDTELEMETRY']
+    }
 
     # A typed snapshot preserves exact strings (including multiline values). Only
     # fixed arguments reach cmd.exe; the installation path is its working directory.
@@ -127,4 +131,60 @@ function Resolve-WindowsToolchain([hashtable]$Environment) {
         $problems += "${root}: $problem"
     }
     throw ("No usable x64 MSVC toolchain. Install the Visual Studio C++ x64 build tools and a Windows 10/11 SDK.`n" + ($problems -join "`n"))
+}
+
+# Both the real Cargo entry and the evidence collector resolve the same linker
+# and CMake search path after Visual Studio initializes its environment.
+function Resolve-WindowsCargoEnvironment([hashtable]$Environment) {
+    $build = Resolve-WindowsToolchain $Environment
+    if (!$build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER) {
+        $build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Find-WindowsBuildFile $build.PATH 'link.exe'
+    }
+    if ($build.VSINSTALLDIR -and !(Find-WindowsBuildFile $build.PATH 'cmake.exe')) {
+        $cmake = Join-Path $build.VSINSTALLDIR 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin'
+        if ([IO.File]::Exists((Join-Path $cmake 'cmake.exe'))) { $build.PATH = "$cmake;$($build.PATH)" }
+    }
+    $build.Remove('WHISPER_DONT_GENERATE_BINDINGS')
+    return $build
+}
+
+function Resolve-WindowsProgramFile([string]$SearchPath, [string]$Name) {
+    $forms = @($Name)
+    if (![IO.Path]::GetExtension($Name)) { $forms += $Name + '.exe' }
+    foreach ($form in $forms) {
+        if ([IO.Path]::IsPathRooted($form)) {
+            if ([IO.File]::Exists($form)) { return [IO.Path]::GetFullPath($form) }
+        } else {
+            $hit = Find-WindowsBuildFile $SearchPath $form
+            if ($hit) { return $hit }
+        }
+    }
+}
+
+function Get-WindowsNativeBuildTools([hashtable]$Environment) {
+    $build = Resolve-WindowsCargoEnvironment ($Environment.Clone())
+    $compiler = Find-WindowsBuildFile $build.PATH 'cl.exe'
+    $linker = Resolve-WindowsProgramFile $build.PATH $build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
+    $sdk = Find-WindowsBuildFile $build.LIB 'kernel32.lib'
+    if ($sdk -notmatch '[\\/]Lib[\\/](\d+\.\d+\.\d+\.\d+)[\\/]um[\\/]x64[\\/]kernel32\.lib$') {
+        throw 'Cannot identify the Windows SDK version from the selected kernel32.lib.'
+    }
+    $sdkVersion = $Matches[1]
+    # Match the locked cmake crate's getenv_target_os order for a native Windows target.
+    $cmakeName = 'cmake.exe'
+    foreach ($key in 'CMAKE_x86_64-pc-windows-msvc','CMAKE_x86_64_pc_windows_msvc','HOST_CMAKE','CMAKE') {
+        if ($build[$key]) { $cmakeName = $build[$key]; break }
+    }
+    $cmake = Resolve-WindowsProgramFile $build.PATH $cmakeName
+    foreach ($item in @(@('MSVC compiler',$compiler),@('target linker',$linker),@('CMake',$cmake))) {
+        if (!$item[1] -or ![IO.File]::Exists($item[1])) { throw ('Cannot find the selected '+$item[0]+' for candidate evidence.') }
+    }
+    $tools = [ordered]@{windows_sdk=@{path=$sdk;version=$sdkVersion};cmake=@{path=$cmake}}
+    foreach ($pair in @(@('msvc_cl',$compiler),@('msvc_link',$linker))) {
+        $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($pair[1])
+        if (!$version.FileVersion) { throw "Cannot read the version of $($pair[0])." }
+        $number = @($version.FileMajorPart,$version.FileMinorPart,$version.FileBuildPart,$version.FilePrivatePart) -join '.'
+        $tools[$pair[0]] = @{path=$pair[1];version=$number}
+    }
+    return $tools
 }

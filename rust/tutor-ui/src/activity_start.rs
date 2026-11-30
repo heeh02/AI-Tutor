@@ -3,15 +3,15 @@
 use crate::api::request;
 use crate::companion_activity::ActivityKind;
 use crate::model::{local_activity_owner, session_learner};
-use crate::recording_draft::RecordingDraft;
+use crate::recording_draft::{RecordingDraft, MAX_DRAFT_CHARS};
+use crate::submission_recovery::{tab_get, tab_remove, tab_set, RecoveryError};
 use serde_json::{json, Value};
 use std::{cell::Cell, rc::Rc};
 
 const START_PATH: &str = "/api/activities/start";
 const CONTRACT: &str = "c2_activity_start_v1";
 
-/// Optional joint-deployment advertisement proposed to PM. Legacy workstations
-/// retain their local card preview and start behavior.
+/// The frozen v1 advertisement permits the seven-field start and same-nonce replay.
 pub fn available(data: &Value) -> bool {
     let cap = &data["capabilities"]["activity_start"];
     cap["available"].as_bool() == Some(true) && cap["contract_version"].as_str() == Some(CONTRACT)
@@ -31,6 +31,13 @@ struct Profile {
 }
 
 impl Profile {
+    fn checkpoint_key(&self, epoch: i64) -> String {
+        format!(
+            "tutor.activity-start.tab.v1/{}",
+            json!([self.namespace, self.learner, epoch])
+        )
+    }
+
     fn read(data: &Value) -> Option<(Self, i64)> {
         let session = &data["session"];
         let learner = session_learner(data);
@@ -205,22 +212,7 @@ async fn post_with<F: std::future::Future<Output = Result<(u16, Value), String>>
 }
 
 fn new_nonce() -> Option<String> {
-    use js_sys::{Function, Reflect, Uint8Array};
-    use std::fmt::Write;
-    use wasm_bindgen::{JsCast, JsValue};
-
-    let crypto = Reflect::get(&js_sys::global(), &JsValue::from_str("crypto")).ok()?;
-    let fill = Reflect::get(&crypto, &JsValue::from_str("getRandomValues"))
-        .ok()?
-        .dyn_into::<Function>()
-        .ok()?;
-    let bytes = Uint8Array::new_with_length(16);
-    fill.call1(&crypto, bytes.as_ref()).ok()?;
-    let mut nonce = String::from("activity-");
-    for byte in bytes.to_vec() {
-        write!(nonce, "{byte:02x}").ok()?;
-    }
-    Some(nonce)
+    crate::submission_recovery::random_id("activity")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -295,6 +287,7 @@ pub struct StartedActivity {
 
 struct Held {
     profile: Profile,
+    epoch: i64,
     drafts: StartDrafts,
     // Only the handoff just proved by a receipt and a state may auto-restore.
     claim: Option<Claim>,
@@ -311,9 +304,214 @@ pub struct ActivityStart {
     active: Option<Pending>,
     held: Vec<Held>,
     error: Option<String>,
+    journal: bool,
+    loaded_key: Option<String>,
+    last_checkpoint: Option<(String, String)>,
 }
 
 impl ActivityStart {
+    // A reviewed/mixed draft can refer to a source that is later withdrawn.
+    // Only unsubmitted, independently typed words enter this tab checkpoint.
+    fn safe_text(drafts: &StartDrafts) -> &str {
+        if !drafts.typed_reviewed && drafts.typed.chars().count() <= MAX_DRAFT_CHARS {
+            &drafts.typed
+        } else {
+            ""
+        }
+    }
+
+    fn checkpoint(&self, profile: &Profile, epoch: i64) -> Option<Value> {
+        if let Some(p) = self
+            .active
+            .as_ref()
+            .filter(|p| &p.intent.origin.profile == profile && p.intent.origin.epoch == epoch)
+        {
+            let source = &p.intent.origin;
+            let candidate = p
+                .candidate
+                .as_ref()
+                .map(|i| json!({"session_id":i.session,"activity_id":i.activity}));
+            return Some(
+                json!({"schema":1,"mode":"pending","namespace":profile.namespace,"learner_id":profile.learner,"epoch":epoch,
+                "intent":p.intent.body(),"origin_activity_id":source.instance.activity,"origin_kind":source.kind,"origin_status":source.status,
+                "candidate":candidate,"last_generation":p.last_generation,"typed":Self::safe_text(&p.drafts)}),
+            );
+        }
+        self.held.iter().find(|h| &h.profile==profile && h.epoch==epoch).map(|h| {
+            json!({"schema":1,"mode":"held","namespace":profile.namespace,"learner_id":profile.learner,"epoch":epoch,"typed":Self::safe_text(&h.drafts)})
+        })
+    }
+
+    fn persist(&mut self, profile: &Profile, epoch: i64) -> Result<(), RecoveryError> {
+        let key = profile.checkpoint_key(epoch);
+        match self.checkpoint(profile, epoch) {
+            Some(value) => {
+                let raw = value.to_string();
+                if self
+                    .last_checkpoint
+                    .as_ref()
+                    .is_some_and(|(k, v)| k == &key && v == &raw)
+                {
+                    return Ok(());
+                }
+                tab_set(&key, &raw)?;
+                self.last_checkpoint = Some((key, raw));
+            }
+            None => {
+                tab_remove(&key)?;
+                self.last_checkpoint = None;
+            }
+        }
+        Ok(())
+    }
+
+    fn sync(&mut self, profile: &Profile, epoch: i64) {
+        if self.journal && self.persist(profile, epoch).is_err() {
+            self.error = Some("本机恢复记录无法更新。请保留此页面并核对当前活动。".into());
+        }
+    }
+
+    fn load_checkpoint(&mut self, data: &Value) -> bool {
+        if !cfg!(target_arch = "wasm32") || !available(data) {
+            return true;
+        }
+        let Some((profile, epoch)) = Profile::read(data) else {
+            return true;
+        };
+        let key = profile.checkpoint_key(epoch);
+        if self.loaded_key.as_ref() == Some(&key) || self.active.is_some() {
+            return true;
+        }
+        self.loaded_key = Some(key.clone());
+        self.journal = true;
+        if self
+            .held
+            .iter()
+            .any(|h| h.profile == profile && h.epoch == epoch)
+        {
+            return true;
+        }
+        match tab_get(&key) {
+            Ok(Some(raw)) => {
+                let valid = serde_json::from_str(&raw)
+                    .ok()
+                    .is_some_and(|v| self.reopen(&profile, epoch, &v));
+                if valid {
+                    self.last_checkpoint = Some((key, raw));
+                } else {
+                    self.held.push(Held {
+                        profile: profile.clone(),
+                        epoch,
+                        drafts: StartDrafts::default(),
+                        claim: None,
+                    });
+                    self.error = Some(
+                        "原活动的本机记录无法核验。请核对当前活动，重新选择后才能开始。".into(),
+                    );
+                }
+            }
+            Ok(None) => {}
+            Err(_) => {
+                self.loaded_key = None;
+                self.error =
+                    Some("无法读取此标签页的活动恢复记录。请允许本机存储后再开始。".into());
+                return false;
+            }
+        }
+        true
+    }
+
+    fn reopen(&mut self, profile: &Profile, epoch: i64, value: &Value) -> bool {
+        if self.active.is_some()
+            || value["schema"] != 1
+            || value["namespace"] != profile.namespace
+            || value["learner_id"] != profile.learner
+            || value["epoch"] != epoch
+        {
+            return false;
+        }
+        let Some(text) = value["typed"]
+            .as_str()
+            .filter(|s| s.chars().count() <= MAX_DRAFT_CHARS)
+        else {
+            return false;
+        };
+        let drafts = StartDrafts {
+            typed: text.to_owned(),
+            ..Default::default()
+        };
+        if value["mode"] == "held" {
+            self.held.push(Held {
+                profile: profile.clone(),
+                epoch,
+                drafts,
+                claim: None,
+            });
+            return true;
+        }
+        if value["mode"] != "pending" {
+            return false;
+        }
+        let parsed = (|| {
+            let wire = &value["intent"];
+            let nonce = wire["client_submission_id"].as_str().filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 96
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+            })?;
+            let source = Current {
+                profile: profile.clone(),
+                epoch,
+                instance: Instance {
+                    session: identifier(&wire["expected_current_session_id"])?,
+                    activity: identifier(&value["origin_activity_id"])?,
+                },
+                generation: nonnegative(&wire["expected_generation"])?,
+                kind: value["origin_kind"].as_str().map(str::to_owned),
+                status: identifier(&value["origin_status"])?,
+            };
+            let intent = Intent {
+                origin: source,
+                nonce: nonce.into(),
+                kind: ActivityKind::from_id(wire["activity_kind"].as_str()?)?,
+            };
+            if &intent.body() != wire {
+                return None;
+            }
+            let candidate = if value["candidate"].is_null() {
+                None
+            } else {
+                Some(Instance::read(&value["candidate"])?)
+            };
+            if candidate.as_ref().is_some_and(|i| {
+                i.session == intent.origin.instance.session
+                    || i.activity == intent.origin.instance.activity
+            }) {
+                return None;
+            }
+            let last_generation = nonnegative(&value["last_generation"])?;
+            Some((intent, candidate, last_generation))
+        })();
+        let Some((intent, candidate, last_generation)) = parsed else {
+            return false;
+        };
+        let dispatch = DispatchPermit::new();
+        dispatch.0.set(false);
+        // On reload every previously dispatched start is uncertain. Even a
+        // cached target cannot move a draft without a fresh same-nonce receipt.
+        self.active = Some(Pending {
+            intent,
+            drafts,
+            dispatch,
+            phase: Phase::Unknown,
+            candidate,
+            last_generation,
+            retried: true,
+        });
+        true
+    }
+
     pub fn pending(&self) -> bool {
         self.active.is_some()
     }
@@ -330,27 +528,33 @@ impl ActivityStart {
 
     pub fn pending_drafts(&self, data: &Value) -> Option<&StartDrafts> {
         let pending = self.active.as_ref()?;
-        let (profile, _) = Profile::read(data)?;
-        (pending.intent.origin.profile == profile).then_some(&pending.drafts)
+        let (profile, epoch) = Profile::read(data)?;
+        (pending.intent.origin.profile == profile && pending.intent.origin.epoch == epoch)
+            .then_some(&pending.drafts)
     }
 
     pub fn held_drafts(&self, data: &Value) -> Option<&StartDrafts> {
-        let (profile, _) = Profile::read(data)?;
+        let (profile, epoch) = Profile::read(data)?;
         self.held
             .iter()
-            .find(|entry| entry.profile == profile)
+            .find(|entry| entry.profile == profile && entry.epoch == epoch)
             .map(|entry| &entry.drafts)
     }
 
     pub fn dismiss_held(&mut self, data: &Value) -> bool {
-        let Some((profile, _)) = Profile::read(data) else {
+        let Some((profile, epoch)) = Profile::read(data) else {
             return false;
         };
-        let Some(index) = self.held.iter().position(|entry| entry.profile == profile) else {
+        let Some(index) = self
+            .held
+            .iter()
+            .position(|entry| entry.profile == profile && entry.epoch == epoch)
+        else {
             return false;
         };
         self.held.remove(index);
         self.error = None;
+        self.sync(&profile, epoch);
         true
     }
 
@@ -360,7 +564,19 @@ impl ActivityStart {
         kind: ActivityKind,
         drafts: StartDrafts,
     ) -> Option<StartAttempt> {
-        self.begin_with(data, kind, drafts, new_nonce)
+        if !self.load_checkpoint(data) {
+            return None;
+        }
+        let attempt = self.begin_with(data, kind, drafts, new_nonce)?;
+        self.journal = true;
+        let origin = &attempt.intent.origin;
+        if self.persist(&origin.profile, origin.epoch).is_err() {
+            self.active = None;
+            self.error =
+                Some("浏览器未能保存活动恢复记录。请允许本机存储，原稿仍在输入框中。".into());
+            return None;
+        }
+        Some(attempt)
     }
 
     fn begin_with(
@@ -380,7 +596,7 @@ impl ActivityStart {
         if self
             .held
             .iter()
-            .any(|entry| entry.profile == origin.profile)
+            .any(|entry| entry.profile == origin.profile && entry.epoch == origin.epoch)
         {
             self.error = Some("请先核对之前开始活动时保留的草稿。".into());
             return None;
@@ -442,25 +658,43 @@ impl ActivityStart {
             return false;
         };
         if pending.phase != Phase::Unknown
-            || !Profile::read(data)
-                .is_some_and(|(profile, _)| profile == pending.intent.origin.profile)
+            || !Profile::read(data).is_some_and(|(profile, epoch)| {
+                profile == pending.intent.origin.profile && epoch == pending.intent.origin.epoch
+            })
         {
             return false;
         }
         let Some(pending) = self.active.take() else {
             return false;
         };
+        let profile = pending.intent.origin.profile;
+        let epoch = pending.intent.origin.epoch;
         self.held.push(Held {
-            profile: pending.intent.origin.profile,
+            profile: profile.clone(),
+            epoch,
             drafts: pending.drafts,
             claim: None,
         });
         self.error = Some("已停止等待。活动开始结果仍待核对，原稿已保留。".into());
+        self.sync(&profile, epoch);
         true
     }
 
     /// Only accepted whole-state polls enter here. No POST is issued by polling.
     pub fn observe(&mut self, data: &Value) -> Option<StartedActivity> {
+        self.load_checkpoint(data);
+        let owner = self
+            .active
+            .as_ref()
+            .map(|p| (p.intent.origin.profile.clone(), p.intent.origin.epoch));
+        let started = self.observe_current(data);
+        if let Some((profile, epoch)) = owner {
+            self.sync(&profile, epoch);
+        }
+        started
+    }
+
+    fn observe_current(&mut self, data: &Value) -> Option<StartedActivity> {
         let has_claim = self.held.iter().any(|held| held.claim.is_some());
         if self.active.is_none() && !has_claim {
             return None;
@@ -503,6 +737,7 @@ impl ActivityStart {
         let pending = self.active.take()?;
         self.held.push(Held {
             profile: pending.intent.origin.profile.clone(),
+            epoch: pending.intent.origin.epoch,
             drafts: pending.drafts.clone(),
             claim: Some(Claim {
                 nonce: pending.intent.nonce.clone(),
@@ -524,11 +759,25 @@ impl ActivityStart {
         response: impl Into<StartResponse>,
         data: &Value,
     ) -> Option<StartedActivity> {
-        let StartResponse::Received(response) = response.into() else {
+        let outcome = self.apply_response(attempt, response.into(), data);
+        self.sync(&attempt.intent.origin.profile, attempt.intent.origin.epoch);
+        outcome
+    }
+
+    fn apply_response(
+        &mut self,
+        attempt: &StartAttempt,
+        response: StartResponse,
+        data: &Value,
+    ) -> Option<StartedActivity> {
+        let StartResponse::Received(response) = response else {
             return None;
         };
         let pending = self.active.as_ref()?;
-        if pending.phase != Phase::Posting(attempt.attempt) || pending.intent != attempt.intent {
+        if pending.phase != Phase::Posting(attempt.attempt)
+            || pending.intent != attempt.intent
+            || !Rc::ptr_eq(&pending.dispatch.0, &attempt.dispatch)
+        {
             return None;
         }
         pending.dispatch.0.set(false);
@@ -577,6 +826,7 @@ impl ActivityStart {
         if !drafts_still_on_source && pending.drafts != StartDrafts::default() {
             self.held.push(Held {
                 profile: origin.profile.clone(),
+                epoch: origin.epoch,
                 drafts: pending.drafts,
                 claim: None,
             });
@@ -593,8 +843,41 @@ impl ActivityStart {
         typed: &mut String,
         recording: &mut RecordingDraft,
     ) -> bool {
+        // Once these words enter a sendable editor, an older durable backup
+        // must not revive them after later submission and source withdrawal.
+        if self.journal
+            && self.held.iter().any(|h| {
+                h.claim
+                    .as_ref()
+                    .is_some_and(|claim| claim.nonce == started.intent.nonce)
+            })
+        {
+            let key = started
+                .intent
+                .origin
+                .profile
+                .checkpoint_key(started.intent.origin.epoch);
+            if tab_remove(&key).is_err() {
+                self.error = Some("无法关闭本机活动备份，请保留此页并检查浏览器存储。".into());
+                return false;
+            }
+            self.last_checkpoint = None;
+        }
+        let restored = self.restore_drafts(started, data, typed, recording);
+        self.sync(&started.intent.origin.profile, started.intent.origin.epoch);
+        restored
+    }
+
+    fn restore_drafts(
+        &mut self,
+        started: &StartedActivity,
+        data: &Value,
+        typed: &mut String,
+        recording: &mut RecordingDraft,
+    ) -> bool {
         let Some(index) = self.held.iter().position(|entry| {
             entry.profile == started.intent.origin.profile
+                && entry.epoch == started.intent.origin.epoch
                 && entry
                     .claim
                     .as_ref()
@@ -1142,5 +1425,75 @@ mod tests {
             result(post_with(&retry, &send)),
             StartResponse::Skipped
         ));
+    }
+    #[test]
+    fn refreshed_start_cannot_dispatch_or_move_drafts_without_a_fresh_receipt() {
+        let source = origin();
+        let dest = destination();
+        let (profile, epoch) = Profile::read(&source).unwrap();
+        let mut tab = ActivityStart::default();
+        let request = begin(&mut tab, &source, drafts(), "same-start");
+        assert!(tab.observe(&dest).is_none());
+        let record = tab.checkpoint(&profile, epoch).unwrap();
+        assert!(!record.to_string().contains("小鲸鱼"));
+        drop(tab);
+        let mut reload = ActivityStart::default();
+        assert!(reload.reopen(&profile, epoch, &record));
+        assert!(reload.uncertain());
+        assert!(!reload.active.as_ref().unwrap().dispatch.0.get());
+        assert!(reload.observe(&dest).is_none());
+        assert_eq!(reload.pending_drafts(&dest).unwrap().typed, drafts().typed);
+        assert!(reload.pending_drafts(&dest).unwrap().transcript.is_none());
+        let retry = reload.retry(&dest).unwrap();
+        assert_eq!(request.intent.body(), retry.intent.body());
+        assert!(reload
+            .complete(&request, Ok((200, receipt(&request, &dest, false))), &dest)
+            .is_none());
+        let started = reload
+            .complete(&retry, Ok((200, receipt(&retry, &dest, true))), &dest)
+            .unwrap();
+        let mut recording = RecordingDraft::default();
+        recording.observe("story-one", &local_activity_owner(&dest), 0, "zh");
+        let mut typed = String::new();
+        assert!(reload.restore(&started, &dest, &mut typed, &mut recording));
+        assert_eq!(typed, drafts().typed);
+    }
+
+    #[test]
+    fn refresh_after_a_competing_story_never_transfers_source_dependent_or_other_profile_words() {
+        let source = origin();
+        let dest = destination();
+        let (profile, epoch) = Profile::read(&source).unwrap();
+        let competitor = state("other-story", "another-activity", "story", 0);
+        let mut tab = ActivityStart::default();
+        let mut draft = drafts();
+        draft.typed_reviewed = true;
+        let first = begin(&mut tab, &source, draft.clone(), "same-start");
+        tab.observe(&dest);
+        let record = tab.checkpoint(&profile, epoch).unwrap();
+        assert_eq!(record["typed"], "");
+        assert!(!record
+            .to_string()
+            .contains(draft.transcript.as_deref().unwrap()));
+        let mut other = ActivityStart::default();
+        assert!(!other.reopen(
+            &Profile {
+                learner: "sibling".into(),
+                ..profile.clone()
+            },
+            epoch,
+            &record
+        ));
+        assert!(!other.reopen(&profile, epoch + 1, &record));
+        assert!(other.reopen(&profile, epoch, &record));
+        assert!(other.observe(&competitor).is_none());
+        assert!(!other.pending() && other.held_drafts(&competitor).is_none());
+        assert!(other
+            .complete(
+                &first,
+                Ok((200, receipt(&first, &dest, false))),
+                &competitor
+            )
+            .is_none());
     }
 }

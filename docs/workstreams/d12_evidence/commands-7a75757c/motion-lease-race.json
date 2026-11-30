@@ -1,0 +1,183 @@
+{
+  "source_trace_sha256": "6256fc8a5900f7ec705407354c3aae949f8e69a732da2b72d137a8ac83187a20",
+  "source_trace": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T123317Z-ap32p3lz/motion/trace.zip",
+  "product_ui": {
+    "phase": "revoked_unconfirmed",
+    "text": "Request revoked. The motion outcome is unconfirmed."
+  },
+  "motion": [
+    {
+      "t_ms": 15725.477,
+      "path": "/api/companion/motion/execution/cancel",
+      "http": 200,
+      "body": {
+        "request_id": "motion-cf5780797fd0cbae6dda62b187ec689d",
+        "status": "retired",
+        "reason": "unmounted"
+      }
+    },
+    {
+      "t_ms": 20737.778,
+      "path": "/api/companion/motion/plan",
+      "http": 200,
+      "body": {
+        "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa"
+      }
+    },
+    {
+      "t_ms": 20777.37,
+      "path": "/api/companion/motion/claim",
+      "http": 200,
+      "body": {
+        "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+        "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+        "status": "authorized",
+        "reason": null,
+        "source": "server_authorization",
+        "lease_remaining_ms": 5000
+      }
+    },
+    {
+      "t_ms": 20911.264,
+      "path": "/api/companion/motion/receipt",
+      "http": 200,
+      "body": {
+        "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+        "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+        "status": "started",
+        "reason": null,
+        "source": "browser_renderer_report",
+        "lease_remaining_ms": 4868
+      }
+    },
+    {
+      "t_ms": 20944.151,
+      "path": "/api/companion/motion/execution/cancel",
+      "http": 200,
+      "body": {
+        "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+        "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "source": "server_revocation",
+        "lease_remaining_ms": 4832
+      }
+    },
+    {
+      "t_ms": 20944.618,
+      "path": "/api/companion/motion/receipt",
+      "http": 400,
+      "body": {
+        "detail": "motion_renderer_mismatch"
+      }
+    },
+    {
+      "t_ms": 20944.83,
+      "path": "/api/companion/motion/execution/cancel",
+      "http": 400,
+      "body": {
+        "detail": "motion_renderer_mismatch"
+      }
+    },
+    {
+      "t_ms": 21002.998,
+      "path": "/api/companion/motion/execution/status",
+      "http": 400,
+      "body": {
+        "detail": "motion_renderer_mismatch"
+      }
+    },
+    {
+      "t_ms": 24427.239,
+      "path": "/api/companion/motion/plan",
+      "http": 200,
+      "body": {
+        "request_id": "wave-d50c88f6bdda98a6a7f4a442c729ddd1"
+      }
+    },
+    {
+      "t_ms": 24484.284,
+      "path": "/api/companion/motion/claim",
+      "http": 400,
+      "body": {
+        "detail": "motion_execution_busy"
+      }
+    },
+    {
+      "t_ms": 24493.137,
+      "path": "/api/companion/motion/execution/cancel",
+      "http": 200,
+      "body": {
+        "request_id": "wave-d50c88f6bdda98a6a7f4a442c729ddd1",
+        "status": "retired",
+        "reason": "preempted"
+      }
+    },
+    {
+      "t_ms": 24493.82,
+      "path": "/api/companion/motion/execution/cancel",
+      "http": 400,
+      "body": {
+        "detail": "motion_renderer_mismatch"
+      }
+    }
+  ],
+  "lease_samples": [
+    {
+      "t_ms": 21016.623,
+      "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "remaining_ms": 4752,
+      "status": "revoked_unconfirmed",
+      "reason": "explicit_cancel"
+    },
+    {
+      "t_ms": 21769.757,
+      "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "remaining_ms": 4000,
+      "status": "revoked_unconfirmed",
+      "reason": "explicit_cancel"
+    },
+    {
+      "t_ms": 22914.151,
+      "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "remaining_ms": 2851,
+      "status": "revoked_unconfirmed",
+      "reason": "explicit_cancel"
+    },
+    {
+      "t_ms": 23937.211,
+      "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "remaining_ms": 1838,
+      "status": "revoked_unconfirmed",
+      "reason": "explicit_cancel"
+    },
+    {
+      "t_ms": 24949.502,
+      "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "remaining_ms": 818,
+      "status": "revoked_unconfirmed",
+      "reason": "explicit_cancel"
+    },
+    {
+      "t_ms": 25971.838,
+      "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "remaining_ms": 0,
+      "status": "revoked_unconfirmed",
+      "reason": "explicit_cancel"
+    },
+    {
+      "t_ms": 27008.237,
+      "request_id": "wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "execution_id": "wave-4145925624801499-wave-eb7b07d2b0fc867073c74c8b7fc6abfa",
+      "remaining_ms": 0,
+      "status": "revoked_unconfirmed",
+      "reason": "explicit_cancel"
+    }
+  ]
+}

@@ -559,28 +559,31 @@ async fn workflow<R: AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
                     metrics["first_delta_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
                 }
                 phase(metrics, Phase::SegmentValidation);
-                let segments = match decoder.push(text.as_bytes()) {
-                    Ok(segments) => segments,
-                    Err(error) => {
-                        metrics["contract_diagnostics"] = decoder.diagnostics();
-                        return Err(error);
-                    }
-                };
-                for segment in segments {
-                    // A previously proven profile is not enough after a config
-                    // notification: fold the current durable journal again.
-                    verified_profile(home, &session, Some("low"), updates, metrics).await?;
-                    phase(metrics, Phase::SegmentValidation);
-                    if metrics["first_validated_segment_ms"].is_null() {
-                        metrics["first_validated_segment_ms"] =
-                            json!(started.elapsed().as_secs_f64() * 1000.0);
-                    }
-                    publish(sender, segment).await?;
-                    metrics["segments_enqueued"] =
-                        json!(metrics["segments_enqueued"].as_u64().unwrap_or(0) + 1);
-                    if metrics["first_segment_enqueued_ms"].is_null() {
-                        metrics["first_segment_enqueued_ms"] =
-                            json!(started.elapsed().as_secs_f64() * 1000.0);
+                // Publish a validated prefix before inspecting the next record in the same wire delta.
+                for line in text.as_bytes().split_inclusive(|byte| *byte == b'\n') {
+                    let segments = match decoder.push(line) {
+                        Ok(segments) => segments,
+                        Err(error) => {
+                            metrics["contract_diagnostics"] = decoder.diagnostics();
+                            return Err(error);
+                        }
+                    };
+                    for segment in segments {
+                        // A previously proven profile is not enough after a config
+                        // notification: fold the current durable journal again.
+                        verified_profile(home, &session, Some("low"), updates, metrics).await?;
+                        phase(metrics, Phase::SegmentValidation);
+                        if metrics["first_validated_segment_ms"].is_null() {
+                            metrics["first_validated_segment_ms"] =
+                                json!(started.elapsed().as_secs_f64() * 1000.0);
+                        }
+                        publish(sender, segment).await?;
+                        metrics["segments_enqueued"] =
+                            json!(metrics["segments_enqueued"].as_u64().unwrap_or(0) + 1);
+                        if metrics["first_segment_enqueued_ms"].is_null() {
+                            metrics["first_segment_enqueued_ms"] =
+                                json!(started.elapsed().as_secs_f64() * 1000.0);
+                        }
                     }
                 }
             }
@@ -835,8 +838,7 @@ impl KimiProvider {
         let job = match ProcessJob::attach(&child) {
             Ok(job) => job,
             Err(_) => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
+                self.reap_teaching_child(&mut child).await;
                 return Err(AcpFailure::ProcessOwnership.into());
             }
         };
@@ -878,17 +880,15 @@ impl KimiProvider {
         }
         let _ = tokio::time::timeout(Duration::from_millis(200), wire.writer.shutdown()).await;
         drop(job);
-        let _ = child.kill().await;
-        let reaped = matches!(
-            tokio::time::timeout(Duration::from_secs(2), child.wait()).await,
-            Ok(Ok(_))
-        );
+        self.reap_teaching_child(&mut child).await;
         if !stderr_done {
             match tokio::time::timeout(Duration::from_secs(1), &mut stderr_task).await {
                 Ok(Ok(Ok(bytes))) => stderr_bytes = Some(bytes),
-                _ => {
+                Ok(_) => stderr_ok = false,
+                Err(_) => {
                     stderr_ok = false;
                     stderr_task.abort();
+                    let _ = stderr_task.await;
                 }
             }
         }
@@ -897,7 +897,7 @@ impl KimiProvider {
         metrics["thought_chunks_discarded"] = json!(wire.thought_chunks_discarded);
         metrics["total_duration_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         metrics["stderr_bytes"] = json!(stderr_bytes);
-        let cleanup_ok = record_cleanup(metrics, reaped, cleaned, stderr_ok);
+        let cleanup_ok = record_cleanup(metrics, true, cleaned, stderr_ok);
         if result.is_ok()
             && let Some(deadline) = deadline
         {

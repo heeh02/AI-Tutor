@@ -1,0 +1,568 @@
+E validation: actual library + original tests; product lockfile unchanged.
+   Compiling ai-tutor v0.2.0 (/workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor)
+warning: variable does not need to be mutable
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/local_memory/owned.rs:35:9
+   |
+35 |     let mut command = Command::new("wsl.exe");
+   |         ----^^^^^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `clean_origin` and `drain_frame_events` are never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/audio/capture_processing.rs:749:19
+    |
+305 | impl CaptureProcessing {
+    | ---------------------- methods in this implementation
+...
+749 |     pub(super) fn clean_origin(&self) -> usize {
+    |                   ^^^^^^^^^^^^
+...
+790 |     pub(super) fn drain_frame_events(&mut self, events: &mut Vec<ProcessedFrame>) {
+    |                   ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `render_rate` and `high_pass` are never read
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/audio/echo_cancel.rs:16:5
+   |
+13 | pub struct EchoCanceller16k {
+   |            ---------------- fields in this struct
+...
+16 |     render_rate: u32,
+   |     ^^^^^^^^^^^
+17 |     high_pass: bool,
+   |     ^^^^^^^^^
+
+warning: associated items `new`, `with_high_pass`, `process`, and `reset` are never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/audio/echo_cancel.rs:21:12
+   |
+20 | impl EchoCanceller16k {
+   | --------------------- associated items in this implementation
+21 |     pub fn new() -> Self {
+   |            ^^^
+...
+26 |     pub fn with_high_pass(high_pass: bool) -> Self {
+   |            ^^^^^^^^^^^^^^
+...
+62 |     pub fn process(&mut self, render: &Frame, capture: &Frame, delay_ms: i32) -> Result<Frame> {
+   |            ^^^^^^^
+...
+97 |     pub fn reset(&mut self) {
+   |            ^^^^^
+
+warning: constant `CREATION_NO_WINDOW` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/kimi.rs:44:7
+   |
+44 | const CREATION_NO_WINDOW: u32 = 0x08000000;
+   |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `ENDPOINT` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:20:18
+   |
+20 | pub(super) const ENDPOINT: &str = "https://api.deepseek.com/chat/completions";
+   |                  ^^^^^^^^
+
+warning: constant `MAX_TOKENS` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:22:18
+   |
+22 | pub(super) const MAX_TOKENS: u64 = 8192;
+   |                  ^^^^^^^^^^
+
+warning: variant `LegacyV1` is never constructed
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:26:5
+   |
+25 | pub(super) enum StreamContract {
+   |                 -------------- variant in this enum
+26 |     LegacyV1,
+   |     ^^^^^^^^
+   |
+   = note: `StreamContract` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: function `authorization_header` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:125:4
+    |
+125 | fn authorization_header() -> Result<HeaderValue> {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `credential_preflight` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:130:15
+    |
+130 | pub(super) fn credential_preflight() -> Result<()> {
+    |               ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `request_body` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:518:4
+    |
+518 | fn request_body(system: &str, user: &str, arm: &str) -> Result<Value> {
+    |    ^^^^^^^^^^^^
+
+warning: function `new_client` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:531:15
+    |
+531 | pub(super) fn new_client() -> Result<Client> {
+    |               ^^^^^^^^^^
+
+warning: function `structured_content` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:542:4
+    |
+542 | fn structured_content(value: &Value) -> Result<String> {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: constant `STRUCTURED_BODY_LIMIT` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:556:7
+    |
+556 | const STRUCTURED_BODY_LIMIT: usize = 1024 * 1024;
+    |       ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `structured_request_body` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:558:4
+    |
+558 | fn structured_request_body(system: &str, user: &str, arm: &str) -> Result<Value> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_structured_body` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:568:10
+    |
+568 | async fn read_structured_body(
+    |          ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `complete_structured` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:585:21
+    |
+585 | pub(super) async fn complete_structured(
+    |                     ^^^^^^^^^^^^^^^^^^^
+
+warning: function `http_request` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:616:4
+    |
+616 | fn http_request(client: &Client, system: &str, user: &str, arm: &str) -> Result<reqwest::Request> {
+    |    ^^^^^^^^^^^^
+
+warning: function `response_headers` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:625:4
+    |
+625 | fn response_headers(response: &reqwest::Response, metrics: &mut Value) -> Result<()> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `production_failure` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:680:4
+    |
+680 | fn production_failure(error: &anyhow::Error, metrics: &mut Value) {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `production_chunks_with_contract` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:763:10
+    |
+763 | async fn production_chunks_with_contract<S>(
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `stream` is never used
+    --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:1006:21
+     |
+1006 | pub(super) async fn stream(
+     |                     ^^^^^^
+
+warning: methods `forget_confirmation_status_v2` and `commit_forget_confirmation_v2` are never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_evidence.rs:137:25
+    |
+ 30 | impl Workstation {
+    | ---------------- methods in this implementation
+...
+137 |     pub(crate) async fn forget_confirmation_status_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+147 |     pub(crate) async fn commit_forget_confirmation_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `RecoveryConflict` is never constructed
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_submission.rs:11:8
+   |
+11 | struct RecoveryConflict(&'static str);
+   |        ^^^^^^^^^^^^^^^^
+
+warning: function `conflict` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_submission.rs:18:4
+   |
+18 | fn conflict(code: &'static str) -> anyhow::Error {
+   |    ^^^^^^^^
+
+warning: multiple associated items are never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_submission.rs:24:19
+    |
+ 22 | impl Workstation {
+    | ---------------- associated items in this implementation
+ 23 |     /// The PM-owned route maps this body to 409; invalid wire DTOs remain 400.
+ 24 |     pub(crate) fn learning_recovery_conflict(error: &anyhow::Error) -> Option<Value> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 34 |     pub(super) fn with_recovery_evidence_store<T>(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 74 |     fn verified_submission_source(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 92 |     pub(crate) async fn submission_status_v2(&self, lookup: &SubmissionLookupV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^^^
+...
+104 |     pub(crate) async fn submit_answer_v2(&self, intent: &AnswerSubmissionV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^
+...
+131 |     pub(crate) async fn apply_question_lifecycle_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+143 |     pub(crate) async fn question_history_v2(&self, query: &QuestionHistoryV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^^
+...
+150 |     pub(crate) async fn question_detail_v2(&self, query: &QuestionDetailV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^
+...
+157 |     pub(crate) async fn learning_evidence_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^
+...
+167 |     pub(crate) async fn submit_turn_v2(
+    |                         ^^^^^^^^^^^^^^
+...
+301 |     async fn run_submission_task(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: method `plan_companion_motion` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/companion_motion.rs:151:25
+    |
+132 | impl Workstation {
+    | ---------------- method in this implementation
+...
+151 |     pub(super) async fn plan_companion_motion(&self, data: &Value) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ai-tutor` (lib) generated 27 warnings (run `cargo fix --lib -p ai-tutor` to apply 1 suggestion)
+   Compiling ai-tutor-e-activity-validation v0.0.0 (/tmp/ai-tutor-e-activity-vyrs_73t)
+    Finished `test` profile [unoptimized] target(s) in 28.68s
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/activity_continuation.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/2ceaa9105881b1dd/out/activity_continuation-2ceaa9105881b1dd)
+
+running 10 tests
+test duplicate_start_from_two_connections_creates_one_instance_and_never_reselects_it ... ok
+test catalog_is_owner_scoped_stably_paginated_and_omits_invalid_or_unaccepted_history ... ok
+test preflight_rejects_invalid_scope_and_payload_without_mutating_and_commit_is_atomic ... ok
+test explicit_continuation_keeps_sourced_history_separate_from_new_current_state ... ok
+test real_and_simulator_stories_only_recall_their_own_sourced_record ... ok
+test selective_forget_keeps_selection_until_its_source_is_explicitly_revised ... ok
+test optional_continuation_never_displaces_near_limit_required_current_text ... ok
+test stale_choices_and_intervening_cancellation_leave_the_original_activity_intact ... ok
+test sourced_completion_or_clear_stops_older_pending_and_broken_middle_link_stops_ancestry ... ok
+test story_recall_allows_selected_ancestors_and_preferences_but_excludes_siblings ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/answer_sources_v2.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/41d4de56e17b05c9/out/answer_sources_v2-41d4de56e17b05c9)
+
+running 4 tests
+test same_nonce_different_question_or_source_is_rejected_even_when_the_new_ticket_is_unavailable ... ok
+test strict_version_two_wire_cannot_declare_a_raw_transcript_or_a_server_request_id ... ok
+test answer_replay_survives_restart_and_two_connections_see_the_same_single_answer ... ok
+test only_accepted_unicode_words_reach_context_the_single_raw_server_transcript_remains_local ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/context_retrieval.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/7d837eb3c581bff7/out/context_retrieval-7d837eb3c581bff7)
+
+running 5 tests
+test concrete_questions_are_verbatim_even_when_they_contain_resume_words ... ok
+test only_complete_continuation_commands_borrow_goal_or_neutral_fallback ... ok
+test continuation_uses_goal_but_empty_input_cannot_recall_it ... ok
+test separated_query_keeps_nonempty_owners_namespaces_and_live_source_versions_isolated ... ok
+test current_evidence_survives_goal_crowding_and_goal_stays_in_teaching_context ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/e12_context_consistency.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/3808cdb7c3899756/out/e12_context_consistency-3808cdb7c3899756)
+
+running 4 tests
+test real_background_jobs_reject_operator_fixture_sources_before_claim_or_send ... ok
+test legacy_audio_status_is_not_a_text_display_witness_but_late_shown_is ... ok
+test foreground_and_background_keep_accepted_words_and_remove_raw_asr ... ok
+test ungrounded_legacy_checkpoint_and_empty_attempt_do_not_become_child_facts ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/e12_migration.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/741d810838746783/out/e12_migration-741d810838746783)
+
+running 5 tests
+test export_e12_sqlite_fixtures ... ignored, set AI_TUTOR_E12_FIXTURE_DIR to a new directory to export synthetic fixtures
+test legacy_missing_source_is_excluded_and_a_foreign_namespace_cannot_be_opened ... ok
+test backup_after_commit_restores_both_decisions_and_an_earlier_snapshot_lacks_the_receipts ... ok
+test orphan_v1_question_aborts_the_whole_upgrade_then_repair_allows_one_restart ... ok
+test new_empty_store_and_two_legacy_generations_reopen_without_creating_facts ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/e12_scale.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/8d0efae9d4a29177/out/e12_scale-8d0efae9d4a29177)
+
+running 2 tests
+test measure_four_thousand_sources_across_two_independent_stories ... ignored, measured local Store baseline; run explicitly with --ignored --nocapture --test-threads=1
+test graph_over_the_consent_limit_returns_no_partial_preview_and_performs_no_erasure ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/education_memory.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/c97999ba5fc0eed6/out/education_memory-c97999ba5fc0eed6)
+
+running 8 tests
+test bilingual_corrections_revoke_sources_and_deleted_memories_do_not_return ... ok
+test bilingual_plans_and_displayed_suggestions_are_not_completed_experiments ... ok
+test bilingual_retrieval_corpus_reports_semantic_gaps_without_claiming_model_quality ... ok
+test memory_pages_are_stable_across_new_inserts_and_keep_legacy_shape ... ok
+test full_history_search_still_isolates_learner_namespace_and_activity ... ok
+test recall_budget_skips_oversized_candidates_but_keeps_searching ... ok
+test memory_recall_and_deduplication_reach_beyond_the_display_page ... ok
+test model_correction_invalidates_memory_older_than_one_hundred_records ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.09s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/education_provenance.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/05e267fbf17ba6e3/out/education_provenance-05e267fbf17ba6e3)
+
+running 11 tests
+test failed_legacy_migration_is_atomic_and_can_be_retried ... ok
+test explicit_event_revision_invalidates_derived_memory_and_fast_state_after_reopen ... ok
+test fast_state_cas_rejects_older_revision_foreign_sources_and_finished_sessions ... ok
+test confirmed_input_pairs_are_atomic_and_preserve_edits_without_accepting_stale_writers ... ok
+test learner_preferences_are_partial_persistent_and_do_not_change_teaching_language ... ok
+test legacy_migration_preserves_content_and_reopening_does_not_reactivate_links ... ok
+test namespace_is_bound_even_before_the_first_learning_session ... ok
+test pre_domain_database_keeps_its_instances_versions_and_continuation_across_reopens ... ok
+test typed_evidence_requires_matching_versions_owners_and_namespaces ... ok
+test selective_forgetting_preserves_unrelated_typed_sources_and_rejects_queued_updates ... ok
+test typed_plans_cannot_be_promoted_to_progress_or_completed_fast_state ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/forget_receipts.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/eaed466a43b2cbd9/out/forget_receipts-eaed466a43b2cbd9)
+
+running 4 tests
+test strict_wire_scope_and_changed_generation_leave_a_live_target_intact ... ok
+test receipt_insert_failure_rolls_back_source_turn_run_generation_and_retires_nothing ... ok
+test two_tabs_one_lost_reply_and_restart_only_the_winning_intent_has_a_receipt ... ok
+test racing_two_connections_create_one_receipt_for_one_id_and_reject_a_different_id ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/learner_answer.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/8c5ea3bf5e7de3a0/out/learner_answer-8c5ea3bf5e7de3a0)
+
+running 5 tests
+test a_registered_question_alone_cannot_prove_a_learner_answer ... ok
+test large_answer_graph_is_omitted_as_a_whole_and_current_input_remains_verbatim ... ok
+test transcript_correction_is_distinct_and_chat_is_never_an_answer ... ok
+test wrong_owner_question_generation_and_failed_write_create_no_answer ... ok
+test fraction_revision_keeps_the_original_and_only_persists_verifiable_answer_facts ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/learning_projection_v2.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/43f179a690857ab7/out/learning_projection_v2-43f179a690857ab7)
+
+running 7 tests
+test export_parent_evidence_and_its_sqlite_sources_for_review ... ignored, set AI_TUTOR_E12_PARENT_FIXTURE_DIR to a new directory to export the simulator profile
+test historical_synthetic_predecessor_cannot_supply_a_verified_revision_or_expose_its_words ... ok
+test parents_can_read_previous_stories_without_granting_the_teaching_context_access ... ok
+test raw_answers_hint_revisions_and_transcript_edits_keep_distinct_evidence ... ok
+test real_history_excludes_marked_and_invalid_sources_and_labels_legacy_records_conservatively ... ok
+test paging_has_a_stable_exclusive_cursor_and_never_counts_newer_insertions_on_page_two ... ok
+test repeated_wording_requires_distinct_known_instants_and_stays_within_the_returned_page ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/memory_activity.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/c2eb16ae762367d7/out/memory_activity-c2eb16ae762367d7)
+
+running 6 tests
+test changed_source_binding_stays_unresolved_and_deletion_invalidates_real_vectors ... ok
+test manual_correction_preserves_exact_target_despite_mixed_source_closure_and_migration ... ok
+test mixed_new_sources_are_rejected_and_legacy_unresolved_is_not_automatically_recalled ... ok
+test lexical_and_dense_filter_activity_before_top_five_and_context_keeps_identity ... ok
+test typed_revision_follows_deleted_source_identity_and_unlinked_statement_keeps_own_activity ... ok
+test persistent_preferences_cross_activities_but_mixed_temporary_sources_do_not ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/memory_embeddings.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/25a0219f0e6e7f56/out/memory_embeddings-25a0219f0e6e7f56)
+
+running 13 tests
+test correction_and_forgetting_purge_vectors_and_reject_late_work_after_reopen ... ok
+test bge_candidate_budget_keeps_whole_sources_and_cannot_cross_owner ... ok
+test high_similarity_is_only_an_owner_filtered_candidate_not_verified_relevance ... ok
+test bge_receipts_reject_real_source_revision_forgetting_and_owner_changes ... ok
+test missing_invalid_and_stale_vectors_keep_the_lexical_fallback ... ok
+test persisted_dimension_must_match_registered_profile_and_blob ... ok
+test old_384_rows_survive_profile_migration_and_old_writer_remains_compatible ... ok
+test profiles_separate_dimensions_and_same_dimension_artifacts ... ok
+test snapshots_bind_owner_namespace_epoch_model_and_content ... ok
+test semantic_candidates_do_not_expand_activity_or_temporary_preference_scope ... ok
+test vector_cache_migrates_without_backfill_and_reopens_with_valid_receipts ... ok
+test source_versions_links_content_and_deletion_invalidate_cached_derivatives ... ok
+test indexing_and_candidate_recall_cover_more_than_the_ui_first_page ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.99s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/memory_jobs.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/8fcf9485d411b913/out/memory_jobs-8fcf9485d411b913)
+
+running 14 tests
+test concept_evidence_requires_a_learner_response_and_explicit_support_level ... ok
+test budgets_use_shanghai_days_count_reservations_and_reject_clock_rollback ... ok
+test candidate_validation_keeps_versions_quotes_support_and_credibility_separate ... ok
+test finished_session_can_stage_shadow_then_apply_only_an_enabled_memory_kind ... ok
+test correction_purges_applied_candidate_derivations_and_new_version_can_be_queued ... ok
+test expired_and_restart_leases_recover_only_through_explicit_receipts ... ok
+test foreground_revision_invalidates_old_snapshot_and_requires_new_enqueue ... ok
+test legacy_untyped_preference_requires_each_source_without_changing_confirmed_settings ... ok
+test prompt_revision_has_a_distinct_idempotent_job_without_relabeling_old_work ... ok
+test plans_and_temporary_preferences_never_become_completed_or_persistent_facts ... ok
+test queue_is_idempotent_bounded_and_preemption_receipts_do_not_revive_old_workers ... ok
+test queue_rejects_cross_session_and_cross_learner_sources ... ok
+test source_forgetting_purges_candidate_payload_and_stale_worker_cannot_commit_after_reopen ... ok
+test one_persistent_source_cannot_authorize_other_temporary_or_wrong_kind_sources ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/memory_pending_grounding.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/33f50c2cfedd5fd4/out/memory_pending_grounding-33f50c2cfedd5fd4)
+
+running 5 tests
+test every_pending_source_must_support_the_same_method_and_old_activity_sources_remain_valid ... ok
+test expanded_teacher_method_cannot_enter_persistent_pending_memory_but_current_intent_survives ... ok
+test explicitly_promoted_educational_plan_summary_keeps_its_legitimate_paraphrase ... ok
+test accepted_800_801_and_1000_character_plans_read_faithfully_and_finish_without_losing_chunks ... ok
+test public_pending_write_requires_authorized_whole_text_without_changing_summary_promotion ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/memory_support_levels.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/738bb3c31fe2b2d3/out/memory_support_levels-738bb3c31fe2b2d3)
+
+running 7 tests
+test explicit_and_unknown_cannot_be_staged_as_explicit ... ok
+test explicit_and_missing_cannot_be_staged_as_explicit ... ok
+test mixed_independent_and_hinted_cannot_be_staged_as_hinted ... ok
+test mixed_independent_and_hinted_cannot_be_staged_as_independent ... ok
+test matching_explicit_levels_survive_job_stage_and_apply ... ok
+test mixed_job_may_keep_separate_source_bound_support_levels ... ok
+test mixed_support_can_remain_unknown_without_importance_upgrading_it ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/memory_worker.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/597d38aac0008c52/out/memory_worker-597d38aac0008c52)
+
+running 10 tests
+test deletion_during_provider_wait_rejects_late_result_and_clears_sources ... ok
+test default_worker_never_claims_or_calls_and_synthetic_mode_rejects_unmarked_events ... ok
+test fake_result_stages_shadow_and_never_applies_memory ... ok
+test memory_contract_is_bounded_and_prompt_prohibits_plan_completion_and_ability_labels ... ok
+test foreground_preempts_late_result_and_new_receipt_can_resume ... ok
+test explicit_synthetic_probe_uses_only_fixture_data_and_returns_no_raw_content ... ok
+test prompt_and_expanded_type_schema_have_distinct_versions ... ok
+test obsolete_prompt_job_never_calls_provider_or_creates_candidates ... ok
+test preemption_before_first_provider_poll_does_not_start_a_cancelled_call ... ok
+test provider_failure_and_wrong_source_versions_never_commit_candidates ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/product_workflow.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/a8f5d7f5cfdb3e77/out/product_workflow-a8f5d7f5cfdb3e77)
+
+running 6 tests
+test correcting_history_preserves_unrelated_current_evidence_and_rejects_stale_writer ... ok
+test finishing_preserves_history_without_implicitly_resuming_a_finished_activity ... ok
+test confirmed_story_keeps_application_guidance_out_of_child_words_after_refresh ... ok
+test simulated_observation_is_only_recalled_in_its_own_namespace_and_profile ... ok
+test observation_only_preserves_confirmed_inventory_and_explicit_empty_clears_it ... ok
+test starting_new_activity_archives_old_and_finished_activity_cannot_be_revived_by_cancel ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/question_lifecycle.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/a45c1d46d2b915ec/out/question_lifecycle-a45c1d46d2b915ec)
+
+running 4 tests
+test bounded_history_pages_bind_exact_versions_and_do_not_shift_after_a_new_publication ... ok
+test migrating_registered_v1_questions_backfills_once_and_never_reopens_a_closed_predecessor ... ok
+test replacing_identical_prompts_then_closing_preserves_original_answers_and_blocks_stale_writes ... ok
+test when_a_displayed_hint_is_lost_only_the_surviving_original_appears_as_uninterpreted ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/request_context.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/70353373ef4cbda6/out/request_context-70353373ef4cbda6)
+
+running 5 tests
+test forgotten_summary_removes_its_reply_and_requests_that_actually_read_the_displayed_reply ... ok
+test pending_registered_request_is_cancelled_without_erasing_its_independent_user_input ... ok
+test receipt_verifies_actual_versions_scope_payload_and_input_turn_and_never_copies_words ... ok
+test registered_reply_hint_invalidates_its_answer_interpretation_without_removing_the_answer_or_question ... ok
+test an_ambiguous_legacy_hint_depends_on_losing_every_matching_displayed_turn ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/scoped_semantic_context.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/e946fcc81ea1e323/out/scoped_semantic_context-e946fcc81ea1e323)
+
+running 7 tests
+test dense_only_ignores_lexical_plan_bonus_and_never_adds_uncached_records ... ok
+test dense_candidates_preserve_whole_records_and_fixed_count_and_character_budgets ... ok
+test explicit_hybrid_matches_legacy_on_the_same_snapshot_and_default_stays_lexical ... ok
+test explicit_invalid_queries_error_even_without_cache_while_legacy_keeps_fallback ... ok
+test semantic_context_keeps_continuation_current_input_and_requires_the_exact_query ... ok
+test source_revision_forget_and_epoch_invalidate_dense_cache_and_late_commit ... ok
+test activity_chain_and_owner_filter_precede_dense_top_five ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/selective_forget.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/95986a9c0ac06b44/out/selective_forget-95986a9c0ac06b44)
+
+running 13 tests
+test explicit_replacement_is_independent_unless_a_producer_recorded_a_dependency ... ok
+test an_applied_candidate_is_redacted_and_a_fresh_job_cannot_recreate_it ... ok
+test forgetting_summary_follows_explicit_derivatives_and_preserves_shared_sources_and_indexes ... ok
+test legacy_hint_without_turn_id_clears_only_if_all_matching_deliveries_are_removed ... ok
+test ordinary_source_revision_blocks_transitive_summary_recall_edits_and_embedding_admission ... ok
+test question_withdrawal_invalidates_the_answer_summary_and_retains_the_raw_answer ... ok
+test reopening_before_the_additive_migration_preserves_sources_and_full_erasure_purges_orphan_edges ... ok
+test stale_preview_other_owners_and_failed_confirmation_cannot_change_evidence ... ok
+test turn_and_state_cleanup_uses_actual_citations_and_preserves_independent_current_words ... ok
+test stream_receipt_changes_stale_the_preview_and_an_open_speech_gate_cancels_current_work ... ok
+test upstream_ids_survive_legacy_deletion_and_a_corrupt_cycle_or_unrelated_activity_cannot_admit_a_summary ... ok
+test withdrawing_a_mixed_job_keeps_the_review_metadata_of_its_independent_applied_candidate ... ok
+test withdrawing_one_source_preserves_other_source_summary_and_unaffected_jobs ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/semantic_preference_priority.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/70d477a8e5c49003/out/semantic_preference_priority-70d477a8e5c49003)
+
+running 3 tests
+test correction_and_forgetting_revoke_old_preferences_without_upgrading_simulated_sources ... ok
+test foreign_owner_and_legacy_activity_preferences_cannot_occupy_the_explicit_list ... ok
+test six_more_similar_facts_cannot_displace_an_explicit_persistent_help_preference ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/submission_receipts.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/6f79aec4a2eaadc7/out/submission_receipts-6f79aec4a2eaadc7)
+
+running 8 tests
+test conflicts_check_the_entire_payload_and_recovery_keeps_scope_before_reading_receipts ... ok
+test a_failed_outbox_write_rolls_back_the_generation_words_receipt_and_recording_consumption ... ok
+test forgetting_a_consumed_summary_retires_only_its_task_and_preserves_the_independent_submission ... ok
+test fresh_preflight_rejects_invalid_text_ticket_and_generation_before_workstation_cancellation ... ok
+test only_the_exact_cancelled_idle_generation_can_create_the_single_new_turn ... ok
+test response_lost_then_raw_source_withdrawn_only_a_revoked_receipt_survives_restart ... ok
+test only_the_matching_persisted_completion_survives_late_finalization_and_a_crash_gap ... ok
+test two_connections_commit_and_claim_once_then_a_lost_post_send_result_stays_unknown ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/withdrawal_races.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/a2aa376089f3df43/out/withdrawal_races-a2aa376089f3df43)
+
+running 11 tests
+test damaged_reverse_source_links_neither_hide_owned_summary_text_nor_erase_an_independent_summary ... ok
+test forgetting_a_consumed_summary_retires_only_teaching_and_preserves_the_submitted_words ... ok
+test exceeding_the_complete_graph_limit_cannot_return_or_commit_a_partial_preview ... ok
+test lease_send_embedding_overwrite_and_late_result_each_test_the_reviewed_version ... ok
+test budgeted_selection_binds_only_the_needed_ancestor_links_and_never_sibling_sessions ... ok
+test generated_shown_and_completed_updates_each_stale_consent_then_late_delivery_is_rejected ... ok
+test repeated_terminal_notifications_preserve_the_first_status_and_latency ... ok
+test oversized_legacy_identifiers_cannot_make_an_unbounded_wire_preview ... ok
+test source_revision_invalidates_consent_and_preserves_the_new_independent_revision ... ok
+test speech_only_or_unwitnessed_legacy_hint_stays_out_until_a_real_whole_display ... ok
+test lost_submission_then_withdrawal_scrubs_the_receipt_and_all_three_precompletion_states ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.08s
+

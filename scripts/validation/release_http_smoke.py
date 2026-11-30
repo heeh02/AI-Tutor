@@ -23,6 +23,8 @@ import uuid
 from database_compatibility_smoke import isolated_environment
 from release_artifacts import check_hash, create_candidate, hash_file, teaching_asset_source, verify_candidate
 
+VISUAL_MEDIA_TYPES = {".png": "image/png", ".glb": "model/gltf-binary"}
+
 
 class SmokeFailure(RuntimeError):
     """Diagnostic codes contain no HTTP bodies, cookies, or provider output."""
@@ -70,12 +72,14 @@ class HttpClient:
                 if size > 256 * 1024 * 1024:
                     raise SmokeFailure("asset_response_too_large:" + relative)
                 digest.update(chunk)
-            return {"http_status": response.status, "sha256": digest.hexdigest(), "bytes": size}
+            content_type = response.getheader("Content-Type", "").partition(";")[0].strip().lower()
+            return {"http_status": response.status, "sha256": digest.hexdigest(), "bytes": size,
+                    "content_type": content_type}
         finally:
             connection.close()
 
 
-def verify_served_files(client, files, observations):
+def verify_served_files(client, files, observations, *, check_visual_media=False):
     """Keep expected and observed digests, including the first failed receipt."""
     for relative, expected in sorted(files.items()):
         observed = client.asset_digest(relative)
@@ -84,6 +88,10 @@ def verify_served_files(client, files, observations):
             raise SmokeFailure("asset_http_status:" + relative)
         if observed["sha256"] != expected:
             raise SmokeFailure("asset_http_hash_mismatch:" + relative)
+        if check_visual_media:
+            media = VISUAL_MEDIA_TYPES.get(Path(relative).suffix)
+            if media and observed["content_type"] != media:
+                raise SmokeFailure("asset_media_type_mismatch:" + relative)
 
 
 def read_owned_descriptor(descriptor, process, port, deadline):
@@ -401,7 +409,7 @@ def run_smoke(args):
                 if time.monotonic() >= deadline or process.poll() is not None:
                     raise
                 time.sleep(.05)
-        verify_served_files(client, candidate["files"], report["http_assets"])
+        verify_served_files(client, candidate["files"], report["http_assets"], check_visual_media=True)
         run_api_checks(client, fixture, report)
     except Exception as error:
         report["error_type"] = type(error).__name__

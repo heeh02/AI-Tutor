@@ -34,6 +34,7 @@ class InferenceLifecycle:
         self.closing = False
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="omni-engine")
         self._waiting = {}  # FIFO in insertion order. Only the head can acquire a free lane.
+        self._body_reads = set()
         self._active = None
         self._idle = asyncio.Event()
         self._idle.set()
@@ -64,6 +65,30 @@ class InferenceLifecycle:
             first = next(iter(self._waiting.values()))
             if not first.turn.done():
                 first.turn.set_result(None)
+
+    async def read_request(self, read_body, deadline):
+        # Reserve space before reading or decoding large JSON/media. After this
+        # returns, the route normalizes and enters run() without yielding.
+        if self.closing:
+            raise WorkInterrupted("shutdown")
+        occupied = len(self._body_reads) + len(self._waiting) + int(self._active is not None)
+        if occupied >= MAX_QUEUED + 1:
+            raise WorkInterrupted("busy")
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            raise WorkInterrupted("deadline")
+        read = asyncio.create_task(read_body())
+        self._body_reads.add(read)
+        try:
+            return await asyncio.wait_for(read, remaining)
+        except asyncio.TimeoutError:
+            raise WorkInterrupted("deadline") from None
+        except asyncio.CancelledError:
+            if self.closing:
+                raise WorkInterrupted("shutdown") from None
+            raise
+        finally:
+            self._body_reads.discard(read)
 
     def _abandon(self, work, reason):
         if work.interrupted.done():
@@ -155,6 +180,8 @@ class InferenceLifecycle:
         if self.closing:
             return
         self.closing = True
+        for read in self._body_reads:
+            read.cancel()
         for work in list(self._waiting.values()):
             self._abandon(work, "shutdown")
         if self._active is not None:

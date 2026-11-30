@@ -792,3 +792,35 @@ async fn provider_scripted_transport_binds_citation_failure_then_clears_on_succe
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn malformed_record_in_same_wire_chunk_keeps_only_validated_prefix() -> Result<()> {
+    let (_temp, home, request, mut packets) = workflow_setup()?;
+    let segment = json!({"schema_version":"1.0","type":"segment","request_id":"flow","sequence":0,"text":"Prefix.","used_evidence_ids":[]});
+    packets.push(update("session", "agent_message_chunk", &format!("{segment}\n{{invalid\n")));
+    let bytes = wire_bytes(&packets);
+    let mut wire = Wire::new(bytes.as_slice(), tokio::io::sink());
+    let (sender, mut receiver) = mpsc::channel(2);
+    let mut metrics = initial_metrics(&request, 7);
+    let result = workflow(&home, &mut wire, &request, 7, "synthetic", &sender, &mut metrics).await;
+    assert_eq!(contract_failure_code(&result.unwrap_err()), Some("invalid_json"));
+    assert_eq!(receiver.try_recv()?.text(), "Prefix.");
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(metrics["segments_enqueued"], 1);
+    Ok(())
+}
+
+#[test]
+fn blank_line_burst_limits_unfinished_storage_to_one_record() -> Result<()> {
+    let request = json!({"request_id":"bounded","context":{"evidence":[]}});
+    let mut decoder = SegmentDecoder::new(&request, 1)?;
+    let mut bytes = vec![b'\n'; MAX_LINE_BYTES - 1];
+    bytes.push(b'{');
+    assert!(decoder.push(&bytes)?.is_empty());
+    assert_eq!(decoder.diagnostics()["pending_tail_bytes"], 1);
+    let error = decoder.push(&vec![b'x'; MAX_LINE_BYTES]).unwrap_err();
+    assert_eq!(contract_failure_code(&error), Some("line_limit"));
+    assert_eq!(decoder.diagnostics()["pending_tail_bytes"], 1);
+    assert!(decoder.push(b"\n").is_err());
+    Ok(())
+}

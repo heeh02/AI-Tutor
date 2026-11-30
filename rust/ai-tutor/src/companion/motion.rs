@@ -1,15 +1,18 @@
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
+use super::motion_compiler::MotionRejection;
+
 // Version of the host's planning limits, independent of any mounted browser rig.
 pub(super) const LITE_RIG_VERSION: &str = "lite_motion_v1";
 pub(super) const MAX_AXIS_DEGREES_PER_SECOND: f64 = 120.0;
-const MAX_DURATION_MS: u32 = 10_000;
+pub(super) const MIN_DURATION_MS: u32 = 100;
+pub(super) const MAX_DURATION_MS: u32 = 10_000;
 pub(super) const MAX_KEYFRAMES: usize = 16;
 pub(super) const MAX_TARGETS: usize = 48;
-const NAMED_ACTIONS: &[&str] = &["rest", "wave", "nod", "listen", "think"];
+pub(super) const NAMED_ACTIONS: &[&str] = &["rest", "wave", "nod", "listen", "think"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionCapability {
@@ -106,110 +109,136 @@ impl MotionPlan {
     }
 
     pub fn validate(self, capability: MotionCapability) -> Result<ValidatedMotionPlan> {
-        ensure!(
-            capability != MotionCapability::None,
-            "motion_capability_unavailable"
-        );
-        ensure!(self.protocol_version == 1, "motion_protocol_version");
-        ensure!(
-            !self.plan_id.is_empty()
-                && self.plan_id.len() <= 96
-                && self
-                    .plan_id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte)),
-            "motion_plan_id"
-        );
-        ensure!(
-            (100..=MAX_DURATION_MS).contains(&self.duration_ms),
-            "motion_duration"
-        );
-        ensure!(
-            self.keyframes.len() <= MAX_KEYFRAMES,
-            "motion_keyframe_count"
-        );
-        ensure!(
-            self.action.is_some() != !self.keyframes.is_empty(),
-            "motion_action_or_keyframes"
-        );
-        if let Some(action) = &self.action {
-            ensure!(
-                NAMED_ACTIONS.contains(&action.as_str()),
-                "motion_named_action"
-            );
+        Ok(self.validate_detailed(capability)?)
+    }
+
+    /// Host schema limits apply both to planning-only output and to mounted renderer candidates.
+    /// The latter additionally require an admitted renderer action or a single declared arm.
+    pub(super) fn validate_detailed(
+        self,
+        capability: MotionCapability,
+    ) -> Result<ValidatedMotionPlan, MotionRejection> {
+        if capability == MotionCapability::None {
+            return Err(MotionRejection::new("motion_capability_unavailable"));
         }
-        if capability == MotionCapability::NamedActions {
-            ensure!(self.action.is_some(), "motion_named_actions_only");
+        if self.protocol_version != 1 {
+            return Err(MotionRejection::new("motion_protocol_version"));
+        }
+        if !valid_motion_id(&self.plan_id) {
+            return Err(MotionRejection::new("motion_plan_id"));
+        }
+        if !(MIN_DURATION_MS..=MAX_DURATION_MS).contains(&self.duration_ms) {
+            return Err(MotionRejection::new("motion_duration"));
+        }
+        if self.keyframes.len() > MAX_KEYFRAMES {
+            return Err(MotionRejection::new("motion_keyframe_count"));
+        }
+        if self.action.is_some() != self.keyframes.is_empty() {
+            return Err(MotionRejection::new("motion_action_or_keyframes"));
+        }
+        if let Some(action) = &self.action {
+            if !NAMED_ACTIONS.contains(&action.as_str()) {
+                return Err(MotionRejection::new("motion_named_action"));
+            }
+        } else if capability == MotionCapability::NamedActions {
+            return Err(MotionRejection::new("motion_named_actions_only"));
         }
         match self.root_motion.kind {
             RootMotionKind::Stay => {
-                ensure!(self.root_motion.target.is_none(), "motion_stay_target")
+                if self.root_motion.target.is_some() {
+                    return Err(MotionRejection::new("motion_stay_target"));
+                }
             }
             RootMotionKind::WalkTo => {
-                ensure!(
-                    capability == MotionCapability::SpatialPlan,
-                    "motion_spatial_capability"
-                );
+                if capability != MotionCapability::SpatialPlan {
+                    return Err(MotionRejection::new("motion_spatial_capability"));
+                }
                 let [x, z] = self
                     .root_motion
                     .target
-                    .ok_or_else(|| anyhow::anyhow!("motion_walk_target"))?;
-                ensure!(x.is_finite() && z.is_finite(), "motion_walk_target_finite");
-                ensure!(
-                    (-1.25..=1.25).contains(&x) && (-0.25..=1.5).contains(&z),
-                    "motion_walk_boundary"
-                );
+                    .ok_or_else(|| MotionRejection::new("motion_walk_target"))?;
+                if !x.is_finite() || !z.is_finite() {
+                    return Err(MotionRejection::new("motion_walk_target_finite"));
+                }
+                if !(-1.25..=1.25).contains(&x) || !(-0.25..=1.5).contains(&z) {
+                    return Err(MotionRejection::new("motion_walk_boundary"));
+                }
             }
         }
         let mut previous_time = None;
         let mut previous_targets = BTreeMap::new();
         let mut targets = 0;
-        for frame in &self.keyframes {
-            ensure!(
-                previous_time.is_none_or(|previous| frame.at_ms > previous)
-                    && frame.at_ms <= self.duration_ms,
-                "motion_keyframe_time"
-            );
+        for (index, frame) in self.keyframes.iter().enumerate() {
+            if previous_time.is_some_and(|previous| frame.at_ms <= previous)
+                || frame.at_ms > self.duration_ms
+            {
+                return Err(MotionRejection::at(
+                    "motion_keyframe_time",
+                    index,
+                    None,
+                    None,
+                ));
+            }
             previous_time = Some(frame.at_ms);
-            ensure!(!frame.joints.0.is_empty(), "motion_empty_keyframe");
+            if frame.joints.0.is_empty() {
+                return Err(MotionRejection::at(
+                    "motion_empty_keyframe",
+                    index,
+                    None,
+                    None,
+                ));
+            }
             for (joint, axes) in &frame.joints.0 {
-                ensure!(!axes.0.is_empty(), "motion_empty_joint");
+                if axes.0.is_empty() {
+                    return Err(MotionRejection::at(
+                        "motion_empty_joint",
+                        index,
+                        Some(joint),
+                        None,
+                    ));
+                }
+                if axes.0.len() > MAX_TARGETS - targets {
+                    return Err(MotionRejection::at(
+                        "motion_joint_target_count",
+                        index,
+                        Some(joint),
+                        None,
+                    ));
+                }
+                targets += axes.0.len();
                 for (axis, angle) in &axes.0 {
+                    let error = |code| MotionRejection::at(code, index, Some(joint), Some(axis));
                     let range = joint_axis_range(joint, axis)
-                        .ok_or_else(|| anyhow::anyhow!("motion_joint_whitelist"))?;
-                    ensure!(
-                        angle.is_finite() && range.contains(angle),
-                        "motion_joint_limit"
-                    );
-                    // Sparse plans can skip an axis for several frames. Only the renderer
-                    // knows its live starting angle; validate each pair of declared targets.
+                        .ok_or_else(|| error("motion_joint_whitelist"))?;
+                    if !angle.is_finite() || !range.contains(angle) {
+                        return Err(error("motion_joint_limit"));
+                    }
                     if let Some((at, previous_angle)) = previous_targets
                         .insert((joint.as_str(), axis.as_str()), (frame.at_ms, *angle))
+                        && !axis_reachable(previous_angle, *angle, frame.at_ms - at)
                     {
-                        let seconds = f64::from(frame.at_ms - at) / 1000.0;
-                        ensure!(
-                            (angle - previous_angle).abs() <= MAX_AXIS_DEGREES_PER_SECOND * seconds,
-                            "motion_joint_speed"
-                        );
+                        return Err(error("motion_joint_speed"));
                     }
-                    targets += 1;
                 }
             }
         }
-        ensure!(targets <= MAX_TARGETS, "motion_joint_target_count");
         Ok(ValidatedMotionPlan(self))
     }
 }
 
 impl ValidatedMotionPlan {
-    pub(super) fn keyframe_targets(&self) -> impl Iterator<Item = (u32, &str, &str, f64)> {
-        self.0.keyframes.iter().flat_map(|frame| {
-            frame.joints.0.iter().flat_map(move |(joint, axes)| {
-                axes.0
-                    .iter()
-                    .map(move |(axis, angle)| (frame.at_ms, joint.as_str(), axis.as_str(), *angle))
+    pub(super) fn keyframe_targets(&self) -> impl Iterator<Item = (usize, u32, &str, &str, f64)> {
+        self.0
+            .keyframes
+            .iter()
+            .enumerate()
+            .flat_map(|(index, frame)| {
+                frame.joints.0.iter().flat_map(move |(joint, axes)| {
+                    axes.0.iter().map(move |(axis, angle)| {
+                        (index, frame.at_ms, joint.as_str(), axis.as_str(), *angle)
+                    })
+                })
             })
-        })
     }
 
     pub fn into_value(self) -> Result<Value> {
@@ -217,42 +246,62 @@ impl ValidatedMotionPlan {
     }
 }
 
+pub(super) fn valid_motion_id(id: &str) -> bool {
+    (1..=96).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte))
+}
+
+/// Keep the same arithmetic on both sides of C1, including exact zero-time targets.
+pub(super) fn axis_reachable(start: f64, target: f64, elapsed_ms: u32) -> bool {
+    (target - start).abs() <= MAX_AXIS_DEGREES_PER_SECOND * (f64::from(elapsed_ms) / 1000.0)
+}
+
+type AxisLimits = &'static [(&'static str, f64, f64)];
+const SHOULDER: AxisLimits = &[
+    ("lift", -20.0, 110.0),
+    ("swing", -60.0, 60.0),
+    ("twist", -45.0, 45.0),
+];
+const ELBOW: AxisLimits = &[("bend", 0.0, 125.0)];
+const WRIST: AxisLimits = &[("pitch", -50.0, 50.0), ("yaw", -35.0, 35.0)];
+const HIP: AxisLimits = &[("pitch", -40.0, 40.0), ("roll", -15.0, 15.0)];
+const KNEE: AxisLimits = &[("bend", 0.0, 85.0)];
+const ANKLE: AxisLimits = &[("pitch", -25.0, 25.0)];
+const HAND: AxisLimits = &[("curl", -10.0, 90.0)];
+
+/// Virtual schema bounds. Registration narrows this table to the individual renderer's declared sides.
+pub(super) const JOINT_AXES: &[(&str, AxisLimits)] = &[
+    (
+        "spine",
+        &[
+            ("pitch", -15.0, 15.0),
+            ("yaw", -20.0, 20.0),
+            ("roll", -10.0, 10.0),
+        ],
+    ),
+    ("neck", &[("pitch", -25.0, 25.0), ("yaw", -45.0, 45.0)]),
+    ("shoulder_left", SHOULDER),
+    ("shoulder_right", SHOULDER),
+    ("elbow_left", ELBOW),
+    ("elbow_right", ELBOW),
+    ("wrist_left", WRIST),
+    ("wrist_right", WRIST),
+    ("hip_left", HIP),
+    ("hip_right", HIP),
+    ("knee_left", KNEE),
+    ("knee_right", KNEE),
+    ("ankle_left", ANKLE),
+    ("ankle_right", ANKLE),
+    ("hand_left", HAND),
+    ("hand_right", HAND),
+];
+
 pub(super) fn joint_axis_range(joint: &str, axis: &str) -> Option<std::ops::RangeInclusive<f64>> {
-    let range = match joint {
-        "spine" => match axis {
-            "pitch" => -15.0..=15.0,
-            "yaw" => -20.0..=20.0,
-            "roll" => -10.0..=10.0,
-            _ => return None,
-        },
-        "neck" => match axis {
-            "pitch" => -25.0..=25.0,
-            "yaw" => -45.0..=45.0,
-            _ => return None,
-        },
-        "shoulder_left" | "shoulder_right" => match axis {
-            "lift" => -20.0..=110.0,
-            "swing" => -60.0..=60.0,
-            "twist" => -45.0..=45.0,
-            _ => return None,
-        },
-        "elbow_left" | "elbow_right" if axis == "bend" => 0.0..=125.0,
-        "wrist_left" | "wrist_right" => match axis {
-            "pitch" => -50.0..=50.0,
-            "yaw" => -35.0..=35.0,
-            _ => return None,
-        },
-        "hip_left" | "hip_right" => match axis {
-            "pitch" => -40.0..=40.0,
-            "roll" => -15.0..=15.0,
-            _ => return None,
-        },
-        "knee_left" | "knee_right" if axis == "bend" => 0.0..=85.0,
-        "ankle_left" | "ankle_right" if axis == "pitch" => -25.0..=25.0,
-        "hand_left" | "hand_right" if axis == "curl" => -10.0..=90.0,
-        _ => return None,
-    };
-    Some(range)
+    let (_, axes) = JOINT_AXES.iter().find(|(name, _)| *name == joint)?;
+    let (_, min, max) = axes.iter().find(|(name, _, _)| *name == axis)?;
+    Some(*min..=*max)
 }
 
 #[cfg(test)]

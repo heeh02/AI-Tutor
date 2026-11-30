@@ -1,36 +1,71 @@
 // Launched by the authenticated_http_c1_webgl_renderer Rust test. The test
 // gives this process a disposable simulator and scripts only the model result.
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './companion-webgl-fixture.mjs';
+import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage, requestedWebglBackend } from './companion-webgl-fixture.mjs';
+import { fixtureDpr, inspectDist, probeRequestedWebgl, requireRequestedWebgl, runnerInputs, saveBrowserEvidence, sha256, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
+import { faultCases, installFaultProbe, runFaultCase } from './companion-v12-c1-faults.mjs';
 
 const [origin, dist] = process.argv.slice(2);
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const policy = JSON.parse(await readFile(join(frontend, 'release_assets.json'), 'utf8'));
 const modules = [...new Set([...policy.static, ...policy.renderer_modules.files])].filter(name => name.endsWith('.js'));
-// In a fresh fixture root this must create the assets directory exactly once.
+const happy = ['wave', 'nod', 'left', 'right'];
+const selected = process.env.B_C1_HTTP_CASES?.split(',') ?? happy;
+assert.ok(selected.length && new Set(selected).size === selected.length && selected.every(name => [...happy, ...faultCases].includes(name)),
+  'Unknown or duplicate B_C1_HTTP_CASES');
+const report = { status: 'FAIL', requested_backend: requestedWebglBackend, selected, model: 'scripted', scope: 'Production Core HTTP and real renderer on a test page',
+  cases: selected.map(name => ({ name, status: 'NOT_RUN' })) };
+const recordCase = (name, result) => Object.assign(report.cases.find(c => c.name === name), result);
+const sourceDist = process.env.AI_TUTOR_TEST_WEB_DIST;
 await mkdir(dirname(dist), { recursive: true });
-await mkdir(dist);
-for (const name of modules) {
-  const dest = join(dist, 'assets', name);
-  await mkdir(dirname(dest), { recursive: true });
-  await copyFile(join(frontend, name), dest);
-}
-await writeFile(join(dist, 'index.html'), `<!doctype html><meta charset="utf-8"><title>C1 HTTP fixture</title>
+const shell = `<!doctype html><meta charset="utf-8"><title>C1 HTTP fixture</title>
 <style>ai-tutor-robot { display: block; width: 300px; height: 280px }</style>
 <ai-tutor-robot character="robot" mood="idle"></ai-tutor-robot>
-<script type="module" src="/assets/robot-companion.js"></script>`);
+<script type="module" src="/assets/robot-companion.js"></script>`;
 
-const { chromium } = await playwrightPackage();
-const browser = await chromium.launch(chromiumLaunchOptions);
+let browser, page;
 try {
-  const page = await browser.newPage({ viewport: { width: 500, height: 410 }, reducedMotion: 'no-preference' });
-  await page.goto(origin + '/?token=synthetic-motion-token');
+  report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-c1-faults.mjs']);
+  if (sourceDist) {
+    await cp(sourceDist, dist, { recursive: true, force: false, errorOnExist: true });
+    report.assets = await inspectDist(dist);
+  } else {
+    assert.ok(!process.env.B_RENDERER_CANDIDATE && !process.env.B_RENDERER_UI_MANIFEST_SHA256, 'Pinned runs require AI_TUTOR_TEST_WEB_DIST');
+    await mkdir(dist);
+    const hashes = {};
+    for (const name of modules) {
+      const dest = join(dist, 'assets', name);
+      await mkdir(dirname(dest), { recursive: true });
+      await copyFile(join(frontend, name), dest);
+      hashes[name] = sha256(await readFile(dest));
+    }
+    await writeFile(join(dist, 'index.html'), shell);
+    report.assets = { mode: 'source_modules', files: modules.length, sha256: hashes };
+  }
+  const { chromium } = await playwrightPackage();
+  try { browser = await chromium.launch(chromiumLaunchOptions); }
+  catch (error) { throw Object.assign(Error('Chromium launch unavailable: ' + error), { category: 'ENV_REQUIRED' }); }
+  report.browser = browser.version();
+  await probeRequestedWebgl(browser, report);
+  page = await browser.newPage({ viewport: { width: 500, height: 410 }, deviceScaleFactor: fixtureDpr, reducedMotion: 'no-preference' });
+  page.setDefaultTimeout(9000);
+  report.network = watchBrowser(page);
+  if (sourceDist) {
+    // Authenticate the isolated browser context against Core, then supply only
+    // the test document. Every module byte and all API calls use its real HTTP.
+    assert.ok((await page.request.get(origin + '/?token=synthetic-motion-token')).ok());
+    await page.route(origin + '/__b_c1_test__', route => route.fulfill({ contentType: 'text/html', body: shell }));
+    await page.goto(origin + '/__b_c1_test__');
+  } else await page.goto(origin + '/?token=synthetic-motion-token');
   await page.waitForFunction(() => document.querySelector('ai-tutor-robot')?.getMotionBinding?.());
-  await finishInitialDraw(page);
+  report.webgl = await webglInfo(page);
+  requireRequestedWebgl(report.webgl);
+  report.readiness = await page.evaluate(() => document.querySelector('ai-tutor-robot').getRendererDiagnostics?.() ?? null);
+  if (!report.readiness) report.legacy_fixture_prewarm = await finishInitialDraw(page);
   await page.evaluate(async () => {
     const { CompanionC1Transport } = await import('/assets/companion-c1-transport.js');
     const { CompanionExecutionBridge } = await import('/assets/companion-execution-bridge.js');
@@ -42,11 +77,12 @@ try {
       if (!response.ok) throw Error('Missing authenticated world');
       return response.json();
     };
-    const send = async (op, body, { signal } = {}) => {
+    const send = async (op, body, { signal, credentials = 'same-origin' } = {}) => {
       const response = await fetch('/api/companion/' + routes[op], { method: 'POST',
-        credentials: 'same-origin', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json' },
+        credentials, cache: 'no-store', signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body) });
       const value = await response.json();
+      if (window.c1.calls.length >= 256) throw Error('C1 test call trace exceeded its bound');
       window.c1.calls.push({ op, body, status: response.status, reply: value });
       return { status: response.status, body: value };
     };
@@ -56,21 +92,34 @@ try {
       if (world.identity?.namespace !== 'simulator') throw Error('Requires isolated simulator');
       const predecessor = world.virtual.renderer_binding;
       if (!robot.setMotionProfile(profile)) throw Error('Required rig unavailable');
-      const contract = { version, commit_sha: 'c1280654ff54930105dab51ba35b0c650a84c5ae' };
-      c1.transport = new CompanionC1Transport({ robot, contract, send, getPredecessor: () => predecessor });
+      const start = performance.now();
+      while (!robot.getMotionBinding()) {
+        if (performance.now() - start > 12000) throw Error('Selected profile failed to become ready');
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      // v1 is the frozen advertised wire document. v2 is explicitly selected
+      // for interoperability with this reviewed producer, outside the App.
+      const contract = version === 'companion_motion_c1_v1'
+        ? { version, contract_revision: '1bc9998b301e8b92f8dd75f3c5e967f8395df936' }
+        : { version, commit_sha: 'c1280654ff54930105dab51ba35b0c650a84c5ae' };
+      c1.contract = contract;
+      c1.transport = new CompanionC1Transport({ robot, contract, send: (...args) => c1.send(...args), getPredecessor: () => predecessor });
       c1.bridge = new CompanionExecutionBridge({ robot, contract, transport: c1.transport,
         onEvent: event => c1.events.push(event) });
       const result = c1.bridge.bind(world.identity);
       if (result.status !== 'bound') throw Error('Binding rejected: ' + JSON.stringify(result));
     };
   });
-  const cases = [];
+  await page.evaluate(installFaultProbe);
   for (const [version, profile, instructions] of [
     ['companion_motion_c1_v1', 'xiaoyu_wave_v1', ['wave']],
     ['companion_motion_c1_v2', 'xiaoyu_upper_body_v2', ['nod', 'left', 'right']],
   ]) {
+    if (!instructions.some(instruction => selected.includes(instruction))) continue;
+    report.running = instructions.find(instruction => selected.includes(instruction));
     await page.evaluate(([v, p]) => c1.connect(v, p), [version, profile]);
-    for (const instruction of instructions) {
+    for (const instruction of instructions.filter(name => selected.includes(name))) {
+      report.running = instruction;
       const arm = ['left', 'right'].includes(instruction);
       const interrupt = instruction === 'right';
       const result = await page.evaluate(async ([action, instruction]) => {
@@ -117,7 +166,7 @@ try {
         const retry = await page.evaluate(id => c1.send('claim', c1.calls.find(c => c.op === 'claim' && c.body.request_id === id).body), id);
         assert.ok(retry.status >= 400 || retry.body.status !== 'authorized', JSON.stringify(retry));
       }
-      cases.push({ version, instruction, outcome, receipt_sequences: trace.reports.map(r => r[0]),
+      recordCase(instruction, { status: 'PASS', version, instruction, outcome, receipt_sequences: trace.reports.map(r => r[0]),
         observation_seq: trace.observation.body.observation_seq, measured_start: arm });
     }
     await page.evaluate(() => c1.bridge.dispose());
@@ -125,7 +174,29 @@ try {
       await page.waitForFunction(() => c1.calls.some(c => c.op === 'cancel' && c.reply.renderer_retired === true));
     }
   }
-  console.log(JSON.stringify({ browser: browser.version(), model: 'scripted', cases }));
+  for (const name of selected.filter(name => faultCases.includes(name))) {
+    report.running = name;
+    recordCase(name, { ...await runFaultCase(page, name), status: 'PASS' });
+  }
+  delete report.running;
+  assert.ok(report.cases.every(row => row.status === 'PASS'));
+  assert.deepEqual(report.network.page_errors, []);
+  assert.deepEqual(report.network.failed_assets, []);
+  for (const name of ['robot-companion.js', 'companion-execution-bridge.js', 'companion-c1-transport.js', 'companion-pose-guard.js']) {
+    assert.equal(report.network.assets['/assets/' + name], 200, 'Required real HTTP module missing: ' + name);
+  }
+  report.status = 'PASS';
+  console.log(JSON.stringify({ browser: report.browser, model: report.model, cases: report.cases }));
+} catch (error) {
+  report.error = String(error.stack ?? error);
+  if (error.category === 'ENV_REQUIRED') { report.status = 'NOT_RUN'; report.reason = 'ENV_REQUIRED'; }
+  if (report.running) recordCase(report.running, { status: 'FAIL', error: report.error.split('\n')[0] });
+  for (const c of report.cases) if (c.status === 'NOT_RUN') c.reason = report.reason || (report.running ? 'PREVIOUS_CASE_FAILED' : 'SETUP_FAILED');
+  if (page && !page.isClosed()) report.trace = await page.evaluate(() => window.c1 ? {
+    calls: c1.calls.slice(-64).map(c => [c.op, c.status, c.body.request_id, c.reply.status, c.reply.detail]),
+    owner: c1.bridge?.snapshot(), events: c1.events.slice(-16).map(e => [e.kind, e.status, e.reason, e.request_id]),
+    diagnostics: c1.robot.getRendererDiagnostics?.() } : null).catch(() => null);
+  throw error;
 } finally {
-  await browser.close();
+  try { await saveBrowserEvidence('c1-http', report, page); } finally { await browser?.close(); }
 }

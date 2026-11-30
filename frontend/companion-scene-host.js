@@ -1,0 +1,417 @@
+// Explicit, opt-in shared renderer host. The normal product's C1 capabilities
+// remain unchanged until the spatial Core contract and asset graph are frozen.
+import { MAX_PRESENTATION_GAP_MS } from './companion-motion-controller.js';
+import { isMotionId } from './companion-motion-plan.js';
+import * as THREE from './vendor/three/three.module.min.js';
+import { CompanionRoomGeometry } from './home-environment.js';
+import { CompanionSceneWorld } from './companion-scene-world.js';
+import { CompanionSceneController } from './companion-scene-controller.js';
+import { inspectScenePointing, measureSceneArmReach } from './companion-scene-pointing.js';
+
+const LIVE = new Set(['authorizing', 'running', 'reporting']);
+const samePose = (a, b) => a && b && ['x', 'y', 'z', 'yaw'].every(k => a[k] === b[k]);
+const error = reason => Object.assign(new Error(reason), { reason });
+
+export class CompanionSceneHost {
+  #element;
+  #world;
+  #room;
+  #group;
+  #meshes = new Map();
+  #attachment;
+  #rootOwner = null;
+  #coreStep = null;
+  #controller;
+  #clock;
+  #disposed = false;
+  #wait = null;
+  #lastPresentation = null;
+  #onState;
+
+  constructor({ element, runtimeId, initialPose, entities = [], authority, limits,
+    clock = () => performance.now(), onState, decorations = true } = {}) {
+    if (!element?.attachSceneHost) throw new TypeError('A mounted real companion element is required');
+    this.#element = element; this.#clock = clock; this.#onState = onState;
+    const attachment = element.attachSceneHost({ owner_id: runtimeId, initial_pose: initialPose,
+      create: ({ renderer, footprint, initialPose: actual }) => {
+        this.#group = new THREE.Group();
+        this.#group.name = 'companion_semantic_world';
+        try {
+          // Legacy floor toys were decorative and have no accepted collision
+          // state. This explicit scene uses only its registered semantic props.
+          this.#room = new CompanionRoomGeometry({ renderer, decorations, floorToys: false });
+          this.#group.add(this.#room.root);
+          this.#world = new CompanionSceneWorld({ runtimeId, robot: { x: actual.x, z: actual.z, yaw: actual.yaw },
+            footprint, entities, walkableBounds: this.#room.getWalkableBounds() });
+          this.#syncEntities();
+          return { group: this.#group, dispose: () => this.#disposeContent() };
+        } catch (cause) { this.#disposeContent(); throw cause; }
+      },
+      captureState: () => this.#captureSceneState(),
+      onAdvance: now => {
+        if (this.#disposed) return;
+        if (this.#coreStep) this.#advanceCore(now);
+        else this.#controller?.advance(now);
+      },
+      onPresented: receipt => this.#presented(receipt),
+      onRetired: reason => this.#retired(reason),
+    });
+    if (!attachment.ok) throw error(attachment.detail ?? attachment.reason);
+    this.#attachment = attachment;
+    const rootPort = {
+      read: () => this.#rootOwner?.port.read() ?? null,
+      isCurrent: () => this.#rootOwner?.port.isCurrent() === true,
+      apply: pose => this.#rootOwner?.port.apply(pose) ?? false,
+      release: reason => this.#releaseRoot(reason),
+    };
+    const authorityPort = typeof authority?.authorize === 'function' && typeof authority.isCurrent === 'function' ? {
+      authorize: (goal, options) => {
+        if (this.#disposed || this.#rootOwner) return { status: 'rejected', reason: 'scene_owner_busy' };
+        const port = this.#attachment.acquireRoot({ owner_id: goal.step_id, expected_identity: goal.expected_identity });
+        if (!port) return { status: 'rejected', reason: 'renderer_not_ready_or_owned' };
+        if (options.signal.aborted || this.#disposed || this.#rootOwner || !port.isCurrent()) {
+          port.release('superseded');
+          return { status: 'rejected', reason: 'superseded' };
+        }
+        const owner = this.#rootOwner = { stepId: goal.step_id, port, grant: null };
+        const remember = grant => { if (this.#rootOwner === owner) owner.grant = grant; return grant; };
+        const response = authority.authorize(goal, options);
+        return response && typeof response.then === 'function' ? Promise.resolve(response).then(remember) : remember(response);
+      },
+      isCurrent: (goal, grant) => this.#rootOwner?.stepId === goal.step_id && authority.isCurrent(goal, grant) === true,
+      report: async (result, options) => {
+        if (typeof authority.report !== 'function') throw error('result_unconfirmed');
+        if (result.outcome !== 'completed') return authority.report(result, options);
+        const owner = this.#rootOwner;
+        if (!owner || owner.stepId !== result.goal.step_id || !samePose(owner.port.read(), result.evidence?.robot)
+            || this.#world.validateDependencies(result.goal.dependencies) !== 'current') {
+          throw error('root_unconfirmed');
+        }
+        const presentation = await this.#waitForPresentation(owner, result, options?.signal);
+        if (this.#rootOwner !== owner || !owner.port.isCurrent()
+            || this.#world.validateDependencies(result.goal.dependencies) !== 'current'
+            || !samePose(owner.port.read(), result.evidence.robot)
+            || authority.isCurrent(result.goal, owner.grant) !== true
+            || this.#rootOwner !== owner || options?.signal.aborted) throw error('owner_or_dependency_lost');
+        return authority.report({ ...result, evidence: { ...result.evidence, presentation } }, options);
+      },
+      cancel: typeof authority.cancel === 'function' ? tuple => authority.cancel(tuple) : undefined,
+    } : undefined;
+    try { this.#controller = new CompanionSceneController({ world: this.#world, rootPort, authority: authorityPort, clock, limits,
+      onState: state => {
+        // No world token exists when authorization itself fails. That local
+        // root lease still has to be retired before a successor can acquire it.
+        if (!LIVE.has(state.status) && this.#rootOwner?.stepId === state.goal?.step_id) this.#releaseRoot(state.reason ?? state.status);
+        this.#onState?.(state);
+      } }); }
+    catch (cause) { this.#disposed = true; attachment.dispose(); throw cause; }
+  }
+
+  #syncEntities() {
+    const entities = this.#world.snapshot().entities;
+    const live = new Set(entities.map(e => e.id));
+    for (const [id, entry] of this.#meshes) {
+      if (live.has(id)) continue;
+      entry.mesh.removeFromParent(); entry.mesh.geometry.dispose(); entry.mesh.material.dispose(); this.#meshes.delete(id);
+    }
+    for (const entity of entities) {
+      const dimensions = [entity.halfX * 2, entity.height, entity.halfZ * 2];
+      let entry = this.#meshes.get(entity.id);
+      if (!entry) {
+        const color = entity.kind === 'target' ? 0xc94e48 : entity.kind === 'obstacle' ? 0x557e9c : 0xc1a86f;
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(...dimensions), new THREE.MeshLambertMaterial({ color }));
+        mesh.name = 'scene_entity_' + entity.id;
+        mesh.userData.entityId = entity.id;
+        mesh.castShadow = mesh.receiveShadow = true;
+        this.#group.add(mesh); entry = { mesh, dimensions }; this.#meshes.set(entity.id, entry);
+      } else if (dimensions.some((value, i) => entry.dimensions[i] !== value)) {
+        entry.mesh.geometry.dispose(); entry.mesh.geometry = new THREE.BoxGeometry(...dimensions); entry.dimensions = dimensions;
+      }
+      entry.mesh.position.set(entity.x, entity.height / 2, entity.z);
+      entry.mesh.userData.entityRevision = entity.revision;
+      entry.mesh.userData.collidable = entity.collidable;
+    }
+    this.#attachment?.requestFrame();
+  }
+
+  #releaseRoot(reason) {
+    const owner = this.#rootOwner;
+    this.#rootOwner = null;
+    this.#rejectWait('owner_released');
+    return owner?.port.release(reason) ?? false;
+  }
+
+  #captureSceneState() {
+    if (!this.#world || !this.#group || this.#group.parent !== this.#element._scene
+        || this.#group.position.lengthSq() !== 0 || this.#group.rotation.x !== 0
+        || this.#group.rotation.y !== 0 || this.#group.rotation.z !== 0
+        || this.#group.scale.x !== 1 || this.#group.scale.y !== 1 || this.#group.scale.z !== 1) return null;
+    const world = this.#world.snapshot();
+    if (world.entities.length !== this.#meshes.size) return null;
+    for (const entity of world.entities) {
+      const mesh = this.#meshes.get(entity.id)?.mesh;
+      if (!mesh || mesh.parent !== this.#group || !mesh.visible || mesh.position.x !== entity.x
+          || mesh.position.z !== entity.z || mesh.position.y !== entity.height / 2
+          || mesh.rotation.x !== 0 || mesh.rotation.y !== 0 || mesh.rotation.z !== 0
+          || mesh.scale.x !== 1 || mesh.scale.y !== 1 || mesh.scale.z !== 1
+          || mesh.geometry.parameters.width !== 2 * entity.halfX || mesh.geometry.parameters.depth !== 2 * entity.halfZ
+          || mesh.geometry.parameters.height !== entity.height || mesh.userData.entityRevision !== entity.revision) return null;
+    }
+    return JSON.stringify({ runtime_id: world.runtime_id, observation_seq: world.observation_seq,
+      layout_revision: world.layout_revision, tick: world.tick });
+  }
+
+  #retired(reason) {
+    const owner = this.#rootOwner;
+    this.#endCore(error(reason));
+    this.#controller?.pause(reason);
+    if (this.#rootOwner === owner) this.#releaseRoot(reason);
+    if (reason === 'scene_detached') this.#disposed = true;
+  }
+
+  #waitForPresentation(owner, result, signal) {
+    if (this.#wait || signal?.aborted) return Promise.reject(error('presentation_unavailable'));
+    const remaining = Math.min(1500, result.goal.deadline_ms - this.#clock());
+    if (!(remaining > 0)) return Promise.reject(error('deadline_expired'));
+    return new Promise((resolve, reject) => {
+      const wait = { owner, robot: result.evidence.robot, tick: result.evidence.tick, resolve, reject, signal,
+        timer: null, abort: () => this.#rejectWait('cancelled') };
+      this.#wait = wait;
+      signal?.addEventListener('abort', wait.abort, { once: true });
+      wait.timer = setTimeout(() => { if (this.#wait === wait) this.#rejectWait('presentation_timeout'); }, remaining);
+      this.#attachment.requestFrame();
+    });
+  }
+
+  #clearWait(wait) {
+    if (this.#wait !== wait) return false;
+    this.#wait = null; clearTimeout(wait.timer); wait.signal?.removeEventListener('abort', wait.abort); return true;
+  }
+
+  #rejectWait(reason) {
+    const wait = this.#wait;
+    if (wait && this.#clearWait(wait)) wait.reject(error(reason));
+  }
+
+  #presented(receipt) {
+    if (this.#disposed || !this.#world) return;
+    const world = this.#world.snapshot();
+    this.#lastPresentation = { source: receipt.source, submitted_at_ms: receipt.submitted_at_ms,
+      completed_at_ms: receipt.completed_at_ms, robot: { ...receipt.robot }, runtime_id: world.runtime_id,
+      tick: world.tick, layout_revision: world.layout_revision,
+      // A mesh read-back and a GPU completion are separate observations.
+      matches_current_world: samePose(receipt.robot, world.robot),
+      meshes_match_world: typeof receipt.scene_state === 'string' && receipt.scene_state === this.#captureSceneState() };
+    const wait = this.#wait;
+    if (!wait || this.#rootOwner !== wait.owner || !wait.owner.port.matchesPresentation(receipt)) return;
+    if (!samePose(receipt.robot, wait.robot) || !samePose(world.robot, wait.robot) || world.tick !== wait.tick
+        || !this.#lastPresentation.meshes_match_world) return;
+    if (this.#clearWait(wait)) wait.resolve(structuredClone(this.#lastPresentation));
+  }
+
+  /** Read the real scene graph, the measured mesh footprint and a completed GPU
+   * presentation. Each actual read can be published as a new observation.
+   * The world's tick changes only when its real root moved. */
+  coreSnapshot(observationSeq) {
+    const world = this.#world.snapshot(), robot = this.#attachment.readRoot(), draw = this.#lastPresentation;
+    if (this.#disposed || !Number.isSafeInteger(observationSeq) || observationSeq < 1
+        || !this.#captureSceneState() || !samePose(robot, world.robot)
+        || draw?.source !== 'webgl_gpu_completed' || !draw.meshes_match_world
+        || draw.tick !== world.tick || draw.layout_revision !== world.layout_revision
+        || !samePose(draw.robot, robot) || this.#clock() - draw.completed_at_ms > MAX_PRESENTATION_GAP_MS) {
+      throw error('scene_presentation_required');
+    }
+    return { schema_version: 'companion_scene_snapshot_room_v1', scene_instance_id: world.runtime_id,
+      layout_revision: world.layout_revision, observation_seq: observationSeq, tick: world.tick,
+      robot: { x: robot.x, z: robot.z, yaw_rad: robot.yaw, radius: world.footprint.radius },
+      entities: world.entities.map(e => {
+        if (!['target', 'obstacle', 'decoration'].includes(e.kind) || e.collidable !== (e.kind !== 'decoration')) {
+          throw error('scene_entity_kind');
+        }
+        return { entity_id: e.id, revision: e.revision, kind: e.kind, x: e.x, z: e.z, half_x: e.halfX, half_z: e.halfZ };
+      }) };
+  }
+
+  /** A Core grant designates one exact translation OR turn. Never route or turn
+   * independently while executing it. Both the scene and the C1 renderer share
+   * one private mount capability for the complete activity. */
+  executeCoreStep(step, { identity, ownerToken, deadline, signal } = {}) {
+    const world = this.#world.snapshot(), skill = step?.skill, actual = this.#attachment.readRoot();
+    const target = world.entities.find(e => e.id === skill?.target_entity_id && e.kind === 'target');
+    const now = this.#clock(), duration = skill?.duration_ms;
+    if (this.#disposed || this.#rootOwner || this.#coreStep || signal?.aborted || !ownerToken
+        || !isMotionId(step?.step_id) || !target || !skill || skill.kind !== step.kind
+        || !['approach_entity', 'face_entity'].includes(step.kind)
+        || !/^[a-f0-9]{64}$/.test(step.dependency_digest) || skill.dependency_digest !== step.dependency_digest
+        || !Number.isSafeInteger(duration) || duration < 1 || duration > 1000
+        || !Number.isFinite(deadline) || deadline - now <= duration
+        || !samePose(actual, world.robot) || world.tick !== step.tick || world.layout_revision !== step.layout_revision
+        || skill.start?.x !== actual.x || skill.start?.z !== actual.z || skill.start?.yaw_rad !== actual.yaw
+        || skill.start?.radius !== world.footprint.radius) return Promise.reject(error('scene_grant_mismatch'));
+    const moving = step.kind === 'approach_entity';
+    const to = moving ? { x: skill.to?.x, y: 0, z: skill.to?.z, yaw: actual.yaw }
+      : { ...actual, yaw: skill.to_yaw_rad };
+    const turn = Math.atan2(Math.sin(to.yaw - actual.yaw), Math.cos(to.yaw - actual.yaw));
+    const length = Math.hypot(to.x - actual.x, to.z - actual.z);
+    if (![to.x, to.z, to.yaw].every(Number.isFinite) || Math.abs(to.yaw) > Math.PI
+        || (moving ? !(length > 0 && length <= 0.36 + 1e-14 && length <= 0.60 * duration / 1000 + 1e-14)
+          : !(Math.abs(turn) > 0 && Math.abs(turn) <= Math.PI / 2 + 1e-14 && Math.abs(turn) <= 3 * duration / 1000 + 1e-14))
+        || !this.#world.canTravel(actual, to)) return Promise.reject(error('scene_step_bounds'));
+    const port = this.#attachment.acquireRoot({ owner_id: step.step_id, expected_identity: identity, owner_token: ownerToken });
+    if (!port?.isCurrent()) return Promise.reject(error('scene_owner_unavailable'));
+    const advancer = this.#world.acquireAdvancer({ backend: 'kinematic', instanceId: step.step_id });
+    if (!advancer) { port.release('scene_busy'); return Promise.reject(error('scene_busy')); }
+    const owner = this.#rootOwner = { stepId: step.step_id, port };
+    const dependencies = { runtime_id: world.runtime_id, target_id: target.id, target_revision: target.revision,
+      collision_revision: world.collision_revision };
+    return new Promise((resolve, reject) => {
+      const r = this.#coreStep = { owner, advancer, dependencies, from: actual, to, turn, moving, duration,
+        started: now, last: now, deadline, signal, resolve, reject, presenting: false,
+        abort: () => this.#endCore(error('cancelled')) };
+      signal?.addEventListener('abort', r.abort, { once: true });
+      r.timer = setTimeout(() => { if (this.#coreStep === r) this.#endCore(error('deadline_expired')); }, deadline - now);
+      this.#attachment.requestFrame();
+    });
+  }
+
+  #advanceCore(now) {
+    const r = this.#coreStep;
+    if (r.presenting) return;
+    const port = r.owner.port, world = this.#world.snapshot(), before = port.read();
+    if (!port.isCurrent() || r.signal?.aborted || now >= r.deadline || now < r.last
+        || now - r.last > MAX_PRESENTATION_GAP_MS || !samePose(before, world.robot)
+        || this.#world.validateDependencies(r.dependencies) !== 'current') {
+      this.#endCore(error(now - r.last > MAX_PRESENTATION_GAP_MS ? 'frame_gap' : 'scene_owner_or_dependency_lost'));
+      return;
+    }
+    r.last = now;
+    const fraction = Math.min(1, (now - r.started) / r.duration);
+    const pose = fraction === 1 ? { ...r.to } : r.moving
+      ? { ...r.from, x: r.from.x + (r.to.x - r.from.x) * fraction, z: r.from.z + (r.to.z - r.from.z) * fraction }
+      : { ...r.from, yaw: Math.atan2(Math.sin(r.from.yaw + r.turn * fraction), Math.cos(r.from.yaw + r.turn * fraction)) };
+    if (pose.yaw === -Math.PI) pose.yaw = Math.PI;
+    if (!this.#world.canTravel(before, pose) || !port.apply(pose) || !samePose(port.read(), pose)) {
+      this.#endCore(error('scene_root_unconfirmed'));
+      return;
+    }
+    const update = this.#world.advanceRobot(r.advancer, port.read(), { dependencies: r.dependencies });
+    if (!['advanced', 'unchanged'].includes(update.status) || !samePose(this.#world.snapshot().robot, port.read())) {
+      if (port.isCurrent() && samePose(this.#world.snapshot().robot, before)) port.apply(before);
+      this.#endCore(error('scene_root_unconfirmed'));
+      return;
+    }
+    if (fraction !== 1) return;
+    r.presenting = true;
+    const result = { goal: { deadline_ms: r.deadline }, evidence: { robot: port.read(), tick: update.tick } };
+    this.#waitForPresentation(r.owner, result, r.signal).then(proof => {
+      if (this.#coreStep !== r) return;
+      const current = this.#clock();
+      if (current >= r.deadline || current - r.last > MAX_PRESENTATION_GAP_MS || !port.isCurrent()
+          || !samePose(port.read(), pose) || this.#world.validateDependencies(r.dependencies) !== 'current') {
+        this.#endCore(error('scene_presentation_stale'));
+      } else this.#endCore(null, proof);
+    }, cause => { if (this.#coreStep === r) this.#endCore(cause); });
+  }
+
+  #endCore(cause, proof) {
+    const r = this.#coreStep;
+    if (!r) return;
+    this.#coreStep = null;
+    clearTimeout(r.timer);
+    r.signal?.removeEventListener('abort', r.abort);
+    this.#world.releaseAdvancer(r.advancer);
+    this.#releaseRoot(cause?.reason ?? 'step_presented');
+    if (cause) r.reject(cause); else r.resolve(proof);
+  }
+
+  start(goal) {
+    if (this.#disposed) return { status: 'rejected', reason: 'disposed' };
+    return this.#controller.start(goal);
+  }
+
+  stop(reason = 'explicit_stop') {
+    this.#endCore(error(reason));
+    return this.#controller.cancel(reason);
+  }
+  pause(reason = 'paused') { return this.#controller.pause(reason); }
+  query(taskId, stepId) { return this.#controller.query(taskId, stepId); }
+
+  moveEntity(id, point) {
+    if (this.#disposed) throw error('disposed');
+    const changed = this.#world.moveEntity(id, point);
+    if (changed) { this.#syncEntities(); this.#controller.advance(this.#clock()); }
+    return changed;
+  }
+
+  upsertEntity(entity) {
+    if (this.#disposed) throw error('disposed');
+    const changed = this.#world.upsertEntity(entity);
+    if (changed) { this.#syncEntities(); this.#controller.advance(this.#clock()); }
+    return changed;
+  }
+
+  removeEntity(id) {
+    if (this.#disposed) throw error('disposed');
+    const changed = this.#world.removeEntity(id);
+    if (changed) { this.#syncEntities(); this.#controller.advance(this.#clock()); }
+    return changed;
+  }
+
+  snapshot() {
+    return { version: 'b_scene_host_local_v1', disposed: this.#disposed, world: this.#world.snapshot(),
+      controller: this.#controller.snapshot(), actual_root: this.#attachment.readRoot(),
+      last_presentation: this.#lastPresentation && structuredClone(this.#lastPresentation),
+      resources: { entity_meshes: this.#meshes.size, presentation_timers: Number(Boolean(this.#wait)),
+        root_owner: Boolean(this.#rootOwner) } };
+  }
+
+  inspectTarget(targetId, { side = 'right', fingerIndex = 1 } = {}) {
+    if (this.#disposed || this.#element._drawing || !['left', 'right'].includes(side)
+        || !Number.isInteger(fingerIndex) || fingerIndex < 0 || fingerIndex > 3) {
+      return { status: 'unsupported', reason: 'scene_or_query_unavailable', executed: false };
+    }
+    const entity = this.#world.snapshot().entities.find(item => item.id === targetId);
+    const target = this.#meshes.get(targetId)?.mesh;
+    if (!entity || !target) return { status: 'target_missing', executed: false };
+    if (target.position.x !== entity.x || target.position.z !== entity.z || target.position.y !== entity.height / 2
+        || target.userData.entityRevision !== entity.revision || target.parent !== this.#group) {
+      return { status: 'unsupported', reason: 'entity_mesh_mismatch', executed: false };
+    }
+    const character = this.#element._characters?.robot;
+    const index = side === 'left' ? 0 : 1, sign = side === 'left' ? -1 : 1;
+    const finger = character?._fingers.find(node => node.userData.side === sign && node.userData.index === fingerIndex);
+    const tip = finger?.children.findLast(node => node.isMesh && node.geometry?.type === 'SphereGeometry');
+    const context = { scene: this.#element._scene, camera: this.#element._camera, robotRoot: character?.root,
+      shoulder: character?._arms[index], elbow: character?._elbows[index], wrist: character?._wrists[index],
+      finger, tip, target, targetId };
+    return { status: 'observed', source: 'actual_three_scene_geometry', executed: false,
+      runtime_id: this.#world.snapshot().runtime_id, entity_revision: entity.revision,
+      pointing: inspectScenePointing(context), reach: measureSceneArmReach(context) };
+  }
+
+  // The caller can now use the existing C1 bridge with a NEW gesture grant.
+  // This is a read-only readiness fact, never a gesture execution permission.
+  gestureHandoff() {
+    const state = this.#controller.snapshot(), world = this.#world.snapshot();
+    return !this.#disposed && state.status === 'completed' && !this.#rootOwner
+      && this.#world.validateDependencies(state.goal.dependencies) === 'current'
+      && this.#world.nearAndFacing(state.goal.target_id, { maxDistance: state.goal.max_distance ?? 0.12,
+        angleTolerance: state.goal.angle_tolerance ?? 0.08 })
+      && samePose(this.#attachment.readRoot(), world.robot)
+      ? { runtime_id: world.runtime_id, observation_seq: world.observation_seq,
+        dependencies: state.goal.dependencies, actual_root: this.#attachment.readRoot(), execution_permission: false } : null;
+  }
+
+  #disposeContent() {
+    this.#rejectWait('disposed');
+    for (const { mesh } of this.#meshes.values()) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.material.dispose(); }
+    this.#meshes.clear(); this.#room?.dispose(); this.#group?.removeFromParent(); this.#group?.clear();
+  }
+
+  dispose() {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    this.#endCore(error('disposed'));
+    this.#controller.dispose(); this.#releaseRoot('disposed'); this.#attachment.dispose();
+  }
+}

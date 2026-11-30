@@ -12,16 +12,20 @@ mod consolidation;
 mod education;
 mod embeddings;
 mod experiments;
+mod forget_receipts;
 mod help_preference;
 mod history;
 mod learner_answer;
+mod learning_projection;
 mod memory_activity;
 mod memory_comparison;
 mod memory_discovery;
 mod memory_policy;
 mod memory_review;
+mod question_lifecycle;
 mod request_context;
 mod selective_forget;
+mod submission_receipts;
 mod tutor_delivery;
 mod tutor_speech;
 pub use activity_selection::{ActivityStartIntent, ConfirmedInputSource};
@@ -30,9 +34,17 @@ pub use embeddings::{
     CandidateRanking, EligibleMemoryEmbedding, EmbeddingCoverage, EmbeddingExclusion,
     MemoryEmbeddingSnapshot, QueryEmbedding, RecallCandidate,
 };
+pub use forget_receipts::ForgetConfirmationIntentV2;
 pub use learner_answer::{
     AnswerIdentity, AnswerInput, AnswerIntent, AnswerRevision, AnswerSourceRef, HintReceiptRef,
     QuestionIntent,
+};
+pub use learning_projection::LearningEvidenceQueryV2;
+pub use question_lifecycle::{
+    QuestionDetailV2, QuestionHistoryV2, QuestionLifecycleV2, QuestionOperationV2,
+};
+pub use submission_receipts::{
+    AnswerSubmissionV2, SubmissionLookupV2, SubmissionOriginV2, TurnSubmissionV2,
 };
 pub(crate) use tutor_speech::TutorSpeechWork;
 
@@ -73,6 +85,15 @@ pub(crate) fn model_evidence_content(content: &Value) -> Value {
         }
     }
     projected
+}
+
+/// The common source envelope for both teaching and background consolidation.
+/// Only accepted words are projected; caller-specific references and budgets
+/// can omit the content without changing the source kind or version.
+pub(crate) fn model_source_projection(source: &Value) -> Value {
+    json!({"event_id":source["event_id"],"event_version":source["event_version"],
+        "event_kind":source["event_kind"],"source_type":source["source_type"],
+        "content":model_evidence_content(&source["content"])})
 }
 
 pub struct Store {
@@ -120,8 +141,11 @@ impl Store {
         store.migrate_memory_embeddings()?;
         store.migrate_tutor_delivery()?;
         store.migrate_learner_answers()?;
+        store.migrate_question_lifecycle()?;
+        store.migrate_submission_receipts()?;
         store.migrate_selective_forget()?;
         store.migrate_tutor_request_contexts()?;
+        store.migrate_forget_confirmation_receipts_v2()?;
         store.migrate_experiments()?;
         store.migrate_help_preference_receipts()?;
         Ok(())
@@ -529,7 +553,7 @@ impl Store {
                 ]
                 .contains(&s(&turn, "status"))
             {
-                return Ok(());
+                return self.acknowledge_existing_whole_display(&session, &turn);
             }
             self.db.execute(
                 "UPDATE turns SET status=? WHERE turn_id=?",
@@ -862,6 +886,8 @@ impl Store {
             self.db.execute("DELETE FROM events WHERE learner_id=?",[lid])?;
             self.db.execute("DELETE FROM provider_runs WHERE learner_id=?",[lid])?;
             self.clear_tutor_request_contexts(lid)?;
+            self.clear_submission_receipts(lid)?;
+            self.db.execute("DELETE FROM forget_confirmation_receipts_v2 WHERE learner_id=?",[lid])?;
             // Erasure cannot depend on readable historical bindings. Keep only
             // a live selection's valid kind; erase archived choices/old intents.
             self.db.execute("DELETE FROM activity_start_receipts WHERE learner_id=?",[lid])?;
@@ -1074,11 +1100,23 @@ impl Store {
         Ok(())
     }
     pub fn end_run(&self, rid: &str, status: &str, latency_ms: u64) -> Result<()> {
-        self.db.execute(
-            "UPDATE provider_runs SET status=?,latency_ms=? WHERE request_id=?",
-            params![status, latency_ms as i64, rid],
-        )?;
-        Ok(())
+        ensure!(
+            matches!(status, "completed" | "cancelled" | "failed" | "interrupted"),
+            "教学请求终态无效"
+        );
+        self.tx(|| {
+            let changed = self.db.execute(
+                "UPDATE provider_runs SET status=?,latency_ms=? WHERE request_id=? AND status='running'",
+                params![status, latency_ms as i64, rid],
+            )?;
+            // Repeating the same terminal observation is harmless; a late
+            // provider callback cannot replace cancellation or revive erasure.
+            ensure!(changed == 1 || self.one(
+                "SELECT 1 FROM provider_runs WHERE request_id=? AND status=?",
+                params![rid, status],
+            )?.is_some(), "教学请求已失效或终态已确定");
+            Ok(())
+        })
     }
     pub fn set_run_payload_chars(&self, rid: &str, chars: usize) -> Result<()> {
         ensure!(

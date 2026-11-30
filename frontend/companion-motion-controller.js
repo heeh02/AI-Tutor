@@ -7,7 +7,7 @@ import {
 
 const BRIDGE_VERSION = 'b_renderer_v1';
 const STEP_HZ = 120;
-const MAX_PRESENTATION_GAP_MS = 250;
+export const MAX_PRESENTATION_GAP_MS = 250;
 const MAX_GRANTS_PER_BINDING = 128;
 const V1_REPORTED_JOINTS = ['root', 'right_arm', 'expression_head'];
 const PRIORITY = ['stop', 'privacy', 'profile', 'voice', 'explicit_user', 'camera_attention', 'ai', 'roaming', 'idle'];

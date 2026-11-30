@@ -9,6 +9,12 @@ const SHOULDER = 48 * DEG;
 const ELBOW = 43 * DEG;
 const WRIST_SWING = 18 * DEG;
 export const XIAOYU_WAVE_RIG = XIAOYU_WAVE_V1;
+const XYZ = ['x', 'y', 'z'];
+
+export function localDegrees(value, sign = 1) {
+  const degrees = sign * value / DEG;
+  return degrees === 0 ? 0 : degrees; // JSON encodes both Euler zero signs as 0.
+}
 
 // A constant-speed ramp with short continuous acceleration/deceleration.
 function lift(progress) {
@@ -21,13 +27,21 @@ function lift(progress) {
 
 // Each required pivot must still be visible on its original chain into the live scene.
 export function visibleBranch(scene, ...nodes) {
-  if (scene?.isScene !== true || !scene.visible) return false;
+  if (scene?.isScene !== true || !scene.visible || !localFrame(scene)) return false;
   let parent = scene;
   for (const node of nodes) {
-    if (node?.visible !== true || node.parent !== parent) return false;
+    if (node?.visible !== true || node.parent !== parent || !localFrame(node)) return false;
     parent = node;
   }
   return true;
+}
+
+function localFrame(node) {
+  return node.isObject3D === true && node.rotation.order === 'XYZ' && node.matrixAutoUpdate && node.matrixWorldAutoUpdate
+    && Number.isFinite(node.position.x) && Number.isFinite(node.position.y) && Number.isFinite(node.position.z)
+    && Number.isFinite(node.rotation.x) && Number.isFinite(node.rotation.y) && Number.isFinite(node.rotation.z)
+    && Number.isFinite(node.scale.x) && Number.isFinite(node.scale.y) && Number.isFinite(node.scale.z)
+    && node.scale.x > 0 && node.scale.y > 0 && node.scale.z > 0;
 }
 
 export function bodyBranch(refs) {
@@ -40,9 +54,10 @@ export function bodyBranch(refs) {
 export function armPart(refs, side) {
   const i = refs._arms.findIndex(arm => arm.userData.side === side);
   const shoulder = refs._arms[i], elbow = refs._elbows[i], wrist = refs._wrists[i];
-  const path = bodyBranch(refs);
+  const path = [...bodyBranch(refs), shoulder, elbow, wrist];
   return {
-    attached: () => visibleBranch(...path, shoulder, elbow, wrist),
+    path, pivots: [shoulder, elbow, wrist],
+    attached: () => shoulder?.userData.side === side && visibleBranch(...path),
     // Axis names are semantic degrees. The sign converts to/from a local Euler
     // component. elbow_roll is an internal gesture axis, never a keyframe input.
     axes: { lift: [shoulder, 'z', side], swing: [shoulder, 'x', 1], twist: [shoulder, 'y', side],
@@ -50,9 +65,24 @@ export function armPart(refs, side) {
   };
 }
 
+// A wire rotation is parent-local. Freeze the backing frame of reference,
+// including the room model's scale and any non-advertised Euler components.
+// The real camera yaw/pitch pivots remain independent of expression ownership.
+function fixedFrames(nodes, channels) {
+  return Array.from(nodes, node => ({ node, position: node.position.clone(), scale: node.scale.clone(),
+    rotations: XYZ.filter(axis => !channels.some(c => c.node === node && c.component === axis))
+      .map(axis => [axis, node.rotation[axis]]) }));
+}
+
+function fixedFramesMatch(pose) {
+  return pose.fixed.every(({ node, position, scale, rotations }) => node.position.equals(position) && node.scale.equals(scale)
+    && rotations.every(([axis, value]) => node.rotation[axis] === value));
+}
+
 export class XiaoYuWaveRig {
   constructor(refs) {
     this.root = refs.root;
+    this.bodyPath = bodyBranch(refs);
     this.parts = { right_arm: armPart(refs, 1) };
     this.motion = null;
     this.recoveringParts = new Set();
@@ -70,9 +100,11 @@ export class XiaoYuWaveRig {
     const yaw = this.root.rotation.y;
     if (![x, y, z, yaw, this.root.rotation.x, this.root.rotation.z].every(Number.isFinite)) return null;
     const pose = { x, y, z, yaw, parts: {}, channels: [] };
+    const frames = new Set(this.bodyPath);
     for (const name of names) {
       const part = this.parts[name];
       if (!part?.attached()) return null;
+      for (const node of part.pivots) frames.add(node);
       const channels = {};
       for (const [axis, [node, component, sign]] of Object.entries(part.axes)) {
         if (![node.rotation.x, node.rotation.y, node.rotation.z].every(Number.isFinite)) return null;
@@ -86,6 +118,7 @@ export class XiaoYuWaveRig {
       }
       pose.parts[name] = channels;
     }
+    pose.fixed = fixedFrames(frames, pose.channels);
     return pose;
   }
 
@@ -103,18 +136,22 @@ export class XiaoYuWaveRig {
     elbow.sample = frame => elbow.start + (ELBOW - elbow.start) * lift(frame.progress);
     wrist.sample = frame => frame.finishing ? wrist.start : wrist.start
       + WRIST_SWING * Math.sin(Math.PI * frame.progress) ** 2 * Math.sin(2 * Math.PI * frame.progress);
+    shoulder.requiresMovement = Math.abs(shoulder.start - SHOULDER) > POSE_EPSILON;
+    elbow.requiresMovement = Math.abs(elbow.start - ELBOW) > POSE_EPSILON;
+    wrist.requiresMovement = true;
     return pose;
   }
 
   start(executionId, pose, now) {
-    this.motion = { executionId, pose, drawnAt: now, moved: false };
+    this.motion = { executionId, pose, drawnAt: now };
     for (const part of Object.keys(pose.parts)) this.recoveringParts.delete(part);
   }
 
   apply(frame, now, secondsSinceRender = Infinity) {
     if (!this.motion || frame.execution_id !== this.motion.executionId) return false;
     const { pose, drawnAt } = this.motion;
-    if (!Object.keys(pose.parts).every(name => this.parts[name].attached())) return false;
+    if (!Object.keys(pose.parts).every(name => this.parts[name].attached()) || !fixedFramesMatch(pose)
+        || pose.channels.some(channel => channel.node.rotation[channel.component] !== channel.drawn)) return false;
     // Irregular RAFs can cross three simulation ticks in barely two ticks of
     // wall time. Bound both the trajectory and each actually displayed change.
     // A new execution may be admitted inside somebody else's render callback.
@@ -134,15 +171,17 @@ export class XiaoYuWaveRig {
 
   presented(frame, now) {
     if (this.motion?.executionId !== frame.execution_id) return false;
-    for (const channel of this.motion.pose.channels) {
-      channel.drawn = channel.node.rotation[channel.component];
-      if (channel.requiresMovement && Math.abs(channel.drawn - channel.start) > POSE_EPSILON) this.motion.moved = true;
+    const { pose } = this.motion;
+    if (!fixedFramesMatch(pose) || pose.channels.some(channel => channel.node.rotation[channel.component] !== channel.next)) return false;
+    for (const channel of pose.channels) {
+      channel.drawn = channel.next;
+      if (channel.requiresMovement && Math.abs(channel.drawn - channel.start) > POSE_EPSILON) channel.moved = true;
     }
     this.motion.drawnAt = now;
     return true;
   }
 
-  get missedMovement() { return this.motion?.pose.requiresMovement && !this.motion.moved; }
+  get missedMovement() { return this.motion?.pose.channels.some(channel => channel.requiresMovement && !channel.moved); }
 
   release(executionId) {
     if (this.motion?.executionId !== executionId) return;
@@ -176,10 +215,10 @@ export class XiaoYuWaveRig {
     for (const [name, part] of Object.entries(this.parts)) {
       if (!part.attached()) continue;
       angles[name] = Object.fromEntries(Object.entries(part.axes).map(([axis, [node, component, sign]]) =>
-        [axis, sign * node.rotation[component] / DEG]));
+        [axis, localDegrees(node.rotation[component], sign)]));
     }
     return { shoulder_z_deg: angles.right_arm?.lift ?? null, elbow_z_deg: angles.right_arm?.elbow_roll ?? null,
-      wrist_z_deg: angles.right_arm?.yaw ?? null, root: { x, y, z, yaw_deg: this.root.rotation.y / DEG },
+      wrist_z_deg: angles.right_arm?.yaw ?? null, root: { x, y, z, yaw_deg: localDegrees(this.root.rotation.y) },
       recovering: this.recovering, angles_deg: angles };
   }
 }

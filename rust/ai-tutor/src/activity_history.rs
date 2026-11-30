@@ -5,6 +5,10 @@ use crate::store::ActivityStartIntent;
 
 #[path = "activity_evidence.rs"]
 mod evidence;
+#[path = "activity_submission.rs"]
+mod submissions;
+#[cfg(test)]
+pub(super) use submissions::tests::LiveHttp;
 
 #[derive(serde::Deserialize)]
 pub(super) struct CatalogQuery {

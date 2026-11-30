@@ -481,3 +481,41 @@ async fn product_voice_wave_reaches_the_core_and_the_visible_renderer() -> Resul
     result??;
     Ok(())
 }
+#[path = "companion_motion_v12_tests.rs"]
+mod v12_tests;
+
+#[path = "companion_motion_priority_tests.rs"]
+mod priority_tests;
+
+#[path = "companion_motion_pm_wiring_tests.rs"]
+mod pm_wiring_tests;
+
+#[path = "companion_scene_api_tests.rs"]
+mod scene_api_tests;
+
+#[tokio::test]
+#[ignore = "requires a built product UI, Node and WebGL2 Chromium"]
+async fn product_scene_activity_reaches_core_from_yew() -> Result<()> {
+    let (dir, app, _, sid) = fixture()?;
+    let before = app.stores.lock().unwrap()["simulator"].session(&sid)?;
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dist = std::env::var_os("AI_TUTOR_TEST_WEB_DIST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo.join("frontend/dist"));
+    ensure!(dist.join("assets/tutor_ui_bg.wasm").is_file(), "built product UI required");
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    let routes = router(app.clone());
+    let server = tokio::spawn(async move { axum::serve(listener, routes).await });
+    let mut cmd = tokio::process::Command::new("node");
+    cmd.arg(repo.join("frontend/tests/companion-scene-product.browser.mjs"))
+        .arg(origin).arg(dist).arg(dir.path().join("frontend/dist")).kill_on_drop(true);
+    let result = tokio::time::timeout(Duration::from_secs(180), cmd.status()).await;
+    server.abort();
+    assert_eq!(app.stores.lock().unwrap()["simulator"].session(&sid)?, before);
+    assert_eq!(app.camera.status()["state"], "closed");
+    assert_eq!(app.audio.status()["recording"], false);
+    app.close().await;
+    ensure!(result??.success(), "product scene browser failed");
+    Ok(())
+}

@@ -1,4 +1,5 @@
 //! Explicit question/answer evidence. Source text stays in events and turns.
+use super::submission_receipts::conflict;
 use super::*;
 use anyhow::bail;
 use serde::{Deserialize, Serialize};
@@ -33,10 +34,15 @@ pub struct QuestionIntent {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AnswerInput {
     Typed {},
-    AsrConfirmed { transcript: String },
+    AsrConfirmed {
+        transcript: String,
+    },
+    // The v2 adapter resolves this source after checking its strict public intent.
+    #[serde(skip)]
+    ReviewedText {},
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AnswerRevision {
     Initial {},
@@ -64,7 +70,7 @@ pub struct AnswerIntent {
     pub hint: Option<HintReceiptRef>,
 }
 
-fn valid_words(text: &str, limit: usize) -> bool {
+pub(super) fn valid_words(text: &str, limit: usize) -> bool {
     !text.trim().is_empty() && text.chars().count() <= limit
 }
 
@@ -172,10 +178,10 @@ impl Store {
         Ok(())
     }
 
-    fn check_answer_identity(&self, id: &AnswerIdentity) -> Result<()> {
+    pub(super) fn check_answer_identity(&self, id: &AnswerIdentity) -> Result<()> {
         ensure!(
             id.namespace == self.namespace && id.generation >= 0 && id.learner_epoch >= 0,
-            "作答身份已失效"
+            conflict("submission_scope_unavailable")
         );
         let live: bool = self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM sessions s JOIN learners l ON s.learner_id=l.learner_id
@@ -191,7 +197,7 @@ impl Store {
             ],
             |r| r.get(0),
         )?;
-        ensure!(live, "作答身份、活动或代次已变化");
+        ensure!(live, conflict("submission_generation_changed"));
         Ok(())
     }
 
@@ -207,11 +213,12 @@ impl Store {
             self.db.execute("INSERT INTO learner_answer_questions VALUES(?,?,?,?,?,?,?,?)",
                 params![s(&event,"event_id"),event["event_version"].as_i64(),id.namespace,id.learner_id,
                     id.session_id,id.activity_id,id.learner_epoch,id.generation])?;
+            self.register_question_lifecycle(id, s(&event,"event_id"), event["event_version"].as_i64().ok_or_else(||anyhow!("题目来源版本无效"))?)?;
             Ok(json!({"event_id":event["event_id"],"event_version":event["event_version"],"text":intent.text}))
         })
     }
 
-    fn live_answer_question(
+    pub(super) fn live_answer_question(
         &self,
         lid: &str,
         sid: &str,
@@ -225,7 +232,8 @@ impl Store {
              JOIN education_event_meta m ON m.event_id=e.event_id AND m.namespace=q.namespace
                  AND m.session_id=e.session_id AND m.learner_id=e.learner_id AND m.version=q.event_version
              WHERE q.learner_id=? AND q.session_id=? AND q.namespace=? AND q.event_id=? AND q.event_version=?
-                 AND m.status='active' AND m.kind='teacher_setting' AND e.source_type=?",
+                 AND m.status='active' AND m.kind='teacher_setting' AND e.source_type=?
+                 AND (q.namespace='simulator' OR COALESCE(json_extract(e.content,'$.synthetic_fixture'),0)!=1)",
              params![lid,sid,self.namespace,question.event_id,question.event_version,
                  if self.namespace=="simulator" {"simulated"} else {"operator_confirmed"}])?
              .ok_or_else(||anyhow!("题目来源、版本或活动已失效"))?;
@@ -317,6 +325,7 @@ impl Store {
         );
         self.tx(|| {
             self.check_answer_identity(id)?;
+            self.require_open_question(id,&intent.question)?;
             self.live_answer_question(&id.learner_id,&id.session_id,&intent.question)?;
             let already:bool=self.db.query_row("SELECT EXISTS(SELECT 1 FROM turns WHERE request_id=? AND role='user')",
                 [&intent.request_id], |r| r.get(0))?;
@@ -349,10 +358,12 @@ impl Store {
             let mut content=json!({"text":intent.text,"answer_record_version":1,"support_level":support});
             match &intent.input {
                 AnswerInput::Typed {} => content["input_source"]=json!("typed"),
+                AnswerInput::ReviewedText {} => content["input_source"]=json!("reviewed_text"),
                 AnswerInput::AsrConfirmed {transcript} =>{
                     ensure!(valid_words(transcript,4000),"转写原文为空或过长");
                     content["input_source"]=json!("asr_confirmed");
                     content["asr_transcript"]=json!(transcript);
+                    content["asr_edit"]=json!(if transcript == &intent.text {"unchanged"} else {"corrected"});
                 }
             }
             let event=self.record_education_event(&id.learner_id,&id.session_id,"learner_report","learner_answer",&content)?;
@@ -381,7 +392,8 @@ impl Store {
                 AND old.namespace=a.namespace AND old.learner_id=a.learner_id AND old.session_id=a.session_id
                 AND old.question_event_id=a.question_event_id AND old.question_version=a.question_version
             LEFT JOIN turns old_turn ON old_turn.turn_id=old.turn_id
-            WHERE a.namespace=? AND a.learner_id=? AND a.session_id=? AND a.answer_event_id=? AND e.source_type=?",
+            WHERE a.namespace=? AND a.learner_id=? AND a.session_id=? AND a.answer_event_id=? AND e.source_type=?
+                AND (a.namespace='simulator' OR COALESCE(json_extract(e.content,'$.synthetic_fixture'),0)!=1)",
             params![self.namespace,lid,sid,eid,if self.namespace=="simulator" {"simulated"} else {"learner_report"}])?
             .ok_or_else(||anyhow!("作答原文、来源版本或引用回合已失效"))
     }
@@ -422,6 +434,9 @@ impl Store {
                         "question":question,"answer_text":content["text"],"input_source":content["input_source"],
                         "revision_kind":current["revision_kind"],"previous_answer":prev.map(|id|json!({"event_id":id,"event_version":current["previous_version"]})),
                         "hint":hint,"support_level":support,"assessment":"ungraded"});
+                    if let Some(edit) = content.get("asr_edit") {
+                        result["asr_edit"] = edit.clone();
+                    }
                 } else if seen.len()==2 {
                     result["previous_answer"]["text"]=content["text"].clone();
                 }
@@ -441,21 +456,18 @@ impl Store {
         self.tx(|| {
             let lid = &identity.learner_id;
             let sid = &identity.session_id;
-            let question = self.one(
-                "SELECT q.event_id,q.event_version FROM learner_answer_questions q
-                 JOIN education_event_meta m ON m.event_id=q.event_id AND m.namespace=q.namespace
-                     AND m.learner_id=q.learner_id AND m.session_id=q.session_id AND m.version=q.event_version
-                 WHERE q.namespace=? AND q.learner_id=? AND q.session_id=? AND q.activity_id=?
-                     AND m.status='active' ORDER BY q.rowid DESC LIMIT 1",
-                params![self.namespace,lid,sid,identity.activity_id])?;
+            self.check_question_read_scope(identity)?;
+            let question = self.open_question_ref(identity)?;
             let Some(question) = question else {
                 return Ok(json!({"schema_version":1,"identity":identity,"question":null,"attempts":[],
                     "hints":[],"latest_request_id":null,"has_older":false,"unavailable_attempts":0,"can_answer":false}));
             };
-            let source: AnswerSourceRef = serde_json::from_value(question)?;
+            let source = question;
             let mut history = self.learner_answer_history(lid,sid,&source)?;
-            let latest = self.one("SELECT answer_event_id,request_id FROM learner_answer_records
-                WHERE namespace=? AND learner_id=? AND session_id=? AND question_event_id=? ORDER BY rowid DESC LIMIT 1",
+            let latest = self.one("SELECT a.answer_event_id,COALESCE(r.client_submission_id,a.request_id) AS request_id
+                FROM learner_answer_records a LEFT JOIN submission_receipts_v2 r ON r.event_id=a.answer_event_id
+                WHERE a.namespace=? AND a.learner_id=? AND a.session_id=? AND a.question_event_id=?
+                ORDER BY a.rowid DESC LIMIT 1",
                 params![self.namespace,lid,sid,source.event_id])?;
             let previous = latest.as_ref().and_then(|r| r["answer_event_id"].as_str());
             let last_visible = history["attempts"].as_array().and_then(|a| a.last()).and_then(|a| a["event_id"].as_str());
@@ -505,6 +517,41 @@ impl Store {
             }
             Ok(json!({"schema_version":1,"question":fact,"attempts":attempts,"has_older":has_older,"unavailable_attempts":unavailable}))
         })
+    }
+
+    pub(super) fn original_answers_without_context(
+        &self,
+        identity: &AnswerIdentity,
+        question: &AnswerSourceRef,
+        detail: &Value,
+    ) -> Result<Vec<Value>> {
+        if detail["unavailable_attempts"] == 0 {
+            return Ok(Vec::new());
+        }
+        let verified: HashSet<_> = detail["attempts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a["event_id"].as_str())
+            .collect();
+        let rows=self.rows(
+            "SELECT answer_event_id FROM learner_answer_records WHERE namespace=? AND learner_id=? AND session_id=?
+             AND activity_id=? AND question_event_id=? AND question_version=? ORDER BY rowid DESC LIMIT 32",
+            params![identity.namespace,identity.learner_id,identity.session_id,identity.activity_id,question.event_id,question.event_version])?;
+        let mut originals = Vec::new();
+        for item in rows.iter().rev() {
+            let eid = s(item, "answer_event_id");
+            if verified.contains(eid) {
+                continue;
+            }
+            if let Ok(row) = self.answer_record(&identity.learner_id, &identity.session_id, eid) {
+                let content: Value = serde_json::from_str(s(&row, "content"))?;
+                originals.push(json!({"event_id":eid,"event_version":row["answer_version"],"turn_id":row["turn_id"],
+                    "answer_text":content["text"],"input_source":content["input_source"],"context_status":"unavailable",
+                    "support_level":"unknown","assessment":"ungraded"}));
+            }
+        }
+        Ok(originals)
     }
 
     /// A deterministic fact from the question, submitted answer and exact delivery record.
@@ -604,7 +651,7 @@ impl Store {
         source_id: &str,
         withdrawn_turn_ids: &[String],
     ) -> Result<Vec<String>> {
-        let rows=self.rows("WITH RECURSIVE affected(id) AS (
+        let rows=self.forget_impact_rows("WITH RECURSIVE affected(id) AS (
                 SELECT answer_event_id FROM learner_answer_records WHERE namespace=?1 AND learner_id=?2
                     AND (question_event_id=?3 OR previous_event_id=?3 OR hint_turn_id IN (SELECT value FROM json_each(?4)))
                 UNION

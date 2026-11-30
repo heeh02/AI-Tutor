@@ -1,12 +1,11 @@
 """Fixed synthetic WAV/PCM through existing final ASR and Omni speech services."""
-import io
 import os
 from pathlib import Path
 import re
 import time
 import unicodedata
 import uuid
-import wave
+import struct
 
 from c_probe_common import (Loopback, ProbeError, WaitEnv, cancellation_pair, check,
                             require_env, sha)
@@ -40,18 +39,29 @@ def arguments(parser):
 
 
 def wav_pcm(data, rate):
-    check(len(data) >= 44 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+    max_pcm = rate * 2 * (90 if rate == 24000 else 20)
+    check(44 <= len(data) <= max_pcm + 65536 and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
           and int.from_bytes(data[4:8], "little") + 8 == len(data), "invalid_riff_wav")
-    try:
-        with wave.open(io.BytesIO(data), "rb") as source:
-            frames = source.getnframes()
-            check(source.getnchannels() == 1 and source.getsampwidth() == 2
-                  and source.getframerate() == rate and source.getcomptype() == "NONE"
-                  and frames > 0, "unexpected_wav_format")
-            pcm = source.readframes(frames + 1)
-            check(len(pcm) == frames * 2 and any(pcm), "empty_or_truncated_wav_pcm")
-    except (EOFError, wave.Error, ValueError):
-        raise ProbeError("invalid_wave_chunks") from None
+    cursor, chunks, formatted, pcm = 12, 0, False, None
+    while cursor < len(data):
+        chunks += 1
+        check(chunks <= 128 and cursor + 8 <= len(data), "invalid_wave_chunks")
+        name, size = struct.unpack_from("<4sI", data, cursor)
+        start = cursor + 8
+        end = start + size
+        cursor = end + size % 2
+        check(cursor <= len(data), "invalid_wave_chunks")
+        if name == b"fmt ":
+            check(not formatted and size in (16, 18)
+                  and (size == 16 or data[end-2:end] == bytes(2))
+                  and struct.unpack_from("<HHIIHH", data, start) == (1, 1, rate, rate*2, 2, 16),
+                  "unexpected_wav_format")
+            formatted = True
+        elif name == b"data":
+            check(formatted and pcm is None and 0 < size <= max_pcm and size % 2 == 0,
+                  "unexpected_wav_data")
+            pcm = data[start:end]
+    check(pcm is not None and any(pcm) and len(data)-len(pcm) <= 65536, "empty_or_truncated_wav_pcm")
     return pcm
 
 

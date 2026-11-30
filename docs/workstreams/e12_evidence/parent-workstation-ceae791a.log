@@ -1,0 +1,97 @@
+warning: variable does not need to be mutable
+  --> rust/ai-tutor/src/local_memory/owned.rs:35:9
+   |
+35 |     let mut command = Command::new("wsl.exe");
+   |         ----^^^^^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `transport` is never read
+   --> rust/ai-tutor/src/audio/streaming_asr.rs:454:5
+    |
+450 | struct ObservedResponse {
+    |        ---------------- field in this struct
+...
+454 |     transport: ObservedTransport,
+    |     ^^^^^^^^^
+    |
+    = note: `ObservedResponse` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `CREATION_NO_WINDOW` is never used
+  --> rust/ai-tutor/src/kimi.rs:44:7
+   |
+44 | const CREATION_NO_WINDOW: u32 = 0x08000000;
+   |       ^^^^^^^^^^^^^^^^^^
+
+warning: function `http_request` is never used
+   --> rust/ai-tutor/src/deepseek_client.rs:616:4
+    |
+616 | fn http_request(client: &Client, system: &str, user: &str, arm: &str) -> Result<reqwest::Request> {
+    |    ^^^^^^^^^^^^
+
+warning: function `response_headers` is never used
+   --> rust/ai-tutor/src/deepseek_client.rs:625:4
+    |
+625 | fn response_headers(response: &reqwest::Response, metrics: &mut Value) -> Result<()> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `stream` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1006:21
+     |
+1006 | pub(super) async fn stream(
+     |                     ^^^^^^
+
+warning: function `call` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1064:21
+     |
+1064 | pub(super) async fn call(
+     |                     ^^^^
+
+warning: function `call_with_contract` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1085:21
+     |
+1085 | pub(super) async fn call_with_contract(
+     |                     ^^^^^^^^^^^^^^^^^^
+
+warning: method `diagnostic_instance_id` is never used
+   --> rust/ai-tutor/src/final_asr_runtime.rs:139:19
+    |
+137 | impl FinalAsrRuntime {
+    | -------------------- method in this implementation
+138 |     #[cfg(test)]
+139 |     pub(super) fn diagnostic_instance_id(&self) -> Option<String> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ai-tutor` (lib test) generated 9 warnings (run `cargo fix --lib -p ai-tutor --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized] target(s) in 0.15s
+     Running unittests src/lib.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor/7bc9f24ad6a95fb5/out/ai_tutor-7bc9f24ad6a95fb5)
+
+running 22 tests
+test server::activity_history::evidence::tests::browser_story_to_visible_receipt_and_selective_forget ... ignored, needs compiled tutor-ui and Playwright Chromium; see PM_DE_INTEGRATION_REVIEW.md
+test server::activity_history::evidence::tests::forgetting_a_summary_preserves_a_stream_and_withdrawing_its_input_revokes_its_speech_epoch ... ok
+test server::activity_history::evidence::tests::global_selection_and_the_actual_parent_digest_preserve_the_two_submitted_answers ... ok
+test server::activity_history::evidence::tests::final_request_inputs_revoke_an_inflight_tutor_before_its_first_reply ... ok
+test server::activity_history::submissions::tests::e12_handoff_http_question_versions_and_receipt_access_are_explicit ... ignored, requires the reviewed PM route/startup patch; run scripts/workstreams/run-e12-handoff.py
+test server::activity_history::submissions::tests::e12_handoff_http_unread_success_recovers_without_another_send ... ignored, requires the reviewed PM route/startup patch; run scripts/workstreams/run-e12-handoff.py
+test server::activity_history::submissions::tests::v2_answer_replay_and_question_history_never_request_teaching ... ok
+test server::activity_history::evidence::tests::stale_confirmation_and_foreign_profile_preserve_work_then_only_confirmed_requests_are_retired ... ok
+test server::activity_history::submissions::tests::v2_concurrent_retry_recovers_one_commit_and_one_teaching_task ... ok
+test server::activity_history::submissions::tests::v2_forget_receipt_replay_does_not_cancel_new_owner_or_restore_old_text ... ok
+test server::activity_history::submissions::tests::v2_post_handoff_failure_is_unknown_and_replay_does_not_resend ... ok
+test server::activity_history::submissions::tests::v2_preflight_and_untrusted_recording_do_not_cancel_current_work ... ok
+test server::activity_history::submissions::tests::v2_setup_failure_rolls_back_source_receipt_and_queue_before_model ... ok
+test server::activity_history::tests::activity_catalog_http_is_owner_paged_and_read_only ... ok
+test server::activity_history::tests::continuation_late_retry_after_new_activity_never_reselects_the_old_result ... ok
+test server::activity_history::tests::continuation_replay_of_finished_current_activity_is_read_only ... ok
+test server::activity_history::tests::comparison_history_http_pages_finished_activity_without_changing_current_work ... ok
+test server::activity_history::tests::invalid_continuations_preserve_current_generation_pending_and_audio ... ok
+test server::activity_history::tests::explicit_continuation_creates_new_identity_and_replay_preserves_new_work ... ok
+test server::activity_history::tests::invalid_typed_starts_leave_pending_audio_and_store_untouched ... ok
+test server::activity_history::tests::story_parent_quotes_follow_live_child_sources_across_delivery_and_language_changes ... ok
+test server::activity_history::tests::typed_start_commits_once_and_replays_without_interrupting_current_work ... ok
+
+test result: ok. 19 passed; 0 failed; 3 ignored; 0 measured; 810 filtered out; finished in 11.91s
+

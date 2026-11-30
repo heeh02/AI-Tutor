@@ -1,0 +1,52 @@
+{
+  "candidate_sha": "d3564aa04876f2581b979922819f0964d870d7d8",
+  "binary_sha256": "30d3289d343cb769fad1b3fbbfa177c8ed4056c106eed97d4e133d3e5912c0b6",
+  "command": [
+    "/workspace/scratch/1483dbc38674/ai-tutor-c-v12/target/debug/build/ai-tutor/7bc9f24ad6a95fb5/out/ai_tutor-7bc9f24ad6a95fb5",
+    "gpu_resource_policy::",
+    "server::gpu_queue::",
+    "server::local_speech_runtime::",
+    "server::final_asr_runtime::",
+    "local_speech::",
+    "audio::wav_pcm::",
+    "audio::pcm_output::",
+    "audio::speech_output::",
+    "audio::streaming_tts::",
+    "audio::capability_evidence_tests::",
+    "server::recording::",
+    "server::speech_delivery::",
+    "server::tutor_delivery::",
+    "kimi::acp_stream::foreground_provider::",
+    "kimi::acp_stream::tests::",
+    "kimi::tutor_segments::",
+    "--test-threads=1"
+  ],
+  "environment": {
+    "PATH": "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin:/home/agent/.cargo/bin:/usr/local/bin:/usr/bin:/bin",
+    "PYTHONPATH": "/workspace/scratch/1483dbc38674/c2-pinned-python:/workspace/scratch/1483dbc38674/c2-python"
+  },
+  "filters": {
+    "gpu_resource_policy::": 6,
+    "server::gpu_queue::": 6,
+    "server::local_speech_runtime::": 11,
+    "server::final_asr_runtime::": 5,
+    "local_speech::": 20,
+    "audio::wav_pcm::": 2,
+    "audio::pcm_output::": 5,
+    "audio::speech_output::": 8,
+    "audio::streaming_tts::": 8,
+    "audio::capability_evidence_tests::": 2,
+    "server::recording::": 14,
+    "server::speech_delivery::": 19,
+    "server::tutor_delivery::": 20,
+    "kimi::acp_stream::foreground_provider::": 64,
+    "kimi::acp_stream::tests::": 23,
+    "kimi::tutor_segments::": 20
+  },
+  "selected_unique_tests": 233,
+  "exit_code": 101,
+  "elapsed_seconds": 31.735,
+  "result": "FAILED. 229 passed; 4 failed; 0 ignored; 0 measured; 623 filtered out; finished in 31.72s",
+  "after_sha256": "30d3289d343cb769fad1b3fbbfa177c8ed4056c106eed97d4e133d3e5912c0b6",
+  "followup": "The four local TTS preparation tests are being corrected at the positive PCM fixture; silent PCM rejection remains required. Preserve this candidate failure independently of the later result."
+}

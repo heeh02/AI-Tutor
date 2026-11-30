@@ -1036,6 +1036,31 @@ impl KimiProvider {
         );
         self.consolidate_acp(request, started).await
     }
+    /// The request/gate owner remains on this stack until our own child actually
+    /// exits. Publishing a slow-cleanup observation does not admit another worker.
+    async fn reap_teaching_child(&self, child: &mut tokio::process::Child) {
+        let started = Instant::now();
+        let mut delayed = false;
+        loop {
+            let _ = child.start_kill();
+            match tokio::time::timeout(Duration::from_secs(2), child.wait()).await {
+                Ok(Ok(_)) => {
+                    if delayed {
+                        self.state.lock().unwrap().metrics["teaching_child_cleanup"] =
+                            json!({"phase":"exited","exit_observed":true,"elapsed_ms":started.elapsed().as_millis()});
+                    }
+                    return;
+                }
+                _ => {
+                    delayed = true;
+                    self.state.lock().unwrap().metrics["teaching_child_cleanup"] =
+                        json!({"phase":"awaiting_owned_child_exit","exit_observed":false,"elapsed_ms":started.elapsed().as_millis()});
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    }
+
     async fn invoke(&self, request: &Value, verification: bool) -> Result<(Value, Value)> {
         self.invoke_for(request, verification, false, None).await
     }
@@ -1207,7 +1232,7 @@ impl KimiProvider {
         let job = match ProcessJob::attach(&child) {
             Ok(job) => job,
             Err(error) => {
-                let _ = child.kill().await;
+                self.reap_teaching_child(&mut child).await;
                 return Err(error);
             }
         };
@@ -1243,8 +1268,7 @@ impl KimiProvider {
             Ok(v) => v,
             Err(error) => {
                 drop(job);
-                let _ = child.kill().await;
-                let _ = child.wait().await;
+                self.reap_teaching_child(&mut child).await;
                 self.increment(if *receiver.borrow() {
                     "cancelled"
                 } else {

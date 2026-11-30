@@ -3,6 +3,9 @@ use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
 use std::path::Path;
 
+#[path = "model_resources.rs"]
+pub(crate) mod resources;
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum GpuResourceMode {

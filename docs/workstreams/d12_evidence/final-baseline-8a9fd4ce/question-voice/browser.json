@@ -1,0 +1,17 @@
+{
+  "case": "question-voice",
+  "browser": "151.0.7922.34",
+  "status": "WAIT_DEP",
+  "learning_answers": {
+    "available": true,
+    "contract_version": "learning_answers_v1"
+  },
+  "confirmed_input": {
+    "available": true,
+    "contract_version": "confirmed_input_v1"
+  },
+  "disabled_button_verified": true,
+  "ordinary_turns": 0,
+  "answers": 0,
+  "teaching_streams": 0
+}

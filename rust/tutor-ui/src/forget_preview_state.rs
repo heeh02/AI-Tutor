@@ -28,6 +28,12 @@ impl ForgetOwner {
             && !self.activity_id.is_empty()
             && !matches!(self.learner_id.as_str(), "" | "." | "..")
     }
+    pub fn same_scope(&self, other: &Self) -> bool {
+        self.same_profile(other)
+            && self.session_id == other.session_id
+            && self.activity_id == other.activity_id
+            && self.learner_epoch == other.learner_epoch
+    }
     fn same_profile(&self, other: &Self) -> bool {
         self.namespace == other.namespace && self.learner_id == other.learner_id
     }
@@ -50,7 +56,7 @@ impl ForgetRoot {
             Self::Source { .. } => "withdraw_source",
         }
     }
-    fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         match self {
             Self::Summary { memory_id } => memory_id,
             Self::Source { event_id, .. } => event_id,
@@ -173,6 +179,224 @@ pub(crate) const IMPACT_FIELDS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+pub(crate) const EXTENDED_IMPACT_FIELDS: &[(&str, &str, &str)] = &[
+    (
+        "request_inputs",
+        "实际被模型使用的依据",
+        "Inputs used in model requests",
+    ),
+    (
+        "hint_receipts",
+        "失效的提示显示记录",
+        "Displayed hint records invalidated",
+    ),
+    (
+        "active_job_attempts",
+        "正在处理的记忆任务",
+        "Active memory job attempts",
+    ),
+    (
+        "submission_receipts",
+        "受撤回影响的原话或作答回执",
+        "Submission receipts affected by withdrawal",
+    ),
+    (
+        "teaching_outbox",
+        "受影响的教学任务",
+        "Affected teaching tasks",
+    ),
+];
+
+fn extended_graph(impact: &Value) -> bool {
+    let id = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty());
+    EXTENDED_IMPACT_FIELDS.iter().all(|(field, _, _)| {
+        impact[*field].as_array().is_some_and(|rows| {
+            rows.iter().all(|r| match *field {
+                "request_inputs" => {
+                    id(&r["request_id"])
+                        && id(&r["input_kind"])
+                        && id(&r["input_id"])
+                        && (r["event_version"].is_null() || r["event_version"].is_i64())
+                }
+                "hint_receipts" => {
+                    id(&r["turn_id"])
+                        && id(&r["question_event_id"])
+                        && r["sequence"].as_i64().is_some_and(|v| v >= -1)
+                        && (r["preceding_answer_id"].is_null() || id(&r["preceding_answer_id"]))
+                }
+                "active_job_attempts" => {
+                    id(&r["job_id"]) && r["attempt_no"].is_u64() && id(&r["status"])
+                }
+                "submission_receipts" => {
+                    [
+                        "request_id",
+                        "client_submission_id",
+                        "session_id",
+                        "activity_id",
+                        "event_id",
+                        "turn_id",
+                    ]
+                    .iter()
+                    .all(|f| id(&r[*f]))
+                        && r["event_version"].as_i64().is_some_and(|v| v > 0)
+                        && r["status"] == "accepted"
+                }
+                "teaching_outbox" => {
+                    id(&r["request_id"])
+                        && id(&r["session_id"])
+                        && id(&r["status"])
+                        && r["version"].is_u64()
+                }
+                _ => false,
+            })
+        })
+    })
+}
+
+pub(crate) fn valid_recovery_impact(impact: &Value, mode: &str, target_id: &str) -> bool {
+    graph_is_complete(impact)
+        && extended_graph(impact)
+        && graph_matches_target(impact, mode, target_id)
+}
+fn graph_matches_target(impact: &Value, mode: &str, target_id: &str) -> bool {
+    let Some(sources) = impact["source_event_ids"].as_array() else {
+        return false;
+    };
+    let Some(memories) = impact["memories"].as_array() else {
+        return false;
+    };
+    let chosen = memories
+        .iter()
+        .filter(|r| r["reason"] == "selected_summary")
+        .collect::<Vec<_>>();
+    match mode {
+        "forget_summary" => sources.is_empty() && chosen.len() == 1 && chosen[0]["id"] == target_id,
+        "withdraw_source" => sources.len() == 1 && sources[0] == target_id && chosen.is_empty(),
+        _ => false,
+    }
+}
+
+// Entries are record bindings, not counts supplied by a client. A truncated
+// turn binding would make it impossible to describe or retire the right work.
+fn graph_is_complete(impact: &Value) -> bool {
+    use std::collections::HashSet;
+    let id = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty());
+    let rows = |key: &str| {
+        impact[key]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    };
+    if !IMPACT_FIELDS
+        .iter()
+        .all(|(key, _, _)| impact[*key].is_array())
+        || !impact["affected_turns"].is_array()
+    {
+        return false;
+    }
+    let Some(fields) = impact.as_object() else {
+        return false;
+    };
+    if !fields.keys().all(|f| {
+        f == "affected_turns"
+            || IMPACT_FIELDS
+                .iter()
+                .chain(EXTENDED_IMPACT_FIELDS)
+                .any(|(name, _, _)| name == f)
+    }) {
+        return false;
+    }
+    if EXTENDED_IMPACT_FIELDS
+        .iter()
+        .any(|(f, _, _)| fields.contains_key(*f))
+        && !extended_graph(impact)
+    {
+        return false;
+    }
+    for key in [
+        "source_event_ids",
+        "turn_ids",
+        "answer_event_ids_losing_context",
+        "sessions_cancelling_pending_work",
+        "job_ids",
+        "candidate_ids",
+        "comparison_ids",
+        "continuation_session_ids",
+        "provider_request_ids",
+    ] {
+        let mut seen = HashSet::new();
+        if !rows(key).iter().all(|v| id(v) && seen.insert(v.as_str())) {
+            return false;
+        }
+    }
+    let turns = rows("turn_ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<HashSet<_>>();
+    let mut bound = HashSet::new();
+    if !rows("affected_turns").iter().all(|r| {
+        id(&r["turn_id"])
+            && bound.insert(r["turn_id"].as_str().unwrap())
+            && id(&r["session_id"])
+            && r["request_id"].is_string()
+            && r["generation"].as_i64().is_some_and(|g| g >= 0)
+            && id(&r["role"])
+            && id(&r["status"])
+    }) || turns != bound
+    {
+        return false;
+    }
+    let mut mids = HashSet::new();
+    if !rows("memories").iter().all(|m| {
+        id(&m["id"])
+            && mids.insert(m["id"].as_str())
+            && matches!(
+                m["reason"].as_str(),
+                Some(
+                    "selected_summary"
+                        | "cites_source"
+                        | "derived_from_summary"
+                        | "answer_evidence_withdrawn"
+                )
+            )
+    }) {
+        return false;
+    }
+    for (key, fields) in [
+        (
+            "summary_dependencies",
+            &["derived_memory_id", "input_memory_id"][..],
+        ),
+        ("embedding_indexes", &["memory_id", "model_key"][..]),
+        (
+            "affected_provider_requests",
+            &["request_id", "session_id"][..],
+        ),
+        (
+            "tutor_streams",
+            &["request_id", "turn_id", "session_id", "reason"][..],
+        ),
+        ("tutor_segments", &["request_id", "reason"][..]),
+    ] {
+        if !rows(key).iter().all(|r| fields.iter().all(|f| id(&r[*f]))) {
+            return false;
+        }
+    }
+    rows("state_fields")
+        .iter()
+        .all(|r| id(&r["session_id"]) && r["fields"].as_array().is_some_and(|f| f.iter().all(id)))
+        && ["affected_provider_requests", "tutor_streams"]
+            .iter()
+            .all(|key| {
+                rows(key)
+                    .iter()
+                    .all(|r| r["generation"].as_i64().is_some_and(|g| g >= 0))
+            })
+        && rows("tutor_segments")
+            .iter()
+            .all(|r| r["sequence"].is_u64())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Preview {
     pub(crate) version: String,
@@ -199,29 +423,45 @@ impl Preview {
             return None;
         }
         let impact = &value["impact"];
-        if !IMPACT_FIELDS
-            .iter()
-            .all(|(field, _, _)| impact[*field].is_array())
-            || !impact["affected_turns"].is_array()
-        {
+        if !graph_is_complete(impact) {
             return None;
         }
-        let sources = impact["source_event_ids"].as_array()?;
-        match &selection.root {
-            ForgetRoot::Summary { memory_id }
-                if sources.is_empty()
-                    && impact["memories"].as_array()?.iter().any(|m| {
-                        m["id"] == memory_id.as_str() && m["reason"] == "selected_summary"
-                    }) => {}
-            ForgetRoot::Source { event_id, .. }
-                if sources.len() == 1 && sources[0] == event_id.as_str() => {}
-            _ => return None,
+        if !graph_matches_target(impact, selection.root.operation(), selection.root.id()) {
+            return None;
         }
         Some(Self {
             version: version.into(),
             root_label: selection.label.clone(),
             impact: impact.clone(),
         })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ImpactProblem {
+    Limit {
+        records: u64,
+        rounds: u64,
+        bytes: u64,
+    },
+    InconsistentSources,
+}
+
+impl ImpactProblem {
+    fn from_response(status: u16, value: &Value) -> Option<Self> {
+        if status != 409 || value.get("preview") != Some(&Value::Null) {
+            return None;
+        }
+        let limit = |key: &str| value[key].as_u64().filter(|n| *n > 0);
+        match (value["code"].as_str()?, value["action"].as_str()?) {
+            ("impact_limit_exceeded", "review_scope") => Some(Self::Limit {
+                records: limit("max_records")?,
+                rounds: limit("max_dependency_rounds")?,
+                bytes: limit("max_preview_bytes")?,
+            }),
+            ("inconsistent_source_links", "inspect_sources") => Some(Self::InconsistentSources),
+            _ => None,
+        }
     }
 }
 
@@ -235,8 +475,13 @@ pub(crate) enum Phase {
     Applied(Preview),
     Stale,
     Unavailable,
+    Incomplete(ImpactProblem),
     TargetUnavailable,
     Unknown,
+    MissingAfterUnknown,
+    Recovered,
+    ChangedElsewhere,
+    Revoked,
     ReviewedAfterUnknown(Preview),
 }
 
@@ -247,6 +492,12 @@ pub(crate) struct Request {
     version: Option<String>,
 }
 impl Request {
+    pub(crate) fn is_commit(&self) -> bool {
+        self.version.is_some()
+    }
+    pub(crate) fn owner(&self) -> &ForgetOwner {
+        &self.selection.owner
+    }
     pub(crate) fn path(&self) -> String {
         let action = if self.version.is_some() {
             "commit"
@@ -272,6 +523,7 @@ pub(crate) struct ForgetState {
     selection_revoked: bool,
     sequence: u64,
     inspect_only: bool,
+    reconcile_generation: bool,
     pub(crate) phase: Phase,
 }
 impl ForgetState {
@@ -284,6 +536,7 @@ impl ForgetState {
             selection_revoked,
             sequence: 0,
             inspect_only: false,
+            reconcile_generation: false,
             phase: Phase::Inactive,
         };
         if state.bound() {
@@ -295,7 +548,10 @@ impl ForgetState {
         self.enabled
             && !self.selection_revoked
             && self.current.valid()
-            && self.current == self.selection.owner
+            && (self.current == self.selection.owner
+                || (self.reconcile_generation
+                    && self.current.same_scope(&self.selection.owner)
+                    && self.current.generation >= self.selection.owner.generation))
     }
     pub(crate) fn bind(
         &mut self,
@@ -306,39 +562,70 @@ impl ForgetState {
         if &self.selection == selection && &self.current == current && self.enabled == enabled {
             return;
         }
-        // A verified receipt remains available to its owner across a failed
-        // state poll. Reconnection cannot turn that receipt into a new write.
-        let keep_result = &self.selection == selection
-            && self.current.same_profile(current)
-            && matches!(self.phase, Phase::Applied(_));
+        let same_intent = self.selection == *selection
+            && !self.selection_revoked
+            && self.current.same_scope(current)
+            && current.generation >= self.current.generation;
+        if same_intent
+            && matches!(
+                self.phase,
+                Phase::Confirming(_)
+                    | Phase::Applied(_)
+                    | Phase::Recovered
+                    | Phase::ChangedElsewhere
+                    | Phase::Revoked
+                    | Phase::MissingAfterUnknown
+                    | Phase::Unknown
+                    | Phase::ReviewedAfterUnknown(_)
+            )
+        {
+            // The commit can cancel active work and advance generation before its HTTP reply.
+            // Keep the original ticket. A transport change grants no new permission to write.
+            self.reconcile_generation |= self.current.generation != current.generation;
+            self.current = current.clone();
+            self.enabled = enabled;
+            return;
+        }
         self.sequence = self.sequence.wrapping_add(1);
-        // Returning to an earlier profile cannot reopen an old selection. A
-        // new explicit choice has a new root/owner or a new component lifetime.
         self.selection_revoked =
             (self.selection == *selection && self.selection_revoked) || selection.owner != *current;
-        // Once a confirmation may have been sent, an ownership/capability
-        // transition cannot grant permission to send that intent again.
-        self.inspect_only = if self.selection == *selection {
-            self.inspect_only || matches!(self.phase, Phase::Confirming(_))
-        } else {
-            false
-        };
+        self.inspect_only = self.selection == *selection && self.inspect_only;
+        self.reconcile_generation = false;
         self.selection = selection.clone();
         self.current = current.clone();
         self.enabled = enabled;
-        if !keep_result {
-            self.phase = if self.bound() {
-                Phase::Idle
+        self.phase = if self.bound() {
+            if self.inspect_only {
+                Phase::Unknown
             } else {
-                Phase::Inactive
-            };
-        }
+                Phase::Idle
+            }
+        } else {
+            Phase::Inactive
+        };
+    }
+    pub(crate) fn unresolved(&mut self) {
+        self.inspect_only = true;
+        self.phase = Phase::Unknown;
+    }
+    pub(crate) fn recovered(&mut self, status: crate::submission_recovery::Status) {
+        use crate::submission_recovery::Status;
+        self.inspect_only = true;
+        self.phase = match status {
+            Status::Accepted => Phase::Recovered,
+            Status::Changed => Phase::ChangedElsewhere,
+            Status::Revoked => Phase::Revoked,
+            _ => Phase::Unknown,
+        };
     }
     fn issue(&mut self, version: Option<String>) -> Request {
         self.sequence = self.sequence.wrapping_add(1);
         Request {
             sequence: self.sequence,
-            selection: self.selection.clone(),
+            selection: ForgetSelection {
+                owner: self.current.clone(),
+                ..self.selection.clone()
+            },
             version,
         }
     }
@@ -377,15 +664,37 @@ impl ForgetState {
         true
     }
     pub(crate) fn receive(&mut self, req: &Request, result: Result<(u16, Value), String>) -> bool {
-        if !self.bound() || self.selection != req.selection || self.sequence != req.sequence {
+        let live_commit = req.is_commit()
+            && self.current.same_scope(&req.selection.owner)
+            && self.current.generation >= req.selection.owner.generation
+            && !self.selection_revoked;
+        if (!self.bound() && !live_commit)
+            || self.selection.root != req.selection.root
+            || self.sequence != req.sequence
+        {
             return false;
+        }
+        let accepts_result = matches!((&self.phase, &req.version), (Phase::Loading, None))
+            || matches!((&self.phase,&req.version),(Phase::Confirming(expected),Some(version)) if &expected.version == version);
+        if let Some(problem) = result
+            .as_ref()
+            .ok()
+            .and_then(|(status, value)| ImpactProblem::from_response(*status, value))
+            .filter(|_| accepts_result)
+        {
+            self.phase = Phase::Incomplete(problem);
+            return true;
         }
         match (&self.phase, &req.version) {
             (Phase::Loading, None) => {
                 let preview = match result {
                     Ok((200, value)) => Preview::parse(&req.selection, false, &value),
                     Ok((409, value)) if value["code"] == "target_unavailable" => {
-                        self.phase = Phase::TargetUnavailable;
+                        self.phase = if self.inspect_only {
+                            Phase::MissingAfterUnknown
+                        } else {
+                            Phase::TargetUnavailable
+                        };
                         return true;
                     }
                     _ => None,
@@ -588,6 +897,63 @@ mod tests {
     }
 
     #[test]
+    fn state_poll_before_our_commit_response_preserves_only_the_original_confirmation() {
+        let mut state = state();
+        let original = owner();
+        let selection = summary(&original);
+        let revision = ready(&mut state, "graph");
+        let req = state.confirm(revision).unwrap();
+        let newer = ForgetOwner {
+            generation: original.generation + 1,
+            ..original.clone()
+        };
+        state.bind(&selection, &newer, true);
+        assert!(matches!(state.phase, Phase::Confirming(_)));
+        assert_eq!(state.revision(), req.sequence);
+        assert!(state.confirm(revision).is_none() && state.preview().is_none());
+        let mut wrong = snapshot(&req, "applied", "graph");
+        wrong["identity"] = newer.wire();
+        assert!(state.receive(&req, Ok((200, wrong))));
+        assert_eq!(state.phase, Phase::Unknown);
+        let read = state.preview().unwrap();
+        assert_eq!(read.body()["identity"], newer.wire());
+        assert!(state.receive(&read, Ok((409, json!({"code":"target_unavailable"})))));
+        assert_eq!(state.phase, Phase::MissingAfterUnknown);
+        assert!(state.confirm(state.revision()).is_none());
+
+        let mut state = ForgetState::new(selection.clone(), original.clone(), true);
+        let revision = ready(&mut state, "graph");
+        let req = state.confirm(revision).unwrap();
+        state.bind(&selection, &newer, true);
+        assert!(state.receive(&req, Ok((200, snapshot(&req, "applied", "graph")))));
+        assert!(matches!(state.phase, Phase::Applied(_)));
+        assert!(!state.receive(&req, Ok((200, snapshot(&req, "applied", "graph")))));
+    }
+
+    #[test]
+    fn changed_and_unknown_are_distinct_read_only_results_for_the_same_intent() {
+        let mut state = state();
+        let rev = ready(&mut state, "old");
+        let write = state.confirm(rev).unwrap();
+        assert!(state.receive(&write, Err("lost".into())));
+        for (status, expected) in [
+            (crate::submission_recovery::Status::Unknown, Phase::Unknown),
+            (
+                crate::submission_recovery::Status::Changed,
+                Phase::ChangedElsewhere,
+            ),
+            (
+                crate::submission_recovery::Status::Accepted,
+                Phase::Recovered,
+            ),
+            (crate::submission_recovery::Status::Revoked, Phase::Revoked),
+        ] {
+            state.recovered(status);
+            assert_eq!(state.phase, expected);
+            assert!(state.confirm(state.revision()).is_none());
+        }
+    }
+    #[test]
     fn stale_version_requires_new_preview_and_a_new_click() {
         let mut state = state();
         let old = ready(&mut state, "before-dependency-change");
@@ -682,6 +1048,66 @@ mod tests {
             assert_eq!(state.phase, Phase::Unavailable, "{field}");
             assert!(state.confirm(state.revision()).is_none());
         }
+    }
+
+    #[test]
+    fn missing_turn_bindings_or_unknown_summary_reasons_cannot_authorize_confirmation() {
+        let mut state = state();
+        let req = state.preview().unwrap();
+        let mut value = snapshot(&req, "previewed", "x");
+        value["impact"]["turn_ids"] = json!(["t"]);
+        assert!(Preview::parse(&req.selection, false, &value).is_none());
+        value["impact"]["affected_turns"] = json!([{"turn_id":"t","session_id":"s","request_id":"r","role":"assistant","status":"shown","generation":0}]);
+        assert!(Preview::parse(&req.selection, false, &value).is_some());
+        value["impact"]["memories"][0]["reason"] = json!("guess");
+        assert!(Preview::parse(&req.selection, false, &value).is_none());
+    }
+    #[test]
+    fn rejected_incomplete_graphs_keep_server_limits_and_cannot_be_confirmed() {
+        let mut flow = state();
+        let req = flow.preview().unwrap();
+        let issue = json!({"code":"impact_limit_exceeded","action":"review_scope","preview":null,"max_records":97,"max_dependency_rounds":9,"max_preview_bytes":30000});
+        assert!(flow.receive(&req, Ok((409, issue.clone()))));
+        assert_eq!(
+            flow.phase,
+            Phase::Incomplete(ImpactProblem::Limit {
+                records: 97,
+                rounds: 9,
+                bytes: 30000
+            })
+        );
+        assert!(flow.confirm(flow.revision()).is_none());
+        let mut malformed = issue;
+        malformed["max_preview_bytes"] = json!("30000");
+        assert!(ImpactProblem::from_response(409, &malformed).is_none());
+        let mut replacement = state();
+        let revision = ready(&mut replacement, "v");
+        let commit = replacement.confirm(revision).unwrap();
+        assert!(replacement.receive(&commit,Ok((409,json!({"code":"inconsistent_source_links","action":"inspect_sources","preview":null})))));
+        assert_eq!(
+            replacement.phase,
+            Phase::Incomplete(ImpactProblem::InconsistentSources)
+        );
+        assert!(replacement.confirm(replacement.revision()).is_none());
+    }
+
+    #[test]
+    fn recovery_graph_requires_the_complete_extended_graph_and_exact_root() {
+        let mut flow = state();
+        let request = flow.preview().unwrap();
+        let mut graph = snapshot(&request, "preview", "v")["impact"].clone();
+        assert!(!valid_recovery_impact(&graph, "forget_summary", "A"));
+        for (field, _, _) in EXTENDED_IMPACT_FIELDS {
+            graph[*field] = json!([]);
+        }
+        assert!(valid_recovery_impact(&graph, "forget_summary", "A"));
+        assert!(!valid_recovery_impact(&graph, "withdraw_source", "A"));
+        let mut malformed = graph.clone();
+        malformed["submission_receipts"] =
+            json!([{"status":"accepted","client_submission_id":"anything"}]);
+        assert!(!valid_recovery_impact(&malformed, "forget_summary", "A"));
+        graph["future_destructive_effect"] = json!([]);
+        assert!(!valid_recovery_impact(&graph, "forget_summary", "A"));
     }
 
     #[test]

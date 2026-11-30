@@ -1,0 +1,428 @@
+use super::*;
+
+fn intent(id: &str, wave: bool) -> SceneTaskIntent {
+    SceneTaskIntent::from_wire(&json!({"protocol_version":"companion_scene_task_v1",
+        "expected_identity":{"namespace":"simulator","learner_id":"learner","learner_epoch":2,"session_id":"session","generation":3},
+        "renderer":{"renderer_instance_id":"render","execution_epoch":1,"rig_version":"upper_limb_v1"},
+        "backend":{"kind":"kinematic_v1","instance_id":"room"},"scope":{"activity_id":"lesson"},
+        "task_id":id,"goal":{"target_entity_id":"red","max_distance":0.25,"yaw_tolerance_rad":0.08,"wave":wave}})).unwrap()
+}
+
+fn room() -> SceneSnapshot {
+    SceneSnapshot::from_wire(&json!({"schema_version":"companion_scene_snapshot_v1","scene_instance_id":"room",
+        "layout_revision":1,"observation_seq":1,"tick":0,"robot":{"x":0.0,"z":0.0,"yaw_rad":0.0,"radius":0.08},
+        "entities":[{"entity_id":"red","kind":"target","x":0.85,"z":0.0,"half_x":0.05,"half_z":0.05,"revision":1}]})).unwrap()
+}
+
+fn at(now: Instant, ms: u64) -> Instant {
+    now + Duration::from_millis(ms)
+}
+fn task_id(view: &Value) -> &str {
+    view["step"]["step_id"].as_str().unwrap()
+}
+fn lease(view: &Value) -> u64 {
+    view["step"]["lease_remaining_ms"].as_u64().unwrap()
+}
+
+fn ready(goal: &SceneTaskIntent, snapshot: &SceneSnapshot, now: Instant) -> SceneTaskKernel {
+    let mut k = SceneTaskKernel::default();
+    k.bind(&goal.owner, None, now).unwrap();
+    k.observe(&goal.owner, snapshot.clone(), now).unwrap();
+    k.create(&goal.owner, goal, now).unwrap();
+    k
+}
+
+#[test]
+fn stop_before_create_is_idempotent_and_bounded_without_reopening_older_ids() {
+    let req = intent("first", false);
+    let o = &req.owner;
+    let start = Instant::now();
+    let mut k = SceneTaskKernel::default();
+    k.bind(o, None, start).unwrap();
+    assert_eq!(k.cancel(o, "first", start).unwrap()["status"], "cancelled");
+    let replay = k.create(o, &req, at(start, 1)).unwrap();
+    assert_eq!(replay["steps_issued"], 0);
+    assert_eq!(replay["status"], "cancelled");
+    assert!(k.claim(o, "first", at(start, 1)).is_err());
+    let mut live = intent("queued", false);
+    k.create(o, &live, at(start, 1)).unwrap();
+    live.goal.wave = true;
+    assert_eq!(
+        k.create(o, &live, at(start, 1)).unwrap_err().to_string(),
+        "scene_task_conflict"
+    );
+    for i in 2..MAX_SCENE_TASKS {
+        k.cancel(o, &format!("stop-{i}"), at(start, 1)).unwrap();
+    }
+    assert_eq!(
+        k.cancel(o, "beyond-capacity", at(start, 1))
+            .unwrap_err()
+            .to_string(),
+        "scene_task_history_limit"
+    );
+    assert_eq!(
+        k.create(o, &req, at(start, 2)).unwrap()["status"],
+        "cancelled"
+    );
+    assert_eq!(
+        k.status(
+            o,
+            "queued",
+            start + SCENE_TASK_LIFETIME + Duration::from_millis(1)
+        )
+        .unwrap()["reason"],
+        "scene_task_deadline"
+    );
+}
+
+#[test]
+fn source_counter_layout_and_deleted_entity_highwater_advance_atomically() {
+    let req = intent("move", false);
+    let o = &req.owner;
+    let start = Instant::now();
+    let mut scene = room();
+    let mut k = ready(&req, &scene, start);
+    let mut moved = scene.clone();
+    moved.observation_seq += 1;
+    moved.entities[0].x -= 0.05;
+    assert!(k.observe(o, moved.clone(), at(start, 1)).is_err());
+    moved.layout_revision += 1;
+    assert_eq!(
+        k.observe(o, moved.clone(), at(start, 2))
+            .unwrap_err()
+            .to_string(),
+        "scene_entity_revision"
+    );
+    moved.entities[0].revision += 1;
+    assert!(
+        !k.observe(o, moved.clone(), at(start, 3)).unwrap()["replay"]
+            .as_bool()
+            .unwrap()
+    );
+    let mut conflicting = moved.clone();
+    conflicting.tick += 1;
+    assert!(k.observe(o, conflicting, at(start, 4)).is_err());
+    let mut removed = moved.clone();
+    removed.observation_seq += 1;
+    removed.layout_revision += 1;
+    removed.entities.clear();
+    k.observe(o, removed.clone(), at(start, 5)).unwrap();
+    scene.observation_seq = removed.observation_seq + 1;
+    scene.layout_revision = removed.layout_revision + 1;
+    scene.entities[0].revision = moved.entities[0].revision;
+    assert!(k.observe(o, scene.clone(), at(start, 6)).is_err());
+    scene.entities[0].revision += 1;
+    k.observe(o, scene.clone(), at(start, 7)).unwrap();
+    assert_eq!(
+        k.observe(o, scene.clone(), at(start, 2006)).unwrap()["replay"],
+        true
+    );
+    assert!(
+        k.claim(o, "move", at(start, 2008)).is_err(),
+        "duplicate refreshed original capture"
+    );
+    scene.observation_seq += 1;
+    k.observe(o, scene, at(start, 2009)).unwrap();
+    assert_eq!(
+        k.claim(o, "move", at(start, 2010)).unwrap()["step"]["kind"],
+        "approach_entity"
+    );
+}
+
+#[test]
+fn only_a_later_accepted_endpoint_completes_a_step_and_its_prefix_survives_capture_preemption() {
+    let req = intent("move", true);
+    let other = intent("later", false);
+    let o = &req.owner;
+    let start = Instant::now();
+    let mut scene = room();
+    let mut k = ready(&req, &scene, start);
+    k.create(o, &other, start).unwrap();
+    let step = k.claim(o, "move", start).unwrap();
+    assert_eq!(step["step"]["resources"], json!(["root"]));
+    let id = task_id(&step);
+    assert!(k.finish_spatial(o, "move", id, start).is_err());
+    assert_eq!(
+        k.claim(o, "move", at(start, 1)).unwrap()["step"]["step_id"],
+        id
+    );
+    assert_eq!(
+        k.claim(o, "later", at(start, 2)).unwrap_err().to_string(),
+        "scene_resources_busy"
+    );
+    for resource in [
+        SceneResource::Root,
+        SceneResource::Arm,
+        SceneResource::Gaze,
+        SceneResource::Speech,
+    ] {
+        assert!(k.resource_blocked(o, &[resource], at(start, 2)).unwrap());
+    }
+    assert!(
+        k.motion_admission_blocked(o, "unrelated-c1", at(start, 2))
+            .unwrap()
+    );
+    assert!(
+        k.motion_admission_blocked(o, id, at(start, 2)).unwrap(),
+        "spatial grant minted a C1 grant"
+    );
+    let dt = step["step"]["skill"]["duration_ms"].as_u64().unwrap();
+    scene.robot.x = step["step"]["skill"]["to"]["x"].as_f64().unwrap();
+    scene.robot.z = step["step"]["skill"]["to"]["z"].as_f64().unwrap();
+    scene.observation_seq += 1;
+    scene.tick += 1;
+    k.observe(o, scene.clone(), at(start, dt)).unwrap();
+    let verified = k.finish_spatial(o, "move", id, at(start, dt)).unwrap();
+    assert_eq!(
+        verified["completed_prefix"][0]["source"],
+        "accepted_scene_observation"
+    );
+    assert_eq!(verified["completed_prefix"][0]["step_id"], id);
+    let next = k.claim(o, "move", at(start, dt + 1)).unwrap();
+    assert_ne!(next["step"]["step_id"], id);
+    assert_eq!(
+        k.finish_spatial(o, "move", id, at(start, dt + 2)).unwrap()["completed_prefix"],
+        verified["completed_prefix"]
+    );
+    let stopped = k.preempt(o, at(start, dt + 3)).unwrap();
+    assert_eq!(stopped.len(), 2);
+    let saved = k.status(o, "move", at(start, dt + 3)).unwrap();
+    assert_eq!(saved["status"], "cancelled");
+    assert_eq!(
+        saved["unconfirmed_step"]["step_id"],
+        next["step"]["step_id"]
+    );
+    assert_eq!(saved["completed_prefix"], verified["completed_prefix"]);
+    assert_eq!(
+        k.status(o, "later", at(start, dt + 3)).unwrap()["steps_issued"],
+        0
+    );
+}
+
+#[test]
+fn an_impossible_motion_invalidates_the_original_grant_and_retains_the_stop_barrier() {
+    let req = intent("unsafe", false);
+    let o = &req.owner;
+    let start = Instant::now();
+    let mut scene = room();
+    let mut k = ready(&req, &scene, start);
+    let grant = k.claim(o, "unsafe", start).unwrap();
+    let id = task_id(&grant);
+    let mut jumped = scene.clone();
+    jumped.observation_seq += 1;
+    jumped.tick += 1;
+    jumped.robot.x = grant["step"]["skill"]["to"]["x"].as_f64().unwrap();
+    jumped.robot.z = grant["step"]["skill"]["to"]["z"].as_f64().unwrap();
+    assert!(k.observe(o, jumped, at(start, 1)).is_err());
+    let saved = k.status(o, "unsafe", at(start, 2)).unwrap();
+    assert_eq!(saved["status"], "unknown");
+    assert_eq!(saved["unconfirmed_step"]["step_id"], id);
+    assert_eq!(k.accepted_observation_time(o).unwrap(), Some(start));
+    let next = intent("fresh", false);
+    k.create(o, &next, at(start, 2)).unwrap();
+    assert!(k.claim(o, "fresh", at(start, 3)).is_err());
+    let expires = lease(&grant);
+    scene.observation_seq += 1;
+    k.observe(o, scene.clone(), at(start, expires - 1)).unwrap();
+    assert_eq!(
+        k.claim(o, "fresh", at(start, expires))
+            .unwrap_err()
+            .to_string(),
+        "scene_observation_after_release_required"
+    );
+    scene.observation_seq += 1;
+    k.observe(o, scene, at(start, expires + 1)).unwrap();
+    let active = k.claim(o, "fresh", at(start, expires + 1)).unwrap();
+    assert_ne!(task_id(&active), id);
+    k.cancel(o, "unsafe", at(start, expires + 2)).unwrap();
+    assert_eq!(
+        k.active_step(o, at(start, expires + 2)).unwrap().unwrap()["step_id"],
+        task_id(&active)
+    );
+}
+
+#[test]
+fn exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes() {
+    let req = intent("same", false);
+    let old = &req.owner;
+    let now = Instant::now();
+    let mut k = ready(&req, &room(), now);
+    let granted = k.claim(old, "same", now).unwrap();
+    let mut next = old.clone();
+    next.backend.instance_id = "new-room".into();
+    assert!(k.bind(&next, None, now).is_err());
+    k.bind(&next, Some(old), now).unwrap();
+    let archive = k.recover(&next, old, "same", now).unwrap();
+    assert_eq!(archive["status"], "unknown");
+    assert_eq!(archive["unconfirmed_step"]["step_id"], task_id(&granted));
+    assert!(k.bind(old, Some(&next), now).is_err());
+    assert!(k.cancel(old, "same", at(now, 1)).is_err());
+    assert!(
+        k.finish_spatial(old, "same", task_id(&granted), now)
+            .is_err()
+    );
+    let mut stray = next.clone();
+    stray.activity_id = "other".into();
+    assert!(k.recover(&stray, old, "same", now).is_err());
+    let mut wrong_backend = room();
+    assert!(k.observe(&next, wrong_backend.clone(), now).is_err());
+    wrong_backend.scene_instance_id = "new-room".into();
+    k.observe(&next, wrong_backend, now).unwrap();
+    let mut fresh = req.clone();
+    fresh.owner = next.clone();
+    k.create(&next, &fresh, now).unwrap();
+    assert!(k.claim(&next, "same", now).is_err());
+}
+
+#[test]
+fn wave_custody_admits_only_its_c1_id_and_compensation_cannot_clear_a_delivered_step() {
+    let req = intent("wave", true);
+    let o = &req.owner;
+    let start = Instant::now();
+    let mut scene = room();
+    scene.robot.x = 0.61;
+    scene.robot.yaw_rad = std::f64::consts::FRAC_PI_2;
+    let mut k = ready(&req, &scene, start);
+    let failed = k.claim(o, "wave", start).unwrap();
+    let failed_id = task_id(&failed);
+    assert_eq!(failed["step"]["kind"], "wave");
+    assert!(k.motion_admission_blocked(o, failed_id, start).unwrap());
+    assert!(k.competing_motion_blocked(failed_id, start).unwrap());
+    assert!(
+        k.reject_undelivered_step(o, "wave", "other", start)
+            .is_err()
+    );
+    assert_eq!(
+        k.reject_undelivered_step(o, "wave", failed_id, start)
+            .unwrap()["reason"],
+        "scene_wave_prepare_failed"
+    );
+    assert!(k.motion_admission_blocked(o, failed_id, start).unwrap());
+    assert!(!k.motion_admission_blocked(o, "ordinary", start).unwrap());
+    let fresh = intent("fresh", true);
+    k.create(o, &fresh, start).unwrap();
+    let grant = k.claim(o, "fresh", start).unwrap();
+    let id = task_id(&grant);
+    assert_ne!(failed_id, id);
+    assert_eq!(
+        k.mark_wave_prepared(o, "fresh", id, start).unwrap()["step"]["c1_prepared"],
+        true
+    );
+    assert!(!k.motion_admission_blocked(o, id, start).unwrap());
+    assert!(k.reject_undelivered_step(o, "fresh", id, start).is_err());
+    assert_eq!(grant["step"]["c1_request_id"], id);
+    scene.observation_seq += 1;
+    k.observe(o, scene, at(start, 1)).unwrap();
+    assert!(
+        k.reject_undelivered_step(o, "fresh", id, at(start, 1))
+            .is_err()
+    );
+    assert!(k.finish_spatial(o, "fresh", id, at(start, 1)).is_err());
+    assert!(
+        k.finish_wave(
+            o,
+            "fresh",
+            id,
+            &MotionExecutionKernel::default(),
+            at(start, 1)
+        )
+        .is_err()
+    );
+    let saved = k.cancel(o, "fresh", at(start, 2)).unwrap();
+    assert_eq!(saved["c1_request_id"], id);
+    assert_eq!(saved["unconfirmed_step"]["kind"], "wave");
+    assert!(k.motion_admission_blocked(o, id, at(start, 2)).unwrap());
+}
+
+#[test]
+fn task_deadline_and_replan_budget_cannot_be_reset_by_new_targets_or_status_reads() {
+    let req = intent("wander", false);
+    let o = &req.owner;
+    let start = Instant::now();
+    let mut scene = room();
+    let mut k = ready(&req, &scene, start);
+    let mut ms = 0;
+    for i in 0..=MAX_SCENE_REPLANS {
+        let grant = k.claim(o, "wander", at(start, ms)).unwrap();
+        let end = ms + lease(&grant);
+        scene.observation_seq += 1;
+        scene.layout_revision += 1;
+        scene.entities[0].revision += 1;
+        scene.entities[0].x = if i % 2 == 0 { 0.8 } else { 0.85 };
+        k.observe(o, scene.clone(), at(start, ms + 1)).unwrap();
+        let saved = k.status(o, "wander", at(start, ms + 1)).unwrap();
+        if i == MAX_SCENE_REPLANS {
+            assert_eq!(saved["status"], "blocked");
+            assert_eq!(saved["reason"], "scene_replan_budget");
+            assert_eq!(saved["steps_issued"], MAX_SCENE_REPLANS + 1);
+            return;
+        }
+        assert_eq!(saved["replans"], i + 1);
+        scene.observation_seq += 1;
+        ms = end + 1;
+        k.observe(o, scene.clone(), at(start, ms)).unwrap();
+    }
+    unreachable!();
+}
+
+#[test]
+fn step_budget_counts_verified_substeps_even_when_the_backend_repositions_between_grants() {
+    let req = intent("long", false);
+    let o = &req.owner;
+    let start = Instant::now();
+    let base = room();
+    let mut scene = base.clone();
+    let mut k = ready(&req, &scene, start);
+    let mut ms = 0;
+    for _ in 0..MAX_SCENE_STEPS {
+        let grant = k.claim(o, "long", at(start, ms)).unwrap();
+        assert_eq!(grant["step"]["kind"], "approach_entity");
+        let target = &grant["step"]["skill"]["to"];
+        ms += grant["step"]["skill"]["duration_ms"].as_u64().unwrap();
+        scene.robot.x = target["x"].as_f64().unwrap();
+        scene.robot.z = target["z"].as_f64().unwrap();
+        scene.observation_seq += 1;
+        scene.tick += 1;
+        k.observe(o, scene.clone(), at(start, ms)).unwrap();
+        let done = k
+            .finish_spatial(o, "long", task_id(&grant), at(start, ms))
+            .unwrap();
+        assert_eq!(done["status"], "queued");
+        // A separately observed backend reset of position between skills preserves layout.
+        // Each issued move still needs its own measured endpoint and consumes its own budget.
+        ms += 1;
+        scene.robot = base.robot;
+        scene.observation_seq += 1;
+        scene.tick += 1;
+        k.observe(o, scene.clone(), at(start, ms)).unwrap();
+    }
+    let blocked = k.claim(o, "long", at(start, ms)).unwrap();
+    assert_eq!(blocked["reason"], "scene_step_budget");
+    assert_eq!(blocked["steps_issued"], MAX_SCENE_STEPS);
+    assert_eq!(
+        blocked["completed_prefix"].as_array().unwrap().len(),
+        MAX_SCENE_STEPS
+    );
+}
+
+#[test]
+fn a_fresh_capture_near_the_task_deadline_cannot_authorize_an_unfinishable_step() {
+    let req = intent("late", true);
+    let o = &req.owner;
+    let start = Instant::now();
+    let initial = room();
+    let required = compile_next_skill(&initial, &req.goal)
+        .unwrap()
+        .unwrap()
+        .duration_ms();
+    for remaining in [10, required] {
+        let mut scene = initial.clone();
+        let mut k = ready(&req, &scene, start);
+        let almost = start + SCENE_TASK_LIFETIME - Duration::from_millis(remaining);
+        scene.observation_seq += 1;
+        k.observe(o, scene, almost).unwrap();
+        let blocked = k.claim(o, "late", almost).unwrap();
+        assert_eq!(blocked["reason"], "scene_task_deadline");
+        assert_eq!(blocked["steps_issued"], 0);
+    }
+}

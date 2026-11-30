@@ -11,21 +11,23 @@ foreach ($taskModule in @('Microsoft.PowerShell.Management', 'Microsoft.PowerShe
 
 $original = @{}
 Get-ChildItem Env: | ForEach-Object { $original[$_.Name] = $_.Value }
-$build = Resolve-WindowsToolchain ($original.Clone())
-$linker = Find-WindowsBuildFile $build.PATH 'link.exe'
+$compileReceipt = $original['AI_TUTOR_COMPILE_RECEIPT']
+$compileOnly = $cargoArguments.Count -gt 0 -and $cargoArguments -cnotcontains '--' -and
+    ($cargoArguments[0] -ceq 'build' -or ($cargoArguments[0] -ceq 'test' -and $cargoArguments -ccontains '--no-run'))
+$buildInput = $original.Clone()
+if ($compileReceipt -and $compileOnly) { $buildInput.VSCMD_SKIP_SENDTELEMETRY = '1' }
+$build = Resolve-WindowsCargoEnvironment $buildInput
+if ($compileReceipt -and $compileOnly) { $build.VSCMD_SKIP_SENDTELEMETRY = '1' }
 $sdk = Find-WindowsBuildFile $build.LIB 'kernel32.lib'
-if (!$build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER) {
-    $build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $linker
-}
 Write-Host "Windows x64 Cargo linker: $($build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER)"
 Write-Host "Windows SDK library: $sdk"
-
-# Keep an explicitly configured CMake first, otherwise use the VS bundled copy if present.
-if ($build.VSINSTALLDIR -and !(Find-WindowsBuildFile $build.PATH 'cmake.exe')) {
-    $cmake = Join-Path $build.VSINSTALLDIR 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin'
-    if ([IO.File]::Exists((Join-Path $cmake 'cmake.exe'))) { $build.PATH = "$cmake;$($build.PATH)" }
+$cargoProgram = 'cargo'
+if ($build.AI_TUTOR_BUILD_CARGO) {
+    $cargoProgram = $build.AI_TUTOR_BUILD_CARGO
+    if (![IO.Path]::IsPathRooted($cargoProgram) -or ![IO.File]::Exists($cargoProgram)) {
+        throw 'The selected Cargo executable is missing or is not an absolute path.'
+    }
 }
-$build.Remove('WHISPER_DONT_GENERATE_BINDINGS')
 $changed = @{}
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
@@ -34,7 +36,19 @@ try {
         $changed[$name] = $original[$name]
         [Environment]::SetEnvironmentVariable($name, $build[$name], 'Process')
     }
-    & cargo @cargoArguments
+    if ($compileReceipt -and $compileOnly) {
+        $python = $build['AI_TUTOR_COMPILE_PYTHON']
+        if (!$python -or ![IO.Path]::IsPathRooted($python) -or ![IO.File]::Exists($python) -or
+            ![IO.Path]::IsPathRooted($compileReceipt)) { throw 'Compile evidence requires an absolute Python executable and receipt path.' }
+        $cargo = (Get-Command $cargoProgram -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        $link = Resolve-WindowsProgramFile $build.PATH $build.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
+        if (!$link) { throw 'Cannot identify the actual configured linker for compile evidence.' }
+        $helper = Join-Path $PSScriptRoot 'validation/release_acceptance.py'
+        $arguments = @('-B',$helper,'_windows_compile','--linker',$link,'--report',$compileReceipt,'--',$cargo) + $cargoArguments
+        & $python @arguments
+    } else {
+        & $cargoProgram @cargoArguments
+    }
     $cargoExit = $LASTEXITCODE
 } finally {
     foreach ($name in $changed.Keys) {

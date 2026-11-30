@@ -1,0 +1,55 @@
+--- a/rust/ai-tutor/src/server.rs
++++ b/rust/ai-tutor/src/server.rs
+@@ -108,6 +108,7 @@
+     current: Mutex<Option<(String, String)>>,
+     control: AsyncMutex<()>,
+     motion_execution: Mutex<crate::companion::MotionExecutionKernel>,
++    motion_sequences: Mutex<companion_motion::MotionSequenceRegistry>,
+     camera_control: AsyncMutex<()>,
+     pending: Mutex<HashMap<String, Pending>>,
+     running: Mutex<HashMap<String, Running>>,
+@@ -166,6 +167,7 @@
+             current: Mutex::new(None),
+             control: AsyncMutex::new(()),
+             motion_execution: Mutex::new(crate::companion::MotionExecutionKernel::default()),
++            motion_sequences: Mutex::new(companion_motion::MotionSequenceRegistry::default()),
+             camera_control: AsyncMutex::new(()),
+             pending: Mutex::new(HashMap::new()),
+             running: Mutex::new(HashMap::new()),
+@@ -303,7 +305,7 @@
+             None => crate::companion::world_snapshot(None, &camera, "lite"),
+         };
+         Ok(
+-            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"teaching_remote_fallback":self.teaching_routes.status(),"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"capabilities":{"learning_answers":{"available":true,"contract_version":"learning_answers_v1"},"activity_start":{"available":true,"contract_version":"c2_activity_start_v1"},"selective_forget":{"available":true,"contract_version":"selective_forget_v1"},"confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"},"companion_motion":{"available":true,"contract_version":"companion_motion_c1_v1","contract_revision":"1bc9998b301e8b92f8dd75f3c5e967f8395df936","renderer_version":"b_renderer_v1"},"model_evidence":{"available":true,"contract_version":"model_evidence_v1","contract_revision":"ef88b8ee20a1015640db6923bbe5675971d6c755"}}}),
++            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"teaching_remote_fallback":self.teaching_routes.status(),"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"capabilities":{"learning_answers":{"available":true,"contract_version":"learning_answers_v1"},"activity_start":{"available":true,"contract_version":"c2_activity_start_v1"},"selective_forget":{"available":true,"contract_version":"selective_forget_v1"},"confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"},"companion_motion":crate::companion::legacy_motion_capability(),"model_evidence":{"available":true,"contract_version":"model_evidence_v1","contract_revision":"ef88b8ee20a1015640db6923bbe5675971d6c755"}}}),
+         )
+     }
+     async fn cancel(&self) -> Result<()> {
+@@ -1125,7 +1127,7 @@
+                 .await
+         }
+         ("POST", ["api", "companion", "motion", "receipt"]) => {
+-            app.receipt_companion_motion(&app.motion_execution, data)
++            app.receipt_companion_motion_with_sequences(&app.motion_execution, &app.motion_sequences, data)
+                 .await
+         }
+         ("POST", ["api", "companion", "motion", "execution", "cancel"]) => {
+@@ -1135,6 +1137,18 @@
+         ("POST", ["api", "companion", "motion", "execution", "status"]) => {
+             app.companion_execution_status(&app.motion_execution, data)
+                 .await
++        }
++        ("POST", ["api", "companion", "motion", "sequence", "plan"]) => {
++            app.plan_companion_sequence(&app.motion_execution, &app.motion_sequences, data).await
++        }
++        ("POST", ["api", "companion", "motion", "sequence", "claim"]) => {
++            app.claim_companion_sequence(&app.motion_execution, &app.motion_sequences, data).await
++        }
++        ("POST", ["api", "companion", "motion", "sequence", "status"]) => {
++            app.status_companion_sequence(&app.motion_execution, &app.motion_sequences, data).await
++        }
++        ("POST", ["api", "companion", "motion", "sequence", "cancel"]) => {
++            app.cancel_companion_sequence(&app.motion_execution, &app.motion_sequences, data).await
+         }
+         ("POST", ["api", "companion", "motion", "cancel"]) => {
+             app.cancel_companion_motion(data).await

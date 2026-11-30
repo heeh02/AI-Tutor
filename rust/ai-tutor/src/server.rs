@@ -108,6 +108,8 @@ pub struct Workstation {
     current: Mutex<Option<(String, String)>>,
     control: AsyncMutex<()>,
     motion_execution: Mutex<crate::companion::MotionExecutionKernel>,
+    motion_sequences: Mutex<companion_motion::MotionSequenceRegistry>,
+    motion_scenes: Mutex<crate::companion::SceneRuntime>,
     camera_control: AsyncMutex<()>,
     pending: Mutex<HashMap<String, Pending>>,
     running: Mutex<HashMap<String, Running>>,
@@ -142,10 +144,11 @@ impl Workstation {
         let delivery_mode = DeliveryMode::load(&root)?;
         let mut stores = HashMap::new();
         for ns in ["real", "simulator"] {
-            stores.insert(
-                ns.into(),
-                Store::open(root.join(format!("runtime/data/{ns}.sqlite3")), ns)?,
-            );
+            let store = Store::open(root.join(format!("runtime/data/{ns}.sqlite3")), ns)?;
+            // Production main already holds the project instance lock here.
+            // Do this once at exclusive startup, never on another DB connection.
+            store.recover_teaching_outbox()?;
+            stores.insert(ns.into(), store);
         }
         let (events, _) = broadcast::channel(16);
         let camera = Arc::new(CameraService::new(root.clone()));
@@ -166,6 +169,8 @@ impl Workstation {
             current: Mutex::new(None),
             control: AsyncMutex::new(()),
             motion_execution: Mutex::new(crate::companion::MotionExecutionKernel::default()),
+            motion_sequences: Mutex::new(companion_motion::MotionSequenceRegistry::default()),
+            motion_scenes: Mutex::new(crate::companion::SceneRuntime::default()),
             camera_control: AsyncMutex::new(()),
             pending: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
@@ -303,7 +308,7 @@ impl Workstation {
             None => crate::companion::world_snapshot(None, &camera, "lite"),
         };
         Ok(
-            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"teaching_remote_fallback":self.teaching_routes.status(),"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"capabilities":{"learning_answers":{"available":true,"contract_version":"learning_answers_v1"},"activity_start":{"available":true,"contract_version":"c2_activity_start_v1"},"selective_forget":{"available":true,"contract_version":"selective_forget_v1"},"confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"},"companion_motion":{"available":true,"contract_version":"companion_motion_c1_v1","contract_revision":"1bc9998b301e8b92f8dd75f3c5e967f8395df936","renderer_version":"b_renderer_v1"},"model_evidence":{"available":true,"contract_version":"model_evidence_v1","contract_revision":"ef88b8ee20a1015640db6923bbe5675971d6c755"}}}),
+            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"teaching_remote_fallback":self.teaching_permission_status(&session),"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"capabilities":{"submission_recovery":{"available":true,"contract_version":"learning_submission_v2"},"question_lifecycle":{"available":true,"contract_version":"question_lifecycle_v2"},"forget_confirmation":{"available":true,"contract_version":"forget_confirmation_v2"},"learning_evidence":{"available":true,"contract_version":"learning_evidence_v2"},"learning_answers":{"available":true,"contract_version":"learning_answers_v1","voice_input_contract":"voice_answer_v1","voice_submission_contract":"learning_submission_v2"},"activity_start":{"available":true,"contract_version":"c2_activity_start_v1"},"selective_forget":{"available":true,"contract_version":"selective_forget_v1"},"confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"},"companion_motion":crate::companion::legacy_motion_capability(),"companion_scene":{"available":true,"contract_version":"companion_scene_task_v1","backend_id":"kinematic_v1","snapshot_version":"companion_scene_snapshot_room_v1","virtual_only":true,"actuator_execution":false},"model_evidence":{"available":true,"contract_version":"model_evidence_v1","contract_revision":"ef88b8ee20a1015640db6923bbe5675971d6c755"}}}),
         )
     }
     async fn cancel(&self) -> Result<()> {
@@ -311,7 +316,7 @@ impl Workstation {
         self.cancel_turn().await
     }
     async fn cancel_turn(&self) -> Result<()> {
-        self.invalidate_companion_execution(&self.motion_execution, "preempted");
+        self.invalidate_companion_execution_with_scene(&self.motion_execution, &self.motion_scenes, "preempted");
         self.completed_transcript.lock().unwrap().take();
         let current = self.current.lock().unwrap().clone();
         if let Some((namespace, sid)) = &current {
@@ -722,7 +727,7 @@ impl Workstation {
     }
     pub async fn begin_shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
-        self.invalidate_companion_execution(&self.motion_execution, "shutdown");
+        self.invalidate_companion_execution_with_scene(&self.motion_execution, &self.motion_scenes, "shutdown");
         self.completed_transcript.lock().unwrap().take();
         // Stop registered planners before any async cleanup/control wait. The
         // second pass below closes the admission race under the control lock.
@@ -744,7 +749,7 @@ impl Workstation {
         self.pause_voice_loop(None, "shutdown");
         {
             let _guard = self.control.lock().await;
-            self.invalidate_companion_execution(&self.motion_execution, "shutdown");
+            self.invalidate_companion_execution_with_scene(&self.motion_execution, &self.motion_scenes, "shutdown");
             if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
                 self.teaching_routes.revoke_session(sid);
                 self.provider.cancel_motion_for_session(namespace, sid);
@@ -880,8 +885,8 @@ fn text<'a>(value: &'a Value, key: &str, min: usize, max: usize) -> Result<&'a s
     Ok(result)
 }
 fn api_error(error: anyhow::Error) -> Response {
-    if let Some(conflict) = Store::selective_forget_repreview(&error) {
-        return (StatusCode::CONFLICT, axum::Json(conflict.clone())).into_response();
+    if let Some(conflict) = Workstation::learning_recovery_conflict(&error) {
+        return (StatusCode::CONFLICT, axum::Json(conflict)).into_response();
     }
     (
         StatusCode::BAD_REQUEST,
@@ -1022,6 +1027,8 @@ async fn endpoint(
                     Some("css") => "text/css; charset=utf-8",
                     Some("wasm") => "application/wasm",
                     Some("svg") => "image/svg+xml",
+                    Some("png") => "image/png",
+                    Some("glb") => "model/gltf-binary",
                     Some("json") | Some("webmanifest") => "application/json; charset=utf-8",
                     _ => "application/octet-stream",
                 };
@@ -1077,6 +1084,10 @@ async fn dispatch(
     match (method.as_str(), parts.as_slice()) {
         ("POST", ["api", "activities", "start"]) => app.start_activity(data).await,
         ("POST", ["api", "learning", "questions"]) => {
+            if data.get("schema_version").is_some() {
+                let intent = serde_json::from_value::<crate::store::QuestionLifecycleV2>(data.clone())?;
+                return app.apply_question_lifecycle_v2(&intent).await;
+            }
             let intent = serde_json::from_value::<crate::store::QuestionIntent>(data.clone())?;
             app.record_learning_question(&intent).await
         }
@@ -1085,6 +1096,13 @@ async fn dispatch(
             app.current_learning_question(&intent.identity).await
         }
         ("POST", ["api", "learning", "answers"]) => {
+            if data.get("schema_version").is_some() {
+                let intent = serde_json::from_value::<crate::store::AnswerSubmissionV2>(data.clone())?;
+                return app.submit_answer_v2(&intent).await;
+            }
+            if data.get("contract_version").is_some() {
+                return app.submit_voice_answer_v1(data).await;
+            }
             let intent = serde_json::from_value::<crate::store::AnswerIntent>(data.clone())?;
             ensure!(
                 matches!(intent.input, crate::store::AnswerInput::Typed {}),
@@ -1098,6 +1116,10 @@ async fn dispatch(
                 .await
         }
         ("POST", ["api", "learning", "forget", "commit"]) => {
+            if data.get("schema_version").is_some() {
+                let intent = serde_json::from_value::<crate::store::ForgetConfirmationIntentV2>(data.clone())?;
+                return app.commit_forget_confirmation_v2(&intent).await;
+            }
             let intent = serde_json::from_value::<ForgetCommitV1>(data.clone())?;
             app.commit_selective_forget(
                 &intent.identity,
@@ -1108,33 +1130,89 @@ async fn dispatch(
             )
             .await
         }
+        ("POST", ["api", "learning", "submissions", "status"]) => {
+            let query = serde_json::from_value::<crate::store::SubmissionLookupV2>(data.clone())?;
+            app.submission_status_v2(&query).await
+        }
+        ("POST", ["api", "learning", "forget", "status"]) => {
+            let intent = serde_json::from_value::<crate::store::ForgetConfirmationIntentV2>(data.clone())?;
+            app.forget_confirmation_status_v2(&intent).await
+        }
+        ("POST", ["api", "learning", "questions", "history"]) => {
+            let query = serde_json::from_value::<crate::store::QuestionHistoryV2>(data.clone())?;
+            app.question_history_v2(&query).await
+        }
+        ("POST", ["api", "learning", "questions", "detail"]) => {
+            let query = serde_json::from_value::<crate::store::QuestionDetailV2>(data.clone())?;
+            app.question_detail_v2(&query).await
+        }
+        ("POST", ["api", "learning", "evidence"]) => {
+            let query = serde_json::from_value::<crate::store::LearningEvidenceQueryV2>(data.clone())?;
+            app.learning_evidence_v2(&query).await
+        }
         ("POST", ["api", "companion", "motion", "plan"]) => {
             app.plan_companion_motion_with_execution(&app.motion_execution, data)
                 .await
         }
         ("POST", ["api", "companion", "renderer", "register"]) => {
-            app.register_companion_renderer(&app.motion_execution, data)
+            app.register_companion_renderer_with_scene(&app.motion_execution, &app.motion_scenes, data)
                 .await
         }
         ("POST", ["api", "companion", "renderer", "observe"]) => {
-            app.observe_companion_renderer(&app.motion_execution, data)
+            app.observe_companion_renderer_with_scene(&app.motion_execution, &app.motion_scenes, data)
                 .await
         }
         ("POST", ["api", "companion", "motion", "claim"]) => {
-            app.claim_companion_motion(&app.motion_execution, data)
+            app.claim_companion_motion_with_scene(&app.motion_execution, &app.motion_scenes, data)
                 .await
         }
         ("POST", ["api", "companion", "motion", "receipt"]) => {
-            app.receipt_companion_motion(&app.motion_execution, data)
+            app.receipt_companion_motion_with_scenes_and_sequences(&app.motion_execution, &app.motion_sequences, &app.motion_scenes, data)
                 .await
         }
         ("POST", ["api", "companion", "motion", "execution", "cancel"]) => {
-            app.cancel_companion_execution(&app.motion_execution, data)
+            app.cancel_companion_execution_with_scene(&app.motion_execution, &app.motion_scenes, data)
                 .await
         }
         ("POST", ["api", "companion", "motion", "execution", "status"]) => {
-            app.companion_execution_status(&app.motion_execution, data)
+            app.companion_execution_status_with_scene(&app.motion_execution, &app.motion_scenes, data)
                 .await
+        }
+        ("POST", ["api", "companion", "motion", "sequence", "plan"]) => {
+            app.plan_companion_sequence(&app.motion_execution, &app.motion_sequences, data).await
+        }
+        ("POST", ["api", "companion", "motion", "sequence", "claim"]) => {
+            app.claim_companion_sequence_with_scene(&app.motion_execution, &app.motion_sequences, &app.motion_scenes, data).await
+        }
+        ("POST", ["api", "companion", "motion", "sequence", "status"]) => {
+            app.status_companion_sequence(&app.motion_execution, &app.motion_sequences, data).await
+        }
+        ("POST", ["api", "companion", "motion", "sequence", "cancel"]) => {
+            app.cancel_companion_sequence(&app.motion_execution, &app.motion_sequences, data).await
+        }
+        ("POST", ["api", "companion", "scene", "bind"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "bind", data).await
+        }
+        ("POST", ["api", "companion", "scene", "observe"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "observe", data).await
+        }
+        ("POST", ["api", "companion", "scene", "create"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "create", data).await
+        }
+        ("POST", ["api", "companion", "scene", "claim"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "claim", data).await
+        }
+        ("POST", ["api", "companion", "scene", "status"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "status", data).await
+        }
+        ("POST", ["api", "companion", "scene", "cancel"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "cancel", data).await
+        }
+        ("POST", ["api", "companion", "scene", "finish"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "finish", data).await
+        }
+        ("POST", ["api", "companion", "scene", "recover"]) => {
+            app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "recover", data).await
         }
         ("POST", ["api", "companion", "motion", "cancel"]) => {
             app.cancel_companion_motion(data).await
@@ -1301,6 +1379,11 @@ async fn dispatch(
             app.continue_activity(lid, source_sid, data).await
         }
         ("POST", ["api", "sessions", sid, "turns"]) => {
+            if data.get("schema_version").is_some() {
+                let intent = serde_json::from_value::<crate::store::TurnSubmissionV2>(data.clone())?;
+                ensure!(intent.identity.session_id == *sid, "提交会话与路径不一致");
+                return app.submit_turn_v2(&intent).await;
+            }
             allowed_keys(
                 data,
                 &[
@@ -1654,7 +1737,7 @@ async fn dispatch(
             // the request, and never repeat that write for a lost-response retry.
             let response = app.stores.lock().unwrap()[&ns].save_help_preference(lid, sid, data)?;
             if response["replayed"] != true {
-                app.invalidate_companion_execution(&app.motion_execution, "preference_changed");
+                app.invalidate_companion_execution_with_scene(&app.motion_execution, &app.motion_scenes, "preference_changed");
                 app.teaching_routes.revoke_session(sid);
                 app.completed_transcript.lock().unwrap().take();
                 app.provider.cancel_motion_for_session(&ns, sid);

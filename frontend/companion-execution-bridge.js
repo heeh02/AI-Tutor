@@ -15,12 +15,15 @@ const PLAN_BUDGET_MS = 90_000;
 const RECEIPT_TIMEOUT_MS = 10_000;
 const MAX_RECEIPTS = 64;
 const MAX_REQUEST_IDS = 1024;
+const OWNER_VERSION = 'b_motion_owner_v1';
+const C1_VERSIONS = ['companion_motion_c1_v1', 'companion_motion_c1_v2'];
 const SAFE_REASONS = new Set([
   'cancelled', 'disposed', 'identity_changed', 'binding_changed', 'planning_timeout',
   'transport_error', 'invalid_candidate', 'invalid_authorization', 'renderer_rejected',
   'voice', 'hidden', 'offscreen', 'reduced_motion', 'character_changed', 'context_lost',
   'privacy', 'profile', 'profile_changed', 'renderer_error', 'stop', 'unmounted', 'explicit_cancel', 'preempted',
   'pose_guard_invalidated',
+  'authentication_required', 'request_rejected', 'unconfirmed',
 ]);
 const START_POSE_REJECTIONS = new Set(['motion_start_pose_epoch', 'motion_start_pose_stale',
   'motion_execution_revoked', 'motion_execution_expired']);
@@ -62,24 +65,36 @@ export class CompanionExecutionBridge {
     }
     this.robot = robot;
     this.transport = transport;
+    const revision = contract?.contract_revision ?? contract?.commit_sha;
     this.contract = contract && typeof contract.version === 'string'
       && contract.version.length > 0 && contract.version.length <= 64
-      && /^[0-9a-f]{40}$/.test(contract.commit_sha ?? '')
-      ? Object.freeze({ version: contract.version, commit_sha: contract.commit_sha }) : null;
+      && /^[0-9a-f]{40}$/.test(revision ?? '') && (contract.commit_sha == null || contract.commit_sha === revision)
+      ? Object.freeze({ version: contract.version, [contract.contract_revision == null ? 'commit_sha' : 'contract_revision']: revision }) : null;
     this.clock = clock;
     this.onEvent = onEvent;
     this.requestId = requestId;
     this.schedule = schedule;
     this.unschedule = unschedule;
     this.binding = null;
+    const ownerMethods = ['acquireMotionOwner', 'releaseMotionOwner', 'ownsMotionOwner', 'updateMotionOwner', 'getMotionOwnerState'];
+    this.managed = ownerMethods.some(name => typeof robot[name] === 'function');
+    if (this.managed && !ownerMethods
+      .every(name => typeof robot[name] === 'function')) throw new TypeError('Incomplete renderer owner port');
+    this.ownerId = `coordinator-${crypto.randomUUID()}`;
+    this.ownerToken = null;
+    this.ownerState = null;
+    this.acquiring = null;
+    this.registered = false;
     this.pending = null;
     this.disposed = false;
     this.usedRequests = new Set();
     this.executions = new Map();
     this.outbox = [];
+    this.receiptOwners = new WeakMap();
     this.flushing = null;
-    this._onBinding = event => this._bindingChanged(event.detail?.binding, event.detail?.reason);
-    this._onReceipt = event => this._receipt(event.detail);
+    const fromElement = event => (event.composedPath()[0] ?? event.target) === robot;
+    this._onBinding = event => { if (fromElement(event)) this._bindingChanged(event.detail?.reason); };
+    this._onReceipt = event => { if (fromElement(event)) this._receipt(event.detail); };
     robot.addEventListener('motion-binding-change', this._onBinding);
     robot.addEventListener('motion-receipt', this._onReceipt);
   }
@@ -89,10 +104,46 @@ export class CompanionExecutionBridge {
     try { this.onEvent(clone(event)); } catch { /* No state transition depends on diagnostics. */ }
   }
 
-  _reject(reason, request_id) {
+  _reject(reason, request_id, binding = this.binding) {
     const result = { ok: false, status: 'rejected', reason, ...(request_id ? { request_id } : {}) };
-    this._emit(result);
+    this._emit({ ...result, binding });
     return result;
+  }
+
+  _owns(binding, capability) {
+    return sameBinding(this.binding, binding) && this.ownerToken === capability
+      && (!this.managed || this.robot.ownsMotionOwner(capability));
+  }
+
+  _state(phase, binding, capability, request_id = null, execution_id = null, outcome = null, reason = null) {
+    if (!this._owns(binding, capability)) return false;
+    const change = { phase, request_id, execution_id, outcome, reason };
+    if (this.managed) {
+      const matches = current => sameBinding(current?.binding, binding)
+        && Object.keys(change).every(key => current[key] === change[key]);
+      if (!matches(this.robot.getMotionOwnerState())
+        && !this.robot.updateMotionOwner(capability, change)) return false;
+      // A terminal listener can start a different request on this *same*
+      // capability before the element returns. Preserve that newer state.
+      if (!matches(this.robot.getMotionOwnerState())) return false;
+    }
+    // A synchronous state listener can dispose or bind a successor.
+    if (!this._owns(binding, capability)) return false;
+    this.ownerState = { owner_version: OWNER_VERSION, contract_version: this._ownerContract(),
+      rig_version: binding.rig_version, binding, ...change };
+    this._emit({ kind: 'owner_state', ...this.ownerState });
+    return this._owns(binding, capability);
+  }
+
+  _ownerContract() {
+    return C1_VERSIONS.includes(this.contract?.version) ? this.contract.version : 'b_renderer_v1';
+  }
+
+  _retired(binding, reason) {
+    if (this.binding || !binding || !sameBinding(this.ownerState?.binding, binding)) return;
+    this.ownerState = { ...this.ownerState, phase: 'retired', reason,
+      outcome: this.ownerState.outcome ?? (this.ownerState.request_id ? 'unknown' : null) };
+    this._emit({ kind: 'owner_state', ...this.ownerState });
   }
 
   bind(identity) {
@@ -106,6 +157,9 @@ export class CompanionExecutionBridge {
     }
     const candidate = normalizeBinding({ ...descriptor, identity: normalized });
     if (!candidate) return this._reject('invalid_binding');
+    if (sameBinding(candidate, descriptor) && this._owns(candidate, this.ownerToken)) {
+      return { ok: true, status: 'bound', binding: clone(candidate) };
+    }
     if (this.binding && !sameBinding(this.binding, candidate)) this.cancel('identity_changed');
     // Cancellation may rotate the local epoch; always re-read the real mount.
     const current = this.robot.getMotionBinding();
@@ -115,21 +169,39 @@ export class CompanionExecutionBridge {
     if (current.identity !== null && !sameBinding(this.binding, current)) return this._reject('binding_owned');
     const binding = normalizeBinding({ ...current, identity: normalized });
     if (!binding) return this._reject('invalid_binding');
-    const result = this.robot.bindMotion(binding);
-    if (!result?.ok || !sameBinding(this.robot.getMotionBinding(), binding)) {
-      this.binding = null;
-      return this._reject('binding_rejected');
+    if (this.acquiring) return this._reject('binding_owned');
+    const attempt = {};
+    this.acquiring = attempt;
+    let result;
+    try {
+      result = this.managed ? this.robot.acquireMotionOwner({ owner_version: OWNER_VERSION,
+        owner_id: this.ownerId, contract_version: this._ownerContract(), rig_version: binding.rig_version, binding })
+        : this.robot.bindMotion(binding);
+    } finally {
+      if (this.acquiring === attempt) this.acquiring = null;
+    }
+    if (!result?.ok) return this._reject(result?.reason ?? 'binding_rejected');
+    const capability = this.managed ? result.token : null;
+    if (attempt.cancelled || this.disposed || !sameBinding(this.robot.getMotionBinding(), binding)
+      || (this.managed && (typeof capability !== 'string' || !this.robot.ownsMotionOwner(capability)))) {
+      if (this.managed && this.robot.ownsMotionOwner(capability)) this.robot.releaseMotionOwner(capability, 'binding_changed');
+      return this._reject(this.disposed ? 'disposed' : 'binding_rejected');
     }
     this.binding = binding;
+    this.ownerToken = capability;
+    this.registered = typeof this.transport?.register !== 'function';
+    this._state(this.registered ? 'ready' : 'registering', binding, capability);
+    if (!this._owns(binding, capability)) return this._reject('binding_rejected');
     this._emit({ kind: 'binding', binding });
-    return { ok: true, status: 'bound', binding: clone(binding) };
+    return this._owns(binding, capability) ? { ok: true, status: 'bound', binding: clone(binding) }
+      : this._reject('binding_rejected');
   }
 
   _current(pending) {
     const now = this.clock();
     return !this.disposed && this.pending === pending && !pending.abort.signal.aborted
       && clockValue(now) && now >= pending.started_at_ms && now < pending.deadline_ms
-      && sameBinding(this.binding, pending.binding)
+      && this._owns(pending.binding, pending.capability)
       && sameBinding(this.robot.getMotionBinding(), pending.binding);
   }
 
@@ -141,7 +213,7 @@ export class CompanionExecutionBridge {
     wave: '轻轻挥一下手', rest: '放松到休息姿态', nod: '轻轻点一下头',
     listen: '做一个简短的聆听动作', think: '做一个简短的思考动作',
   }[action] ?? '做一个简短的单臂动作', allow_remote_fallback = false,
-    binding: expectedBinding = this.binding } = {}) {
+    binding: expectedBinding = this.binding, sceneStep = null, sceneDeadline = null } = {}) {
     if (this.disposed) return this._reject('disposed');
     if (!this.contract) return this._reject('contract_unavailable');
     if (!['plan', 'claim', 'cancel', 'receipt'].every(name => typeof this.transport?.[name] === 'function')) {
@@ -155,7 +227,7 @@ export class CompanionExecutionBridge {
       return this._reject('invalid_request');
     }
     const binding = normalizeBinding(expectedBinding);
-    if (!binding || !sameBinding(binding, this.binding)
+    if (!binding || !this._owns(binding, this.ownerToken)
       || !sameBinding(binding, this.robot.getMotionBinding())) return this._reject('stale_binding');
     const capabilities = motionCapabilities(binding.rig_version);
     if (!(typeof action === 'string' && capabilities?.named_actions.includes(action))
@@ -164,22 +236,38 @@ export class CompanionExecutionBridge {
     }
     const started = this.clock();
     if (!clockValue(started)) return this._reject('invalid_clock');
-    const id = this.requestId();
+    if (sceneStep && (action !== 'wave' || typeof this.transport.adoptSceneWave !== 'function'
+        || !clockValue(sceneDeadline) || sceneDeadline <= started)) return this._reject('invalid_scene_wave');
+    const id = sceneStep ? sceneStep.step_id : this.requestId();
     if (!token(id) || this.usedRequests.has(id)) return this._reject('invalid_request_id');
     this.usedRequests.add(id);
-    const pending = { request_id: id, binding, action, started_at_ms: started,
-      deadline_ms: started + PLAN_BUDGET_MS, abort: new AbortController(), timer: null,
+    const capability = this.ownerToken;
+    const pending = { request_id: id, binding, capability, action, started_at_ms: started,
+      deadline_ms: Math.min(started + PLAN_BUDGET_MS, sceneStep ? sceneDeadline : Infinity), abort: new AbortController(), timer: null,
       reason: null };
     this.pending = pending;
     pending.timer = this.schedule(() => {
       if (this.pending === pending) this.cancel('planning_timeout');
-    }, PLAN_BUDGET_MS);
+    }, pending.deadline_ms - started);
     const context = { ...clone(binding), request_id: id, action, contract: this.contract,
-      signal: pending.abort.signal, started_at_ms: started, deadline_ms: pending.deadline_ms };
-    this._emit({ kind: 'planning', binding, request_id: id, action });
+      signal: pending.abort.signal, started_at_ms: started, deadline_ms: pending.deadline_ms,
+      ...(capability ? { owner_token: capability } : {}) };
     try {
-      const candidate = await abortable(() => this.transport.plan({ ...context,
-        instruction: instruction.trim(), allow_remote_fallback }), pending.abort.signal);
+      if (!this.registered) {
+        const registration = await abortable(() => this.transport.register(context, { recover: true }), pending.abort.signal);
+        if (!this._current(pending)) return this._stale(pending);
+        if (registration?.status !== 'registered' || !sameBinding(registration.binding, binding)) {
+          throw Object.assign(new Error('Unconfirmed registration'), { operation: 'register', delivery: 'unconfirmed' });
+        }
+        this.registered = true;
+        if (!this._state('ready', binding, capability)) return this._stale(pending);
+      }
+      if (!this._current(pending)) return this._stale(pending);
+      if (!this._state('planning', binding, capability, id) || !this._current(pending)) return this._stale(pending);
+      this._emit({ kind: 'planning', binding, request_id: id, action });
+      const candidate = await abortable(() => sceneStep
+        ? this.transport.adoptSceneWave(context, sceneStep)
+        : this.transport.plan({ ...context, instruction: instruction.trim(), allow_remote_fallback }), pending.abort.signal);
       if (!this._current(pending)) return this._stale(pending);
       if (candidate?.status !== 'planned_only' || candidate.request_id !== id) {
         this.cancel('invalid_candidate');
@@ -187,7 +275,7 @@ export class CompanionExecutionBridge {
       }
       this._emit({ kind: 'planned_only', binding, request_id: id });
       const grant = await abortable(() => this.transport.claim({ ...context,
-        claim_started_at_ms: this.clock() }), pending.abort.signal);
+        claim_started_at_ms: this.clock() }, { recover: true }), pending.abort.signal);
       if (!this._current(pending)) return this._stale(pending);
       const plan = validateMotionPlan(grant?.plan, id, binding.rig_version);
       if (grant?.bridge_version !== 'b_renderer_v1' || grant.status !== 'authorized'
@@ -200,12 +288,13 @@ export class CompanionExecutionBridge {
         this.cancel('invalid_authorization');
         return this._reject('duplicate_execution_id', id);
       }
+      if (!this._state('claimed', binding, capability, id, grant.execution_id) || !this._current(pending)) return this._stale(pending);
       // Install receipt ownership before entering the renderer: admission may
       // synchronously interrupt, and those receipts still need delivery.
-      const execution = { binding, request_id: id, execution_id: grant.execution_id,
+      const execution = { binding, capability, request_id: id, execution_id: grant.execution_id,
         duration_ms: plan.duration_ms, lastElapsed: 0, lastSeq: 0, terminal: false };
       this.executions.set(grant.execution_id, execution);
-      const result = this.robot.executeMotion(clone({ ...grant, plan }));
+      const result = this.robot.executeMotion(clone({ ...grant, plan }), capability ?? undefined);
       // Admission can synchronously emit a receipt or a binding change. A
       // listener may already have retired this click and started another one.
       if (!this._current(pending)) return this._stale(pending);
@@ -218,10 +307,19 @@ export class CompanionExecutionBridge {
       this.pending = null;
       this._emit({ kind: 'authorized', binding, request_id: id, execution_id: grant.execution_id });
       return { ok: true, status: 'accepted', request_id: id, execution_id: grant.execution_id };
-    } catch {
-      const reason = pending.reason ?? 'transport_error';
+    } catch (error) {
+      const issue = !pending.reason && error?.delivery;
+      const reason = pending.reason ?? issue ?? 'transport_error';
+      if (issue && this.pending === pending) {
+        this._state('terminal', binding, capability, id, null, issue === 'request_rejected' ? 'rejected' : 'unknown', reason);
+        this._emit({ kind: 'transport_issue', binding, request_id: id, operation: error.operation,
+          status: issue, http_status: error.http_status ?? null });
+      }
       if (this.pending === pending) this.cancel(reason);
-      return this._reject(reason, id);
+      if (issue === 'unconfirmed') {
+        return { ok: false, status: 'unconfirmed', reason, request_id: id };
+      }
+      return this._reject(reason, id, binding);
     } finally {
       this.unschedule(pending.timer);
       if (this.pending === pending) this.pending = null;
@@ -231,19 +329,29 @@ export class CompanionExecutionBridge {
   _stale(pending) {
     if (this.pending === pending) this.cancel(this.clock() >= pending.deadline_ms
       ? 'planning_timeout' : 'binding_changed');
-    return this._reject(pending.reason ?? 'binding_changed', pending.request_id);
+    return this._reject(pending.reason ?? 'binding_changed', pending.request_id, pending.binding);
   }
 
-  _cancelRemote(binding, request_id, reason) {
+  _cancelRemote(binding, request_id, reason, capability) {
     if (typeof this.transport?.cancel !== 'function') return;
     // A lifecycle cancellation may retire the server mount and make even its
     // real interrupted receipt inadmissible. Give only this request's already
     // observed terminal a bounded opportunity. Pending model cancellation must
     // not wait for an unrelated old receipt or a whole queue's retry budgets.
-    Promise.resolve().then(() => this._terminalOpportunity(binding, request_id)).then(() => this.transport.cancel({ ...clone(binding), request_id,
-      reason, contract: this.contract })).then(
-      () => this._emit({ kind: 'cancel_delivery', request_id, status: 'sent' }),
-      () => this._emit({ kind: 'cancel_delivery', request_id, status: 'unconfirmed' }),
+    const deliver = async () => {
+      await this._terminalOpportunity(binding, request_id);
+      const abort = new AbortController();
+      const timer = this.schedule(() => abort.abort(), RECEIPT_TIMEOUT_MS);
+      try {
+        return await abortable(() => this.transport.cancel({ ...clone(binding), request_id,
+          reason, contract: this.contract, signal: abort.signal }, { recover: true, owner_token: capability }), abort.signal);
+      } finally { this.unschedule(timer); }
+    };
+    void deliver().then(
+      result => this._emit({ kind: 'cancel_delivery', binding, request_id,
+        status: ['not_registered', 'unconfirmed'].includes(result?.status) ? result.status : 'sent' }),
+      error => this._emit({ kind: 'cancel_delivery', binding, request_id, status: 'unconfirmed',
+        ...(error?.delivery ? { reason: error.delivery } : {}) }),
     );
   }
 
@@ -265,55 +373,73 @@ export class CompanionExecutionBridge {
     pending.reason = reason;
     this.unschedule(pending.timer);
     pending.abort.abort();
-    if (notifyServer) this._cancelRemote(pending.binding, pending.request_id, reason);
+    if (notifyServer) this._cancelRemote(pending.binding, pending.request_id, reason, pending.capability);
     return pending;
   }
 
   cancel(reason = 'cancelled') {
     reason = safeReason(reason);
+    if (this.acquiring) this.acquiring.cancelled = true;
     const active = [...this.executions.values()].filter(value => !value.terminal);
     const owned = this.binding;
+    const capability = this.ownerToken;
     const pending = this._cancelPending(reason, false);
-    const requests = new Map(active.map(value => [value.request_id, value.binding]));
-    if (pending) requests.set(pending.request_id, pending.binding);
-    if (owned && requests.size === 0) requests.set(`retire-${crypto.randomUUID()}`, owned);
+    const requests = new Map(active.map(value => [value.request_id, value]));
+    if (pending) requests.set(pending.request_id, pending);
+    if (owned && requests.size === 0) {
+      const last = [...this.executions.values()].reverse().find(record => sameBinding(record.binding, owned));
+      requests.set(last?.request_id ?? `retire-${crypto.randomUUID()}`, { binding: owned, capability });
+    }
     // Invalidate locally first. A missing server cancel response cannot revive it.
     // An unbound/retired coordinator must not stop another owner of the element.
     this.binding = null;
-    if (owned && sameBinding(heldBinding(this.robot), owned)) this.robot.cancelMotion(reason);
+    this.ownerToken = null;
+    this.registered = false;
+    if (this.managed) {
+      if (capability) this.robot.releaseMotionOwner(capability, reason);
+    } else if (owned && sameBinding(heldBinding(this.robot), owned)) this.robot.cancelMotion(reason);
+    this._retired(owned, reason);
     this._retireUnconfirmed();
-    for (const [request_id, binding] of requests) this._cancelRemote(binding, request_id, reason);
-    this._emit({ kind: 'cancelled_locally', reason });
+    for (const [request_id, request] of requests) this._cancelRemote(request.binding, request_id, reason, request.capability);
+    this._emit({ kind: 'cancelled_locally', binding: owned, reason });
   }
 
   _retireUnconfirmed() {
     const current = heldBinding(this.robot);
     for (const [id, execution] of this.executions) {
-      if (!execution.terminal && !sameBinding(current, execution.binding)) {
+      if (!execution.terminal && (!sameBinding(current, execution.binding)
+        || (this.managed && !this.robot.ownsMotionOwner(execution.capability)))) {
         // A retired local reservation is not evidence that a missing terminal
         // was received. Keep queued real receipts, and report only unknown.
         this.executions.delete(id);
-        this._emit({ kind: 'execution_status', execution_id: id,
+        this._emit({ kind: 'execution_status', binding: execution.binding, execution_id: id,
           request_id: execution.request_id, status: 'unconfirmed' });
       }
     }
   }
 
-  _bindingChanged(value, reason) {
+  _bindingChanged(reason) {
     // Earlier DOM listeners may have acquired the newly available descriptor.
     // An event's cached empty binding must not invalidate that newer owner.
     const next = normalizeBinding(this.robot.getMotionBinding());
-    if (sameBinding(this.binding, next)) return;
+    if (!this.binding || (sameBinding(this.binding, next) && this._owns(this.binding, this.ownerToken))) return;
     const owned = this.binding;
+    const capability = this.ownerToken;
     const pending = this._cancelPending('binding_changed', false);
     this.binding = null;
+    this.ownerToken = null;
+    this.registered = false;
+    if (this.managed && this.robot.ownsMotionOwner(capability)) {
+      this.robot.releaseMotionOwner(capability, safeReason(reason ?? 'binding_changed'));
+    }
     if (owned) {
       const execution = [...this.executions.values()].reverse().find(record => sameBinding(record.binding, owned));
       this._cancelRemote(owned, pending?.request_id ?? execution?.request_id ?? `retire-${crypto.randomUUID()}`,
-        safeReason(reason ?? 'binding_changed'));
+        safeReason(reason ?? 'binding_changed'), capability);
     }
+    this._retired(owned, reason ?? 'binding_changed');
     this._retireUnconfirmed();
-    this._emit({ kind: 'binding', binding: null });
+    if (!this.binding) this._emit({ kind: 'binding', binding: null, retired_binding: owned });
   }
 
   _receipt(value) {
@@ -340,6 +466,11 @@ export class CompanionExecutionBridge {
       ...clone(execution.binding), request_id: execution.request_id, execution_id: execution.execution_id,
       receipt_seq: value.receipt_seq, status: value.status, reason: value.reason, elapsed_ms: value.elapsed_ms };
     this.outbox.push(receipt);
+    this.receiptOwners.set(receipt, execution.capability);
+    if (this._owns(execution.binding, execution.capability)) {
+      this._state(execution.terminal ? 'terminal' : 'executing', execution.binding, execution.capability,
+        receipt.request_id, receipt.execution_id, execution.terminal ? 'unknown' : null, receipt.reason);
+    }
     this._emit({ kind: 'receipt', receipt });
     void this.flushReceipts();
   }
@@ -356,7 +487,7 @@ export class CompanionExecutionBridge {
         const abort = new AbortController();
         const timer = this.schedule(() => abort.abort(), RECEIPT_TIMEOUT_MS);
         try { ack = await abortable(() => this.transport.receipt({ ...clone(receipt),
-          contract: this.contract, signal: abort.signal }), abort.signal); }
+          contract: this.contract, signal: abort.signal }, { recover: true, owner_token: this.receiptOwners.get(receipt) }), abort.signal); }
         catch { break; }
         finally { this.unschedule(timer); }
         if (ack?.execution_id !== receipt.execution_id
@@ -369,16 +500,21 @@ export class CompanionExecutionBridge {
         const execution = this.executions.get(receipt.execution_id);
         if (receipt.status !== 'started' && execution?.request_id === receipt.request_id
           && sameBinding(execution.binding, receipt)) this.executions.delete(receipt.execution_id);
-        this._emit({ kind: 'receipt_delivery', execution_id: receipt.execution_id,
+        if (receipt.status !== 'started' && this.ownerState?.request_id === receipt.request_id
+          && this.ownerState.execution_id === receipt.execution_id) {
+          this._state('terminal', normalizeBinding(receipt), this.receiptOwners.get(receipt), receipt.request_id,
+            receipt.execution_id, unconfirmed ? 'unknown' : receipt.status, unconfirmed ? ack.reason : receipt.reason);
+        }
+        this._emit({ kind: 'receipt_delivery', binding: normalizeBinding(receipt), request_id: receipt.request_id, execution_id: receipt.execution_id,
           receipt_seq: receipt.receipt_seq, status: unconfirmed ? 'unconfirmed' : 'acknowledged',
           ...(unconfirmed ? { reason: ack.reason } : {}) });
         const stopReason = unconfirmed && START_POSE_REJECTIONS.has(ack.reason) ? 'pose_guard_invalidated'
-          : ((unconfirmed && LOST_OWNER.has(ack.reason)) ||
+          : ((unconfirmed && (LOST_OWNER.has(ack.reason) || ack.reason === 'authentication_required')) ||
             (ack.accepted === true && ['motion_execution_revoked', 'motion_execution_expired'].includes(ack.authority_lost)))
             ? 'preempted' : null;
         if (stopReason && receipt.status === 'started'
           && execution && !execution.terminal && sameBinding(execution.binding, receipt)
-          && sameBinding(this.binding, receipt) && sameBinding(heldBinding(this.robot), receipt)) {
+          && this._owns(receipt, execution.capability) && sameBinding(heldBinding(this.robot), receipt)) {
           // The server may confirm the old first frame while also reporting
           // that its authority ended. Stop only our still-live local action.
           this.cancel(stopReason);
@@ -386,6 +522,9 @@ export class CompanionExecutionBridge {
       }
       if (this.outbox.length) this._emit({ kind: 'receipt_delivery', status: 'unconfirmed',
         pending: this.outbox.length });
+      // A receipt can arrive in the next microtask, after this drain saw an
+      // empty queue but before its Promise settles. Let it start its own drain.
+      this.flushing = null;
       return { pending: this.outbox.length };
     });
     this.flushing = flight;
@@ -396,13 +535,13 @@ export class CompanionExecutionBridge {
     return { disposed: this.disposed, binding: this.binding ? clone(this.binding) : null,
       pending_request_id: this.pending?.request_id ?? null, pending_receipts: this.outbox.length,
       active_executions: [...this.executions.values()].filter(value => !value.terminal).length,
-      contract: this.contract };
+      contract: this.contract, owner_state: this.ownerState ? clone(this.ownerState) : null };
   }
 
   dispose() {
     if (this.disposed) return;
-    this.cancel('disposed');
     this.disposed = true;
+    this.cancel('disposed');
     this.binding = null;
     this.robot.removeEventListener('motion-binding-change', this._onBinding);
     this.robot.removeEventListener('motion-receipt', this._onReceipt);

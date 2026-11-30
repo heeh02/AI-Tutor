@@ -9,8 +9,11 @@ import shutil
 import subprocess
 import sys
 
-from release_artifacts import ArtifactError, checked_path, checkout_git, hash_file
+from release_artifacts import BUILD_MANIFEST, ArtifactError, checked_path, checkout_git, hash_file, read_json, validate_ui_build
 from release_rust_checks import environment_reason
+from release_assertions import code_locations
+from release_source import indexed_files
+from release_compiler import ordinary_environment, compile_environment, compile_evidence
 
 # (Cargo package, Cargo target, exact libtest filter). One binary can serve several rows.
 LIB = ("ai-tutor", "lib")
@@ -26,6 +29,7 @@ CASES = {
     ]},
     "ab.m1.wave_stay": {LIB: [C1+"http_tests::authenticated_http_c1_webgl_renderer",
                               C1+"product_voice_wave_reaches_the_core_and_the_visible_renderer"]},
+    "ab.scene_activity": {LIB: [C1+"product_scene_activity_reaches_core_from_yew"]},
     "de.m1.story": {LIB: ["server::activity_history::evidence::tests::browser_story_to_visible_receipt_and_selective_forget"]},
     "c.capability_evidence": {LIB: [
         "companion::capabilities::tests::missing_each_omni_shard_and_wrong_size_are_reported_by_fixed_name",
@@ -55,7 +59,7 @@ CASES = {
             "stale_preview_other_owners_and_failed_confirmation_cannot_change_evidence"],
     },
 }
-BROWSER = {"ab.m1.wave_stay", "de.m1.story"}
+BROWSER = ("ab.m1.wave_stay", "ab.scene_activity", "de.m1.story")
 
 
 def require(condition, message):
@@ -96,7 +100,7 @@ def execute_named_tests(executable, names, cwd, env, browser, log):
     return outcomes, failures
 
 
-def build(root, cargo, package, target, log):
+def build(root, cargo, package, target, log, compiler_records=None):
     args = ["test", "--locked", "--offline", "-p", package]
     args += ["--lib"] if target == "lib" else ["--bin", package] if target == "bin" else ["--test", target]
     args += ["--no-run", "--message-format=json-render-diagnostics", "--color", "never"]
@@ -109,7 +113,12 @@ def build(root, cargo, package, target, log):
     package_root = root/"rust"/package
     source = package_root / ({"lib": "src/lib.rs", "bin": "src/main.rs"}.get(target, "tests/"+target+".rs"))
     artifact, missing = None, None
-    with subprocess.Popen(cmd+args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+    env = ordinary_environment()
+    receipt = None
+    if os.name == 'nt':
+        receipt = Path(log.name).with_name(Path(log.name).stem+'-'+package+'-'+target+'-compiler.json')
+        env = compile_environment(root, receipt, env)
+    with subprocess.Popen(cmd+args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
         for raw in process.stdout:
             log.write(raw)
             line = raw.decode("utf-8", "replace").strip()
@@ -123,10 +132,36 @@ def build(root, cargo, package, target, log):
                         and Path(event["target"]["src_path"]) == source and event.get("executable")):
                     artifact = checked_path(Path(event["executable"]))
         result = process.wait()
+    if receipt is not None:
+        evidence = compile_evidence(receipt, 'test_no_run', result, env, args)
+        if compiler_records is not None:
+            compiler_records.append({'package': package, 'target': target, 'file': receipt.name, **evidence})
     if result and missing:
         raise FileNotFoundError(missing)
     require(result == 0 and artifact is not None, "Cargo did not produce the expected source test executable; see build log")
     return artifact
+
+
+def browser_environment(args, checkout, bound):
+    ui = Path(args.ui).absolute()
+    env = dict(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium,
+               AI_TUTOR_TEST_PYTHON=sys.executable, AI_TUTOR_TEST_WEB_DIST=str(ui))
+    if getattr(args, 'case', None) == 'ab.scene_activity':
+        env['B_SCENE_PRODUCT_CASES'] = 'direct,moved,detour,blocked,stop'
+    expected = getattr(args, 'ui_manifest_sha256', None)
+    if bound:
+        frozen = os.environ.get('AI_TUTOR_ACCEPTANCE_UI_MANIFEST_SHA256')
+        require(frozen and expected in (None, frozen), 'Browser UI pin disagrees with the central freeze')
+        expected = frozen
+    if expected is not None:
+        build, digest = read_json(ui/BUILD_MANIFEST, expected)
+        validate_ui_build(build)
+        require(checkout and checkout['dirty'] is False and build['git'] == checkout,
+                'Browser UI belongs to a different source checkout')
+        require(build['schema_version'] == 1 or build['build_mode'] == 'release',
+                'Pinned v2 browser checks require a release UI')
+        env.update(B_RENDERER_CANDIDATE=checkout['sha'], B_RENDERER_UI_MANIFEST_SHA256=digest)
+    return env
 
 
 def run(args):
@@ -146,22 +181,29 @@ def run(args):
               "candidate_manifest_sha256": binding["CANDIDATE_MANIFEST_SHA256"], "executable_sha256": binding["EXECUTABLE_SHA256"],
               "status": "NOT_RUN", "reason": "EXECUTOR_ERROR", "cleanup": {"confirmed": True}, "observation": {"targets": []}}
     code = 3
+    compiler_records = []
+    failed_test_output = None
     with logpath.open("xb") as log:
         try:
             cargo = shutil.which("cargo")
             if not cargo:
                 raise FileNotFoundError("Cargo is unavailable")
+            browser_env = browser_environment(args, initial, bound) if args.case in BROWSER else {}
             for (package, target), names in CASES[args.case].items():
-                executable = build(root, cargo, package, target, log)
+                executable = build(root, cargo, package, target, log, compiler_records)
                 pin = hash_file(executable)
-                env = dict(os.environ)
-                if args.case in BROWSER:
-                    env.update(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium, AI_TUTOR_TEST_PYTHON=sys.executable,
-                               AI_TUTOR_TEST_WEB_DIST=str(Path(args.ui).absolute()))
+                env = ordinary_environment()
+                env.update(browser_env)
+                test_output_start = log.tell()
                 rows, failed = execute_named_tests(executable, names, root/"rust"/package, env, args.case in BROWSER, log)
                 require(hash_file(executable) == pin, "Libtest binary changed during execution")
+                if 'B_RENDERER_UI_MANIFEST_SHA256' in browser_env:
+                    ui_pin = browser_env['B_RENDERER_UI_MANIFEST_SHA256']
+                    require(hash_file(Path(args.ui)/BUILD_MANIFEST) == ui_pin, 'Browser UI manifest changed during execution')
+                    result['observation']['ui_manifest_sha256'] = ui_pin
                 result["observation"]["targets"].append({"package": package, "target": target, "artifact_sha256": pin, "tests": rows})
                 if failed:
+                    failed_test_output = (test_output_start, log.tell())
                     result.update(status="FAIL", reason="PRODUCT_ASSERTION")
                     code = 1
                     break
@@ -178,7 +220,21 @@ def run(args):
             result.update(status="NOT_RUN", reason="EXECUTOR_ERROR")
             result["observation"]["detail"] = "Checkout changed during named checks"
             code = 3
+    if result['status'] == 'FAIL':
+        start, end = failed_test_output
+        if end-start <= 16*1024*1024:
+            with logpath.open('rb') as stream:
+                stream.seek(start)
+                text = stream.read(end-start).decode('utf-8', 'replace')
+            result['observation']['failure_locations'] = code_locations(
+                text, root, root/'rust'/package, indexed_files(root, False))
+        else:
+            result['observation']['failure_locations'] = []
+            result['observation']['diagnostic_log_too_large'] = True
     result["evidence_files"] = {logpath.name: hash_file(logpath) if logpath.stat().st_size else hashlib.sha256(b"").hexdigest()}
+    if compiler_records:
+        result['observation']['compiler_lifecycles'] = compiler_records
+        result['evidence_files'].update({row['file']: row['sha256'] for row in compiler_records})
     with report.open("x", encoding="utf-8") as out:
         json.dump(result, out, indent=2)
     print(json.dumps({"status": result["status"], "reason": result["reason"], "report": str(report)}))
@@ -191,6 +247,7 @@ if __name__ == "__main__":
     p.add_argument("--case", choices=sorted(CASES), required=True)
     p.add_argument("--report", type=Path, required=True)
     p.add_argument("--ui", type=Path)
+    p.add_argument("--ui-manifest-sha256", help="independently verified build-manifest.json SHA-256")
     p.add_argument("--chromium")
     options = p.parse_args()
     if options.case in BROWSER and not (options.ui and options.chromium):

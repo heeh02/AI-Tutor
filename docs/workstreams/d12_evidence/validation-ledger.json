@@ -1,0 +1,743 @@
+{
+  "schema_version": "d12_validation_ledger_v1",
+  "project": "AI Tutor / Pro D v1.2",
+  "implementation_base": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "pr": {
+    "url": "https://github.com/heeh02/AI-Tutor/pull/7",
+    "base_branch": "integration/companion-next",
+    "observed_base_sha": "12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7",
+    "head_branch": "work/v1.2-d-product-workflows"
+  },
+  "product_source_sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+  "final_acceptance_candidate_sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+  "final_acceptance_candidate_tree": "102d077229f9af10ce63096c5c8073881a22091a",
+  "final_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+  "production_equivalence": "final-product-equivalence.json",
+  "collaboration": {
+    "parent": "App/View/API integration, code review, focused tests, builds, Git",
+    "subagents": 3,
+    "model": "gpt-6.2-astra",
+    "reasoning_effort": "max",
+    "fork_turns": "none",
+    "total_concurrency_slots": 4,
+    "ultracode_available": false,
+    "ownership": "Input/recovery; learning/forget/parent evidence; browser/CSS. Children reused for bounded follow-up reviews."
+  },
+  "executed_small_tests": [
+    {
+      "command": "cargo +stable test --locked -p tutor-ui --target-dir target/d12-ui --quiet",
+      "source_sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+      "passed": 342,
+      "failed": 0,
+      "ignored": 0,
+      "actual_exit": 0,
+      "log": "ui-tests-motion-lease-final.log",
+      "note": "All production UI files are unchanged in the final 8a9fd4ce candidate."
+    },
+    {
+      "command": "python3 scripts/workstreams/d12-browser-runner-test.py",
+      "source_sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+      "passed": 10,
+      "failed": 0,
+      "actual_exit": 0,
+      "log": "browser-runner-tests-release.log"
+    },
+    {
+      "command": "python3 frontend/build.py --output frontend/dist",
+      "source_sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+      "actual_exit": 0,
+      "asset_count": 32,
+      "log": "frontend-build-8a9fd4ce.log",
+      "manifest": "build-manifest-8a9fd4ce.json"
+    },
+    {
+      "kind": "E native durable submission targeted regression",
+      "source_sha": "3238ba7932a649cfd13d680cbf441e447baf77d9",
+      "passed": 6,
+      "failed": 0,
+      "actual_exit": 0,
+      "log": "e-native-submissions.log"
+    },
+    {
+      "kind": "C native recording targeted regression",
+      "source_sha": "83d6cf1239275ec456d6ae631ffbbde6cb227bf7",
+      "same_tree_published_sha": "d3564aa04876f2581b979922819f0964d870d7d8",
+      "passed": 16,
+      "failed": 0,
+      "actual_exit": 0,
+      "log": "c-native-recordings.log"
+    },
+    {
+      "kind": "Final diagnostic test client revision",
+      "browser_client_sha256": "5294abaf4b5a1e7c2374ecafb9148341297078b3e9caac9a0ac0ba794cb1e012",
+      "command": "python3 scripts/workstreams/d12-browser-runner-test.py",
+      "passed": 10,
+      "failed": 0,
+      "actual_exit": 0,
+      "log": "final-observer-checks/runner-tests.log",
+      "syntax_evidence": "final-observer-checks/check.json",
+      "live_observer_status": "NOT_RUN"
+    }
+  ],
+  "historical_browser_batches": [
+    {
+      "title": "3cd full baseline: two original motion/setup assertions failed",
+      "evidence": "baseline-3cd82e88/summary.json",
+      "cases": {
+        "activity": "PASS",
+        "turn-recovery": "PASS",
+        "recording": "PASS",
+        "question": "PASS",
+        "question-voice": "WAIT_DEP",
+        "forget": "PASS",
+        "motion": "FAIL",
+        "motion-preempt": "FAIL",
+        "accessibility": "PASS"
+      },
+      "counts": {
+        "PASS": 6,
+        "WAIT_DEP": 1,
+        "FAIL": 2
+      },
+      "distribution": {
+        "git": {
+          "sha": "3cd82e889323f70893d237de227140af4af9de43",
+          "dirty": false
+        },
+        "build_manifest_sha256": "2c50160cdcf15208f8bb7616dc20f1b676933492d00a69605363c37cf0c9621e",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "b7a04c861aa4ce98a418bdc1db38d97a653154f43a5f18f3758aa8f080ba0b27",
+        "scripts/workstreams/d12-browser-cases.py": "657dc904a137d448caf99d2e8b5e22c3b693b984ef332acbe6456ef1842d7d75",
+        "scripts/workstreams/d12-product-browser.py": "6431a127d667c328e216a08cc7d37f38a279603e094bca1cb93ce44bf13ab016",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "fa8b97c50effc24db7d4496d8f340421745c3114234e6b9a50605c1f5412ffb4",
+      "capability_subresults": {
+        "turn-recovery": {
+          "durable_receipt_readback": "WAIT_DEP"
+        },
+        "question": {
+          "parent_evidence_projection": "WAIT_DEP"
+        },
+        "question-voice": {
+          "status": "WAIT_DEP"
+        },
+        "forget": {
+          "durable_readback": "WAIT_DEP"
+        }
+      }
+    },
+    {
+      "title": "7a full baseline: real motion lease eligibility defect",
+      "evidence": "baseline-7a75757c/summary.json",
+      "cases": {
+        "activity": "PASS",
+        "turn-recovery": "PASS",
+        "recording": "PASS",
+        "question": "PASS",
+        "question-voice": "WAIT_DEP",
+        "forget": "PASS",
+        "motion": "FAIL",
+        "motion-preempt": "PASS",
+        "accessibility": "PASS"
+      },
+      "counts": {
+        "PASS": 7,
+        "WAIT_DEP": 1,
+        "FAIL": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "7a75757cffbc91fa63a4e51075c04fc4d37d1f2d",
+          "dirty": false
+        },
+        "build_manifest_sha256": "6bd75c948118c914679f1f85be99a771ff7d16c530d5cee9d01cf4f262a8e1bc",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+        "scripts/workstreams/d12-browser-cases.py": "00764089210b1586f98996ea966f494c961b636fa1de54bc5ba6565441543a50",
+        "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "0c1556521c78710c3372e37c956db7b9f51e4a854eaf7e0f82f6e5b6fa3a3bca",
+      "command_evidence": "commands-7a75757c/default-nine.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/workstreams/d12-product-browser.py",
+        "--dist",
+        "frontend/dist"
+      ],
+      "actual_process_exit": 1,
+      "start_utc": "2026-11-30T12:33:17.047+00:00",
+      "end_utc": "2026-11-30T12:38:25.043+00:00",
+      "capability_subresults": {
+        "turn-recovery": {
+          "durable_receipt_readback": "WAIT_DEP"
+        },
+        "question": {
+          "parent_evidence_projection": "WAIT_DEP"
+        },
+        "question-voice": {
+          "status": "WAIT_DEP"
+        },
+        "forget": {
+          "durable_readback": "WAIT_DEP"
+        }
+      }
+    },
+    {
+      "title": "c6 production fix: natural cancellation and preemption",
+      "evidence": "motion-c6b8e856/summary.json",
+      "cases": {
+        "motion": "PASS",
+        "motion-preempt": "PASS"
+      },
+      "counts": {
+        "PASS": 2
+      },
+      "distribution": {
+        "git": {
+          "sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+          "dirty": false
+        },
+        "build_manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+        "scripts/workstreams/d12-browser-cases.py": "5c30071955e3348238341bffe4e72a8cd383ea1e568a1e2e0340e9326c84d20a",
+        "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "b76d3adb7d2cf33844e37950ce6ae3c6dcacb7b06773b9f0c51671cfe425b791",
+      "command_evidence": "commands-c6b8e856/motion-recovery.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/workstreams/d12-product-browser.py",
+        "--dist",
+        "frontend/dist",
+        "--case",
+        "motion",
+        "--case",
+        "motion-preempt"
+      ],
+      "actual_process_exit": 0,
+      "start_utc": "2026-11-30T13:03:52.175+00:00",
+      "end_utc": "2026-11-30T13:05:49.153+00:00",
+      "capability_subresults": {}
+    },
+    {
+      "title": "c6 full baseline: async test poll and duplicate Home setup failures retained",
+      "evidence": "baseline-c6b8e856/summary.json",
+      "cases": {
+        "activity": "FAIL",
+        "turn-recovery": "PASS",
+        "recording": "PASS",
+        "question": "PASS",
+        "question-voice": "WAIT_DEP",
+        "forget": "PASS",
+        "motion": "FAIL",
+        "motion-preempt": "PASS",
+        "accessibility": "PASS"
+      },
+      "counts": {
+        "FAIL": 2,
+        "PASS": 6,
+        "WAIT_DEP": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+          "dirty": false
+        },
+        "build_manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+        "scripts/workstreams/d12-browser-cases.py": "5c30071955e3348238341bffe4e72a8cd383ea1e568a1e2e0340e9326c84d20a",
+        "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "0bd380cd493f31adcec219aec11e89c7220747bf26fecb418381d63f2eb62c33",
+      "command_evidence": "commands-c6b8e856/default-nine.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/workstreams/d12-product-browser.py",
+        "--dist",
+        "frontend/dist"
+      ],
+      "actual_process_exit": 1,
+      "start_utc": "2026-11-30T13:05:49.153+00:00",
+      "end_utc": "2026-11-30T13:10:51.161+00:00",
+      "capability_subresults": {
+        "turn-recovery": {
+          "durable_receipt_readback": "WAIT_DEP"
+        },
+        "question": {
+          "parent_evidence_projection": "WAIT_DEP"
+        },
+        "question-voice": {
+          "status": "WAIT_DEP"
+        },
+        "forget": {
+          "durable_readback": "WAIT_DEP"
+        }
+      }
+    },
+    {
+      "title": "c6 UI with declared final test overlay: actual held lease + bounded stream reads",
+      "evidence": "motion-lease-and-activity-overlay/summary.json",
+      "cases": {
+        "activity": "PASS",
+        "motion": "PASS"
+      },
+      "counts": {
+        "PASS": 2
+      },
+      "distribution": {
+        "git": {
+          "sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+          "dirty": false
+        },
+        "build_manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+        "scripts/workstreams/d12-browser-cases.py": "bf6e9f258c94a47054e36bede446f6da44b992b9a7a3d3c4ccf81d4caabbd117",
+        "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "b0b6b7d0fa875507a6b3903b457379c3389c60ccc2081b7f38b146f3786c89e6",
+      "command_evidence": "motion-lease-and-activity-overlay/command.json",
+      "command": [
+        "bash",
+        "/workspace/scratch/ec36e808e301/d12-tools/run-official.sh",
+        "--case",
+        "activity",
+        "--case",
+        "motion",
+        "--fixture-workspace",
+        "/tmp/d12-terminal-timing-gnuqx76l/src",
+        "--output",
+        "/tmp/d12-terminal-timing-gnuqx76l/results"
+      ],
+      "actual_process_exit": 0,
+      "start_utc": "2026-11-30T13:14:08.978679+00:00",
+      "end_utc": "2026-11-30T13:15:46.793006+00:00",
+      "capability_subresults": {}
+    }
+  ],
+  "joint_candidates": [
+    {
+      "title": "Final product WASM with fixed E service: input, answers and original-page forget recovery",
+      "evidence": "joint-e-c6b8e856/summary.json",
+      "cases": {
+        "turn-recovery": "PASS",
+        "question": "PASS",
+        "forget": "PASS"
+      },
+      "counts": {
+        "PASS": 3
+      },
+      "distribution": {
+        "git": {
+          "sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+          "dirty": false
+        },
+        "build_manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "b7a04c861aa4ce98a418bdc1db38d97a653154f43a5f18f3758aa8f080ba0b27",
+        "scripts/workstreams/d12-browser-cases.py": "657dc904a137d448caf99d2e8b5e22c3b693b984ef332acbe6456ef1842d7d75",
+        "scripts/workstreams/d12-product-browser.py": "6431a127d667c328e216a08cc7d37f38a279603e094bca1cb93ce44bf13ab016",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "8f1ff609052ece56708e988003cadfd2f901919a76c5263a277d0df3e97c2d06",
+      "command_evidence": "commands-c6b8e856/joint-e-recovery.json",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "-u",
+        "/workspace/scratch/ec36e808e301/d12-tools/candidate-results.py",
+        "--backend",
+        "e-recovery",
+        "--executable",
+        "/tmp/d12-e-recovery-wb8upzbj/e-d12-lib-test",
+        "turn-recovery",
+        "question",
+        "forget"
+      ],
+      "actual_process_exit": 0,
+      "start_utc": "2026-11-30T13:10:51.300+00:00",
+      "end_utc": "2026-11-30T13:12:29.355+00:00",
+      "capability_subresults": {}
+    },
+    {
+      "title": "Final product WASM with fixed C service: question-specific voice",
+      "evidence": "joint-c-c6b8e856/summary.json",
+      "cases": {
+        "question-voice": "PASS"
+      },
+      "counts": {
+        "PASS": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+          "dirty": false
+        },
+        "build_manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "b7a04c861aa4ce98a418bdc1db38d97a653154f43a5f18f3758aa8f080ba0b27",
+        "scripts/workstreams/d12-browser-cases.py": "08d937ff8a0f4b7609d4cbc1027bd3647e792a22872f83cf31422a6331ba1e03",
+        "scripts/workstreams/d12-product-browser.py": "6431a127d667c328e216a08cc7d37f38a279603e094bca1cb93ce44bf13ab016",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "f08822fb82596f59ff1dba894d899b425e71cc46f55a847a088544f86b01f650",
+      "command_evidence": "commands-c6b8e856/joint-c-voice.json",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "-u",
+        "/workspace/scratch/ec36e808e301/d12-tools/candidate-results.py",
+        "--backend",
+        "c-voice",
+        "--executable",
+        "/tmp/d12-c-handoff-twaf11cj/c-d12-lib-test",
+        "question-voice"
+      ],
+      "actual_process_exit": 0,
+      "start_utc": "2026-11-30T13:12:29.367+00:00",
+      "end_utc": "2026-11-30T13:13:13.894+00:00",
+      "capability_subresults": {}
+    },
+    {
+      "title": "Final product WASM and final test overlay: E confirmation restored after actual same-tab reload",
+      "evidence": "joint-e-reload-c6b8e856/summary.json",
+      "cases": {
+        "forget": "PASS"
+      },
+      "counts": {
+        "PASS": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "c6b8e856643895ad54039be39551a135c48ee4b1",
+          "dirty": false
+        },
+        "build_manifest_sha256": "507a4ad5197ab693e04131e5bfe6faaca6e1e3f5884854791235b49d8531f75b",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "b7a04c861aa4ce98a418bdc1db38d97a653154f43a5f18f3758aa8f080ba0b27",
+        "scripts/workstreams/d12-browser-cases.py": "bf6e9f258c94a47054e36bede446f6da44b992b9a7a3d3c4ccf81d4caabbd117",
+        "scripts/workstreams/d12-product-browser.py": "6431a127d667c328e216a08cc7d37f38a279603e094bca1cb93ce44bf13ab016",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "8f1ff609052ece56708e988003cadfd2f901919a76c5263a277d0df3e97c2d06",
+      "command_evidence": "motion-lease-and-activity-overlay/e-forget-command.json",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-B",
+        "-u",
+        "/workspace/scratch/ec36e808e301/d12-tools/candidate-results.py",
+        "--backend",
+        "e-recovery",
+        "--executable",
+        "/tmp/d12-e-recovery-wb8upzbj/e-d12-lib-test",
+        "forget"
+      ],
+      "actual_process_exit": null,
+      "start_utc": "2026-11-30T13:15:47.953775+00:00",
+      "end_utc": "2026-11-30T13:16:25.066794+00:00",
+      "capability_subresults": {}
+    }
+  ],
+  "final_browser_batches": [
+    {
+      "title": "Final fixed candidate: default nine",
+      "evidence": "final-baseline-8a9fd4ce/summary.json",
+      "cases": {
+        "activity": "PASS",
+        "turn-recovery": "PASS",
+        "recording": "PASS",
+        "question": "PASS",
+        "question-voice": "WAIT_DEP",
+        "forget": "PASS",
+        "motion": "FAIL",
+        "motion-preempt": "PASS",
+        "accessibility": "PASS"
+      },
+      "counts": {
+        "PASS": 7,
+        "WAIT_DEP": 1,
+        "FAIL": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+          "dirty": false
+        },
+        "build_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+        "scripts/workstreams/d12-browser-cases.py": "bf6e9f258c94a47054e36bede446f6da44b992b9a7a3d3c4ccf81d4caabbd117",
+        "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "52d00d5c33c9bb67cab5f9180f0851544f6e8ebf1727933758085dfe14399dd6",
+      "command_evidence": "commands-8a9fd4ce/default-nine.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/workstreams/d12-product-browser.py",
+        "--dist",
+        "frontend/dist"
+      ],
+      "actual_process_exit": 1,
+      "start_utc": "2026-11-30T13:20:08.740+00:00",
+      "end_utc": "2026-11-30T13:24:55.420+00:00",
+      "capability_subresults": {
+        "turn-recovery": {
+          "durable_receipt_readback": "WAIT_DEP"
+        },
+        "question": {
+          "parent_evidence_projection": "WAIT_DEP"
+        },
+        "question-voice": {
+          "status": "WAIT_DEP"
+        },
+        "forget": {
+          "durable_readback": "WAIT_DEP"
+        }
+      }
+    },
+    {
+      "title": "Final fixed candidate: delayed terminal receipt order",
+      "evidence": "final-motion-lease-8a9fd4ce/summary.json",
+      "cases": {
+        "motion": "PASS"
+      },
+      "counts": {
+        "PASS": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+          "dirty": false
+        },
+        "build_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+        "scripts/workstreams/d12-browser-cases.py": "bf6e9f258c94a47054e36bede446f6da44b992b9a7a3d3c4ccf81d4caabbd117",
+        "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "5c270ba61f74dce93511828ec2bca63ef98bac89ec54ffdfc8657da554add73e",
+      "command_evidence": "commands-8a9fd4ce/terminal-after-replacement.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/workstreams/d12-product-browser.py",
+        "--dist",
+        "frontend/dist",
+        "--case",
+        "motion"
+      ],
+      "actual_process_exit": 0,
+      "start_utc": "2026-11-30T13:24:55.421+00:00",
+      "end_utc": "2026-11-30T13:26:17.399+00:00",
+      "capability_subresults": {}
+    },
+    {
+      "title": "Final fixed candidate: native background preflight",
+      "evidence": "final-background-8a9fd4ce/summary.json",
+      "cases": {
+        "background-visibility": "WAIT_ENV"
+      },
+      "counts": {
+        "WAIT_ENV": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+          "dirty": false
+        },
+        "build_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+        "file_count": 32
+      },
+      "test_source_sha256": null,
+      "backend_executable_sha256": null,
+      "command_evidence": "commands-8a9fd4ce/headed-background.json",
+      "command": [
+        "python3",
+        "-B",
+        "scripts/workstreams/d12-product-browser.py",
+        "--dist",
+        "frontend/dist",
+        "--case",
+        "background-visibility"
+      ],
+      "actual_process_exit": 2,
+      "start_utc": "2026-11-30T13:26:17.400+00:00",
+      "end_utc": "2026-11-30T13:26:17.541+00:00",
+      "capability_subresults": {}
+    },
+    {
+      "title": "Final declared test revision: natural recovery actually failed after the new execution started",
+      "evidence": "final-natural-motion-retirement-review/summary.json",
+      "cases": {
+        "motion": "FAIL"
+      },
+      "counts": {
+        "FAIL": 1
+      },
+      "distribution": {
+        "git": {
+          "sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+          "dirty": false
+        },
+        "build_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+        "file_count": 32
+      },
+      "test_source_sha256": {
+        "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+        "scripts/workstreams/d12-browser-cases.py": "f0e3668477b153772aab54bd3988adc439aee6cd93858f40b5a3bcc601ecd754",
+        "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+        "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+      },
+      "backend_executable_sha256": "733a275019077e7fdb6022c25833e9d8e44f8ed20c24ca4266ad1bb31e288758",
+      "command_evidence": "final-natural-motion-retirement-review/command.json",
+      "command": [
+        "bash",
+        "/workspace/scratch/ec36e808e301/d12-tools/run-official.sh",
+        "--case",
+        "motion",
+        "--fixture-workspace",
+        "/tmp/d12-unmount-proof-0e_irb_l/src",
+        "--output",
+        "/tmp/d12-unmount-proof-0e_irb_l/results"
+      ],
+      "actual_process_exit": 1,
+      "start_utc": "2026-11-30T13:27:46.579763+00:00",
+      "end_utc": "2026-11-30T13:29:30.981715+00:00",
+      "capability_subresults": {}
+    }
+  ],
+  "environment_observation": "environment-observed.json",
+  "tools": "tool-versions.json",
+  "substitution_boundaries": {
+    "business": "Actual authenticated Axum routes and SQLite transactions",
+    "assertion_database": "Read-only SQLite",
+    "UI": "Official Yew/WASM distribution and actual DOM/paint checks",
+    "graphics": "Chromium software WebGL; no physical GPU claim",
+    "model": "Scripted transport for deterministic teaching and motion candidates",
+    "ASR": "Synthetic PCM at the capture owner, fixed local ASR transport",
+    "network_faults": "Only actual requests/response delivery or ordering changed. No successful business HTTP response is fabricated.",
+    "devices": "No physical microphone, speaker, camera, GPU or Windows product acceptance"
+  },
+  "interpretation": [
+    "Counts across native tests, browser scenarios, and separate service candidates overlap and must not be summed as independent coverage.",
+    "A baseline PASS can contain a capability-specific WAIT_DEP; read capability_subresults and the separate joint candidates.",
+    "The C and E services are separate fixed candidates, not a single combined C+E service.",
+    "The final documentation/evidence commit does not inherit model/device or Windows release approval from any earlier candidate.",
+    "Historical actual failures remain failures; later fixed-source or fixed-test reruns are separate records."
+  ],
+  "dependencies": [
+    {
+      "id": "E-v2-routes",
+      "owners": [
+        "E",
+        "PM"
+      ],
+      "scope": "Publish/freeze and integrate durable input/answer/forget routes and capability advertisements. E implementation is pinned locally at 3238ba79; last observed remote E head 0d5c6b1d is contract-only."
+    },
+    {
+      "id": "C-E-unified-answer-transaction",
+      "owners": [
+        "C",
+        "E",
+        "PM"
+      ],
+      "scope": "Unify answers DTO dispatch, dedicated voice ticket consumption, durable recovery and selective withdrawal in one service. C v1 voice and E typed v2 both pass separately."
+    },
+    {
+      "id": "B-v2-product-bridge",
+      "owners": [
+        "B",
+        "PM",
+        "A"
+      ],
+      "scope": "Expose action selection and negotiation through the same MotionSession owner; freeze product v2 contract revision. Read-only foreign-v2 lease compatibility is not v2 product execution."
+    },
+    {
+      "id": "F-central-live-case-bindings",
+      "owners": [
+        "C",
+        "F",
+        "PM"
+      ],
+      "scope": "The fixed D baseline has four empty C live-case argv entries. Integrate C supplied release-case patch before using the central matrix for those scenarios."
+    }
+  ],
+  "unrun_environment_acceptance": [
+    {
+      "id": "trusted_background_visibility",
+      "status": "WAIT_ENV",
+      "reason": "No DISPLAY/WAYLAND and only headless shell; true hidden/foreground event preflight exits before learner writes.",
+      "command": "python3 scripts/workstreams/d12-product-browser.py --dist frontend/dist --case background-visibility"
+    },
+    {
+      "id": "physical_model_and_audio",
+      "status": "WAIT_ENV",
+      "reason": "This candidate models directory lacks required fixed weights; this environment has no physical audio/GPU device directories. C/F live runner needs model/device configuration, exclusive slot/operator and correct binary hashes."
+    },
+    {
+      "id": "windows_product_install_upgrade",
+      "status": "WAIT_ENV",
+      "reason": "Current execution host is Linux. Full frozen Windows product build/install/upgrade/rollback is F acceptance; no previous PM Windows fixture count is inherited."
+    },
+    {
+      "id": "cold_start_performance",
+      "status": "NOT_ACCEPTED",
+      "reason": "Actual software-WebGL page delays and a native click timeout remain recorded. Functional reruns do not establish target-device frame time or cold-start performance."
+    }
+  ],
+  "open_failures": [
+    {
+      "id": "natural_second_motion_preemption",
+      "status": "FAIL",
+      "evidence": "final-natural-motion-retirement-review/natural-second-preemption.json",
+      "timeline": "final-natural-motion-retirement-review/natural-second-browser-timeline.json",
+      "facts": "Old revoked grant: disabled while 4622ms remained, no extra plan, unlock at zero. New grant actually authorized and started. About 725ms after started, an unsolicited preempted cancel was accepted; no completed receipt. Recorded business requests and state snapshots show no learner input or activity/scope/renderer change; application-local events were not captured.",
+      "source_review": "UI final phase unconfirmed and request sequence narrow the cause to the B MotionSession fail path. The original trace does not record local receipt or internal rejected events; exact local cause is unproved.",
+      "owners": [
+        "B",
+        "F"
+      ],
+      "next": "Use bounded passive motion receipt/binding/visibility diagnostics, examine local reason and elapsed time on the same candidate, repair the responsible lifecycle/presentation path, then rerun natural completion. Do not loosen the Core lease, fabricate completion, or automatically replay."
+    }
+  ],
+  "test_revision_note": "The final checkout also adds bounded passive motion diagnostics. That new observation code is syntax/small-test checked but has not been exercised by another live browser run. The natural failure is retained as FAIL; no further retry was used to obtain a green result.",
+  "failure_artifact_archive": "failure-bundle.json",
+  "final_environment_preflight": {
+    "command": "final-environment-preflight-command.json",
+    "stdout": "final-environment-preflight.stdout.json",
+    "actual_exit": 2
+  }
+}

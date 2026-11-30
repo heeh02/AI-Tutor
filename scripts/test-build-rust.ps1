@@ -2,9 +2,10 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 . (Join-Path $PSScriptRoot 'windows-toolchain.ps1')
 $wrapper = Join-Path $PSScriptRoot 'build-rust.ps1'
-$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ("ai tutor toolchain " + [guid]::NewGuid().ToString('N'))
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ("ai tutor " + [char]0x8bfe + [char]0x7a0b + " toolchain " + [guid]::NewGuid().ToString('N'))
 $onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 $testCount = 0
+$taskChmod = if (!$onWindows) { (Get-Command chmod -CommandType Application | Select-Object -First 1).Source }
 
 function Assert-Case([bool]$Condition, [string]$Case) {
     if (!$Condition) { throw "FAIL $Case" }
@@ -137,6 +138,37 @@ try {
     Assert-Case ($probes[0] -eq $customFinder -and $found.VSCMD_ARG_TGT_ARCH -eq 'x64' -and
         $found.VCToolsVersion -eq $customVS.VCToolsVersion -and $found.WindowsSDKVersion -eq $customVS.WindowsSDKVersion) 'x86 prompt switches to a custom VS location and different VC/SDK patches'
 
+    # Real PE metadata from this engine's .NET assembly supplies versions for
+    # fixture compiler/linker files. No Windows compiler is run by this test.
+    $pe = [System.Numerics.BigInteger].Assembly.Location
+    foreach ($name in 'cl.exe','link.exe') { [IO.File]::Copy($pe,(Join-Path $customVS.PATH $name),$true) }
+    $cmake = Join-Path $customVS.VSINSTALLDIR 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
+    Write-FixtureFile $cmake 'synthetic cmake file'
+    $evidence = Get-WindowsNativeBuildTools $customVS
+    Assert-Case ($evidence.windows_sdk.version -ceq '10.0.22621.9' -and $evidence.cmake.path -ceq $cmake -and
+        $evidence.msvc_cl.version -match '^\d+\.\d+\.\d+\.\d+$' -and $evidence.msvc_link.path -ceq (Join-Path $customVS.PATH 'link.exe')
+    ) 'Candidate evidence identifies selected PE versions, actual SDK marker and VS-bundled CMake under Unicode paths'
+    # VsDevCmd on windows-2022 supplies doubled internal separators around Lib and um.
+    $runnerEnv = $customVS.Clone()
+    $separator = [string][IO.Path]::DirectorySeparatorChar
+    foreach ($part in 'Lib','um') {
+        $runnerEnv.LIB = $runnerEnv.LIB.Replace($separator + $part + $separator, $separator + $separator + $part + $separator)
+    }
+    $runnerEnv.WindowsSDKVersion = '10.0.99999.0'
+    $runnerEvidence = Get-WindowsNativeBuildTools $runnerEnv
+    Assert-Case ($runnerEvidence.windows_sdk.version -ceq '10.0.22621.9' -and
+        $runnerEvidence.windows_sdk.path -ceq $evidence.windows_sdk.path
+    ) 'Hosted VsDevCmd search entries with doubled separators identify the same SDK file and version'
+    $customCMake = Join-Path $fixtureRoot 'Compiler tools/cmake.exe'
+    Write-FixtureFile $customCMake 'configured CMake'
+    $override = $customVS.Clone()
+    $override['CMAKE_x86_64-pc-windows-msvc'] = $customCMake
+    $override.HOST_CMAKE = 'missing.exe'
+    $override.CMAKE = 'another-missing.exe'
+    $chosenEvidence = Get-WindowsNativeBuildTools $override
+    Assert-Case ($chosenEvidence.cmake.path -ceq $customCMake) 'Native target-specific CMake takes precedence over generic and host overrides'
+    [IO.File]::Delete($cmake)  # Restore the single-directory PATH fixture for the Unix host's native process test.
+
     $shadow = $customVS.Clone()
     $shadow.Remove('VSINSTALLDIR')
     $x86Bin = Join-Path $fixtureRoot 'VC/bin/Hostx64/x86'
@@ -185,6 +217,9 @@ exit 37
         if ($LASTEXITCODE -ne 0) { throw 'Could not make the fixture cargo executable.' }
     }
     $variables = $customVS.Clone()
+    $variables.AI_TUTOR_BUILD_CARGO = $null
+    $variables.AI_TUTOR_COMPILE_RECEIPT = $null
+    $variables.AI_TUTOR_COMPILE_PYTHON = $null
     $variables.WHISPER_DONT_GENERATE_BINDINGS = 'caller value'
     $variables.CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $null
     $variables.F1_EXPECT_LINKER = Find-WindowsBuildFile $customVS.PATH 'link.exe'
@@ -204,10 +239,49 @@ exit 37
         Assert-Case ($LASTEXITCODE -eq 37 -and (Get-Location).Path -eq $fixtureRoot -and
             !$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -and $env:WHISPER_DONT_GENERATE_BINDINGS -ceq 'caller value' -and
             $env:PATH -ceq $variables.PATH) 'Cargo receives selected linker, all arguments and repository cwd; exit 37 and caller state survive'
+        # A stand-in for the compile supervisor records its exact arguments and status.
+        $env:AI_TUTOR_COMPILE_PYTHON = Join-Path $fixtureRoot 'compiler supervisor.ps1'
+        $env:AI_TUTOR_COMPILE_RECEIPT = Join-Path $fixtureRoot 'compiler command.json'
+        Write-FixtureFile $env:AI_TUTOR_COMPILE_PYTHON @'
+$value = @{arguments=@($args);skip_telemetry=$env:VSCMD_SKIP_SENDTELEMETRY}
+[IO.File]::WriteAllText($env:AI_TUTOR_COMPILE_RECEIPT, ($value | ConvertTo-Json -Depth 3))
+exit 29
+'@
+        & $wrapper @requested
+        Assert-Case ($LASTEXITCODE -eq 37 -and ![IO.File]::Exists($env:AI_TUTOR_COMPILE_RECEIPT)) 'Compiler receipts cannot turn a test run into a compilation'
+        & $wrapper test --locked --no-run
+        $compileExit = $LASTEXITCODE
+        $observed = ConvertFrom-Json ([IO.File]::ReadAllText($env:AI_TUTOR_COMPILE_RECEIPT))
+        $expected = @('-B',(Join-Path $PSScriptRoot 'validation/release_acceptance.py'),'_windows_compile',
+            '--linker',$variables.F1_EXPECT_LINKER,'--report',$env:AI_TUTOR_COMPILE_RECEIPT,'--',
+            (Get-Command cargo -CommandType Application | Select-Object -First 1).Source,'test','--locked','--no-run')
+        Assert-Case ($compileExit -eq 29 -and $observed.skip_telemetry -ceq '1' -and
+            ($observed.arguments -join [char]0) -ceq ($expected -join [char]0)) 'Compilation forwards exact Cargo, linker, receipt and command to the owner and returns its status'
+        $env:AI_TUTOR_COMPILE_PYTHON = $null
+        $env:AI_TUTOR_COMPILE_RECEIPT = $null
         $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = 'caller linker'
         $env:F1_EXPECT_LINKER = 'caller linker'
         & $wrapper @requested
         Assert-Case ($LASTEXITCODE -eq 37 -and $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ceq 'caller linker') 'Explicit Cargo linker override is honored and preserved'
+        $chosen = Join-Path $fixtureRoot ('selected cargo ' + [char]0x8bfe)
+        [void][IO.Directory]::CreateDirectory($chosen)
+        $cargoName = if ($onWindows) { 'cargo.cmd' } else { 'cargo' }
+        $env:AI_TUTOR_BUILD_CARGO = Join-Path $chosen $cargoName
+        [IO.File]::Copy((Join-Path $customVS.PATH $cargoName),$env:AI_TUTOR_BUILD_CARGO)
+        if (!$onWindows) { & $taskChmod u+x $env:AI_TUTOR_BUILD_CARGO }
+        # A different Cargo at the head of PATH would exit 91. The selected
+        # binary must still receive all of the existing wrapper's arguments.
+        $originalCargo = [IO.File]::ReadAllBytes((Join-Path $customVS.PATH $cargoName))
+        try {
+            $wrong = if ($onWindows) { "@exit /b 91" } else { "#!/bin/sh`nexit 91" }
+            Write-FixtureFile (Join-Path $customVS.PATH $cargoName) $wrong
+            & $wrapper @requested
+            Assert-Case ($LASTEXITCODE -eq 37) 'Explicit observed Cargo binary wins over a different PATH command'
+        } finally {
+            [IO.File]::WriteAllBytes((Join-Path $customVS.PATH $cargoName),$originalCargo)
+            $env:AI_TUTOR_BUILD_CARGO = $null
+        }
+
 
         # Use the actual Windows PowerShell 5.1 executable even when the test
         # host is pwsh. Set the foreign path inside the fresh engine so its

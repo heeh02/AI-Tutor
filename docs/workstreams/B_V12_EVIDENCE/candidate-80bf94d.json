@@ -1,0 +1,1877 @@
+{
+  "assets": {
+    "git": {
+      "sha": "80bf94dceaf809ddc76076252f79f7fc0160a02f",
+      "dirty": false
+    },
+    "manifest_sha256": "f06767c5be57f9f1f57b8fb71c2827f97226858cc81776160f29d15fa3462fd0",
+    "wasm_sha256": "12e395e50e0e4f759e0c82184e145661f573494ff769c55d361d54b4926f1876",
+    "files": 32,
+    "mode": "pinned_dist"
+  },
+  "product_plan_at_default_viewport_and_dpr": [
+    {
+      "surface": "voice",
+      "input": "pointer",
+      "scenario": "complete",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-complete-2026-11-30T12-15-10.594Z-14",
+          "PASS"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "surface": "home",
+      "input": "keyboard",
+      "scenario": "complete",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-complete-2026-11-30T12-16-51.147Z-634",
+          "PASS"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "complete",
+      "stale_state": true,
+      "runs": [
+        [
+          "product-complete-2026-11-30T12-17-04.583Z-738",
+          "FAIL"
+        ]
+      ],
+      "status": "FAIL"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reduced-motion",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-reduced-motion-2026-11-30T12-16-08.894Z-328",
+          "FAIL"
+        ],
+        [
+          "product-reduced-motion-2026-11-30T12-20-44.183Z-11",
+          "PASS"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "surface": "home",
+      "input": "pointer",
+      "scenario": "activity-change",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-activity-change-2026-11-30T12-16-41.357Z-529",
+          "PASS"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "record-start",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-record-start-2026-11-30T12-16-27.327Z-434",
+          "FAIL"
+        ],
+        [
+          "product-record-start-2026-11-30T12-19-58.239Z-11",
+          "FAIL"
+        ]
+      ],
+      "status": "FAIL"
+    },
+    {
+      "surface": "home",
+      "input": "keyboard",
+      "scenario": "reenter-planning",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-reenter-planning-2026-11-30T12-15-21.054Z-119",
+          "PASS"
+        ]
+      ],
+      "status": "PASS"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reenter-claimed",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-reenter-claimed-2026-11-30T12-15-33.049Z-223",
+          "FAIL"
+        ],
+        [
+          "product-reenter-claimed-2026-11-30T12-19-17.193Z-11",
+          "PASS"
+        ]
+      ],
+      "status": "PASS"
+    }
+  ],
+  "runs": [
+    {
+      "raw_sha256": "28bcfc7eebce843abdd2f09eaa475836a7478c2481cbdd6307fc1b1a7ddf9aa5",
+      "run": "product-activity-change-2026-11-30T12-16-41.357Z-529",
+      "status": "PASS",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "home",
+      "input": "pointer",
+      "scenario": "activity-change",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          246,
+          162
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "428afa5d48a37d764af19737affe749fc5dd9be5f39fc4a4fce26e4630625dba",
+        "libtest_result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 15.76s"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 23,
+        "first_draw_ms": 388,
+        "first_ready_ms": 5769.799999999814,
+        "last_gap_ms": 66.70000000018626,
+        "max_gap_ms": 2425.7000000001863,
+        "gpu_wait_ms": 32,
+        "slow_gpu_samples": 3,
+        "stable_draws": 20,
+        "stable_ms": 1248.5,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.24074100492854542,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 3,
+        "gpu_completed_draws": 23,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 0
+        }
+      },
+      "plans": 1,
+      "claims": 1,
+      "receipts": [
+        [
+          1,
+          "started"
+        ],
+        [
+          2,
+          "interrupted"
+        ]
+      ],
+      "local_receipts": [
+        [
+          1,
+          "started",
+          null
+        ],
+        [
+          2,
+          "interrupted",
+          "unmounted"
+        ]
+      ],
+      "core": {
+        "http": 400,
+        "state": "motion_identity_mismatch"
+      },
+      "registered_instances": 1,
+      "registration_attempts": 1,
+      "activity": {
+        "status": 200,
+        "kind": "story"
+      },
+      "barrier": {
+        "gesture": "click",
+        "reason": "unmounted",
+        "elapsed_after_gesture_ms": 18.700000000186265
+      }
+    },
+    {
+      "raw_sha256": "61d5a05ce464a8977cc73f60d10e96969d3b2b06b114f64520dd837c3f658e10",
+      "run": "product-complete-2026-11-30T12-15-10.594Z-14",
+      "status": "PASS",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "pointer",
+      "scenario": "complete",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "terminal.png": "205f1f4b39ae0cf7ad1a183e92922bd53ab05f4cea8a9260ebc74d5c85acc485"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "36e500ccb80b0f28b354f48918230d0a463e9b8f53e138d62276794624210761",
+        "libtest_result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 12.87s"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 22,
+        "first_draw_ms": 290.70000000018626,
+        "first_ready_ms": 4973.5999999996275,
+        "last_gap_ms": 66,
+        "max_gap_ms": 1891.4000000003725,
+        "gpu_wait_ms": 33.799999999813735,
+        "slow_gpu_samples": 2,
+        "stable_draws": 20,
+        "stable_ms": 1234.5,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 2,
+        "gpu_completed_draws": 22,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 0
+        }
+      },
+      "plans": 1,
+      "claims": 1,
+      "receipts": [
+        [
+          1,
+          "started"
+        ],
+        [
+          2,
+          "completed"
+        ]
+      ],
+      "local_receipts": [
+        [
+          1,
+          "started",
+          null
+        ],
+        [
+          2,
+          "completed",
+          null
+        ]
+      ],
+      "core": {
+        "http": 200,
+        "state": "completed"
+      },
+      "registered_instances": 1,
+      "registration_attempts": 1,
+      "terminal_feedback": "角色已报告动作完成"
+    },
+    {
+      "raw_sha256": "da3216e301ab58e3be14a889b47c6222051f43daada34383d67a1625fa0fc93d",
+      "run": "product-complete-2026-11-30T12-16-51.147Z-634",
+      "status": "PASS",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "home",
+      "input": "keyboard",
+      "scenario": "complete",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          246,
+          162
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "terminal.png": "865c47ec1d83864819f80fece7e7880da05af2dcaa79209798f511c8140ee123"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "7f535dd23678e4f28b0d228e012568b2a6ef73bb82c5b651f79c6f2e9be48cf1",
+        "libtest_result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 9.40s"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 19,
+        "first_draw_ms": 381.30000000074506,
+        "first_ready_ms": 4542.800000000745,
+        "last_gap_ms": 66,
+        "max_gap_ms": 2162.5,
+        "gpu_wait_ms": 32.299999999813735,
+        "slow_gpu_samples": 3,
+        "stable_draws": 16,
+        "stable_ms": 1246.5,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.24074100492854542,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 3,
+        "gpu_completed_draws": 19,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 0
+        }
+      },
+      "plans": 1,
+      "claims": 1,
+      "receipts": [
+        [
+          1,
+          "started"
+        ],
+        [
+          2,
+          "completed"
+        ]
+      ],
+      "local_receipts": [
+        [
+          1,
+          "started",
+          null
+        ],
+        [
+          2,
+          "completed",
+          null
+        ]
+      ],
+      "core": {
+        "http": 200,
+        "state": "completed"
+      },
+      "registered_instances": 1,
+      "registration_attempts": 1,
+      "terminal_feedback": "角色已报告动作完成"
+    },
+    {
+      "raw_sha256": "94710050a545f7c91261e89759e39b777b7f31bec6b196c1e92c9782a89f003a",
+      "run": "product-complete-2026-11-30T12-17-04.583Z-738",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "complete",
+      "stale_state": true,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "failure.png": "2eced7a9e49dadbae548594f13eeeca2e4213416b0096de0c6d115d60d342ba6"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "a690ea8ab11dbc6abf9ce48d9ec56808cb60de080f0bbf6e550a2a28f5811b95",
+        "libtest_result": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 820 filtered out; finished in 12.90s"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "Error: Actual renderer interrupted: frame_gap",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 22,
+        "first_draw_ms": 333.70000000018626,
+        "first_ready_ms": 6296.4000000003725,
+        "last_gap_ms": 66.20000000018626,
+        "max_gap_ms": 2362.100000000559,
+        "gpu_wait_ms": 33,
+        "slow_gpu_samples": 2,
+        "stable_draws": 20,
+        "stable_ms": 1234,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 2,
+        "gpu_completed_draws": 22,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 0
+        }
+      },
+      "observed": {
+        "post_count_by_route": {
+          "renderer/register": 1,
+          "motion/plan": 1,
+          "renderer/observe": 1,
+          "motion/claim": 1,
+          "motion/receipt": 1,
+          "motion/execution/cancel": 2
+        },
+        "replies": [
+          [
+            "/api/companion/renderer/register",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/plan",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/renderer/observe",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/claim",
+            200,
+            "authorized",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/receipt",
+            200,
+            "started",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/execution/cancel",
+            200,
+            "revoked_unconfirmed",
+            "preempted",
+            null
+          ],
+          [
+            "/api/companion/motion/execution/cancel",
+            200,
+            "retired",
+            "unmounted",
+            null
+          ]
+        ],
+        "phase": "unconfirmed",
+        "disabled": true,
+        "detail": "让小宇挥手未能确认动作结果",
+        "local": [
+          [
+            1,
+            "started",
+            null,
+            41.666666666666664
+          ],
+          [
+            2,
+            "interrupted",
+            "frame_gap",
+            41.666666666666664
+          ]
+        ],
+        "page_errors": [],
+        "at_failure": {
+          "state": "warming",
+          "reason": "gpu_pending",
+          "frame_count": 26,
+          "first_draw_ms": 333.70000000018626,
+          "first_ready_ms": 6296.4000000003725,
+          "last_gap_ms": 359,
+          "max_gap_ms": 2362.100000000559,
+          "gpu_wait_ms": 348.29999999981374,
+          "slow_gpu_samples": 3,
+          "stable_draws": 0,
+          "stable_ms": 0,
+          "graphics_quality": "minimal",
+          "motion_target_hz": 16,
+          "pixel_ratio": 0.2564406062069432,
+          "shadow_map_size": 0,
+          "long_draw_gaps": 3,
+          "gpu_completed_draws": 25,
+          "last_release": null,
+          "resources": {
+            "listeners": 15,
+            "observers": 3,
+            "timers": 0,
+            "raf_pending": 1,
+            "geometries": 85,
+            "textures": 3,
+            "programs": 7,
+            "draw_calls": 84,
+            "gpu_fences": 1
+          }
+        },
+        "recent_gaps_ms": [
+          66.29999999981374,
+          66.5,
+          67,
+          66.5,
+          67.5,
+          65.70000000018626,
+          67.29999999981374,
+          66.20000000018626,
+          103.09999999962747,
+          81.40000000037253,
+          82.59999999962747,
+          359
+        ]
+      }
+    },
+    {
+      "raw_sha256": "39bbf9ded4d887f557ea67ba00da736e85a66892fa7be09f40a1834b2c05175f",
+      "run": "product-record-start-2026-11-30T12-16-27.327Z-434",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "record-start",
+      "stale_state": false,
+      "requested_backend": "software",
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "deea55efa549dd873d5afb77733e7dbfc77dd262ec9c3f33582df5e15e3e6b69",
+        "libtest_result": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 820 filtered out; finished in 18.28s"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "page.goto: Page crashed\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:34939/?token=synthetic-motion-token#/home\", waiting until \"load\"\u001b[22m",
+      "asset_responses": {
+        "assets": {},
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "observed": {
+        "post_count_by_route": {},
+        "replies": [],
+        "page_errors": []
+      }
+    },
+    {
+      "raw_sha256": "97e8a66081d40246be3deca381f9330a4dae3003c5ab9343c8cadb44518121f7",
+      "run": "product-record-start-2026-11-30T12-19-58.239Z-11",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "record-start",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "failure.png": "3f5e33898d5e8c4c2148f4f4d9c6302eb674a2fe7d1a61352dc537b6a6fb32d9"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "077a179d507a6f4f6f571ed360571dd0ce779d84ff360cca5384ba6e69512fa5"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "5b9f487541766c955c7b01c4986d4bf01e69502edcd47499bf97f70c74b58d1b",
+        "libtest_result": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 820 filtered out; finished in 17.95s"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "AssertionError [ERR_ASSERTION]: Unexpected interruption reason: frame_gap",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/home.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 19,
+        "first_draw_ms": 399.20000000018626,
+        "first_ready_ms": 7575.300000000745,
+        "last_gap_ms": 103.20000000018626,
+        "max_gap_ms": 2971.600000000559,
+        "gpu_wait_ms": 66.6000000005588,
+        "slow_gpu_samples": 2,
+        "stable_draws": 16,
+        "stable_ms": 1217.2000000001863,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 2,
+        "gpu_completed_draws": 18,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 1
+        }
+      },
+      "observed": {
+        "post_count_by_route": {
+          "renderer/register": 1,
+          "motion/plan": 1,
+          "renderer/observe": 1,
+          "motion/claim": 1,
+          "motion/receipt": 1,
+          "motion/execution/cancel": 2
+        },
+        "replies": [
+          [
+            "/api/companion/renderer/register",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/plan",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/renderer/observe",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/claim",
+            200,
+            "authorized",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/receipt",
+            200,
+            "started",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/execution/cancel",
+            400,
+            null,
+            null,
+            "motion_identity_mismatch"
+          ],
+          [
+            "/api/companion/motion/execution/cancel",
+            400,
+            null,
+            null,
+            "motion_identity_mismatch"
+          ]
+        ],
+        "phase": "unconfirmed",
+        "disabled": true,
+        "detail": "让小宇挥手未能确认动作结果",
+        "local": [
+          [
+            1,
+            "started",
+            null,
+            50
+          ],
+          [
+            2,
+            "interrupted",
+            "frame_gap",
+            266.6666666666667
+          ]
+        ],
+        "page_errors": [],
+        "at_failure": {
+          "state": "warming",
+          "reason": "gpu_pending",
+          "frame_count": 22,
+          "first_draw_ms": 399.20000000018626,
+          "first_ready_ms": 7575.300000000745,
+          "last_gap_ms": 216.20000000018626,
+          "max_gap_ms": 2971.600000000559,
+          "gpu_wait_ms": 214.90000000037253,
+          "slow_gpu_samples": 3,
+          "stable_draws": 0,
+          "stable_ms": 0,
+          "graphics_quality": "minimal",
+          "motion_target_hz": 16,
+          "pixel_ratio": 0.2564406062069432,
+          "shadow_map_size": 0,
+          "long_draw_gaps": 2,
+          "gpu_completed_draws": 21,
+          "last_release": null,
+          "resources": {
+            "listeners": 15,
+            "observers": 3,
+            "timers": 0,
+            "raf_pending": 1,
+            "geometries": 85,
+            "textures": 3,
+            "programs": 7,
+            "draw_calls": 84,
+            "gpu_fences": 1
+          }
+        },
+        "recent_gaps_ms": [
+          70.09999999962747,
+          67.40000000037253,
+          135.09999999962747,
+          163.30000000074506,
+          64.3999999994412,
+          73,
+          99,
+          77.29999999981374,
+          103.20000000018626,
+          117.1000000005588,
+          113.8999999994412,
+          216.20000000018626
+        ]
+      },
+      "record_start": "Actual PTT gesture and start request; audio capture/transcription outside this scenario"
+    },
+    {
+      "raw_sha256": "ad4dad16870c671b507cb19858c8229fbcbe94cd1c22dcba15824bafb10322e4",
+      "run": "product-reduced-motion-2026-11-30T12-16-08.894Z-328",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reduced-motion",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "reduced-feedback.png": "b4decdfa20521584ad7abaacd957137fdc286c8a648dab80efd25c547cededbe"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "f076df8db6983cbf1d0f18af4eb7a2cafb5ad5895a5593440f891e319fc797b3",
+        "libtest_result": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 820 filtered out; finished in 33.75s"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "page.evaluate: Target crashed ",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 28,
+        "first_draw_ms": 309,
+        "first_ready_ms": 11927.799999999814,
+        "last_gap_ms": 97.70000000018626,
+        "max_gap_ms": 3324.899999999441,
+        "gpu_wait_ms": 61.60000000055879,
+        "slow_gpu_samples": 3,
+        "stable_draws": 20,
+        "stable_ms": 1374,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 4,
+        "gpu_completed_draws": 23,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 1
+        }
+      },
+      "observed": {
+        "post_count_by_route": {
+          "renderer/register": 1,
+          "motion/plan": 1,
+          "renderer/observe": 1,
+          "motion/claim": 1,
+          "motion/receipt": 2,
+          "motion/execution/cancel": 1
+        },
+        "replies": [
+          [
+            "/api/companion/renderer/register",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/plan",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/renderer/observe",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/claim",
+            200,
+            "authorized",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/receipt",
+            200,
+            "started",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/receipt",
+            200,
+            "completed",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/execution/cancel",
+            200,
+            "completed",
+            null,
+            null
+          ]
+        ],
+        "page_errors": []
+      },
+      "terminal_feedback": "角色已报告动作完成",
+      "reduced_feedback": "已根据减少动态效果的偏好暂停动作",
+      "reduced_start": {
+        "reason": "reduced_motion",
+        "raf_pending": 0,
+        "active": null,
+        "binding": null,
+        "preference": true,
+        "disabled": true,
+        "visible": true,
+        "text": "已根据减少动态效果的偏好暂停动作",
+        "motion_posts": []
+      }
+    },
+    {
+      "raw_sha256": "2123b5677bed580b46ba252c9638c97395eb575b2a0d6f686cbd57fe808fe514",
+      "run": "product-reduced-motion-2026-11-30T12-20-44.183Z-11",
+      "status": "PASS",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reduced-motion",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "reduced-feedback.png": "b4decdfa20521584ad7abaacd957137fdc286c8a648dab80efd25c547cededbe"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "077a179d507a6f4f6f571ed360571dd0ce779d84ff360cca5384ba6e69512fa5"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "c87f8c895445335dc345ccb7c4b5d891f771126511583043ba118073a6da0981",
+        "libtest_result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 18.08s"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 26,
+        "first_draw_ms": 367.1000000005588,
+        "first_ready_ms": 10157,
+        "last_gap_ms": 106.29999999981374,
+        "max_gap_ms": 3883.5,
+        "gpu_wait_ms": 83.20000000018626,
+        "slow_gpu_samples": 2,
+        "stable_draws": 19,
+        "stable_ms": 1236.2999999998137,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 3,
+        "gpu_completed_draws": 21,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 1
+        }
+      },
+      "plans": 1,
+      "claims": 1,
+      "receipts": [
+        [
+          1,
+          "started"
+        ],
+        [
+          2,
+          "completed"
+        ]
+      ],
+      "local_receipts": [
+        [
+          1,
+          "started",
+          null
+        ],
+        [
+          2,
+          "completed",
+          null
+        ]
+      ],
+      "core": {
+        "http": 200,
+        "state": "completed"
+      },
+      "registered_instances": 1,
+      "registration_attempts": 1,
+      "terminal_feedback": "角色已报告动作完成",
+      "reduced_feedback": "已根据减少动态效果的偏好暂停动作",
+      "reduced_start": {
+        "reason": "reduced_motion",
+        "raf_pending": 0,
+        "active": null,
+        "binding": null,
+        "preference": true,
+        "disabled": true,
+        "visible": true,
+        "text": "已根据减少动态效果的偏好暂停动作",
+        "motion_posts": []
+      }
+    },
+    {
+      "raw_sha256": "320d563aea126eefd4b4443f1ec9110e6e791f07aac64e445d2680107be17fa1",
+      "run": "product-reenter-claimed-2026-11-30T12-15-33.049Z-223",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reenter-claimed",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "failure.png": "53571738f40f60bb6a540be9f1bad2ca2d47479bfc13337ce7645cb24da0ab28"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "16c9b9c5cea5d09252fdff4171055bc18cffa483e68be924bf645bc088e4a3b3",
+        "libtest_result": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 820 filtered out; finished in 14.04s"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "page.waitForFunction: Error: Core could not identify the claimed execution: 400",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 22,
+        "first_draw_ms": 377.29999999981374,
+        "first_ready_ms": 5919.799999999814,
+        "last_gap_ms": 68.29999999981374,
+        "max_gap_ms": 2069.7000000001863,
+        "gpu_wait_ms": 30.59999999962747,
+        "slow_gpu_samples": 2,
+        "stable_draws": 20,
+        "stable_ms": 1233.0999999996275,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 2,
+        "gpu_completed_draws": 22,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 0
+        }
+      },
+      "observed": {
+        "post_count_by_route": {
+          "renderer/register": 1,
+          "motion/plan": 1,
+          "renderer/observe": 1,
+          "motion/claim": 1,
+          "motion/execution/cancel": 2,
+          "motion/execution/status": 1
+        },
+        "replies": [
+          [
+            "/api/companion/renderer/register",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/plan",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/renderer/observe",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/claim",
+            200,
+            "authorized",
+            null,
+            null
+          ],
+          [
+            "/api/companion/motion/execution/cancel",
+            200,
+            "revoked_unconfirmed",
+            "preempted",
+            null
+          ],
+          [
+            "/api/companion/motion/execution/cancel",
+            200,
+            "retired",
+            "unmounted",
+            null
+          ]
+        ],
+        "phase": "revoked_unconfirmed",
+        "disabled": true,
+        "detail": "让小宇挥手请求已撤销，动作结果未确认",
+        "local": [],
+        "page_errors": [],
+        "reentry": {
+          "phase": "claimed",
+          "request": "wave-d6bd07329c59f73edd3a886a165c8044",
+          "pre_execution": "wave-3536081506615358-wave-d6bd07329c59f73edd3a886a165c8044",
+          "original_binding": {
+            "identity": {
+              "namespace": "simulator",
+              "learner_id": "sim_252e8b7e5fb54ddaae1550d9c2ba7ae5",
+              "learner_epoch": 0,
+              "session_id": "session_44d535df7a1049c295fe8df136e74029",
+              "generation": 0
+            },
+            "renderer_instance_id": "renderer-c5865d05e9a6e3b9c03ee24711c0d736",
+            "execution_epoch": 1,
+            "rig_version": "xiaoyu_wave_v1"
+          },
+          "at_ms": 10723.900000000373,
+          "after": {
+            "connected": false,
+            "binding": null,
+            "owner": {
+              "owner_version": "b_motion_owner_v1",
+              "contract_version": "companion_motion_c1_v1",
+              "rig_version": "xiaoyu_wave_v1",
+              "binding": {
+                "identity": {
+                  "namespace": "simulator",
+                  "learner_id": "sim_252e8b7e5fb54ddaae1550d9c2ba7ae5",
+                  "learner_epoch": 0,
+                  "session_id": "session_44d535df7a1049c295fe8df136e74029",
+                  "generation": 0
+                },
+                "renderer_instance_id": "renderer-c5865d05e9a6e3b9c03ee24711c0d736",
+                "execution_epoch": 1,
+                "rig_version": "xiaoyu_wave_v1"
+              },
+              "phase": "retired",
+              "request_id": "wave-d6bd07329c59f73edd3a886a165c8044",
+              "execution_id": "wave-3536081506615358-wave-d6bd07329c59f73edd3a886a165c8044",
+              "outcome": "unknown",
+              "reason": "unmounted"
+            },
+            "local_execution": null
+          }
+        }
+      }
+    },
+    {
+      "raw_sha256": "48175401d2f5d2fa68a0246efb5c68f92fdc3f361d4a9f33d520c1e30c222c4a",
+      "run": "product-reenter-claimed-2026-11-30T12-19-17.193Z-11",
+      "status": "PASS",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reenter-claimed",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "077a179d507a6f4f6f571ed360571dd0ce779d84ff360cca5384ba6e69512fa5"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "8b7a03ca10277e449ed3501ac32b5f1b0ba4be2cef1d4bb0b48fa4278fea1468",
+        "libtest_result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 17.27s"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 22,
+        "first_draw_ms": 516.7999999998137,
+        "first_ready_ms": 7895.5,
+        "last_gap_ms": 112.90000000037253,
+        "max_gap_ms": 3436.5999999996275,
+        "gpu_wait_ms": 111.40000000037253,
+        "slow_gpu_samples": 2,
+        "stable_draws": 19,
+        "stable_ms": 1300.7000000001863,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 2,
+        "gpu_completed_draws": 21,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 1
+        }
+      },
+      "plans": 1,
+      "claims": 1,
+      "receipts": [],
+      "core": {
+        "state": "revoked_unconfirmed",
+        "source": "server_revocation",
+        "request_id": "wave-55af9999a603447082001b3ac9d0c60a",
+        "execution_id": "wave-2057354765466751-wave-55af9999a603447082001b3ac9d0c60a",
+        "receipt_seq": 0,
+        "last_receipt": null,
+        "cancellation_http": 200,
+        "read_route": "world",
+        "read_http": 200,
+        "status_http": 400,
+        "status_detail": "motion_renderer_mismatch"
+      },
+      "registered_instances": 1,
+      "registration_attempts": 1,
+      "phase": "claimed",
+      "callback_after": {
+        "connected": false,
+        "binding": null,
+        "owner": {
+          "owner_version": "b_motion_owner_v1",
+          "contract_version": "companion_motion_c1_v1",
+          "rig_version": "xiaoyu_wave_v1",
+          "binding": {
+            "identity": {
+              "namespace": "simulator",
+              "learner_id": "sim_28ac1d67cccc4ab8b9975ae46eba7c7e",
+              "learner_epoch": 0,
+              "session_id": "session_ac1a78451e5b4a7e8131abe2cfbbe28a",
+              "generation": 0
+            },
+            "renderer_instance_id": "renderer-98e2e82b50f5ea47110de39ea88daa5d",
+            "execution_epoch": 1,
+            "rig_version": "xiaoyu_wave_v1"
+          },
+          "phase": "retired",
+          "request_id": "wave-55af9999a603447082001b3ac9d0c60a",
+          "execution_id": "wave-2057354765466751-wave-55af9999a603447082001b3ac9d0c60a",
+          "outcome": "unknown",
+          "reason": "unmounted"
+        },
+        "local_execution": null
+      }
+    },
+    {
+      "raw_sha256": "a8f89b54adc4fa278efb8e7259c8dfc24388f532e85703ee4383421ce20f418f",
+      "run": "product-reenter-planning-2026-11-30T12-15-21.054Z-119",
+      "status": "PASS",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "home",
+      "input": "keyboard",
+      "scenario": "reenter-planning",
+      "stale_state": false,
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          246,
+          162
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "rust_host": {
+        "log_sha256": "a8576ef992e69328439c08e2be9c40a317761295c5ea78bb29707282eb75f033",
+        "libtest_result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 820 filtered out; finished in 9.91s"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 22,
+        "first_draw_ms": 376,
+        "first_ready_ms": 4891.700000000186,
+        "last_gap_ms": 66.40000000037253,
+        "max_gap_ms": 2328.399999999441,
+        "gpu_wait_ms": 32.09999999962747,
+        "slow_gpu_samples": 3,
+        "stable_draws": 19,
+        "stable_ms": 1216.5,
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.24074100492854542,
+        "shadow_map_size": 0,
+        "long_draw_gaps": 3,
+        "gpu_completed_draws": 22,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 7,
+          "draw_calls": 84,
+          "gpu_fences": 0
+        }
+      },
+      "plans": 1,
+      "claims": 1,
+      "receipts": [
+        [
+          1,
+          "started"
+        ],
+        [
+          2,
+          "completed"
+        ]
+      ],
+      "local_receipts": [
+        [
+          1,
+          "started",
+          null
+        ],
+        [
+          2,
+          "completed",
+          null
+        ]
+      ],
+      "core": {
+        "http": 200,
+        "state": "completed"
+      },
+      "registered_instances": 2,
+      "registration_attempts": 2,
+      "terminal_feedback": "角色已报告动作完成",
+      "suppressed": {
+        "phase": "planning",
+        "request": "wave-932e3e4c40d068e31259bf5b43329e44",
+        "pre_execution": null,
+        "original_binding": {
+          "identity": {
+            "namespace": "simulator",
+            "learner_id": "sim_74963c86394149f49a52352e0079073e",
+            "learner_epoch": 0,
+            "session_id": "session_4dfab3582f344e1ebd8e9994feefd9f3",
+            "generation": 0
+          },
+          "renderer_instance_id": "renderer-b27dd84fbcc70c89744c26295f56ea9b",
+          "execution_epoch": 1,
+          "rig_version": "xiaoyu_wave_v1"
+        },
+        "at_ms": 5469.899999999441,
+        "after": {
+          "connected": true,
+          "binding": null,
+          "owner": {
+            "owner_version": "b_motion_owner_v1",
+            "contract_version": "companion_motion_c1_v1",
+            "rig_version": "xiaoyu_wave_v1",
+            "binding": {
+              "identity": {
+                "namespace": "simulator",
+                "learner_id": "sim_74963c86394149f49a52352e0079073e",
+                "learner_epoch": 0,
+                "session_id": "session_4dfab3582f344e1ebd8e9994feefd9f3",
+                "generation": 0
+              },
+              "renderer_instance_id": "renderer-b27dd84fbcc70c89744c26295f56ea9b",
+              "execution_epoch": 1,
+              "rig_version": "xiaoyu_wave_v1"
+            },
+            "phase": "retired",
+            "request_id": "wave-932e3e4c40d068e31259bf5b43329e44",
+            "execution_id": null,
+            "outcome": "unknown",
+            "reason": "privacy"
+          },
+          "local_execution": null
+        },
+        "identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_74963c86394149f49a52352e0079073e",
+          "namespace": "simulator",
+          "session_id": "session_4dfab3582f344e1ebd8e9994feefd9f3"
+        },
+        "receipts": 0
+      }
+    }
+  ]
+}

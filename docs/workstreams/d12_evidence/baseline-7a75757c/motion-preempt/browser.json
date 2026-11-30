@@ -1,0 +1,15 @@
+{
+  "case": "motion-preempt",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "previous_recording_binding": "motion_identity_mismatch",
+  "previous_activity_binding": "motion_identity_mismatch",
+  "started_executions": [
+    "wave-1186090321004046-wave-fb94092bc55911bc6b7b9bb90a616a92",
+    "wave-1186090321004048-wave-9e4ba84b7e697a6ae768f2462dc3832a"
+  ],
+  "recording_generation": 1,
+  "old_session": "session_6d349f96f78b4134b111aad8d70adf68",
+  "selected_session": "session_209b3107756d486f86f12173b5bb0585",
+  "teaching_requests": 0
+}

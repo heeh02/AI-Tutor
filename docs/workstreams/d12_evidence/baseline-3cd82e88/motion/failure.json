@@ -1,0 +1,259 @@
+{
+  "case": "motion",
+  "browser": "151.0.7922.34",
+  "error": "('/api/companion/motion/execution/cancel', 400, '{\"detail\":\"motion_renderer_mismatch\"}')",
+  "posts": [
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "renderer_instance_id": "motion-70a0d8427ece1c9b17e376bf8cee318e",
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ],
+    [
+      "/api/companion/motion/execution/cancel",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "reason": "unmounted",
+        "renderer": {
+          "execution_epoch": 2874833691352115,
+          "renderer_instance_id": "motion-70a0d8427ece1c9b17e376bf8cee318e",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "motion-ba47e47c9cb38d8e0eb0166a9c80b894"
+      }
+    ],
+    [
+      "/api/audio/playback/stop",
+      {}
+    ],
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+        "replaces_renderer": {
+          "execution_epoch": 2874833691352115,
+          "renderer_instance_id": "motion-70a0d8427ece1c9b17e376bf8cee318e",
+          "rig_version": "wave_stay_v1"
+        },
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ],
+    [
+      "/api/companion/motion/plan",
+      {
+        "allow_remote_fallback": false,
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "instruction": "Plan a virtual wave while staying in place for 1200 milliseconds.",
+        "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+        "renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "wave-df2b311011be0fb7702eb51d4a35adc6"
+      }
+    ],
+    [
+      "/api/companion/renderer/observe",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "observation_seq": 1,
+        "position": [
+          -0.07829440508249204,
+          0.0,
+          0.05669594850801147
+        ],
+        "renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "yaw_deg": -54.090276920822326
+      }
+    ],
+    [
+      "/api/companion/motion/claim",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "wave-df2b311011be0fb7702eb51d4a35adc6"
+      }
+    ],
+    [
+      "/api/companion/motion/receipt",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "execution_id": "wave-2874833691352116-wave-df2b311011be0fb7702eb51d4a35adc6",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "receipt_seq": 1,
+        "renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "status": "started"
+      }
+    ],
+    [
+      "/api/companion/motion/execution/cancel",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "reason": "explicit_cancel",
+        "renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "wave-df2b311011be0fb7702eb51d4a35adc6"
+      }
+    ],
+    [
+      "/api/companion/motion/receipt",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "execution_id": "wave-2874833691352116-wave-df2b311011be0fb7702eb51d4a35adc6",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "reason": "explicit_cancel",
+        "receipt_seq": 2,
+        "renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "status": "interrupted"
+      }
+    ],
+    [
+      "/api/companion/motion/execution/cancel",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "reason": "unmounted",
+        "renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "motion-7041e3b62f50a0f6efc7cdb3448986fa"
+      }
+    ],
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_379453f9f2ff439f8191f210272a4a11",
+          "namespace": "simulator",
+          "session_id": "session_3975657de0d242cb8b0982140c4177c1"
+        },
+        "renderer_instance_id": "motion-4d9b03d9551be33939ca55c94f254ef1",
+        "replaces_renderer": {
+          "execution_epoch": 2874833691352116,
+          "renderer_instance_id": "motion-26ac61902a6c0a0bf71e10a0fc54d581",
+          "rig_version": "wave_stay_v1"
+        },
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ]
+  ],
+  "page_errors": [],
+  "observed": {
+    "graphics": {
+      "renderer": "WebKit WebGL"
+    }
+  }
+}

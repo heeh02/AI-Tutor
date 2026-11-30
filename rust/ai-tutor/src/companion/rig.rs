@@ -1,15 +1,13 @@
 //! Versioned capabilities declared by an individual virtual renderer mount.
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
-    MOTION_CONTRACT_V2, MOTION_CONTRACT_VERSION, MotionCapability, MotionPlan,
-    trajectory::validate_arm_plan,
+    MOTION_CONTRACT_V2, MOTION_CONTRACT_VERSION,
+    execution_capabilities::{RIG_ID, RigProfile},
+    motion_compiler::{CompiledMotion, MotionRejection, compile_candidate},
 };
-
-const RIG_ID: &str = "xiaoyu_lite";
-const NAMED_ACTIONS: [&str; 5] = ["rest", "wave", "nod", "listen", "think"];
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
@@ -31,36 +29,6 @@ impl ArmSide {
             "shoulder_left" | "elbow_left" | "wrist_left" => Some(Self::Left),
             "shoulder_right" | "elbow_right" | "wrist_right" => Some(Self::Right),
             _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RigProfile {
-    WaveStay,
-    NamedActions,
-    UpperLimb,
-}
-
-impl RigProfile {
-    fn wire_name(self) -> &'static str {
-        match self {
-            Self::WaveStay => "wave_stay_v1",
-            Self::NamedActions => "named_actions_v1",
-            Self::UpperLimb => "upper_limb_v1",
-        }
-    }
-
-    fn from_name(name: &str) -> Option<Self> {
-        [Self::WaveStay, Self::NamedActions, Self::UpperLimb]
-            .into_iter()
-            .find(|profile| profile.wire_name() == name)
-    }
-
-    fn contract(self) -> &'static str {
-        match self {
-            Self::WaveStay => MOTION_CONTRACT_VERSION,
-            Self::NamedActions | Self::UpperLimb => MOTION_CONTRACT_V2,
         }
     }
 }
@@ -119,7 +87,8 @@ impl ExecutionRig {
                     .is_some_and(|m| m.len() == if upper_limb { 4 } else { 3 }),
             "motion_renderer_rig"
         );
-        let named_actions = declared_subset(&rig["named_actions"], &NAMED_ACTIONS, |name| name)?;
+        let named_actions =
+            declared_subset(&rig["named_actions"], profile.named_actions(), |name| name)?;
         if profile == RigProfile::WaveStay {
             ensure!(named_actions == ["wave"], "motion_renderer_rig");
         }
@@ -174,32 +143,19 @@ impl ExecutionRig {
         !self.sides.is_empty()
     }
 
-    /// Admit only a router-normalized plan supported by this mount. The kernel checks its request ID.
+    pub(super) fn profile(&self) -> RigProfile {
+        self.profile
+    }
+
+    pub fn compile_candidate(&self, plan: &Value) -> Result<CompiledMotion, MotionRejection> {
+        compile_candidate(plan, self)
+    }
+
+    /// Preserve the C1 public error while retaining its bounded diagnostic for the host.
     pub fn validates_candidate(&self, plan: &Value) -> Result<()> {
-        let unsupported = || anyhow!("motion_candidate_unsupported");
-        ensure!(
-            plan.as_object().is_some_and(|m| m.len() == 6),
-            "motion_candidate_unsupported"
-        );
-        let frames = plan["keyframes"].as_array().ok_or_else(unsupported)?;
-        match plan.get("action") {
-            Some(Value::String(action)) if frames.is_empty() => {
-                ensure!(
-                    self.named_actions.contains(&action.as_str())
-                        && (self.profile != RigProfile::WaveStay || plan["duration_ms"] == 1200),
-                    "motion_candidate_unsupported"
-                );
-                let candidate = MotionPlan::deserialize(plan).map_err(|_| unsupported())?;
-                candidate
-                    .validate(MotionCapability::NamedActions)
-                    .map_err(|_| unsupported())?;
-            }
-            Some(Value::Null) if !frames.is_empty() && self.supports_keyframes() => {
-                validate_arm_plan(plan, &self.sides).map_err(|_| unsupported())?;
-            }
-            _ => bail!("motion_candidate_unsupported"),
-        }
-        Ok(())
+        self.compile_candidate(plan)
+            .map(|_| ())
+            .map_err(|error| anyhow::Error::new(error).context("motion_candidate_unsupported"))
     }
 }
 

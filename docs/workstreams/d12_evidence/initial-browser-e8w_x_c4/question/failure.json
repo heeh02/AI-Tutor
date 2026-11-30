@@ -1,0 +1,289 @@
+{
+  "case": "question",
+  "browser": "151.0.7922.34",
+  "error": "Locator.uncheck: Timeout 20000ms exceeded.\nCall log:\n  - waiting for get_by_role(\"checkbox\", name=\"Read replies aloud\", exact=True)\n    - locator resolved to <input type=\"checkbox\"/>\n  - attempting click action\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <ai-tutor-robot lang=\"en\" mood=\"idle\" data-mood=\"idle\" character=\"robot\" data-pose-held=\"true\" data-character=\"robot\" data-render-state=\"ready\" data-pose-source=\"unknown\" aria-label=\"3D companion showing camera orientation\" pose=\"{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}\"></ai-tutor-robot> from <div class=\"home-robot-scene voice-robot-scene has-room\">…</div> subtree intercepts pointer events\n    - retrying click action\n    - waiting 20ms\n    2 × waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <ai-tutor-robot lang=\"en\" mood=\"idle\" data-mood=\"idle\" character=\"robot\" data-pose-held=\"true\" data-character=\"robot\" data-render-state=\"ready\" data-pose-source=\"unknown\" aria-label=\"3D companion showing camera orientation\" pose=\"{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}\"></ai-tutor-robot> from <div class=\"home-robot-scene voice-robot-scene has-room\">…</div> subtree intercepts pointer events\n    - retrying click action\n      - waiting 100ms\n    - waiting for element to be visible, enabled and stable\n    - element is not stable\n  9 × retrying click action\n      - waiting 500ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <ai-tutor-robot lang=\"en\" mood=\"idle\" data-mood=\"idle\" character=\"robot\" data-pose-held=\"true\" data-character=\"robot\" data-render-state=\"ready\" data-pose-source=\"unknown\" aria-label=\"3D companion showing camera orientation\" pose=\"{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}\"></ai-tutor-robot> from <div class=\"home-robot-scene voice-robot-scene has-room\">…</div> subtree intercepts pointer events\n  - retrying click action\n    - waiting 500ms\n    - waiting for element to be visible, enabled and stable\n    - element is not stable\n  3 × retrying click action\n      - waiting 500ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <ai-tutor-robot lang=\"en\" mood=\"idle\" data-mood=\"idle\" character=\"robot\" data-pose-held=\"true\" data-character=\"robot\" data-render-state=\"ready\" data-pose-source=\"unknown\" aria-label=\"3D companion showing camera orientation\" pose=\"{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}\"></ai-tutor-robot> from <div class=\"home-robot-scene voice-robot-scene has-room\">…</div> subtree intercepts pointer events\n  2 × retrying click action\n      - waiting 500ms\n      - waiting for element to be visible, enabled and stable\n      - element is not stable\n    - retrying click action\n      - waiting 500ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <ai-tutor-robot lang=\"en\" mood=\"idle\" data-mood=\"idle\" character=\"robot\" data-pose-held=\"true\" data-character=\"robot\" data-render-state=\"ready\" data-pose-source=\"unknown\" aria-label=\"3D companion showing camera orientation\" pose=\"{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}\"></ai-tutor-robot> from <div class=\"home-robot-scene voice-robot-scene has-room\">…</div> subtree intercepts pointer events\n  8 × retrying click action\n      - waiting 500ms\n      - waiting for element to be visible, enabled and stable\n      - element is visible, enabled and stable\n      - scrolling into view if needed\n      - done scrolling\n      - <ai-tutor-robot lang=\"en\" mood=\"idle\" data-mood=\"idle\" character=\"robot\" data-pose-held=\"true\" data-character=\"robot\" data-render-state=\"ready\" data-pose-source=\"unknown\" aria-label=\"3D companion showing camera orientation\" pose=\"{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}\"></ai-tutor-robot> from <div class=\"home-robot-scene voice-robot-scene has-room\">…</div> subtree intercepts pointer events\n  - retrying click action\n    - waiting 500ms\n    - waiting for element to be visible, enabled and stable\n    - element is not stable\n  - retrying click action\n    - waiting 500ms\n",
+  "posts": [
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        },
+        "renderer_instance_id": "motion-4844c84c760096a2e4ba4e6e14899390",
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ],
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        },
+        "renderer_instance_id": "motion-4844c84c760096a2e4ba4e6e14899390",
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/companion/motion/execution/cancel",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        },
+        "reason": "unmounted",
+        "renderer": {
+          "execution_epoch": 1201673874342247,
+          "renderer_instance_id": "motion-4844c84c760096a2e4ba4e6e14899390",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "motion-08921c05aac2a70677deab2049477439"
+      }
+    ],
+    [
+      "/api/learning/questions",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        },
+        "text": "1/2 + 1/3 等于多少？"
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        },
+        "renderer_instance_id": "motion-7326aa3a31655a52a0ac4b025b14e221",
+        "replaces_renderer": {
+          "execution_epoch": 1201673874342247,
+          "renderer_instance_id": "motion-4844c84c760096a2e4ba4e6e14899390",
+          "rig_version": "wave_stay_v1"
+        },
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ],
+    [
+      "/api/companion/motion/execution/cancel",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        },
+        "reason": "unmounted",
+        "renderer": {
+          "execution_epoch": 1201673874342248,
+          "renderer_instance_id": "motion-7326aa3a31655a52a0ac4b025b14e221",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "motion-b02df2cd5ca90cac80da7275d22aa42b"
+      }
+    ],
+    [
+      "/api/audio/playback/stop",
+      {}
+    ],
+    [
+      "/api/audio/playback/stop",
+      {}
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/learning/answers",
+      {
+        "hint": null,
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        },
+        "input": {
+          "kind": "typed"
+        },
+        "question": {
+          "event_id": "event_4b58f43544cc463181dab7e159325f17",
+          "event_version": 1
+        },
+        "request_id": "answer-ff3159f3a673fa07a52c083ea1bb9ecb",
+        "revision": {
+          "kind": "initial"
+        },
+        "text": " 2/5 "
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/learning/questions/current",
+      {
+        "identity": {
+          "activity_id": "activity_5fd46a696e644da3a37497a48b0c4f78",
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_f94129fec6d44f2b9b705888fbd2cddb",
+          "namespace": "simulator",
+          "session_id": "session_13355de6e60f42f7b01f2a31551a3e95"
+        }
+      }
+    ],
+    [
+      "/api/audio/playback/stop",
+      {}
+    ],
+    [
+      "/api/audio/playback/stop",
+      {}
+    ]
+  ],
+  "page_errors": []
+}

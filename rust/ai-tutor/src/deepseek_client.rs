@@ -928,6 +928,7 @@ fn split_complete_omni_text(text: &str) -> Result<Vec<String>> {
 }
 
 fn complete_omni_records(content: &str, request: &Value) -> Result<String> {
+    ensure!(content.len() <= MAX_OUTPUT_BYTES, "omni_teaching_output_limit");
     let reply: Value =
         serde_json::from_str(content).map_err(|_| anyhow!("omni_tutor_json_invalid"))?;
     validate_reply(&reply, request)?;
@@ -978,6 +979,7 @@ pub(super) async fn complete_omni(
     cancel: &mut watch::Receiver<bool>,
     metrics: &mut Value,
 ) -> Result<ValidatedTutorReply> {
+    ensure!(content.len() <= MAX_OUTPUT_BYTES, "omni_teaching_output_limit");
     let frame = serde_json::to_vec(&json!({"id":"local_complete","model":OMNI_MODEL,
         "choices":[{"index":0,"delta":{"content":content},"finish_reason":"stop"}]}))?;
     let mut wire = b"data: ".to_vec();
@@ -1012,11 +1014,28 @@ pub(super) async fn stream(
     arm: &str,
     contract: StreamContract,
     sender: mpsc::Sender<TutorSegment>,
-    mut cancel: watch::Receiver<bool>,
+    cancel: watch::Receiver<bool>,
     metrics: &mut Value,
 ) -> Result<ValidatedTutorReply> {
+    stream_with_dispatch(client, request, generation, system, user, arm, contract, sender, cancel, metrics, None).await
+}
+
+pub(super) async fn stream_with_dispatch(
+    client: &Client,
+    request: &Value,
+    generation: u64,
+    system: &str,
+    user: &str,
+    arm: &str,
+    contract: StreamContract,
+    sender: mpsc::Sender<TutorSegment>,
+    mut cancel: watch::Receiver<bool>,
+    metrics: &mut Value,
+    route: Option<(&TeachingRoutePolicy, tokio::time::Instant)>,
+) -> Result<ValidatedTutorReply> {
     let started = Instant::now();
-    let deadline = tokio::time::Instant::from_std(started + Duration::from_secs(90));
+    let deadline = route.map(|(_, deadline)| deadline)
+        .unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(90));
     metrics["time_origin"] = json!("call_invocation_before_request_preparation");
     metrics["stream_contract"] = json!(contract.label());
     metrics["reply_text_origin"] = json!(contract.reply_text_origin());
@@ -1032,11 +1051,27 @@ pub(super) async fn stream(
         let http = http_request(client, system, user, arm)?;
         metrics["request_prepared_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         let response = {
-            let send = async {
-                metrics["request_attempted"] = json!(true);
-                metrics["http_send_offset_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
-                client.execute(http).await.map_err(|_| anyhow!("http_transport_failed"))
-            };
+            let transport = async { client.execute(http).await.map_err(|_| anyhow!("http_transport_failed")) };
+            tokio::pin!(transport);
+            let mut attempted = false;
+            let at_send = cancel.clone();
+            let send = std::future::poll_fn(|cx| {
+                if attempted { return transport.as_mut().poll(cx); }
+                let cancelled = at_send.borrow();
+                if *cancelled { return std::task::Poll::Ready(Err(anyhow!("foreground_cancelled"))); }
+                if sender.is_closed() { return std::task::Poll::Ready(Err(anyhow!("consumer_closed"))); }
+                if tokio::time::Instant::now() >= deadline { return std::task::Poll::Ready(Err(anyhow!("request_deadline_exceeded"))); }
+                let mut dispatch = || {
+                    attempted = true;
+                    metrics["request_attempted"] = json!(true);
+                    metrics["http_send_offset_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
+                    transport.as_mut().poll(cx)
+                };
+                match route {
+                    Some((policy, _)) => policy.dispatch(dispatch).unwrap_or_else(|| std::task::Poll::Ready(Err(anyhow!("teaching_fallback_invalidated")))),
+                    None => dispatch(),
+                }
+            });
             tokio::select! {
                 biased;
                 _ = cancel.changed() => return Err(anyhow!("foreground_cancelled")),
@@ -1045,6 +1080,7 @@ pub(super) async fn stream(
                 response = send => response?,
             }
         };
+        if let Some((policy, _)) = route { policy.response_received(); }
         response_headers(&response, metrics)?;
         metrics["headers_received_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         metrics["phase"] = json!("stream");

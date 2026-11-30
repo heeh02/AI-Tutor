@@ -1,0 +1,764 @@
+{
+  "version": "b_v12_measured_rig_v1",
+  "source": "Production Xiao Yu Three.js r180 Object3D transforms after scene render; Node renderer sink, deterministic monotonic clock. room_rest is the authored first scene draw, studio_idle follows 15 scheduled 100 ms frames.",
+  "samples": [
+    {
+      "scene": "room_rest",
+      "side": "left",
+      "coordinates": {
+        "version": "xiaoyu_joint_coordinates_v1",
+        "side": "left",
+        "space": "parent_local",
+        "euler_order": "XYZ",
+        "length_unit": "scene_unit",
+        "wire_angle_unit": "degree",
+        "path": [
+          {
+            "node": "companion_scene",
+            "parent": null,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "xiaoyu_root",
+            "parent": "companion_scene",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "xiaoyu_model",
+            "parent": "xiaoyu_root",
+            "position": [
+              0,
+              -0.017600000000000005,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.32,
+              1.32,
+              1.32
+            ]
+          },
+          {
+            "node": "upper_body",
+            "parent": "xiaoyu_model",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "shoulder_left",
+            "parent": "upper_body",
+            "position": [
+              -0.64,
+              1.34,
+              0.015
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              -0.09
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "elbow_left",
+            "parent": "shoulder_left",
+            "position": [
+              0,
+              -0.34,
+              0
+            ],
+            "rotation_rad": [
+              -0.035,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "wrist_left",
+            "parent": "elbow_left",
+            "position": [
+              0,
+              -0.29,
+              0.02
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "joints": {
+          "shoulder_left": {
+            "lift": {
+              "component": "z",
+              "sign": -1,
+              "degrees": 5.156620156177409
+            },
+            "swing": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0
+            },
+            "twist": {
+              "component": "y",
+              "sign": -1,
+              "degrees": 0
+            }
+          },
+          "elbow_left": {
+            "bend": {
+              "component": "x",
+              "sign": -1,
+              "degrees": 2.0053522829578814
+            }
+          },
+          "wrist_left": {
+            "pitch": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0
+            },
+            "yaw": {
+              "component": "z",
+              "sign": -1,
+              "degrees": 0
+            }
+          }
+        }
+      },
+      "degree_bits": {
+        "shoulder_left": {
+          "lift": "4014a06108c2b49e",
+          "swing": "0000000000000000",
+          "twist": "0000000000000000"
+        },
+        "elbow_left": {
+          "bend": "40000af623421ab4"
+        },
+        "wrist_left": {
+          "pitch": "0000000000000000",
+          "yaw": "0000000000000000"
+        }
+      }
+    },
+    {
+      "scene": "room_rest",
+      "side": "right",
+      "coordinates": {
+        "version": "xiaoyu_joint_coordinates_v1",
+        "side": "right",
+        "space": "parent_local",
+        "euler_order": "XYZ",
+        "length_unit": "scene_unit",
+        "wire_angle_unit": "degree",
+        "path": [
+          {
+            "node": "companion_scene",
+            "parent": null,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "xiaoyu_root",
+            "parent": "companion_scene",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "xiaoyu_model",
+            "parent": "xiaoyu_root",
+            "position": [
+              0,
+              -0.017600000000000005,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1.32,
+              1.32,
+              1.32
+            ]
+          },
+          {
+            "node": "upper_body",
+            "parent": "xiaoyu_model",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "shoulder_right",
+            "parent": "upper_body",
+            "position": [
+              0.64,
+              1.34,
+              0.015
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0.09
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "elbow_right",
+            "parent": "shoulder_right",
+            "position": [
+              0,
+              -0.34,
+              0
+            ],
+            "rotation_rad": [
+              -0.035,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "wrist_right",
+            "parent": "elbow_right",
+            "position": [
+              0,
+              -0.29,
+              0.02
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "joints": {
+          "shoulder_right": {
+            "lift": {
+              "component": "z",
+              "sign": 1,
+              "degrees": 5.156620156177409
+            },
+            "swing": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0
+            },
+            "twist": {
+              "component": "y",
+              "sign": 1,
+              "degrees": 0
+            }
+          },
+          "elbow_right": {
+            "bend": {
+              "component": "x",
+              "sign": -1,
+              "degrees": 2.0053522829578814
+            }
+          },
+          "wrist_right": {
+            "pitch": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0
+            },
+            "yaw": {
+              "component": "z",
+              "sign": 1,
+              "degrees": 0
+            }
+          }
+        }
+      },
+      "degree_bits": {
+        "shoulder_right": {
+          "lift": "4014a06108c2b49e",
+          "swing": "0000000000000000",
+          "twist": "0000000000000000"
+        },
+        "elbow_right": {
+          "bend": "40000af623421ab4"
+        },
+        "wrist_right": {
+          "pitch": "0000000000000000",
+          "yaw": "0000000000000000"
+        }
+      }
+    },
+    {
+      "scene": "studio_idle",
+      "side": "left",
+      "coordinates": {
+        "version": "xiaoyu_joint_coordinates_v1",
+        "side": "left",
+        "space": "parent_local",
+        "euler_order": "XYZ",
+        "length_unit": "scene_unit",
+        "wire_angle_unit": "degree",
+        "path": [
+          {
+            "node": "companion_scene",
+            "parent": null,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "xiaoyu_root",
+            "parent": "companion_scene",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "upper_body",
+            "parent": "xiaoyu_root",
+            "position": [
+              0,
+              0.0026892172234546795,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0.0032215024346583325,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "shoulder_left",
+            "parent": "upper_body",
+            "position": [
+              -0.64,
+              1.34,
+              0.015
+            ],
+            "rotation_rad": [
+              0.005633304168800231,
+              0,
+              -0.0850857543846473
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "elbow_left",
+            "parent": "shoulder_left",
+            "position": [
+              0,
+              -0.34,
+              0
+            ],
+            "rotation_rad": [
+              -0.035,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "wrist_left",
+            "parent": "elbow_left",
+            "position": [
+              0,
+              -0.29,
+              0.02
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "joints": {
+          "shoulder_left": {
+            "lift": {
+              "component": "z",
+              "sign": -1,
+              "degrees": 4.8750546229270295
+            },
+            "swing": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0.32276455358570555
+            },
+            "twist": {
+              "component": "y",
+              "sign": -1,
+              "degrees": 0
+            }
+          },
+          "elbow_left": {
+            "bend": {
+              "component": "x",
+              "sign": -1,
+              "degrees": 2.0053522829578814
+            }
+          },
+          "wrist_left": {
+            "pitch": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0
+            },
+            "yaw": {
+              "component": "z",
+              "sign": -1,
+              "degrees": 0
+            }
+          }
+        }
+      },
+      "degree_bits": {
+        "shoulder_left": {
+          "lift": "4013800e51aebda6",
+          "swing": "3fd4a82ca87d5a70",
+          "twist": "0000000000000000"
+        },
+        "elbow_left": {
+          "bend": "40000af623421ab4"
+        },
+        "wrist_left": {
+          "pitch": "0000000000000000",
+          "yaw": "0000000000000000"
+        }
+      }
+    },
+    {
+      "scene": "studio_idle",
+      "side": "right",
+      "coordinates": {
+        "version": "xiaoyu_joint_coordinates_v1",
+        "side": "right",
+        "space": "parent_local",
+        "euler_order": "XYZ",
+        "length_unit": "scene_unit",
+        "wire_angle_unit": "degree",
+        "path": [
+          {
+            "node": "companion_scene",
+            "parent": null,
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "xiaoyu_root",
+            "parent": "companion_scene",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "upper_body",
+            "parent": "xiaoyu_root",
+            "position": [
+              0,
+              0.0026892172234546795,
+              0
+            ],
+            "rotation_rad": [
+              0,
+              0.0032215024346583325,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "shoulder_right",
+            "parent": "upper_body",
+            "position": [
+              0.64,
+              1.34,
+              0.015
+            ],
+            "rotation_rad": [
+              0.0028229357142706153,
+              0,
+              0.0931713533747831
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "elbow_right",
+            "parent": "shoulder_right",
+            "position": [
+              0,
+              -0.34,
+              0
+            ],
+            "rotation_rad": [
+              -0.035,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "node": "wrist_right",
+            "parent": "elbow_right",
+            "position": [
+              0,
+              -0.29,
+              0.02
+            ],
+            "rotation_rad": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        ],
+        "joints": {
+          "shoulder_right": {
+            "lift": {
+              "component": "z",
+              "sign": 1,
+              "degrees": 5.338325319897051
+            },
+            "swing": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0.16174230226445474
+            },
+            "twist": {
+              "component": "y",
+              "sign": 1,
+              "degrees": 0
+            }
+          },
+          "elbow_right": {
+            "bend": {
+              "component": "x",
+              "sign": -1,
+              "degrees": 2.0053522829578814
+            }
+          },
+          "wrist_right": {
+            "pitch": {
+              "component": "x",
+              "sign": 1,
+              "degrees": 0
+            },
+            "yaw": {
+              "component": "z",
+              "sign": 1,
+              "degrees": 0
+            }
+          }
+        }
+      },
+      "degree_bits": {
+        "shoulder_right": {
+          "lift": "40155a71f3e1775f",
+          "swing": "3fc4b3f8c54d83a4",
+          "twist": "0000000000000000"
+        },
+        "elbow_right": {
+          "bend": "40000af623421ab4"
+        },
+        "wrist_right": {
+          "pitch": "0000000000000000",
+          "yaw": "0000000000000000"
+        }
+      }
+    }
+  ]
+}

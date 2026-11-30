@@ -1,10 +1,10 @@
-import { DEG, POSE_EPSILON, armPart, bodyBranch, visibleBranch, XiaoYuWaveRig } from './companion-wave-rig.js';
+import { DEG, POSE_EPSILON, armPart, bodyBranch, localDegrees, visibleBranch, XiaoYuWaveRig } from './companion-wave-rig.js';
 import { MAX_AXIS_DEGREES_PER_SECOND, XIAOYU_UPPER_BODY_V2, motionCapabilities, ownedMotionJoints } from './companion-motion-plan.js';
 
 const MAX_SPEED = MAX_AXIS_DEGREES_PER_SECOND * DEG;
 const SIDES = ['left', 'right'];
-const GUARD_AXES = ['lift', 'swing', 'twist', 'bend', 'pitch', 'yaw', 'elbow_roll'];
-const ROOT_AXES = 6;
+const XYZ = ['x', 'y', 'z'];
+const TRANSFORM_SIZE = 9; // parent-local position XYZ, Euler XYZ, scale XYZ
 const ARM_REST = { lift: 0.09 / DEG, swing: 0, twist: 0, bend: 0.035 / DEG, elbow_roll: 0, pitch: 0, yaw: 0 };
 const PRESETS = {
   rest: { left_arm: ARM_REST, right_arm: ARM_REST, expression_head: { pitch: 0, yaw: 0, roll: 0 } },
@@ -24,6 +24,7 @@ function presetTracks(pose, plan) {
     if (pitch.start + amplitude > 25 * DEG || pitch.start < -25 * DEG
         || amplitude * Math.PI > MAX_SPEED * plan.duration_ms / 1000) return false;
     pitch.sample = frame => frame.finishing ? pitch.start : pitch.start + amplitude * Math.sin(Math.PI * frame.progress) ** 2;
+    pitch.requiresMovement = true;
     return true;
   }
   const rest = plan.action === 'rest';
@@ -34,9 +35,12 @@ function presetTracks(pose, plan) {
   for (const [part, axes] of Object.entries(PRESETS[plan.action])) {
     for (const [axis, degrees] of Object.entries(axes)) {
       const channel = pose.parts[part][axis];
-      const change = channel.sign * degrees * DEG - channel.start;
+      const target = channel.sign * degrees * DEG;
+      const change = target - channel.start;
       if (Math.abs(change) > maxReach + 1e-12) return false;
+      channel.requiresMovement = Math.abs(change) > POSE_EPSILON;
       channel.sample = frame => {
+        if (frame.finishing) return rest ? target : channel.start;
         const p = frame.progress;
         const height = rest ? ease(p) : ease(Math.min(1, Math.min(p, 1 - p) / 0.45));
         return channel.start + change * height;
@@ -50,6 +54,7 @@ function interpolated(points, elapsed) {
   let previous = points[0];
   for (let i = 1; i < points.length; i++) {
     const next = points[i];
+    if (elapsed === next.at) return next.angle;
     if (elapsed <= next.at) {
       const progress = (elapsed - previous.at) / (next.at - previous.at);
       return previous.angle + (next.angle - previous.angle) * progress;
@@ -67,8 +72,8 @@ function keyframeTracks(pose, plan) {
     if (!joint.endsWith('_' + side)) continue;
     for (const [axis, [min, max]] of Object.entries(axes)) {
       const channel = part[axis];
-      const degrees = channel.start * channel.sign / DEG;
-      if (degrees < min - 1e-9 || degrees > max + 1e-9) return false;
+      const degrees = localDegrees(channel.start, channel.sign);
+      if (degrees < min || degrees > max) return false;
     }
   }
   const timelines = new Map();
@@ -78,14 +83,14 @@ function keyframeTracks(pose, plan) {
         const channel = part[axis];
         let points = timelines.get(channel);
         if (!points) {
-          points = [{ at: 0, angle: channel.start }];
+          points = [{ at: 0, angle: channel.start, degrees: localDegrees(channel.start, channel.sign) }];
           timelines.set(channel, points);
         }
         const previous = points[points.length - 1];
-        const angle = degrees * channel.sign * DEG;
-        const limit = MAX_SPEED * (frame.at_ms - previous.at) / 1000;
-        if (Math.abs(angle - previous.angle) > limit + 1e-12) return false;
-        if (frame.at_ms > 0) points.push({ at: frame.at_ms, angle });
+        const angle = degrees === previous.degrees ? previous.angle : degrees * channel.sign * DEG;
+        const limit = MAX_AXIS_DEGREES_PER_SECOND * ((frame.at_ms - previous.at) / 1000);
+        if (Math.abs(degrees - previous.degrees) > limit) return false;
+        if (frame.at_ms > 0) points.push({ at: frame.at_ms, angle, degrees });
       }
     }
   }
@@ -93,7 +98,6 @@ function keyframeTracks(pose, plan) {
     channel.sample = frame => interpolated(points, frame.elapsed_ms);
     if (points.some(point => Math.abs(point.angle - channel.start) > POSE_EPSILON)) {
       channel.requiresMovement = true;
-      pose.requiresMovement = true;
     }
   }
   return true;
@@ -107,32 +111,24 @@ export class XiaoYuUpperBodyRig extends XiaoYuWaveRig {
     const path = bodyBranch(refs);
     this.parts.expression_head = {
       attached: () => visibleBranch(...path, refs._yawPivot, refs._pitchPivot, head),
+      pivots: [head],
       axes: { pitch: [head, 'x', 1], yaw: [head, 'y', 1], roll: [head, 'z', 1] },
     };
     this.drawnArms = {};
     for (const side of SIDES) {
       const part = this.parts[side + '_arm'];
-      const axes = GUARD_AXES.map(axis => part.axes[axis]);
-      // These two unadvertised Euler components also affect what the arm
-      // looks like. Keep them fixed without exposing them on the wire.
-      axes.push([part.axes.bend[0], 'y', 1], [part.axes.pitch[0], 'y', 1]);
-      const size = ROOT_AXES + axes.length;
-      this.drawnArms[side] = { part, axes,
+      const size = part.path.length * TRANSFORM_SIZE;
+      this.drawnArms[side] = { part,
         values: new Float64Array(size), pending: new Float64Array(size), visible: false, pendingVisible: false };
     }
   }
 
   _readArm(arm, values) {
-    const root = this.root;
-    values[0] = root.position.x;
-    values[1] = root.position.y;
-    values[2] = root.position.z;
-    values[3] = root.rotation.y;
-    values[4] = root.rotation.x;
-    values[5] = root.rotation.z;
-    for (let i = 0; i < arm.axes.length; i++) {
-      const [node, component, sign] = arm.axes[i];
-      values[ROOT_AXES + i] = sign * node.rotation[component];
+    let i = 0;
+    for (const node of arm.part.path) {
+      values[i++] = node.position.x; values[i++] = node.position.y; values[i++] = node.position.z;
+      values[i++] = node.rotation.x; values[i++] = node.rotation.y; values[i++] = node.rotation.z;
+      values[i++] = node.scale.x; values[i++] = node.scale.y; values[i++] = node.scale.z;
     }
   }
 
@@ -165,12 +161,36 @@ export class XiaoYuUpperBodyRig extends XiaoYuWaveRig {
     // Both the actual graph and the last rendered sample must still equal the
     // reserved root and arm, including local Euler axes outside the protocol.
     if (!values.every((v, i) => Number.isFinite(v) && v === arm.values[i] && (!frozen || v === frozen.values[i]))) return null;
-    const [lift, swing, twist, bend, pitch, yaw] = values.subarray(ROOT_AXES).map(v => v / DEG);
-    return { values, x: values[0], z: values[2], yaw: values[3], joints: {
-      ['shoulder_' + side]: { owner: 'motion', axes: { lift, swing, twist } },
-      ['elbow_' + side]: { owner: 'motion', axes: { bend } },
-      ['wrist_' + side]: { owner: 'motion', axes: { pitch, yaw } },
-    } };
+    const axesByJoint = motionCapabilities(XIAOYU_UPPER_BODY_V2).keyframe_axes;
+    const joints = {};
+    for (const [i, role] of ['shoulder', 'elbow', 'wrist'].entries()) {
+      const name = role + '_' + side;
+      const node = arm.part.pivots[i];
+      const axes = {};
+      for (const axis of Object.keys(axesByJoint[name])) {
+        const [, component, sign] = arm.part.axes[axis];
+        axes[axis] = localDegrees(node.rotation[component], sign);
+      }
+      joints[name] = { owner: 'motion', axes };
+    }
+    return { values, x: this.root.position.x, z: this.root.position.z, yaw: this.root.rotation.y, joints };
+  }
+
+  describeCoordinates(side) {
+    const sample = this.sampleGuardPose(side);
+    if (!sample) return null;
+    const { part } = this.drawnArms[side];
+    const path = part.path.map((node, index) => ({ node: node.name, parent: index ? part.path[index - 1].name : null,
+      position: node.position.toArray(), rotation_rad: XYZ.map(axis => node.rotation[axis]), scale: node.scale.toArray() }));
+    const joints = {};
+    for (const [name, sampleJoint] of Object.entries(sample.joints)) {
+      joints[name] = Object.fromEntries(Object.keys(sampleJoint.axes).map(axis => {
+        const [, component, sign] = part.axes[axis];
+        return [axis, { component, sign, degrees: sampleJoint.axes[axis] }];
+      }));
+    }
+    return { version: 'xiaoyu_joint_coordinates_v1', side, space: 'parent_local', euler_order: 'XYZ',
+      length_unit: 'scene_unit', wire_angle_unit: 'degree', path, joints };
   }
 
   supportsProfile(version) {

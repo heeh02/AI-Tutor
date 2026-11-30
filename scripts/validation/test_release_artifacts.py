@@ -22,7 +22,9 @@ PY_TOOL = '''import base64, os, sys, time
 from pathlib import Path
 args = (base64.b64decode(os.environ["F3_TEST_ARGV"]).decode().split("\\0")
         if "F3_TEST_ARGV" in os.environ else sys.argv)
-if Path(args[0]).stem == "cargo":
+if Path(args[0]).stem in ("cargo", "rustc") and args[1:] == ["--version"]:
+    print(Path(args[0]).stem + " 1.100.1 (synthetic fixture)")
+elif Path(args[0]).stem == "cargo":
     target = Path(args[6])
     assert args[1:] == ["build","--locked","-p","tutor-ui","--target-dir", str(target),
                         "--target","wasm32-unknown-unknown","--release"], args
@@ -111,6 +113,7 @@ def fixture_tools(directory, root):
         cargo.write_text("#!" + sys.executable + "\n" + PY_TOOL, encoding="utf-8")
         cargo.chmod(0o755)
     shutil.copy2(cargo, bindgen)
+    shutil.copy2(cargo, directory / ("rustc.exe" if os.name == "nt" else "rustc"))
     return {**os.environ, "PATH": str(directory) + os.pathsep + os.environ["PATH"],
             "F3_TEST_TOOL": str(tool), "F3_TEST_PYTHON": sys.executable}
 
@@ -142,7 +145,9 @@ class ReleaseArtifactsTest(unittest.TestCase):
         policy = json.loads((ROOT / "frontend/release_assets.json").read_bytes())
         sources = ["frontend/" + name for name in policy["static"]]
         sources += [".gitignore", "frontend/build.ps1", "frontend/build.py", "frontend/release_assets.json",
-                    "scripts/validation/release_artifacts.py", "models/companion/whale-child.json"]
+                    "scripts/validation/release_artifacts.py", "scripts/validation/release_source.py", "scripts/validation/release_module_graph.mjs",
+                    "scripts/vendor/es-module-lexer/lexer.mjs",
+                    "models/companion/whale-child.json", "Cargo.toml", "Cargo.lock"]
         for name in sources:
             target = cls.template / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -205,10 +210,11 @@ class ReleaseArtifactsTest(unittest.TestCase):
         group = json.loads((front / "release_assets.json").read_bytes())["renderer_modules"]
         names = {"companion-execution-bridge.js", "companion-motion-controller.js", "companion-motion-plan.js",
                  "companion-upper-body-rig.js", "companion-wave-rig.js", "companion-pose-guard.js",
-                 "companion-c1-transport.js"}
+                 "companion-c1-transport.js", "companion-scene-world.js", "companion-scene-controller.js",
+                 "companion-scene-host.js", "companion-scene-pointing.js", "companion-scene-product.js"}
         self.assertEqual(set(group["files"]), names)
         self.assertEqual(len(self.candidate["files"]), 25)
-        # Package the actual integrated entry and its seven production modules.
+        # Build the actual product entry and verify every registered renderer and scene module.
         for name in ["robot-companion.js", *sorted(names)]:
             shutil.copyfile(ROOT/"frontend"/name, front/name)
         private = front / "tests/companion-motion.browser.mjs"
@@ -350,7 +356,7 @@ class ReleaseArtifactsTest(unittest.TestCase):
         with self.assertRaisesRegex(release.ArtifactError, "fresh release manifest"):
             release.create_candidate(*self.args)
         write_json(self.ui / release.BUILD_MANIFEST, self.candidate["files"])
-        with self.assertRaisesRegex(release.ArtifactError, "schema_version 1"):
+        with self.assertRaisesRegex(release.ArtifactError, "schema_version"):
             release.verify_candidate(*self.args)
 
     def test_manifest_tampering_is_rejected(self):
@@ -548,6 +554,26 @@ function global:Get-FileHash { throw 'Get-FileHash unavailable in this host' }
                 self.assertIn("overlaps build inputs", result.stdout)
                 self.assertTrue((target / "build.ps1").is_file())
                 self.assertEqual(marker.read_bytes(), WASM)
+
+
+class ManagedOmniPathTests(unittest.TestCase):
+    def test_only_the_registered_initializer_can_be_empty_or_start_with_underscores(self):
+        name = "bin/omni-service/vendor/__init__.py"
+        self.assertEqual(release.safe_name(name), name)
+        for other in ("other/__init__.py", "bin/omni-service/vendor/__other__.py", name+".", "bin/omni-service/vendor/../engine.py"):
+            with self.subTest(other=other), self.assertRaises(release.ArtifactError):
+                release.safe_name(other)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in (name, "scripts/omni-service/vendor/__init__.py", "other/vendor/__init__.py", "bin/omni-service/vendor/source.json"):
+                path = root/relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                if relative.endswith("omni-service/vendor/__init__.py"):
+                    self.assertEqual(release.hash_file(path), hashlib.sha256(b"").hexdigest())
+                else:
+                    with self.assertRaises(release.ArtifactError):
+                        release.hash_file(path)
 
 
 if __name__ == "__main__":

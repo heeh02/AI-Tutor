@@ -334,3 +334,6 @@ async fn integrated_routes_require_authentication_and_allow_owned_audio_blobs() 
     f.app.close().await;
     Ok(())
 }
+
+#[path = "d12_browser_tests.rs"]
+mod d12_browser_tests;

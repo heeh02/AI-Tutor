@@ -192,9 +192,8 @@ impl ForegroundRuntime {
 impl KimiProvider {
     /// Only Workstation selects this policy. Explicit Kimi diagnostics keep new().
     pub(crate) fn new_for_workstation(root: PathBuf) -> Result<Self> {
-        let foreground = ForegroundRuntime::load(&root);
-        let mut provider = Self::new(root)?;
-        provider.foreground = foreground;
+        let mut provider = Self::new(&root)?;
+        provider.foreground = ForegroundRuntime::load(&root);
         Ok(provider)
     }
     pub fn foreground_status(&self) -> Value {

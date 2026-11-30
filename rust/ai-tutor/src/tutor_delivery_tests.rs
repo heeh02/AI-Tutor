@@ -95,6 +95,32 @@ fn text_stream_requires_explicit_bounded_configuration() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn active_and_retired_policy_evidence_identifies_the_exact_same_generation_request() -> Result<()> {
+    let routes = TeachingRoutes::from_setting(None);
+    let begin = |rid: &str, sid: &str| {
+        routes.begin("simulator", &json!({"request_id":rid,"session_id":sid,"generation":7}), 7)
+    };
+    let a = begin("request-a", "session-a")?;
+    let b = begin("request-b", "session-b")?;
+    let a_digest = "80d51bb829a6e379a6f43309aa6b28d206ff39953816b748267b16bed58be497";
+    let b_digest = "fbd41fd757b2b7fe504a036d4b62743ca38b10aa59ffb41d223b4dba39a935c0";
+    let active = routes.status()["active_requests"].as_array().unwrap().clone();
+    assert_eq!(active.len(), 2);
+    for (digest, snapshot) in [(a_digest, a.policy.snapshot_id()), (b_digest, b.policy.snapshot_id())] {
+        assert!(active.iter().any(|item| item["request_id_sha256"] == digest
+            && item["snapshot_id"] == snapshot && item["generation"] == 7));
+    }
+    drop(b);
+    let status = routes.status();
+    assert_eq!(status["last_request"]["request_id_sha256"], b_digest);
+    assert_eq!(status["active_requests"][0]["request_id_sha256"], a_digest);
+    assert!(!status.to_string().contains("request-a"));
+    drop(a);
+    assert_eq!(routes.status()["last_request"]["request_id_sha256"], a_digest);
+    Ok(())
+}
+
 #[tokio::test]
 async fn invalid_foreground_policy_does_not_prevent_workstation_construction() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -677,3 +703,6 @@ async fn real_loopback_poll_and_display_require_auth_origin_and_current_generati
     f.app.close().await;
     Ok(())
 }
+
+#[path = "teaching_workstation_matrix.rs"]
+mod teaching_matrix;

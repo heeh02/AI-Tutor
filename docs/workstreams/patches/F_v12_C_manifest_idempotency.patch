@@ -1,0 +1,147 @@
+diff --git a/scripts/validation/c_release_case.py b/scripts/validation/c_release_case.py
+index 21dcf71eca682ac4c265c42565cc1295101c4c59..1ed7335d9202a2308a5fe783512eac17d61343cd 100644
+--- a/scripts/validation/c_release_case.py
++++ b/scripts/validation/c_release_case.py
+@@ -43,12 +43,17 @@ def manifest_patch(root):
+     name = "scripts/validation/release_cases_v1.json"
+     original = (root/name).read_text()
+     catalog = json.loads(original)
+-    updated = []
++    seen = set()
++    updated = False
+     for row in catalog["cases"]:
+         cid = row["case_id"]
+         if cid not in CASES:
+             continue
+-        updated.append(cid)
++        seen.add(cid)
++        # This proposal can fill an unbound row. Keep a reviewed owner or F adapter intact.
++        if row["argv"]:
++            continue
++        updated = True
+         inputs = {CASES[0]:[OMNI_MANIFEST, FIXTURES+"en_short.wav"],
+                   CASES[1]:[OMNI_MANIFEST, "scripts/teaching-runtime-files.txt", *TEACHING_FILES],
+                   CASES[2]:["scripts/final-asr/qwen-model.json","scripts/final-asr/qwen-sdk.json",FIXTURES+"en_short.wav",FIXTURES+"zh_short.wav","Cargo.lock"],
+@@ -73,16 +78,20 @@ def manifest_patch(root):
+             row["scenario"] = "Build the voice bridge from the frozen source. Prepare the pinned local Qwen pair in an isolated root. Submit both fixed WAVs, cancel actual native playback and verify new bilingual output, full ASR/TTS shutdown, second native prepare and playback."
+         if cid == CASES[3]:
+             row["scenario"] = "Isolated frozen release verifies the operator-bound physical endpoint key-set before opening it twice for 300 ms each, rejects superseded discard and observes both releases. The operator presents the agreed source; sample content is not inspected."
+-    check(set(updated) == set(CASES), "central_four_case_ids_required")
+-    catalog_diff="".join(difflib.unified_diff(original.splitlines(True), (json.dumps(catalog,ensure_ascii=False,indent=2)+"\n").splitlines(True),
++    check(seen == set(CASES), "central_four_case_ids_required")
++    proposed = json.dumps(catalog,ensure_ascii=False,indent=2)+"\n" if updated else original
++    catalog_diff="".join(difflib.unified_diff(original.splitlines(True), proposed.splitlines(True),
+                                        fromfile="a/"+name,tofile="b/"+name))
+     helper_name=MIC[0]
+     helper=(root/helper_name).read_text()
+-    enhanced=helper.replace("def run(root, executable, ui, output):","def run(root, executable, ui, output, expected_key_set_sha256=None):",1)
+-    enhanced=enhanced.replace('        if len(first_keys) != 1:', '        if expected_key_set_sha256 is not None and (first["key_set_sha256"] != expected_key_set_sha256 or second["key_set_sha256"] != expected_key_set_sha256):\n            skipped = "operator_physical_binding_unavailable"\n        elif len(first_keys) != 1:',1)
+-    enhanced=enhanced.replace('    args = parser.parse_args()','    parser.add_argument("--expected-key-set-sha256", help="SHA-256 of the authorized physical endpoint key set")\n    args = parser.parse_args()',1)
+-    enhanced=enhanced.replace('args.output.resolve())','args.output.resolve(), args.expected_key_set_sha256)',1)
+-    check(all(k in enhanced for k in ("def run(root, executable, ui, output, expected_key_set_sha256=None)",
++    enhanced=helper
++    option = 'parser.add_argument("--expected-key-set-sha256"'
++    if option not in helper:
++        enhanced=helper.replace("def run(root, executable, ui, output):","def run(root, executable, ui, output, expected_key_set_sha256=None):",1)
++        enhanced=enhanced.replace('        if len(first_keys) != 1:', '        if expected_key_set_sha256 is not None and (first["key_set_sha256"] != expected_key_set_sha256 or second["key_set_sha256"] != expected_key_set_sha256):\n            skipped = "operator_physical_binding_unavailable"\n        elif len(first_keys) != 1:',1)
++        enhanced=enhanced.replace('    args = parser.parse_args()','    parser.add_argument("--expected-key-set-sha256", help="SHA-256 of the authorized physical endpoint key set")\n    args = parser.parse_args()',1)
++        enhanced=enhanced.replace('args.output.resolve())','args.output.resolve(), args.expected_key_set_sha256)',1)
++    check(enhanced.count(option) == 1 and all(k in enhanced for k in ("def run(root, executable, ui, output, expected_key_set_sha256=None)",
+           'skipped = "operator_physical_binding_unavailable"',"args.expected_key_set_sha256)")), "microphone_preopen_pin_patch_unavailable")
+     return catalog_diff+"".join(difflib.unified_diff(helper.splitlines(True),enhanced.splitlines(True),
+                                                fromfile="a/"+helper_name,tofile="b/"+helper_name))
+diff --git a/scripts/validation/test_c_release_case.py b/scripts/validation/test_c_release_case.py
+index ad03aa4e9df4bbdab8763f1c97c217ebdfa70eee..a8f377f189bcc5502afe965398d33e6ff3690d76 100644
+--- a/scripts/validation/test_c_release_case.py
++++ b/scripts/validation/test_c_release_case.py
+@@ -1,6 +1,7 @@
+ """Offline release harness contracts. Replies and native observations here are deterministic fixtures."""
+ from contextlib import contextmanager, redirect_stdout
+ from copy import deepcopy
++import importlib.util
+ import io
+ import json
+ import os
+@@ -8,10 +9,11 @@ import queue
+ import sys
+ from pathlib import Path
+ import struct
++import subprocess
+ from tempfile import TemporaryDirectory
+ from types import SimpleNamespace
+ import unittest
+-from unittest.mock import patch
++from unittest.mock import Mock, patch
+ import zlib
+ 
+ import c_release_case as release
+@@ -126,15 +128,60 @@ class ReleaseContractTests(unittest.TestCase):
+         with self.assertRaises(ProbeError):
+             voice.verify_spoken(start,end)
+ 
+-    def test_four_central_argvs_preserve_case_catalog_and_have_real_owned_entrypoints(self):
+-        diff = release.manifest_patch(ROOT)
+-        for cid in release.CASES:
+-            self.assertIn('+        "'+cid+'"',diff)
+-        self.assertEqual(diff.count('+        "release",'),4)
+-        self.assertNotIn('+      "argv": []',diff)
+-        files = release.COMMON + release.VOICE_FILES + release.MIC
+-        self.assertTrue(all((ROOT / f).is_file() for f in files))
+-        self.assertIn("operator_physical_binding_unavailable",diff)
++    def test_proposal_preserves_bound_rows_and_microphone_cli_is_idempotent(self):
++        self.assertTrue(all((ROOT / f).is_file() for f in release.COMMON + release.VOICE_FILES + release.MIC))
++        with TemporaryDirectory() as tmp:
++            work = Path(tmp)
++            (work / release.BASE).mkdir(parents=True)
++            name = release.BASE + "release_cases_v1.json"
++            catalog = json.loads((ROOT / name).read_bytes())
++            rows = {row["case_id"]:row for row in catalog["cases"]}
++            for cid in release.CASES:
++                rows[cid]["argv"] = []
++            # One already-frozen F adapter and three owner placeholders.
++            retained = rows[release.CASES[0]]
++            retained["argv"] = ["{python}", release.BASE + "release_model_batch.py", "--report", "{report}"]
++            original = deepcopy(retained)
++            (work / name).write_bytes((json.dumps(catalog, ensure_ascii=False, indent=2)+"\n").encode())
++            for path in release.MIC:
++                (work / path).write_bytes((ROOT / path).read_text(encoding="utf-8").encode())
++            proposal = release.manifest_patch(work)
++            subprocess.run(["git","-c","core.autocrlf=false","apply","-"], cwd=work, input=proposal.encode(),
++                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
++            proposed = json.loads((work / name).read_bytes())
++            after = {row["case_id"]:row for row in proposed["cases"]}
++            self.assertEqual(after[release.CASES[0]], original)
++            for cid in release.CASES[1:]:
++                self.assertEqual(after[cid]["argv"][:5], ["{python}",release.BASE+"c_acceptance_batch.py","release","--case",cid])
++            # An already-bound catalog may have different whitespace.
++            (work / name).write_bytes(json.dumps(proposed, ensure_ascii=False).encode())
++            self.assertEqual(release.manifest_patch(work), "")
++            spec = importlib.util.spec_from_file_location("proposed_capture", work / release.MIC[0])
++            probe = importlib.util.module_from_spec(spec)
++            spec.loader.exec_module(probe)
++            exe, ui, out = work/"fixture.exe", work/"ui", work/"observation"
++            exe.write_bytes(b"synthetic")
++            ui.mkdir()
++            (ui/"index.html").write_bytes(b"<html></html>")
++            owner = Mock()
++            owner.ready.return_value = {"learners":[]}
++            owner.call.return_value = [{"device_key":"wrong_endpoint", "input_topology_revision":1, "stable_binding_available":True}]
++            owner.descriptor = work/"absent"
++            owner.process.poll.return_value = 0
++            def workstation(executable, fixture, environment, receipt):
++                receipt.update(shutdown_http_accepted=True, exit_code=0, forced_owned_process_stop=False)
++                return owner
++            argv = [release.MIC[0],"--root",str(work),"--executable",str(exe),"--ui",str(ui),"--output",str(out),
++                    "--capture-reopen-only","--expected-key-set-sha256","e"*64]
++            with patch.object(sys,"argv",argv), patch.object(probe,"os",SimpleNamespace(name="nt")), \
++                    patch.object(probe,"CaptureWorkstation",workstation), patch.object(probe,"quiet_state"), \
++                    patch.object(probe,"check_isolation"), redirect_stdout(io.StringIO()):
++                self.assertEqual(probe.main(), 2)
++            receipt = json.loads((out/"report.json").read_bytes())
++            self.assertEqual((receipt["outcome"], receipt["capture_start_requests"], receipt["captures"]),
++                             ("operator_physical_binding_unavailable",0,[]))
++            self.assertEqual([call.args for call in owner.call.call_args_list], [("GET","/api/audio/devices")]*2)
++            owner.start_capture.assert_not_called()
+ 
+     def test_f_runner_missing_frozen_binding_writes_four_external_wait_env_receipts(self):
+         with TemporaryDirectory() as tmp, patch.dict(os.environ,{},clear=True), redirect_stdout(io.StringIO()):

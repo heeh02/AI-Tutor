@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "environment": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "python_version": "3.12.14",
+    "tools_found": {
+      "cargo": true,
+      "chromium": false,
+      "cmake": false,
+      "git": true,
+      "libclang": false,
+      "msvc_x64": false,
+      "node": true,
+      "node_playwright": true,
+      "powershell": false,
+      "python": true,
+      "python_playwright": true,
+      "wasm32_rust_std": true,
+      "windows_sdk": false
+    },
+    "observed": {
+      "project_descriptor": "absent",
+      "descriptor_pid": null,
+      "descriptor_port": null,
+      "descriptor_pid_exists": null,
+      "listening_project_ports": [],
+      "gpu_vram_mib": null
+    },
+    "operator_occupancy": {},
+    "authorizations": [],
+    "dependencies": []
+  },
+  "cases": [
+    {
+      "case_id": "f.windows.backend_integration",
+      "status": "NOT_RUN",
+      "reasons": [
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Requires a Windows x64 host"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Missing installed prerequisite: powershell"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Missing installed prerequisite: msvc_x64"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Missing installed prerequisite: windows_sdk"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Missing installed prerequisite: cmake"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Missing installed prerequisite: libclang"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Required file models/yolov8n-face-lindevs.onnx: FileNotFoundError"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Required file models/native/onnxruntime.dll: FileNotFoundError"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Required file models/native/onnxruntime_providers_shared.dll: FileNotFoundError"
+        }
+      ]
+    },
+    {
+      "case_id": "c.field_microphone",
+      "status": "NOT_RUN",
+      "reasons": [
+        {
+          "reason": "NOT_AUTHORIZED",
+          "detail": "Operator scope required: physical_microphone"
+        },
+        {
+          "reason": "DEP_REQUIRED",
+          "detail": "Frozen owner dependency required: cf.frozen_microphone_probe"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Requires a Windows x64 host"
+        },
+        {
+          "reason": "ENV_REQUIRED",
+          "detail": "Exclusive resource microphone: unknown"
+        }
+      ]
+    }
+  ]
+}

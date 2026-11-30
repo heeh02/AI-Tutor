@@ -341,8 +341,8 @@ main.home-view {
   overflow-wrap: anywhere;
 }
 
-/* The room's full-width robot extends below its canvas. Only the motion buttons
-   take pointer priority where their click targets overlap that scene. */
+/* The room's character can extend below the canvas into these click targets. */
+.voice-companion > .voice-auto-speak,
 .voice-companion > .motion-controls button {
   position: relative;
   z-index: var(--layout-z-action);
@@ -1167,4 +1167,51 @@ main.home-view {
     top: -72px;
     bottom: -98px;
   }
+}
+
+.learning-question,
+.learning-question :is(label, select, textarea),
+.question-attempts,
+.question-voice-review,
+.question-history,
+.forget-relations {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.learning-question textarea { width: 100%; resize: vertical; }
+.learning-question :is(button, select, summary),
+.recording-review-actions button { min-height: var(--layout-touch-target); }
+.learning-question [data-answer-text],
+.learning-question [data-answer-hint],
+.parent-highlight-quote p,
+.parent-child-words p,
+.forget-root { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+:is(.activity-start-status, .submission-recovery, .recording-review, .learning-question, #forget-dialog)
+  :is(button, textarea, select, summary):focus-visible {
+  outline: 2px solid #245676;
+  outline-offset: 3px;
+  scroll-margin-block: calc(var(--layout-header-block) + 10px) calc(var(--layout-nav-block) + 12px);
+}
+
+@media (max-width: 480px) {
+  .learning-question :is(button, select, textarea),
+  .submission-recovery button,
+  .recording-review-actions button {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .learning-question select,
+  .learning-question textarea,
+  .activity-start-drafts textarea { font-size: 16px; }
+  .submission-recovery-actions,
+  .recording-review .recording-review-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 8px;
+  }
+  .question-attempts,
+  .question-history,
+  .forget-relations { padding-inline-start: 1.25rem; }
 }

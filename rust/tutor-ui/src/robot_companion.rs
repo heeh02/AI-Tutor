@@ -1,6 +1,8 @@
 //! Read-only camera companion. Demo poses never enter a hardware command path.
 #[path = "robot_companion_bridge.rs"]
 pub mod bridge;
+#[path = "robot_companion_scene.rs"]
+pub mod scene;
 
 use crate::api::{api, ApiResult};
 use crate::view::icon;
@@ -31,7 +33,9 @@ pub struct Props {
 
 impl Props {
     fn profile(&self) -> &str {
-        self.motion_profile.as_deref().unwrap_or(bridge::DEFAULT_PROFILE)
+        self.motion_profile
+            .as_deref()
+            .unwrap_or(bridge::DEFAULT_PROFILE)
     }
 }
 
@@ -57,7 +61,34 @@ pub struct RobotCompanion {
     character: String,
     node: NodeRef,
     motion: bridge::MotionBridge,
+    renderer_state: Value,
+    owner_state: Value,
     _timer: Interval,
+}
+
+fn readiness_label(state: &Value, english: bool) -> &'static str {
+    match (state["state"].as_str(), state["reason"].as_str(), english) {
+        (Some("ready"), _, true) => "Your companion is ready to move",
+        (Some("ready"), _, false) => "伙伴已经准备好做动作",
+        (Some("loading"), _, true) => "Loading your companion…",
+        (Some("loading"), _, false) => "正在加载伙伴…",
+        (Some("warming"), _, true) => "Preparing smooth movement…",
+        (Some("warming"), _, false) => "正在准备流畅的动作…",
+        (_, Some("reduced_motion"), true) => "Movement is off because reduced motion is enabled",
+        (_, Some("reduced_motion"), false) => "已根据减少动态效果的偏好暂停动作",
+        (_, Some("voice"), true) => "Movement will be available after listening or speaking",
+        (_, Some("voice"), false) => "聆听或说话结束后可以做动作",
+        (_, Some("slow_renderer"), true) => "Movement is paused because rendering is too slow",
+        (_, Some("slow_renderer"), false) => "当前设备暂不能流畅播放动作，动作已暂停",
+        (_, Some("hidden" | "offscreen" | "zero_area" | "element_hidden"), true) => {
+            "Movement pauses while your companion is out of view"
+        }
+        (_, Some("hidden" | "offscreen" | "zero_area" | "element_hidden"), false) => {
+            "伙伴不在可见区域时暂停动作"
+        }
+        (_, _, true) => "Movement is temporarily unavailable",
+        (_, _, false) => "暂时无法做动作",
+    }
 }
 
 fn now() -> f64 {
@@ -126,8 +157,10 @@ fn mood(props: &Props) -> &'static str {
         "listening"
     } else if matches!(props.audio["state"].as_str(), Some("speaking" | "playing")) {
         "speaking"
-    } else if matches!(props.audio["state"].as_str(), Some("synthesizing" | "preparing"))
-        || props.generating
+    } else if matches!(
+        props.audio["state"].as_str(),
+        Some("synthesizing" | "preparing")
+    ) || props.generating
     {
         "thinking"
     } else {
@@ -154,9 +187,31 @@ impl RobotCompanion {
                 self.motion.invalidate(reason, &props.on_motion_event);
             }
             self.motion.refresh(
-                blocked.is_none().then_some(identity), props.profile(), reason, &props.on_motion_event,
+                blocked.is_none().then_some(identity),
+                props.profile(),
+                reason,
+                &props.on_motion_event,
             );
         }
+    }
+
+    fn refresh_motion_state(&mut self, ctx: &Context<Self>) -> bool {
+        let renderer = self.motion.renderer_state();
+        let owner = self.motion.owner_state();
+        let changed = renderer != self.renderer_state || owner != self.owner_state;
+        if renderer != self.renderer_state {
+            self.renderer_state = renderer;
+            ctx.props()
+                .on_motion_event
+                .emit(json!({"kind":"renderer_state","state":self.renderer_state}));
+        }
+        if owner != self.owner_state {
+            self.owner_state = owner;
+            ctx.props()
+                .on_motion_event
+                .emit(json!({"kind":"owner_state","state":self.owner_state}));
+        }
+        changed
     }
 }
 
@@ -167,7 +222,12 @@ impl Component for RobotCompanion {
         let link = ctx.link().clone();
         let character = web_sys::window()
             .and_then(|window| window.local_storage().ok().flatten())
-            .and_then(|storage| storage.get_item("ai-tutor-companion-character").ok().flatten())
+            .and_then(|storage| {
+                storage
+                    .get_item("ai-tutor-companion-character")
+                    .ok()
+                    .flatten()
+            })
             .filter(|value| value == "robot" || value == "whale")
             .unwrap_or_else(|| "robot".into());
         Self {
@@ -181,13 +241,16 @@ impl Component for RobotCompanion {
             character,
             node: NodeRef::default(),
             motion: bridge::MotionBridge::default(),
+            renderer_state: json!({"state":"loading","reason":null}),
+            owner_state: Value::Null,
             _timer: Interval::new(200, move || link.send_message(Msg::Tick)),
         }
     }
     fn changed(&mut self, ctx: &Context<Self>, old: &Props) -> bool {
         let props = ctx.props();
         if props.motion_identity != old.motion_identity || props.profile() != old.profile() {
-            self.motion.invalidate("profile_changed", &old.on_motion_event);
+            self.motion
+                .invalidate("profile_changed", &old.on_motion_event);
         } else if mood(props) != "idle" && mood(old) == "idle" {
             self.motion.invalidate("voice", &props.on_motion_event);
         }
@@ -208,16 +271,26 @@ impl Component for RobotCompanion {
     }
     fn rendered(&mut self, ctx: &Context<Self>, _first: bool) {
         let props = ctx.props();
-        let host = props.motion_identity.as_ref().and_then(|_| self.node.cast());
+        let host = props
+            .motion_identity
+            .as_ref()
+            .and_then(|_| self.node.cast());
         self.motion.attach(
             host,
             ctx.link().callback(Msg::MotionBindingChanged),
             &props.on_motion_event,
         );
         self.refresh_motion(ctx, "binding_changed");
+        if self.motion.renderer_state() != self.renderer_state
+            || self.motion.owner_state() != self.owner_state
+        {
+            ctx.link()
+                .send_message(Msg::MotionBindingChanged("state_changed".into()));
+        }
     }
     fn destroy(&mut self, ctx: &Context<Self>) {
-        self.motion.invalidate("unmounted", &ctx.props().on_motion_event);
+        self.motion
+            .invalidate("unmounted", &ctx.props().on_motion_event);
     }
     fn update(&mut self, ctx: &Context<Self>, msg: Msg) -> bool {
         match msg {
@@ -288,9 +361,16 @@ impl Component for RobotCompanion {
                 false
             }
             Msg::ToggleCharacter => {
-                self.motion.invalidate("character_changed", &ctx.props().on_motion_event);
-                self.character = if self.character == "robot" { "whale".into() } else { "robot".into() };
-                if let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten()) {
+                self.motion
+                    .invalidate("character_changed", &ctx.props().on_motion_event);
+                self.character = if self.character == "robot" {
+                    "whale".into()
+                } else {
+                    "robot".into()
+                };
+                if let Some(storage) =
+                    web_sys::window().and_then(|window| window.local_storage().ok().flatten())
+                {
                     let _ = storage.set_item("ai-tutor-companion-character", &self.character);
                 }
                 true
@@ -307,13 +387,17 @@ impl Component for RobotCompanion {
             }
             Msg::MotionBindingChanged(reason) => {
                 self.refresh_motion(ctx, &reason);
-                false
+                self.refresh_motion_state(ctx)
             }
         }
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let en = ctx.props().ui_language == "en";
-        let companion_name = if self.character == "whale" { "小澜" } else { "小宇" };
+        let companion_name = if self.character == "whale" {
+            "小澜"
+        } else {
+            "小宇"
+        };
         let live = fresh(&self.pose, now() - self.request_started_at);
         let (pose, pan, tilt) = if self.demo {
             (
@@ -370,19 +454,40 @@ impl Component for RobotCompanion {
             }
         } else if live {
             if en {
-                format!("{} is with you", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
+                format!(
+                    "{} is with you",
+                    if self.character == "whale" {
+                        "Xiao Lan"
+                    } else {
+                        "Xiao Yu"
+                    }
+                )
             } else {
                 format!("{companion_name}在陪着你")
             }
         } else if camera_running {
             if en {
-                format!("{} is ready", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
+                format!(
+                    "{} is ready",
+                    if self.character == "whale" {
+                        "Xiao Lan"
+                    } else {
+                        "Xiao Yu"
+                    }
+                )
             } else {
                 format!("{companion_name}准备好了")
             }
         } else {
             if en {
-                format!("{} is ready", if self.character == "whale" { "Xiao Lan" } else { "Xiao Yu" })
+                format!(
+                    "{} is ready",
+                    if self.character == "whale" {
+                        "Xiao Lan"
+                    } else {
+                        "Xiao Yu"
+                    }
+                )
             } else {
                 format!("{companion_name}准备好了")
             }
@@ -422,6 +527,13 @@ impl Component for RobotCompanion {
                 </div>
                 <div class="robot-canvas-wrap"><ai-tutor-robot ref={self.node.clone()} pose={pose.to_string()} mood={mood} character={self.character.clone()} lang={if en {"en"} else {"zh"}} aria-label={if en {"3D companion showing camera orientation"} else {"显示摄像头转动姿态的3D伙伴"}}/></div>
                 <div class="robot-view-hint">{if en {"Drag to look around · double-click to reset"} else {"拖动看看小宇 · 双击恢复视角"}}</div>
+                {if ctx.props().motion_identity.is_some() && self.character == "robot" {
+                    html!{<p class="robot-source-note robot-readiness-status" role="status" aria-live="polite" style="pointer-events:none;font-size:0.8rem;color:#284a66"
+                        data-renderer-state={self.renderer_state["state"].as_str().unwrap_or("unavailable").to_owned()}
+                        data-motion-owner-phase={self.owner_state["phase"].as_str().unwrap_or("retired").to_owned()}>
+                        {readiness_label(&self.renderer_state, en)}
+                    </p>}
+                } else {Html::default()}}
                 <details class="robot-motion-panel">
                     <summary onclick={ctx.link().callback(|_|Msg::Greet)} title={if en {"Tap the robot to say hello, or try a pose"} else {"轻点机器人打个招呼，或体验动作"}}>{icon("hand")}<span>{if en {"Say hello".to_owned()} else {format!("和{companion_name}互动")}}</span>{icon("chevron")}</summary>
                     <div class="robot-motion-content">

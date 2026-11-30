@@ -1,10 +1,26 @@
-use crate::view::{icon, SelectControl};
+use crate::{
+    api::request,
+    forget_preview_state::ForgetOwner,
+    learning_question::{parent_evidence_history, LearningQuestion},
+    submission_recovery::{self, Attempt, Operation, Recovery, RecoveryError, SavedIntent, Status},
+    view::{icon, SelectControl},
+};
 use serde_json::Value;
 use yew::prelude::*;
 
 #[derive(Properties, PartialEq)]
 pub struct ParentCenterProps {
     pub parent_digest: Value,
+    #[prop_or_default]
+    pub answer_owner: Option<ForgetOwner>,
+    #[prop_or(true)]
+    pub online: bool,
+    #[prop_or_default]
+    pub refresh: u64,
+    #[prop_or_default]
+    pub capabilities: Value,
+    #[prop_or_default]
+    pub on_recovery_applied: Callback<(ForgetOwner, Value)>,
     pub ui_language: String,
     pub help_style: String,
     pub reading_level: String,
@@ -46,10 +62,10 @@ impl ParentDigest {
             .get("recent_child_words")?
             .as_array()?
             .iter()
-            .map(|word| Some(word.as_str()?.trim().to_owned()))
+            .map(|word| Some(word.as_str()?.to_owned()))
             .collect::<Option<Vec<_>>>()?
             .into_iter()
-            .filter(|word| !word.is_empty())
+            .filter(|word| !word.trim().is_empty())
             .collect();
         let companion_preferences = object
             .get("companion_preferences")?
@@ -94,7 +110,7 @@ fn render_activity(digest: &ParentDigest, language: &str) -> Html {
             empty_message(language, "暂时没有可展示的活动。", "No activity is available to show yet.")
         } else {html!{<>
             <h4>{title}</h4>
-            {digest.recent_child_words.first().map(|word| html!{<blockquote class="parent-highlight-quote"><small>{if language == "en" { "In your child's own words" } else { "孩子最近说" }}</small><p>{word}</p></blockquote>})}
+            {digest.recent_child_words.first().map(|word| html!{<blockquote class="parent-highlight-quote"><small>{if language == "en" { "In your child's own words" } else { "孩子最近说" }}</small><p style="white-space: pre-wrap; overflow-wrap: anywhere">{word}</p></blockquote>})}
             <span class={classes!("parent-activity-state", digest.activity_finished.then_some("finished"))}>
                 {if digest.activity_finished {if language == "en" { "Finished" } else { "已结束" }} else {if language == "en" { "In progress" } else { "进行中" }}}
             </span>
@@ -117,7 +133,7 @@ fn render_child_words(digest: &ParentDigest, language: &str) -> Html {
     }
     html! {<section class="parent-record-card parent-words-card" aria-labelledby="parent-words-title">
         <div class="parent-section-label"><span>{icon("chat")}</span><h3 id="parent-words-title">{if language == "en" { "More from your child" } else { "更多孩子原话" }}</h3><small>{if language == "en" { "Recorded words only" } else { "仅展示记录中的原话" }}</small></div>
-        <ul class="parent-child-words">{for digest.recent_child_words.iter().skip(1).take(2).map(|word| html!{<li><span aria-hidden="true">{"“"}</span><p>{word}</p></li>})}</ul>
+        <ul class="parent-child-words">{for digest.recent_child_words.iter().skip(1).take(2).map(|word| html!{<li><span aria-hidden="true">{"“"}</span><p style="white-space: pre-wrap; overflow-wrap: anywhere">{word}</p></li>})}</ul>
     </section>}
 }
 
@@ -138,13 +154,26 @@ fn render_records(digest: Option<&ParentDigest>, language: &str) -> Html {
 #[derive(Properties, PartialEq)]
 pub struct ParentRecordsPageProps {
     pub parent_digest: Value,
+    #[prop_or_default]
+    pub answer_owner: Option<ForgetOwner>,
+    #[prop_or(true)]
+    pub online: bool,
+    #[prop_or_default]
+    pub refresh: u64,
+    #[prop_or_default]
+    pub capabilities: Value,
+    #[prop_or_default]
+    pub on_recovery_applied: Callback<(ForgetOwner, Value)>,
     pub ui_language: String,
 }
 
 #[function_component(ParentRecordsPage)]
 pub fn parent_records_page(props: &ParentRecordsPageProps) -> Html {
     let language = props.ui_language.as_str();
-    let digest = ParentDigest::from_value(&props.parent_digest);
+    let digest = props
+        .online
+        .then(|| ParentDigest::from_value(&props.parent_digest))
+        .flatten();
     let child_name = digest
         .as_ref()
         .map(|digest| digest.child_name.as_str())
@@ -160,6 +189,7 @@ pub fn parent_records_page(props: &ParentRecordsPageProps) -> Html {
                 <div><small>{if language == "en" { "Child" } else { "孩子" }}</small><h3>{child_name.unwrap_or(if language == "en" { "No child selected" } else { "尚未选择孩子" })}</h3></div>
             </div>
             {render_records(digest.as_ref(), language)}
+            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone())}
         </div>
     </section>}
 }
@@ -167,7 +197,10 @@ pub fn parent_records_page(props: &ParentRecordsPageProps) -> Html {
 #[function_component(ParentCenter)]
 pub fn parent_center(props: &ParentCenterProps) -> Html {
     let language = props.ui_language.as_str();
-    let digest = ParentDigest::from_value(&props.parent_digest);
+    let digest = props
+        .online
+        .then(|| ParentDigest::from_value(&props.parent_digest))
+        .flatten();
     let child_name = digest
         .as_ref()
         .map(|digest| digest.child_name.as_str())
@@ -185,6 +218,7 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
             <button class="text-button parent-all-records" onclick={props.on_records.clone()}>{icon("history")}{if language == "en" { "All records" } else { "全部记录" }}</button>
         </div>
         {render_records(digest.as_ref(), language)}
+            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone())}
         <section class="parent-companion-settings" aria-labelledby="parent-settings-title">
             <div class="parent-section-label"><span>{icon("settings")}</span><h3 id="parent-settings-title">{if language == "en" { "Companion settings" } else { "陪伴设置" }}</h3></div>
             <p class="parent-section-intro">{if language == "en" { "Adjust Xiao Yu's explanations and read-aloud voice." } else { "调整小宇的讲解与朗读方式。" }}</p>
@@ -200,6 +234,188 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
             <button class="danger-link" disabled={props.clear_disabled} onclick={props.on_clear_data.clone()}>{icon("trash")}{if language == "en" { "Clear this child's learning data" } else { "清除当前孩子的学习数据" }}</button>
         </section>
     </section>}
+}
+
+fn parent_answers(
+    owner: Option<&ForgetOwner>,
+    language: &str,
+    online: bool,
+    refresh: u64,
+    capabilities: &Value,
+    on_applied: Callback<(ForgetOwner, Value)>,
+) -> Html {
+    let Some(owner) = owner.filter(|o| o.valid()) else {
+        return Html::default();
+    };
+    let english = language == "en";
+    html! {<>
+        <LearningQuestion owner={owner.clone()} teacher={false} read_only={true} english={english} writable={false} online={online}
+            refresh={refresh} capabilities={capabilities.clone()} on_saved={Callback::noop()}/>
+        {if online {parent_evidence_history(owner,english,refresh,capabilities)}else{Html::default()}}
+        <RecoveryRecords owner={owner.clone()} operation={Operation::Forget} on_applied={on_applied} english={english} online={online} available={submission_recovery::forget_available(&capabilities["forget_confirmation"])}/>
+        <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
+    </>}
+}
+
+#[derive(Properties, PartialEq)]
+pub(crate) struct RecoveryRecordProps {
+    pub owner: ForgetOwner,
+    pub operation: Operation,
+    #[prop_or_default]
+    pub on_applied: Callback<(ForgetOwner, Value)>,
+    pub available: bool,
+    pub online: bool,
+    pub english: bool,
+}
+pub(crate) enum RecordMsg {
+    Open,
+    Select(SavedIntent),
+    Check,
+    Dismiss,
+    Result(Attempt, Result<(u16, Value), String>),
+}
+pub(crate) struct RecoveryRecords {
+    recovery: Recovery,
+    entries: Vec<SavedIntent>,
+    reading: Option<Attempt>,
+    open: bool,
+    error: Option<RecoveryError>,
+}
+impl RecoveryRecords {
+    fn new(p: &RecoveryRecordProps) -> Self {
+        let mut recovery = Recovery::new(p.operation);
+        let error = recovery.restore(&p.owner).err();
+        let entries = recovery.saved_intents(&p.owner).unwrap_or_default();
+        Self {
+            recovery,
+            entries,
+            open: false,
+            reading: None,
+            error,
+        }
+    }
+    fn check(&mut self, ctx: &Context<Self>) -> bool {
+        let p = ctx.props();
+        if !p.online || self.reading.is_some() {
+            return false;
+        }
+        let Some(a) = self.recovery.begin_read(&p.owner, p.available) else {
+            return false;
+        };
+        self.reading = Some(a.clone());
+        let body = a.read_body();
+        let path = a.read_path();
+        ctx.link().send_future(async move {
+            RecordMsg::Result(a, request(path, "POST", Some(body)).await)
+        });
+        true
+    }
+}
+impl Component for RecoveryRecords {
+    type Message = RecordMsg;
+    type Properties = RecoveryRecordProps;
+    fn create(ctx: &Context<Self>) -> Self {
+        Self::new(ctx.props())
+    }
+    fn changed(&mut self, ctx: &Context<Self>, old: &Self::Properties) -> bool {
+        let p = ctx.props();
+        if old.owner != p.owner || old.operation != p.operation {
+            *self = Self::new(p);
+        }
+        true
+    }
+    fn update(&mut self, ctx: &Context<Self>, msg: RecordMsg) -> bool {
+        let p = ctx.props();
+        match msg {
+            RecordMsg::Open => {
+                self.open = !self.open;
+                if self.open {
+                    self.error = self.recovery.restore(&p.owner).err();
+                    self.entries = self.recovery.saved_intents(&p.owner).unwrap_or_default();
+                }
+            }
+            RecordMsg::Select(item)
+                if self.reading.is_none() && self.recovery.status().is_none() =>
+            {
+                self.error = self.recovery.select_saved(&p.owner, &item).err();
+                if self.error.is_none() {
+                    self.check(ctx);
+                }
+            }
+            RecordMsg::Check => return self.check(ctx),
+            RecordMsg::Dismiss if self.reading.is_none() => {
+                self.error = self.recovery.dismiss().err();
+                self.entries = self.recovery.saved_intents(&p.owner).unwrap_or_default();
+            }
+            RecordMsg::Result(a, result) if self.reading.as_ref() == Some(&a) => {
+                self.reading = None;
+                let (code, reply) = result.unwrap_or((0, Value::Null));
+                if !self.recovery.finish_read(&a, code, &reply) {
+                    return false;
+                }
+                if p.operation == Operation::Forget
+                    && self.recovery.status() == Some(Status::Accepted)
+                {
+                    if let Some(impact) = reply.get("impact") {
+                        p.on_applied.emit((p.owner.clone(), impact.clone()));
+                    }
+                }
+            }
+            _ => return false,
+        };
+        true
+    }
+    fn view(&self, ctx: &Context<Self>) -> Html {
+        let p = ctx.props();
+        let t = |zh, en| if p.english { en } else { zh };
+        let forget = p.operation == Operation::Forget;
+        // Fresh tabs have no write claim. Reveal a saved intent only after an explicit choice.
+        if self.entries.is_empty()
+            && self.recovery.status().is_none()
+            && self.error.is_none()
+            && !self.open
+        {
+            return Html::default();
+        }
+        let status = self.recovery.status();
+        let busy = self.reading.is_some();
+        html! {<section class="parent-record-card" data-recovery-operation={if forget{"forget"}else{"answer"}}>
+            <button type="button" class="text-button" aria-expanded={self.open.to_string()} onclick={ctx.link().callback(|_|RecordMsg::Open)}>{
+                if forget{t("核对以前的遗忘确认","Check a previous forget confirmation")}else{t("核对以前的作答提交","Check a previous answer submission")}}</button>
+            {if self.open{html!{<>
+                {self.error.map(|e|html!{<p role="status">{e.message(p.english)}</p>}).unwrap_or_default()}
+                {if let Some(status)=status{let msg=match status{
+                    Status::Accepted=>t("服务已核实，这次提交已完成。","The service verified that this submission was completed."),
+                    Status::Changed=>t("服务已核实，另一份确认改变了该目标，本次未执行。","The service verified that another confirmation changed the target. This one was not applied."),
+                    Status::Revoked=>t("本次提交的来源已撤回。","The source for this submission was withdrawn."),
+                    _ if !p.available=>t("此版本无法按这次提交核对。结果仍不确定。","This service version cannot check this submission. Its outcome remains unknown."),
+                    _=>t("本次提交尚待核对。","This submission is awaiting verification."),
+                };html!{<><p role="status">{if busy{t("正在只读核对…","Checking the receipt…")}else{msg}}</p>
+                    {if status.unresolved() && p.available{html!{<button type="button" class="secondary" disabled={busy || !p.online || !self.recovery.can_read()} onclick={ctx.link().callback(|_|RecordMsg::Check)}>{t("查询原提交","Check original submission")}</button>}}else{Html::default()}}
+                    <button type="button" class="text-button" disabled={busy} onclick={ctx.link().callback(|_|RecordMsg::Dismiss)}>{t("移除此设备的核对记录","Remove this recovery record from this device")}</button></>}}
+                else if self.entries.is_empty(){html!{<p>{t("此设备没有需要核对的提交。","There are no saved submissions to check on this device.")}</p>}}
+                else{html!{<ul>{for self.entries.iter().enumerate().map(|(i,item)|{
+                    let item=item.clone();let when=local_time(item.created_ms());
+                    html!{<li><button type="button" class="text-button" disabled={busy || !p.online} onclick={ctx.link().callback(move |_|RecordMsg::Select(item.clone()))}>{format!("{} {} · {}",t("核对记录","Check record"),i+1,when)}</button></li>}
+                })}</ul>}}}
+            </>}}else{Html::default()}}
+        </section>}
+    }
+}
+#[cfg(target_arch = "wasm32")]
+fn local_time(ms: i64) -> String {
+    use wasm_bindgen::JsValue;
+    if !(0..=8_640_000_000_000_000i64).contains(&ms) {
+        return String::new();
+    }
+    js_sys::Date::new(&JsValue::from_f64(ms as f64))
+        .to_iso_string()
+        .as_string()
+        .unwrap_or_default()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn local_time(ms: i64) -> String {
+    ms.to_string()
 }
 
 #[cfg(test)]
@@ -228,6 +444,11 @@ mod tests {
         assert_eq!(activity_title(&digest, "en"), "Companion time");
     }
 
+    #[test]
+    fn parent_quotes_keep_the_childs_original_spacing() {
+        let digest=ParentDigest::from_value(&serde_json::json!({"schema_version":1,"child_name":"Child","activity_title":"Story","activity_finished":false,"recent_child_words":["  2/5\n","  "],"companion_preferences":[],"has_records":true})).unwrap();
+        assert_eq!(digest.recent_child_words, vec!["  2/5\n"]);
+    }
     #[test]
     fn one_confirmed_child_utterance_is_displayable_without_a_legacy_goal_title() {
         let digest = ParentDigest::from_value(&serde_json::json!({

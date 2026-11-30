@@ -95,7 +95,7 @@ class BlockingEngine:
 class Exchange:
     """An actual ASGI request to the FastAPI router with a controllable disconnect."""
 
-    def __init__(self, path, body=None, *, timeout=None, token=TOKEN):
+    def __init__(self, path, body=None, *, timeout=None, token=TOKEN, unfinished=False):
         self.inbox = asyncio.Queue()
         self.output = []
         headers = [(b"authorization", ("Bearer " + token).encode()), (b"content-type", b"application/json")]
@@ -104,7 +104,7 @@ class Exchange:
         scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "scheme": "http",
                  "method": "POST" if body is not None else "GET", "path": path, "raw_path": path.encode(),
                  "query_string": b"", "headers": headers, "client": ("127.0.0.1", 1), "server": ("test", 80)}
-        self.inbox.put_nowait({"type": "http.request", "body": json.dumps(body).encode(), "more_body": False})
+        self.inbox.put_nowait({"type": "http.request", "body": json.dumps(body).encode(), "more_body": unfinished})
 
         async def send(message):
             self.output.append(message)
@@ -315,6 +315,30 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         gate.release.set()
         await old.finish()
         self.assertEqual(self.engine.calls, ["load", "warmup", "old-text"])
+
+    async def test_slow_request_bodies_share_the_queue_bound_and_shutdown_cancels_reads(self):
+        await self.start()
+        running, gate = await self.hold()
+        reads = [self.generate(CHAT, "unfinished", unfinished=True) for _ in range(MAX_QUEUED)]
+        await self.until(lambda: len(server.app.state.lifecycle._body_reads) == MAX_QUEUED)
+        excess = await self.generate(SPEECH, "excess").finish()
+        self.assertEqual((excess.status, excess.json()["error"]["code"]), (503, "service_busy"))
+        reads[0].disconnect()
+        self.assertEqual((await reads[0].finish()).status, 499)
+        self.engine.step("fits")
+        waiting = self.generate(CHAT, "fits")
+        await self.until(lambda: self.status()["queued"] == 1)
+        self.close()
+        for exchange in [running, waiting, *reads[1:]]:
+            stopped = await exchange.finish()
+            self.assertEqual((stopped.status, stopped.json()["error"]["code"]), (503, "service_stopping"))
+        self.assertEqual(self.status()["active"]["operation"], "chat")
+        self.assertTrue(self.status()["active"]["caller_cancelled"])
+        self.assertFalse(self.exit_task.done())
+        gate.release.set()
+        await self.exit_task
+        self.assertEqual(self.engine.calls, ["load", "warmup", "old-text"])
+        self.assertEqual(len(server.app.state.lifecycle._body_reads), 0)
 
     async def test_dispatch_or_receive_failure_does_not_strand_next_waiter(self):
         await self.start()

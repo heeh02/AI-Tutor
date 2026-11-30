@@ -3,10 +3,92 @@ use super::*;
 use crate::final_asr::{
     FinalAsrClient, FinalAsrConfig, OwnedFinalAsrService, load_policy as policy,
 };
+use crate::gpu_resource_policy::resources::{self, ModelRole, ResourcePhase};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test(start_paused = true)]
+    async fn bounded_stop_wait_keeps_owned_cleanup_and_residency_until_late_confirmation()
+    -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let runtime = Arc::new(FinalAsrRuntime::default());
+        let (audio, _audio_owner) = AudioService::configuration_test_channel(0);
+        let audio = Arc::new(audio);
+        {
+            let mut control = runtime.control.lock().unwrap();
+            control.epoch = 1;
+            control.running = Some(1);
+        }
+        let lease = resources::acquire(
+            root.path(),
+            ModelRole::FinalAsr,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+            std::future::pending(),
+        )
+        .await?;
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let kept_runtime = runtime.clone();
+        let kept_audio = audio.clone();
+        *runtime.task.lock().unwrap() = Some((
+            1,
+            tokio::spawn(async move {
+                wait.await.unwrap();
+                lease.finish(true);
+                kept_runtime.finish(
+                    1,
+                    &kept_audio,
+                    Some(json!({"linux_cleanup_confirmed":true})),
+                );
+            }),
+        ));
+        let target = runtime.preempt(&audio);
+        let waiter = runtime.drain(target);
+        tokio::pin!(waiter);
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_secs(46)).await;
+        waiter.await;
+        assert_eq!(runtime.status()["phase"], "stopping");
+        assert_eq!(runtime.status()["busy"], true);
+        assert_eq!(runtime.status()["cleanup_wait_timed_out"], true);
+        assert_eq!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let repeated = runtime.preempt(&audio);
+        assert_eq!(repeated, target);
+        let waiter = runtime.drain(repeated);
+        tokio::pin!(waiter);
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_secs(46)).await;
+        waiter.await;
+        assert_eq!(runtime.status()["phase"], "stopping");
+        assert_eq!(runtime.status()["busy"], true);
+        assert_eq!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        release
+            .send(())
+            .expect("stop waiter must not abort the actual owner");
+        while runtime.status()["busy"] == true {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(runtime.status()["cleanup_confirmed"], true);
+        assert!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        Ok(())
+    }
     #[test]
     fn no_policy_does_not_adopt_an_external_service() -> Result<()> {
         let root = tempfile::tempdir()?;
@@ -250,20 +332,24 @@ impl FinalAsrRuntime {
             }
         };
         if let Some((epoch, mut task)) = task {
-            if !matches!(
-                tokio::time::timeout(Duration::from_secs(45), &mut task).await,
-                Ok(Ok(()))
-            ) {
-                task.abort();
-                let _ = task.await;
-                let mut c = self.control.lock().unwrap();
-                if c.running != Some(epoch) {
-                    return;
+            match tokio::time::timeout(Duration::from_secs(45), &mut task).await {
+                Ok(Ok(())) => {}
+                outcome => {
+                    let mut c = self.control.lock().unwrap();
+                    if c.running != Some(epoch) {
+                        return;
+                    }
+                    let owner_ended = outcome.is_ok();
+                    if owner_ended {
+                        c.running = None;
+                        c.cancel = None;
+                    }
+                    c.status = json!({"phase":if owner_ended {"cleanup_failed"} else {"stopping"},
+                        "active":false,"ready":false,"warmup_completed":false,
+                        "cleanup_confirmed":false,"cleanup_wait_timed_out":!owner_ended});
+                    // Dropping the JoinHandle detaches an outstanding owner;
+                    // it continues stop()/receipt collection and retains its lease.
                 }
-                c.running = None;
-                c.cancel = None;
-                c.status = json!({"phase":"cleanup_failed","active":false,"ready":false,
-                    "warmup_completed":false,"cleanup_confirmed":false});
             }
         } else {
             let _ = tokio::time::timeout(Duration::from_secs(45), async {
@@ -279,6 +365,7 @@ impl FinalAsrRuntime {
 impl Workstation {
     pub(super) fn final_asr_status(&self) -> Value {
         let mut status = self.final_asr.status();
+        status["model_resources"] = resources::snapshot(&self.root);
         status["shutting_down"] = json!(self.shutting_down.load(Ordering::SeqCst));
         if status["shutting_down"] == true {
             status["retry_available"] = json!(false);
@@ -369,6 +456,44 @@ impl Workstation {
         epoch: u64,
         cancelled: watch::Receiver<bool>,
     ) {
+        self.final_asr.progress(
+            epoch,
+            json!({"state":"waiting_gpu","ready":false,"active":false}),
+        );
+        self.notify("asr.status");
+        let mut resource_cancel = cancelled.clone();
+        let resource = resources::acquire(
+            &self.root,
+            ModelRole::FinalAsr,
+            tokio::time::Instant::now() + Duration::from_secs(300),
+            async move {
+                loop {
+                    if *resource_cancel.borrow() {
+                        break;
+                    }
+                    if resource_cancel.changed().await.is_err() {
+                        break;
+                    }
+                }
+            },
+        )
+        .await;
+        let mut resource = match resource {
+            Ok(lease) => lease,
+            Err(error) => {
+                self.final_asr.finish(epoch, &self.audio, None);
+                {
+                    let mut state = self.final_asr.control.lock().unwrap();
+                    if state.epoch == epoch {
+                        state.status["resource_admission_error"] = json!(error.to_string());
+                        state.status["model_process_started"] = json!(false);
+                    }
+                }
+                self.notify("asr.status");
+                return;
+            }
+        };
+        resource.phase(ResourcePhase::Loading);
         let (progress, mut events) = tokio::sync::mpsc::channel(32);
         let preparing =
             OwnedFinalAsrService::prepare(&self.root, &config, cancelled.clone(), progress);
@@ -377,17 +502,20 @@ impl Workstation {
             tokio::select! {
                 result = &mut preparing => break result,
                 Some(event) = events.recv() => {
+                    if event["state"] == "warming" { resource.phase(ResourcePhase::Warming); }
                     self.final_asr.progress(epoch, event);
                     self.notify("asr.status");
                 }
             }
         };
         let Some(mut owner) = prepared.owner else {
+            resource.finish(true); // prepare retained no launched model owner.
             self.final_asr.finish(epoch, &self.audio, None);
             self.notify("asr.status");
             return;
         };
         if let Ok(client) = prepared.ready {
+            resource.phase(ResourcePhase::Resident);
             if self.final_asr.install(epoch, &self.audio, client.clone()) {
                 self.notify("asr.status");
                 tokio::select! {
@@ -408,10 +536,12 @@ impl Workstation {
                 c.status["phase"] = json!("stopping");
             }
         }
+        resource.phase(ResourcePhase::Stopping);
         let receipt = owner
             .stop()
             .await
             .unwrap_or_else(|_| json!({"linux_cleanup_confirmed":false}));
+        resource.finish(receipt["linux_cleanup_confirmed"] == true);
         self.final_asr.finish(epoch, &self.audio, Some(receipt));
         self.notify("asr.status");
     }
