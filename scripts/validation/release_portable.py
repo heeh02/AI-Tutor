@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import traceback
 import uuid
 
 from release_artifacts import (ArtifactError, checked_path, hash_file, read_json, validate_ui_build,
@@ -22,7 +23,7 @@ from release_source import (indexed_files, discovered_files, read_input, invento
 from release_acceptance import launch
 
 
-MODES = ('backend', 'ui', 'wasm', 'node', 'python', 'browser')
+MODES = ('backend', 'ui', 'wasm', 'node', 'python', 'browser', 'simulation')
 SUMMARY = re.compile(r'test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;.*')
 
 
@@ -33,6 +34,36 @@ def require(value, reason):
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def diagnostic(error, root):
+    """Publish code locations, never exception values, user text or machine paths."""
+    frames = []
+    for frame in traceback.extract_tb(error.__traceback__)[-5:]:
+        path = Path(frame.filename).absolute()
+        name = path.relative_to(root).as_posix() if path.is_relative_to(root) else '<runtime>'
+        frames.append({'file': name, 'line': frame.lineno, 'function': frame.name})
+    return {'type': type(error).__name__, 'frames': frames,
+            'private_message_sha256': hashlib.sha256(str(error).encode('utf-8')).hexdigest()}
+
+
+def public_tree(tree):
+    """Bounded compiler/runtime names help diagnose cleanup without command lines."""
+    if not isinstance(tree, dict):
+        return None
+    result = {k: tree[k] for k in ('method', 'scope', 'settle_grace_ms', 'observed_wait_ms',
+        'active_at_gate_exit', 'active_before_cleanup', 'live_at_grace_start', 'naturally_reaped',
+        'sigkill_attempts', 'sigkill_reaped', 'samples_truncated', 'enumeration_error') if k in tree}
+    known = {'git','git.exe','cargo','cargo.exe','rustc','rustc.exe','cl.exe','link.exe','cmake','cmake.exe',
+             'ninja','ninja.exe','msbuild.exe','mspdbsrv.exe','vctip.exe','cmd.exe','conhost.exe',
+             'powershell.exe','pwsh','pwsh.exe','node','node.exe'}
+    result['samples'] = []
+    for sample in tree.get('samples', [])[:16]:
+        name = sample.get('name') or ''
+        visible = name.lower() in known or re.fullmatch(r'python(?:[0-9]+(?:\.[0-9]+)?)?(?:\.exe)?', name.lower())
+        result['samples'].append({'name': name if visible else 'unlisted_executable',
+                                  'state': sample['state'], 'pid': sample['pid']})
+    return result
 
 
 def pin(path):
@@ -236,6 +267,9 @@ def run_rust(session, mode, pre):
 
 
 def browser_inputs(root, ui, browser):
+    selected = Path(shutil.which(browser) or browser).absolute()
+    if not selected.is_file():
+        raise FileNotFoundError('Chromium executable is unavailable')
     ui = checked_path(Path(ui).absolute(), directory=True)
     build, digest = read_json(ui/BUILD_MANIFEST)
     validate_ui_build(build)
@@ -247,7 +281,7 @@ def browser_inputs(root, ui, browser):
     for name, asset in assets.items():
         if asset.source and not asset.pin:
             check_hash(name, hash_file(root/asset.source), files[name])
-    executable = checked_path(Path(shutil.which(browser) or browser).absolute().resolve())
+    executable = checked_path(selected.resolve())
     return {'ui_manifest_sha256': digest, 'ui_wasm_sha256': files[WASM_PATH],
             'ui_source_inputs_sha256': build['source_inputs']['sha256'],
             'browser_executable_sha256': hash_file(executable)}
@@ -256,6 +290,29 @@ def browser_inputs(root, ui, browser):
 def run_mode(session, mode, pre, ui, browser):
     if mode in ('backend', 'ui'):
         return run_rust(session, mode, pre)
+    if mode == 'simulation':
+        directory = session.output/'simulation'
+        source = checkout_git(session.root)['sha']
+        argv = [sys.executable, '-B', 'scripts/validation/release_simulation.py', '--root', str(session.root),
+                '--layer', 'headless', '--expect-source', source, '--output', str(directory)]
+        code, _ = session.call(argv, 'simulation-replay')
+        value, digest = read_json(directory/'public-summary.json')
+        require(value.get('kind') == 'simulation_engineering_evidence' and value.get('source_sha') == source
+                and value.get('exit_code') == code and value.get('release_admission') is False
+                and value.get('candidate_executed') is False and value.get('selected_layers') == ['headless'],
+                'simulation report differs from the requested source or layer')
+        row = value['layers'][0]
+        require(row['layer'] == 'headless' and row['case_id'] == 'sim.headless', 'simulation layer identity mismatch')
+        status = {0:'PASS', 1:'FAIL', 2:'WAIT_ENV' if row['reason'] == 'ENV_REQUIRED' else 'WAIT_DEP', 3:'ERROR'}[code]
+        result = {'status': status, 'execution_layer': 'headless_reference_lab', 'report_sha256': digest}
+        if code == 0:
+            require(row['status'] == 'PASS' and row['executed'] is True, 'headless scene assertions did not run')
+            observed = row['observation']
+            require(observed['pm_tests']['pass'] == 20 and len(observed['scenarios']) == 7, 'incomplete headless scenario coverage')
+            result.update(counts={'passed':20,'failed':0,'ignored':0,'filtered':0},
+                          replay={k: observed[k] for k in ('trace_sha256','replay_sha256','node_sha256','fixtures_sha256')},
+                          scenarios=len(observed['scenarios']))
+        return result
     if mode == 'wasm':
         argv = cargo_base(session.root, 'tutor-ui')+['build', '--locked', '--offline', '-p', 'tutor-ui', '--target', 'wasm32-unknown-unknown', '--message-format=json-render-diagnostics']
         code, text = session.call(argv, 'wasm-build')
@@ -324,16 +381,17 @@ def run(args):
             try:
                 data['results'][mode] = run_mode(session, mode, pre, args.ui, args.chromium)
             except FileNotFoundError as error:
-                data['results'][mode] = {'status': 'WAIT_ENV', 'reason': str(error)}
+                data['results'][mode] = {'status': 'WAIT_ENV', 'reason': str(error), 'diagnostic': diagnostic(error, root)}
             except (ArtifactError, OSError, subprocess.SubprocessError, ValueError) as error:
-                data['results'][mode] = {'status': 'ERROR', 'reason': str(error)}
+                data['results'][mode] = {'status': 'ERROR', 'reason': str(error), 'diagnostic': diagnostic(error, root)}
         states = {r['status'] for r in data['results'].values()}
-        code = 3 if 'ERROR' in states else 1 if 'FAIL' in states else 2 if 'WAIT_ENV' in states else 0
+        code = 3 if 'ERROR' in states else 1 if 'FAIL' in states else 2 if states.intersection({'WAIT_ENV','WAIT_DEP'}) else 0
         data['status'] = {0: 'SOFTWARE_PASS', 1: 'FAIL', 2: 'WAIT_ENV', 3: 'ERROR'}[code]
         if code == 0 and 'backend' in args.mode and pre['exclusions']:
             data['status'] = 'SOFTWARE_PASS_WITH_EXCLUSIONS'
     except (ArtifactError, OSError, KeyError, ValueError) as error:
         data['error'] = str(error)
+        data['diagnostic'] = diagnostic(error, root)
         data['status'] = 'ERROR'
     finally:
         if before is not None:
@@ -342,11 +400,15 @@ def run(args):
             except (ArtifactError, OSError) as error:
                 code = 3
                 data.update(status='ERROR', error=str(error))
+                data['diagnostic'] = diagnostic(error, root)
         data.update(finished_at=now(), exit_code=code, commands=session.commands)
         write(out/'report.json', data)
         public = {k: data.get(k) for k in ('schema_version', 'kind', 'run_id', 'source_sha', 'source_input_sha256', 'source_dirty', 'started_at', 'finished_at', 'status', 'exit_code', 'release_acceptance')}
         public['report_sha256'] = pin(out/'report.json')
-        public['results'] = {mode: {k: row[k] for k in ('status', 'counts', 'execution_layer', 'artifact_sha256') if k in row} for mode, row in data['results'].items()}
+        public['results'] = {mode: {k: row[k] for k in ('status', 'counts', 'execution_layer', 'artifact_sha256',
+            'report_sha256', 'replay', 'scenarios', 'diagnostic') if k in row} for mode, row in data['results'].items()}
+        if 'diagnostic' in data:
+            public['diagnostic'] = data['diagnostic']
         browser_result = data['results'].get('browser', {})
         if 'inputs' in browser_result:
             public['results']['browser']['inputs'] = browser_result['inputs']
@@ -354,8 +416,13 @@ def run(args):
                 ('case_id', 'status', 'probe_status', 'reason', 'exit_code', 'report_sha256')} for r in browser_result['cases']]
         public['environment_excluded_tests'] = [{k: r[k] for k in ('source', 'test', 'status', 'owner', 'group')} for r in data.get('prerequisites', {}).get('exclusions', [])]
         public['logs'] = [{k: r[k] for k in ('log', 'log_sha256', 'log_bytes', 'exit_code')} for r in session.commands]
+        for recorded, original in zip(public['logs'], session.commands):
+            recorded['cleanup'] = {k: original['cleanup'].get(k) for k in ('confirmed', 'forced')}
+            recorded['cleanup']['owned_tree'] = public_tree(original['cleanup'].get('owned_tree'))
+            recorded['supervisor_error'] = original['error'].partition(':')[0] if original.get('error') else None
         write(out/'public-summary.json', public)
-    print(json.dumps({'status': data['status'], 'exit_code': code, 'report': str(out/'report.json'), 'public_summary': str(out/'public-summary.json')}))
+    print(json.dumps({'status': data['status'], 'exit_code': code, 'results': public['results'],
+                      'report': str(out/'report.json'), 'public_summary': str(out/'public-summary.json')}))
     return code
 
 
@@ -370,7 +437,7 @@ if __name__ == '__main__':
     p.add_argument('--chromium', default=shutil.which('chromium') or shutil.which('google-chrome'))
     p.add_argument('--timeout', type=int, default=1800)
     a = p.parse_args()
-    a.mode = a.mode or ['backend', 'ui', 'wasm', 'node', 'python']
+    a.mode = a.mode or ['backend', 'ui', 'wasm', 'node', 'python', 'simulation']
     if len(a.mode) != len(set(a.mode)) or not 1 <= a.timeout <= 7200:
         p.error('unique modes and timeout 1..7200 required')
     sys.exit(run(a))

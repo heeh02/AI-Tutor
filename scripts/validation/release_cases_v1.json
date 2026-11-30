@@ -146,7 +146,19 @@
         "scripts/validation/test_release_module_parser.py",
         "scripts/validation/test_release_downloads.py",
         "scripts/validation/release_ci_export.py",
-        "scripts/validation/test_release_ci_export.py"
+        "scripts/validation/test_release_ci_export.py",
+        "scripts/validation/release_ci_batch.py",
+        "scripts/validation/test_release_ci_batch.py",
+        "scripts/validation/release_simulation.py",
+        "scripts/validation/release_simulation_cases_v1.json",
+        "scripts/validation/release_simulation_replay.mjs",
+        "scripts/validation/test_release_simulation.py",
+        "scripts/validation/test_release_simulation_replay.mjs",
+        "scripts/simulation-lab/world.mjs",
+        "scripts/simulation-lab/task.mjs",
+        "scripts/simulation-lab/world.test.mjs",
+        "scripts/simulation-lab/task.test.mjs",
+        "scripts/simulation-lab/acceptance.test.mjs"
       ],
       "input_files": [
         "frontend/release_assets.json",

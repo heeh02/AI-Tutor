@@ -12,6 +12,23 @@ import release_portable as portable
 
 
 class PortableResults(unittest.TestCase):
+    def test_public_diagnostic_preserves_code_location_without_exception_values(self):
+        root = Path(__file__).resolve().parents[2]
+        try:
+            portable.require(False, 'private-child-text /home/private-account/secret token=canary')
+        except ArtifactError as error:
+            public = portable.diagnostic(error, root)
+        self.assertEqual(public['type'], 'ArtifactError')
+        self.assertEqual(public['frames'][-1]['file'], 'scripts/validation/release_portable.py')
+        text = json.dumps(public)
+        self.assertNotIn('canary', text)
+        self.assertNotIn('private-child', text)
+        self.assertNotIn(str(root), text)
+        tree = portable.public_tree({'method':'windows_job', 'active_before_cleanup':2, 'samples':[
+            {'pid':1,'name':'mspdbsrv.exe','state':'alive'}, {'pid':2,'name':'private-child-text','state':'alive'}]})
+        self.assertEqual(tree['samples'][0]['name'], 'mspdbsrv.exe')
+        self.assertNotIn('private-child', json.dumps(tree))
+
     def test_browser_missing_environment_and_runner_error_are_not_assertion_failures(self):
         with tempfile.TemporaryDirectory() as directory:
             for status, reason, code, expected in [('PASS', None, 0, 'PASS'),
@@ -81,7 +98,7 @@ class PortableResults(unittest.TestCase):
             root = Path(directory)
             session = portable.Session(root, root, 15)
             for number in (1, 2):
-                code, text = session.call([sys.executable, '-c', 'print("x"*1100000)'], 'command-'+str(number))
+                code, text = session.call([sys.executable, '-c', 'import sys; sys.stdout.buffer.write(b"x"*1100000+b"\\n")'], 'command-'+str(number))
                 self.assertEqual(code, 0)
                 self.assertEqual(len(text), 1100001)
                 self.assertEqual(session.commands[-1]['log_bytes'], 1100001)

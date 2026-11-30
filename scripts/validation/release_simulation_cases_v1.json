@@ -1,0 +1,376 @@
+{
+  "schema_version": 1,
+  "catalog_version": "f-simulation-v1",
+  "cases": [
+    {
+      "case_id": "sim.headless",
+      "owner": "F",
+      "feature": "PM reference planar kinematics and task state replay",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "headless",
+      "expected": "Each named fixture runs, accepted inputs and world calls replay from the same initial scene within the declared pose tolerance.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "git",
+          "node"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_simulation.py",
+        "scripts/validation/release_simulation_cases_v1.json",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_field_observation.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_simulation_replay.mjs",
+        "scripts/simulation-lab/world.test.mjs",
+        "scripts/simulation-lab/task.test.mjs",
+        "scripts/simulation-lab/acceptance.test.mjs"
+      ],
+      "input_files": [
+        "scripts/simulation-lab/world.mjs",
+        "scripts/simulation-lab/task.mjs"
+      ],
+      "argv": [
+        "{python}",
+        "-B",
+        "scripts/validation/release_simulation.py",
+        "--root",
+        "{root}",
+        "--layer",
+        "headless",
+        "--output",
+        "{probe_output}",
+        "--expect-source",
+        "{source_sha}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 150,
+      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+    },
+    {
+      "case_id": "sim.core",
+      "owner": "A / PM",
+      "feature": "Versioned scene task, permission and result lookup in Core",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "core",
+      "expected": "Bind each step to an owner; lost claims and old generations cannot duplicate or revive execution.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "git",
+          "node"
+        ],
+        "dependencies": [
+          "sim_a_core_task_permissions_and_result_lookup"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_simulation.py",
+        "scripts/validation/release_simulation_cases_v1.json",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_field_observation.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "-B",
+        "scripts/validation/release_simulation.py",
+        "--root",
+        "{root}",
+        "--layer",
+        "core",
+        "--output",
+        "{probe_output}",
+        "--expect-source",
+        "{source_sha}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 150,
+      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+    },
+    {
+      "case_id": "sim.webgl",
+      "owner": "B / D",
+      "feature": "Production activity page, single shared world and visible renderer effects",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "webgl",
+      "expected": "Observe the installed scene's entity-to-mesh mapping, root and joint effects after moving, blocking and stopping.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "git",
+          "node"
+        ],
+        "dependencies": [
+          "sim_bd_shared_world_product_renderer_and_activity"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_simulation.py",
+        "scripts/validation/release_simulation_cases_v1.json",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_field_observation.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "-B",
+        "scripts/validation/release_simulation.py",
+        "--root",
+        "{root}",
+        "--layer",
+        "webgl",
+        "--output",
+        "{probe_output}",
+        "--expect-source",
+        "{source_sha}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 150,
+      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+    },
+    {
+      "case_id": "sim.scripted_model",
+      "owner": "C",
+      "feature": "Scripted provider through the production scene-intent boundary",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "scripted_model",
+      "expected": "A scripted provider selects a valid entity and its accepted requests, decisions and failures are observed.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "git",
+          "node"
+        ],
+        "dependencies": [
+          "sim_c_versioned_scene_intent_and_scripted_provider"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_simulation.py",
+        "scripts/validation/release_simulation_cases_v1.json",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_field_observation.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "-B",
+        "scripts/validation/release_simulation.py",
+        "--root",
+        "{root}",
+        "--layer",
+        "scripted_model",
+        "--output",
+        "{probe_output}",
+        "--expect-source",
+        "{source_sha}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 150,
+      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+    },
+    {
+      "case_id": "sim.real_model",
+      "owner": "C / F",
+      "feature": "Actual provider decisions bound to the active scene and model resource owner",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "real_model",
+      "expected": "Pin model/configuration and count actual calls; measure goal outcome and bounded latency with authorized resources.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "git",
+          "node"
+        ],
+        "dependencies": [
+          "sim_c_real_scene_provider_observation"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_simulation.py",
+        "scripts/validation/release_simulation_cases_v1.json",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_field_observation.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "-B",
+        "scripts/validation/release_simulation.py",
+        "--root",
+        "{root}",
+        "--layer",
+        "real_model",
+        "--output",
+        "{probe_output}",
+        "--expect-source",
+        "{source_sha}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 150,
+      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+    },
+    {
+      "case_id": "sim.device",
+      "owner": "B / F / device owner",
+      "feature": "Versioned sensor or actuator adapter and independent observation",
+      "implementation_commit": "candidate",
+      "required": true,
+      "level": "device",
+      "expected": "Bind actual physical adapter, calibration, authorization and stop/cleanup receipts to this candidate.",
+      "requirements": {
+        "platform": "any",
+        "tools": [
+          "python",
+          "git",
+          "node"
+        ],
+        "dependencies": [
+          "sim_owner_versioned_device_adapter_and_calibration"
+        ]
+      },
+      "resources": [],
+      "probe_files": [
+        "scripts/validation/release_simulation.py",
+        "scripts/validation/release_simulation_cases_v1.json",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_acceptance.py",
+        "scripts/validation/release_field_observation.py",
+        "scripts/validation/release_preflight.py",
+        "scripts/validation/release_evidence.py",
+        "scripts/validation/release_install_smoke.py",
+        "scripts/validation/release_source.py",
+        "scripts/validation/release_module_graph.mjs",
+        "scripts/vendor/es-module-lexer/lexer.mjs"
+      ],
+      "input_files": [],
+      "argv": [
+        "{python}",
+        "-B",
+        "scripts/validation/release_simulation.py",
+        "--root",
+        "{root}",
+        "--layer",
+        "device",
+        "--output",
+        "{probe_output}",
+        "--expect-source",
+        "{source_sha}",
+        "--manifest",
+        "{manifest}",
+        "--manifest-sha256",
+        "{manifest_sha256}",
+        "--build-report",
+        "{build_report}",
+        "--build-report-sha256",
+        "{build_report_sha256}",
+        "--report",
+        "{report}"
+      ],
+      "result_format": "receipt_v1",
+      "timeout_seconds": 150,
+      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+    }
+  ]
+}
