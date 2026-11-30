@@ -206,8 +206,7 @@ class PortableResults(unittest.TestCase):
         paths = [directory+'/manifest.json', *(directory+'/'+name for name in manifest['files']),
                  'rust/ai-tutor/tests/fixtures/e5_education_recall_v2.json',
                  'rust/ai-tutor/tests/fixtures/lexical_shadow_method_v1.json',
-                 'rust/ai-tutor/tests/fixtures/voice_endpoint_v1/method.json',
-                 'models/qwen-omni/model.safetensors.index.json']
+                 'rust/ai-tutor/tests/fixtures/voice_endpoint_v1/method.json']
         paths += ['scripts/omni-service/vendor/'+name for name in (
             '__init__.py', 'modeling_qwen2_5_omni_low_VRAM_mode.py', 'source.json', 'QWEN_LICENSE')]
         for name in paths:
@@ -218,6 +217,24 @@ class PortableResults(unittest.TestCase):
                 expected = subprocess.check_output(command+['cat-file', 'blob', 'HEAD:'+name])
                 actual = subprocess.check_output(command+['cat-file', '--filters', '--path='+name, 'HEAD:'+name])
                 self.assertEqual(hashlib.sha256(actual).digest(), hashlib.sha256(expected).digest())
+
+    def test_omni_metadata_checkout_matches_the_runtime_and_upstream_pins_on_both_platforms(self):
+        root = Path(__file__).resolve().parents[2]
+        folder = root/'models/qwen-omni'
+        manifest = {r['path']: r for r in json.loads((folder/'download-manifest.json').read_bytes())['files']}
+        upstream = {r['Path']: r for r in json.loads((folder/'file-list.json').read_bytes())['Data']['Files']}
+        files = ('LICENSE', 'README.md', 'added_tokens.json', 'chat_template.jinja', 'config.json',
+                 'generation_config.json', 'merges.txt', 'model.safetensors.index.json', 'preprocessor_config.json',
+                 'quant_log.csv', 'quantize_config.json', 'special_tokens_map.json', 'tokenizer_config.json')
+        for name in files:
+            path = 'models/qwen-omni/'+name
+            expected = (manifest[name]['bytes'], manifest[name]['sha256'])
+            self.assertEqual(expected, (upstream[name]['Size'], upstream[name]['Sha256']))
+            for autocrlf in ('true', 'false'):
+                with self.subTest(path=path, autocrlf=autocrlf):
+                    raw = subprocess.check_output(['git', '-C', str(root), '-c', 'core.autocrlf='+autocrlf,
+                            'cat-file', '--filters', '--path='+path, 'HEAD:'+path])
+                    self.assertEqual((len(raw), hashlib.sha256(raw).hexdigest()), expected)
 
     def io_fixture_setup(self, directory, original_layout=False):
         root = Path(directory)
