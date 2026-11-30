@@ -137,3 +137,49 @@ The visual-only browser probe permits two existing same-origin POST paths withou
 The origin must be the owned loopback server, the query must be empty, and retirement must have no execution authorization and use one of `hidden`, `unmounted`, `reduced_motion`, `context_lost`, or `character_changed`. Core retains validation of the frozen identity, renderer epoch and rig. Planning, claiming execution, observation for a planned action, inference, devices and remote traffic retain their prior denial. Request bodies and simulator identity remain private. This adapts the probe to the existing PM contract; it does not add a product API.
 
 Both shipped optional adapters, `assets/companion-execution-bridge.js` and `assets/companion-c1-transport.js`, are checked by a same-origin distribution fetch if the app has not loaded them. Their receipts say `distribution_probe`, distinct from `application` requests. Fetching their bytes does not execute either adapter or certify its production integration. The seven visual assertions, asset hashes and existing report/CLI versions remain unchanged.
+
+## Managed Omni bundle versions
+
+The current engine imports the vendored model module. The new F-owned bundle contract therefore requires all five service files plus these four existing source files: `vendor/__init__.py`, `vendor/modeling_qwen2_5_omni_low_VRAM_mode.py`, `vendor/source.json`, and `vendor/QWEN_LICENSE`. They install under `bin/omni-service/`. This repairs packaging of already tracked runtime dependencies; it does not certify real model loading or inference.
+
+The source `scripts/omni-service/requirements-win32.txt` declares the new inventory with exactly one complete line:
+
+```text
+# ai-tutor-managed-omni-bundle=2
+```
+
+Duplicate declarations or any other marker value are invalid. Version selection comes from the independently pinned clean source checkout and verified bundle, not from how many files happened to arrive. The public installation plan keeps `schema_version:1` and adds integer `omni_bundle_version`; the private staged `program.json` carries the same validated integer into the transaction driver. Synthetic examples (the abbreviated arrays are illustrative, not accepted inventories):
+
+```json
+{"schema_version":1,"historical_inventory":false,"omni_bundle_version":2,"programs":["<31 exact managed program paths>"]}
+{"schema_version":1,"historical_inventory":false,"omni_bundle_version":1,"programs":["<27 exact paths from the pinned historical five-file source>"]}
+{"schema_version":1,"historical_inventory":true,"omni_bundle_version":0,"programs":["<19 exact paths from the pinned pre-Omni source>"]}
+```
+
+The old `39386e138f878b611abd3fe2cebfe5bf8e25a593` source has no marker and retains its historical five-file scope; its four vendor source files being present does not make it a version 2 package. The older `35b2f521e6ef750aa34c601aac0cd5c67d1e0f97` package has no Omni inventory. A marked source with only five service files is rejected, including when inspected as a previous release. An unmarked old source with partial service files or an added vendor inventory is rejected. Rewriting a report and supplying its new hash does not override the source contract.
+
+The initializer is an intentionally empty, ordinary tracked file with the SHA-256 of zero bytes. Only its exact managed source/destination names receive the zero-byte exception. Symlinks, other empty files, unregistered nested paths, missing license files and inconsistent source/package bytes remain invalid. The dependency pin for the C-owned TLS runtime is forward preparation only; no package installation or real-model result is inferred from listing it.
+
+## Physical microphone pin and C adapter integrity
+
+Authorization and physical endpoint identity are separate prerequisites. A site operator supplies this explicit context after independently validating the intended endpoint set (synthetic shape only):
+
+```json
+{
+  "authorizations": ["physical_microphone"],
+  "physical_microphone_key_set_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "occupancy": {"microphone": "free"}
+}
+```
+
+The pin is exactly 64 lowercase hexadecimal characters. Missing authorization remains `NOT_AUTHORIZED` without starting a probe. Authorization without a pin remains `ENV_REQUIRED` without starting a probe; malformed pins invalidate the context. Two actual endpoint enumerations must agree with the pre-supplied pin before any capture opens. A mismatch may perform read-only enumeration but must start zero captures and report `ENV_REQUIRED`. The existing native diagnostic receives `--expected-key-set-sha256`; its new `expected_key_set_sha256` observation must agree with both enumerations and the frozen context.
+
+`context_sha256` hashes the runner's canonical JSON serialization (sorted keys, ASCII escaping, two-space indentation, trailing LF), not the operator file's incidental whitespace. The private `environment.json` contains the validated pin and has its own byte SHA bound into run-start and run evidence. Ambient `AI_TUTOR_ACCEPTANCE_PHYSICAL_MICROPHONE_KEY_SET_SHA256`, `AI_TUTOR_C_SLOT_FILE`, and `AI_TUTOR_C_SLOT_SHA256` do not authorize a run and are removed from child environments. Only the explicitly authorized microphone row receives the validated pin. Public evidence does not copy endpoint identifiers or raw audio.
+
+The four existing C acceptance rows retain F's independent producer-evidence recheck and their frozen semantics. Replacing an argv with another C entry point cannot bypass that check or silently claim a different cold-start scenario. Incompatible definitions are rejected before starting model/device work. Historical frozen definitions and receipts retain their original scope; they cannot acquire a later physical-identity or full-case PASS claim by re-indexing. This is an F adapter extension, not a change to PM-frozen C1–C4 or C6.
+
+## Windows test inputs and auxiliary executables
+
+Byte-pinned research fixtures and model indexes must preserve their original LF bytes on Windows checkout. Scoped Git attributes may enforce those bytes without changing the historical expected hashes. A model manifest absent from Git remains an explicit, named prerequisite: absence may exclude only its exact dependent test; a present file with the wrong SHA is an input error, and a correct file restores execution. Existing observed failures remain recorded as failures.
+
+The Kimi process tests require the ordinary `io-fixture` executable adjacent to the Cargo test output. The portable runner must build and hash that dependency through the same owned compiler lifecycle before running those tests; a test harness with the same target name is not the ordinary executable. Its compile exit and resulting executable hash are retained separately. No production test assertion is weakened by this preparation.
