@@ -1,0 +1,29 @@
+{
+  "modules": [
+    "test_release_simulation",
+    "test_release_evidence",
+    "test_release_ci_batch",
+    "test_release_admission"
+  ],
+  "discovered": 32,
+  "passed": 32,
+  "failed": 0,
+  "errors": 0,
+  "skipped": 0,
+  "duration_seconds": 24.453,
+  "log_sha256": "c5bb462b8b88fabf6b3c8523e9b9eb671761eb8e7524f3b37a9a6e2796aae038",
+  "exit_code": 0,
+  "schema_version": 1,
+  "kind": "scoped_scene_classification_regression",
+  "source_sha": "ac844a922adc705917b078c4ddb9bbbea009fb20",
+  "git_tree_sha": "33a99dd517e839be7c0fca57d40300a384a10331",
+  "interface_commit": "ffc00dc298a21cfca39dc8fd44e752da05c26f51",
+  "scope": "Local software fixtures and real Node reference tests. No Windows candidate, browser or device was executed by this scoped regression.",
+  "tested_implementation_files": {
+    "scripts/validation/release_evidence.py": "eaa34be92faaee1da2d7d2c70570ed47e211ed314d28e3a03af772ad18916014",
+    "scripts/validation/release_scene_probe.py": "8bdf8a64ed68cfa94f251bd120cd607b9556e898d671452ec0e53d0e6e9b7475",
+    "scripts/validation/release_simulation.py": "ffe70460570a33500da68c71f7fe372c5773a022d4640375e0832461edfc73f9",
+    "scripts/validation/test_release_evidence.py": "113cf47b1500bb721d8de49f83d82bf44167aa7fcaf434c0f53fd910cc574e31",
+    "scripts/validation/test_release_simulation.py": "414c5a1dc05b3bd6f5356e3b9c46c893f23c14a6e83c2d4e61c8f6cf130513d9"
+  }
+}

@@ -11,6 +11,8 @@
 | 首个候选 Git tree | `69cd8e48c6a7489df5dfb46bcd7fb9d7ebc009ab` |
 | 平台夹具修正候选 | `3483cad89a921eabe0cd14d3ba0fa03877bab1a1` |
 | 修正候选 Git tree | `44bfc47fd8715044be3f1bbd9997c3b0ed2ac2b9` |
+| 最后 F 场景分类修正源码 | `ac844a922adc705917b078c4ddb9bbbea009fb20` |
+| 最后修正 Git tree | `33a99dd517e839be7c0fca57d40300a384a10331` |
 | 真实旧版源码 | `17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216` |
 | 工作分支 | `work/v1.3-f-release-evidence` |
 
@@ -86,13 +88,57 @@ Linux 作业 `142196790884` 已独立完成：71 个唯一测试程序，后端 
 
 当前源码的 Windows 原生门禁也已完成：**71 个 harness，后端 1298 PASS、0 FAIL、46 ignored、15 filtered；UI 354、参考仿真 20 通过**。`source_dirty=false`，原始状态为 `SOFTWARE_PASS_WITH_EXCLUSIONS` / exit 0。过滤项为 E 的历史 13、人脸模型 1、C 的固定 Windows ASR manifest 1，路径/预期摘要均保留。该次 artifact 为 `15425269454`，ZIP SHA `a442a59e315f942cb3017fec8c2ff0a9dbda9aa9ea1dc25e28a7519502669a5e`；[Windows 原生原件](evidence/F_v13/3483cad/windows-native.json) SHA 为 `cd4d48363f2c8322192a19d762be0e1d1767179067be111dc927acf0be5ed44c`。首个候选的独立 [Windows 原件](evidence/F_v13/c06739f/windows-native.json) 具有自己的源码及记录，结果数量相同。
 
-本节后续只追加该候选实际完成的当前 Windows 包与生命周期结果，不继承前一候选的通过。
+当前 Windows 正式包作业 `142196791022` 成功：中文/空格源码、工具、输出路径，1827 个来源输入，构建 1172.361 s，独立安装 73 件、HTTP 逐件验证 37 件及正常关闭。包 manifest 为 `b9676e43a35a419da07adc7aedb4f2e2404f110fd254906d1d330965deabeedc`，build 为 `9bad5292beb6d32bb9521928702d6045d8507c139daa99eb33335cfad7f59537`，Core 为 `e06a3a78100bec6d96f7df51cce8dd744bcdd8868f78299fa87a349e6374466a`。artifact `15429430128` 的 ZIP SHA 为 `aa734b892d93be74ab54750ca7259b259206f8c324e1c21a1279e8a55a606318`。独立 [构建摘要](evidence/F_v13/3483cad/windows-current-build.json) 与 [安装回执](evidence/F_v13/3483cad/windows-installed.json) 均为同一包，来源 `MATCHED`；干净无开发工具的机器仍未观察。
+
+## Windows 同包中央与场景批次
+
+| 固定候选 | 中央 31 行 | 六层仿真 | 两个准入策略 |
+| --- | --- | --- | --- |
+| c06739f | 17 PASS / 2 FAIL / 12 NOT_RUN；runner_errors 0 | 2 PASS / 1 原报告 FAIL / 3 NOT_RUN；runner_errors 0 | 均 `BLOCKED_ASSERTION_FAILURE`，exit 1 |
+| 3483cad | 18 PASS / 1 FAIL / 12 NOT_RUN；runner_errors 0 | 3 PASS / 0 FAIL / 3 NOT_RUN；runner_errors 0，exit 2 | 均 `BLOCKED_ASSERTION_FAILURE`，exit 1 |
+
+c067 中央失败为旧 Python 平台夹具和 `ab.m1.wave_stay`；3483 的 Python 夹具通过，仍有动作失败。两次动作失败位置不同：c067 正式产品挥手已授权且 Core 接受 started，渲染器本地明确 `interrupted/frame_gap`，最终 unconfirmed；3483 在 C1 HTTP 左臂阶段已取得 claim，公开原件没有可见回执，其长绘制间隔计数为零，不能从最大间隔推断同一种中断。详见 [A/B 两次独立交接](F_v13_AB_wave_followup.md)。
+
+两次 `f.release.webgl` 均在已启动正式探针后，因为 `native_window_visibility_unavailable` 于 `hidden_tab_observation` 保留 NOT_RUN/ENV_REQUIRED。该平台没有提供可验证的原生窗口隐藏事实。其它未运行项分别为完整后端的固定模型/历史输入前提，以及没有现场授权与原件的干净安装机、模型和物理设备；不能把这些行写成断言失败，也不能写成通过。
+
+3483 的 headless、真实固定 Core、真实 Core/Yew/WebGL 五场均经过独立原件复审通过。后两层有实际候选进程身份与正常清理；三个模型/设备扩展层保留 DEP_REQUIRED。c067 的 Scene WebGL 原报告是 FAIL，但公开资料未保留 B 失败断点，且本轮随后确认 F 的旧分类器把文件/导入/进程异常也统一归为产品失败，因此该次具体原因仍不能确定。其原始状态未修改，3483 的单次通过也没有证明旧失败原因已修复。
+
+原件入口：[c067 中央](evidence/F_v13/c06739f/windows-central-index.json)、[c067 场景](evidence/F_v13/c06739f/windows-scene-index.json)、[3483 中央](evidence/F_v13/3483cad/windows-central-index.json)、[3483 场景](evidence/F_v13/3483cad/windows-scene-index.json)。各目录还保存 status、逐项复核摘要，以及中央的两份完整公开准入决定。所有包/源/Core/UI 五字段均与同批独立安装回执再次核对。
+
+## Windows 实包安装、卸载与数据库
+
+c067 的中央/场景失败没有阻断独立生命周期步骤。两份真实不同包均经源码与四枚 manifest/build 摘要复核：升级、回滚和恢复三案的原件退出全为 0，恢复案含五次安装器进程中断、两次活进程替换、五个退役 UI 文件及重启后的完整文件核对。卸载验证两种清单拒绝、两套中断备份图、六检查点各八个保护对象，提交前恢复 73 件、提交后保留 73 件完整备份、重复卸载零移除；只停止目标实例，另一实例仍服务。
+
+数据库 producer 与独立 review 均退出 0，三个完整程序安装、三次正常退出、三份 SQLite 备份重新打开，保留两个合成档案、一个比较及两个未接受计划来源。语义摘要为 `3348a37bd7c9fd7c13af306f4d3e567c42d3ca048a38c40f6eb54a3eeb9a7088`。原件：[三案](evidence/F_v13/c06739f/windows-cases.json)、[卸载](evidence/F_v13/c06739f/windows-uninstall.json)、[数据库](evidence/F_v13/c06739f/windows-database.json)、[作业与三份 artifact 的对应关系](evidence/F_v13/c06739f/windows-lifecycle-meta.json)。该批的进程中断不构成 VM 断电证据。
+
+3483 的对应作业 `142221623886` 随后用本批 Core `e06a3a78…` 和本批旧 Core `719c4b65…` 重新完成全部安装步骤，三案退出均为 0。五次安装器中断、两次活进程替换、五个退役 UI、两类卸载拒绝、六次各八项保护检查、73 件回滚/完整备份、另一实例继续服务均独立通过。数据库也完成三次安装/正常关闭/备份重开，producer 与 review 均为 0，语义摘要为 `e89dd9380cb9a9b31f8b1de45759173a95ef376a29a03469a8a35927c4081404`；它属于本次新合成数据，未与前批混用。原件：[三案](evidence/F_v13/3483cad/windows-cases.json)、[卸载](evidence/F_v13/3483cad/windows-uninstall.json)、[数据库](evidence/F_v13/3483cad/windows-database.json)、[对应关系](evidence/F_v13/3483cad/windows-lifecycle-meta.json)。
+
+以上仓内归档包含公开索引、原公开回执和独立指纹。私有 SQLite、媒体、令牌及完整 B 原始报告没有上传到公开归档；当次消费者在 CI 工作目录中重开它们并核验，公开 JSON 不能代替那些私有原件作完整离线重审。后续需要离线重放的现场批次，应在运行前固定受控私有归档位置，同时保留公开索引；现有命令可按固定源码和包重新执行。
 
 ## 尚需环境和其他组完成的事项
+
+### 最后修正的独立验证范围
+
+两份完整 Windows 批次结束后，F 对已复现的分类缺口做了五文件修正：`ac844a922adc705917b078c4ddb9bbbea009fb20`。接口样例、反例和历史兼容先在 `ffc00dc298a21cfca39dc8fd44e752da05c26f51` 提交。文件复制、UI/driver 身份、模块导入和 TargetClosed 不再一律归为产品断言。只有已核准 UI/driver 身份、固定 B 源码及已审产品断点都成立时，才证明产品断言；未知原因归执行器错误。完整源 SHA、独立 B report 摘要、有限驱动行号和已完成场次同步写入私有收据，从原件再分类后才进入公开白名单；没有将旧失败补造成某种新原因。
+
+父 F 合并生产者、原件复审与中央导出后，四组定向回归 **32 通过、0 失败、0 跳过**，24.453 s。包括真实 PM Node 参考测试和受控驱动报告负例；本次未新开 Windows 程序或浏览器。被测五个实现/测试文件的逐件 SHA 及原始日志：[测试记录](evidence/F_v13/ac844a9/local-integration-tests.json)、[原始输出](evidence/F_v13/ac844a9/local-integration-tests.txt)。复验四组为：
+
+```sh
+python -B -m unittest discover -s scripts/validation -p test_release_simulation.py -v
+python -B -m unittest discover -s scripts/validation -p test_release_evidence.py -v
+python -B -m unittest discover -s scripts/validation -p test_release_ci_batch.py -v
+python -B -m unittest discover -s scripts/validation -p test_release_admission.py -v
+```
+
+该源码已经触发自己的 [run 46529384625](https://github.com/heeh02/AI-Tutor/actions/runs/46529384625)，归档检查点时仍在运行，**待 CI 完成，不属于缺环境**。3483 的 Windows 包、中央矩阵和生命周期结果不会继承给 ac844a9；本轮已完整取得的 Windows 批次仍固定在 3483。本文后续归档提交也不等于重新构建的产品。PR 保持草稿，尚未合并或发布。
+
+### 具体未关闭事项
 
 | 状态 | 精确事项 | 负责人 / 复验入口 |
 | --- | --- | --- |
 | 待定位，保留 FAIL/PASS 对照 | `de.forget` 确认丢回包后重载的连接断言：c067 失败，3483 一次通过；相同产品内容，根因尚未确定 | D，F 定向复验；[交接与命令](F_v13_D_forget_followup.md) |
+| FAIL / WAIT_DEP | Windows `ab.m1.wave_stay`，两候选失败位置不同 | B 主持渲染/回执定位、A 配合执行状态，F 固定机位和包定向复验；[精确交接](F_v13_AB_wave_followup.md) |
+| WAIT_ENV | 原生窗口真实隐藏/恢复 | F/桌面机位；同一包执行 `release_browser_smoke.py --window-mode native_window` 的完整带 pin 命令，见探针文档 |
 | WAIT_DEP | 七份冻结历史原件及 13 项研究测试 | E；恢复原路径/原 SHA 后执行 `python -B scripts/validation/release_portable.py --mode backend --output "$F_HIST_OUT"`，输出为新目录，不能生成替代输入 |
 | WAIT_DEP | `sim.scripted_model`、`sim.real_model` 的正式场景 producer | C；请求绑定的实际上游计数、取消和资源回收，按仿真目录接口补入 |
 | WAIT_DEP | `sim.device` 版本化适配器、标定和独立停止/释放观察 | B/F/设备 owner |

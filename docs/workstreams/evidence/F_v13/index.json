@@ -1,10 +1,11 @@
 {
   "schema_version": 1,
   "kind": "pro_f_v13_archived_evidence_index",
-  "created_at": "2026-11-30T22:02:44.968429+00:00",
+  "created_at": "2026-11-30T22:42:09.263412+00:00",
   "candidate_source_shas": [
     "c06739fefadf56ef9084e53a24d9489eec732f43",
-    "3483cad89a921eabe0cd14d3ba0fa03877bab1a1"
+    "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
+    "ac844a922adc705917b078c4ddb9bbbea009fb20"
   ],
   "files": [
     {
@@ -38,6 +39,46 @@
       "sha256": "33ffed861e66770ee01a390373e9fe2ac22ffc4709e3b419afa8fc1f2b10e7a6"
     },
     {
+      "path": "3483cad/windows-cases.json",
+      "bytes": 2005,
+      "sha256": "dbf8653a88fc4fcacd95ec632691e40be93c2c372a9aad2d75d1c5f890413e5c"
+    },
+    {
+      "path": "3483cad/windows-central-full-release.json",
+      "bytes": 2198,
+      "sha256": "73098979e6664f074a36c66d8ffcac15d76c1d342d03e25418f7e055e8b555d8"
+    },
+    {
+      "path": "3483cad/windows-central-index.json",
+      "bytes": 34203,
+      "sha256": "014d5b19bd00b5701e2d5f01e4959e71cde17a975d42533ac53b9b71803ae3a8"
+    },
+    {
+      "path": "3483cad/windows-central-internal-software-trial.json",
+      "bytes": 1496,
+      "sha256": "8fabdd6c4f638e92f3e558cc8b3af2969ee7af1efbddda1e1c5540fda0f01022"
+    },
+    {
+      "path": "3483cad/windows-central-meta.json",
+      "bytes": 10043,
+      "sha256": "20255cc0034172364428738f9dcd13a928943e2081e0efe97ae2c656b90b566e"
+    },
+    {
+      "path": "3483cad/windows-central-status.json",
+      "bytes": 856,
+      "sha256": "0fb9c5c2fcecb3b27fa845a896035b6f41d95d7f5eac9e16a8f6abe008ddb76a"
+    },
+    {
+      "path": "3483cad/windows-current-build.json",
+      "bytes": 2226,
+      "sha256": "29d49c3282c863b90a69980bce54cd27db3becbef21c17b07ebeb9564ea04b3f"
+    },
+    {
+      "path": "3483cad/windows-database.json",
+      "bytes": 1366,
+      "sha256": "4329b9df61576d636050118f7677d283fff24541d2324553417afecb579cc7e1"
+    },
+    {
       "path": "3483cad/windows-fixtures.json",
       "bytes": 2165,
       "sha256": "b53f7dcc04362848d490ad305666fd97c230623836284cebe0774d31d771ba70"
@@ -46,6 +87,16 @@
       "path": "3483cad/windows-fixtures.txt",
       "bytes": 141356,
       "sha256": "92d1da025b4152f7a9052c544b9e3de2f6961484247e045078f19223eba572e9"
+    },
+    {
+      "path": "3483cad/windows-installed.json",
+      "bytes": 1225,
+      "sha256": "9e6db018250297ddd5cb6cb442d82299f2e7cd738b5964f01d41ee66edb711cc"
+    },
+    {
+      "path": "3483cad/windows-lifecycle-meta.json",
+      "bytes": 2106,
+      "sha256": "03cb4e0fb50d69ce1543777f7fc7fde600cab16b13db54f4ae8b74ebf1629959"
     },
     {
       "path": "3483cad/windows-native-artifact.json",
@@ -61,6 +112,36 @@
       "path": "3483cad/windows-previous-build.json",
       "bytes": 1610,
       "sha256": "aaaac268f69eff5ddae00cf2c480553e29109f233d074ced2a8155d1031b2b68"
+    },
+    {
+      "path": "3483cad/windows-scene-index.json",
+      "bytes": 7849,
+      "sha256": "f3e74e2b82680815af88ea00acaed99232b4585cc03c0c2ca2cc9c0af65ddeb6"
+    },
+    {
+      "path": "3483cad/windows-scene-meta.json",
+      "bytes": 8679,
+      "sha256": "431a58ebc8bae493502400e3468487216b342ea4b38f86e1a18d93bb207a35c8"
+    },
+    {
+      "path": "3483cad/windows-scene-status.json",
+      "bytes": 741,
+      "sha256": "4847c74862a8f21eed1002163e088646ac22196b58ad6e35867e7454d672ba23"
+    },
+    {
+      "path": "3483cad/windows-uninstall.json",
+      "bytes": 1951,
+      "sha256": "2e58d3de4e5b6b15b255b31de51144a741303d07ebb9f5e4c4607b518fd4648b"
+    },
+    {
+      "path": "ac844a9/local-integration-tests.json",
+      "bytes": 1393,
+      "sha256": "ba095746fdc67fe4db07165847026948722d90224081bd54492e4278c033e45c"
+    },
+    {
+      "path": "ac844a9/local-integration-tests.txt",
+      "bytes": 6106,
+      "sha256": "c5bb462b8b88fabf6b3c8523e9b9eb671761eb8e7524f3b37a9a6e2796aae038"
     },
     {
       "path": "c06739f/catalog-audit.json",
@@ -108,9 +189,44 @@
       "sha256": "99514ce74eab0c04238dfbb03dc6f2b1208732693fccb04b410549c3dbb92518"
     },
     {
+      "path": "c06739f/windows-cases.json",
+      "bytes": 2005,
+      "sha256": "f7ffab92712e97b69d6b90c8835fa67ba1d020adcf15142ae0e2609c9e101ffa"
+    },
+    {
+      "path": "c06739f/windows-central-full-release.json",
+      "bytes": 2264,
+      "sha256": "945225320ec01adb6b9ab551c6f53c147853ff11cca4c8b36c6d996a7bc47539"
+    },
+    {
+      "path": "c06739f/windows-central-index.json",
+      "bytes": 34478,
+      "sha256": "6a2fe77d1f98ac9274238b3d33c691ae2ab50922bd7e4be48dee45eb3ec3ce87"
+    },
+    {
+      "path": "c06739f/windows-central-internal-software-trial.json",
+      "bytes": 1562,
+      "sha256": "4e5fc24838cf6a5f99f5f04d88ce26386724e953880da5a628726b885a7bc47c"
+    },
+    {
+      "path": "c06739f/windows-central-meta.json",
+      "bytes": 11865,
+      "sha256": "6ac23b06554519176e314f333e0179a8bee14750e74702734d9b14f708c9ba94"
+    },
+    {
+      "path": "c06739f/windows-central-status.json",
+      "bytes": 856,
+      "sha256": "1a87c0bb35c4da16bdaab3b07efd3784800c2f1bf7eed12549fcfa4aad8847b8"
+    },
+    {
       "path": "c06739f/windows-current-build.json",
       "bytes": 2226,
       "sha256": "1c06210dd8fae1522b1ae13ea6170ded1a1daa8d35998113d72d0e7a7494f339"
+    },
+    {
+      "path": "c06739f/windows-database.json",
+      "bytes": 1366,
+      "sha256": "fb6308206db74a5ee0e5925340839d971ec7c0d72e06e795a5f92b8a0b155fdb"
     },
     {
       "path": "c06739f/windows-fixtures-failed.json",
@@ -128,6 +244,11 @@
       "sha256": "a7e6a6a29c3accfe338ea96333c2fadb8ccb5ee4c63fbf94198bc5c720d53641"
     },
     {
+      "path": "c06739f/windows-lifecycle-meta.json",
+      "bytes": 2106,
+      "sha256": "79b8cee6abc60f69bdfb7355da8a14545963a98f4372c8b7c2b8d078dc2f603b"
+    },
+    {
       "path": "c06739f/windows-native-artifact.json",
       "bytes": 358,
       "sha256": "3f56b5106086de37700870e52eb7e93bc521dd927579910ea26ce7e8f7c93ce2"
@@ -141,6 +262,26 @@
       "path": "c06739f/windows-previous-build.json",
       "bytes": 1610,
       "sha256": "eaf81f67f5ccfc693bb110d81c56b00a48ecb38f524b581696c4b838ca01831c"
+    },
+    {
+      "path": "c06739f/windows-scene-index.json",
+      "bytes": 7792,
+      "sha256": "a894ab01b7e42e101ab8d974b7d4d48d4dc58f8cdc0436f87b1e9f6a18b689a3"
+    },
+    {
+      "path": "c06739f/windows-scene-meta.json",
+      "bytes": 10396,
+      "sha256": "eea33f8694b3f1e740a8e37f45f2c9676f821e9bc8616c23e7d26c6d89a65369"
+    },
+    {
+      "path": "c06739f/windows-scene-status.json",
+      "bytes": 745,
+      "sha256": "20064fbd6230359b8f8e40a35afde781aaecb175c00ada6561e70b9b1dace062"
+    },
+    {
+      "path": "c06739f/windows-uninstall.json",
+      "bytes": 1951,
+      "sha256": "32b95d908cbaacc8be15cdd043588b19402b959f78f0f1910987f028c5fae777"
     },
     {
       "path": "c06739f/workflow-static.json",

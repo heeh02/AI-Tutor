@@ -1,0 +1,20 @@
+{
+  "build_report_sha256": "9bad5292beb6d32bb9521928702d6045d8507c139daa99eb33335cfad7f59537",
+  "candidate_manifest_sha256": "b9676e43a35a419da07adc7aedb4f2e2404f110fd254906d1d330965deabeedc",
+  "case_count": 6,
+  "catalog": "simulation",
+  "counts": {
+    "FAIL": 0,
+    "NOT_RUN": 3,
+    "PASS": 3
+  },
+  "decisions": {},
+  "exit_code": 2,
+  "freeze_sha256": "77214e2bf3af55a4a0ede64767d864f8386dfc6a37e19a56ad4fb8008df2b9ca",
+  "index_sha256": "f3e74e2b82680815af88ea00acaed99232b4585cc03c0c2ca2cc9c0af65ddeb6",
+  "kind": "release_ci_batch",
+  "outcome": "INCOMPLETE",
+  "run_sha256": "8e72e5704e99d433aa4f6b145da214bc765fc71607b1a63cbb1614cf62703f5c",
+  "schema_version": 1,
+  "source_sha": "3483cad89a921eabe0cd14d3ba0fa03877bab1a1"
+}
