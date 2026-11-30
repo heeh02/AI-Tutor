@@ -605,7 +605,7 @@ def windows_compile(argv):
              'active_after_cleanup':None, 'helper':helper, 'cleanup':cleanup}
     job, gate, error = None, None, None
     try:
-        from release_source import selected_binary
+        from release_source import cargo_rustc_environment, selected_binary
         cargo = selected_binary(command[0], Path.cwd())
         command = [str(cargo), *command[1:]]
         linker = checked_path(args.linker).resolve()
@@ -616,7 +616,7 @@ def windows_compile(argv):
         with tempfile.TemporaryDirectory(dir=report.parent) as temporary:
             cargo_result = Path(temporary)/'cargo-result.json'
             gate = subprocess.Popen([sys.executable, '-B', str(Path(__file__).resolve()), '_compile_gate', str(cargo_result), *command],
-                                    stdin=subprocess.PIPE)
+                                    stdin=subprocess.PIPE, env=cargo_rustc_environment(Path.cwd()))
             job.check(job.api.AssignProcessToJobObject(job.handle, int(gate._handle)))
             gate.stdin.write(b'1')
             gate.stdin.close()

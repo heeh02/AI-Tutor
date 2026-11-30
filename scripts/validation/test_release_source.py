@@ -1,4 +1,4 @@
-"""Real Git/file/packager regressions; compiler and bindgen in these fixtures are synthetic."""
+"""Check source and packaging provenance, including actual Rustup selection across crate directories."""
 import copy
 import hashlib
 import json
@@ -232,6 +232,58 @@ class SourceInventoryTests(unittest.TestCase):
             program = source.selected_binary("rustc", self.root)
         self.assertEqual(program, actual)
         self.assertNotEqual(source.hash_file(program), source.hash_file(proxy))
+
+
+class CargoChildCompilerTests(unittest.TestCase):
+    def test_explicit_compiler_and_wrapper_survive_child_environment_selection(self):
+        with mock.patch.dict(os.environ, {"RUSTC": sys.executable, "RUSTC_WRAPPER": "explicit-wrapper"}):
+            env = source.cargo_rustc_environment(ROOT)
+            self.assertEqual(env["RUSTC"], str(Path(sys.executable).resolve()))
+            self.assertEqual(env["RUSTC_WRAPPER"], "explicit-wrapper")
+            self.assertEqual(os.environ["RUSTC"], sys.executable)
+
+    @unittest.skipUnless(shutil.which("rustup"), "requires installed Rustup and a Rust toolchain")
+    def test_cargo_keeps_project_rustc_in_a_dependency_with_an_older_toolchain(self):
+        with tempfile.TemporaryDirectory(prefix="release cargo compiler ") as temporary:
+            directory = Path(temporary)
+            rustup = Path(shutil.which("rustup"))
+            installed = {}
+            for tool in ("cargo", "rustc"):
+                result = subprocess.run([rustup, "which", tool], cwd=directory, capture_output=True, text=True,
+                                        env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"}, timeout=15)
+                if result.returncode:
+                    self.skipTest(f"Rustup has no installed {tool} for this test")
+                installed[tool] = Path(result.stdout.strip()).resolve(strict=True)
+            project, dependency = directory/"project", directory/"locked-dependency"
+            toolchain_path = json.dumps(str(installed["rustc"].parent.parent), ensure_ascii=False)
+            put(project, "rust-toolchain.toml", f"[toolchain]\npath = {toolchain_path}\n")
+            put(dependency, "rust-toolchain.toml", "[toolchain]\nchannel = '1.78.0'\n")
+            put(project, "Cargo.toml", '[package]\nname="project"\nversion="0.1.0"\nedition="2021"\n'
+                '[dependencies]\noldpin = {path="../locked-dependency"}\n')
+            put(project, "src/lib.rs", "pub fn value() -> u8 { oldpin::value() }\n")
+            put(dependency, "Cargo.toml", '[package]\nname="oldpin"\nversion="0.1.0"\nedition="2021"\n')
+            put(dependency, "src/lib.rs", "pub fn value() -> u8 { 7 }\n")
+
+            # A private Rustup home excludes 1.78.0 even if installed on the host.
+            # The path-only dependency and disabled installs keep this regression offline.
+            env = {**os.environ, "PATH": str(rustup.parent)+os.pathsep+os.environ["PATH"],
+                   "CARGO_HOME": str(directory/"cargo-home"), "RUSTUP_HOME": str(directory/"rustup-home"),
+                   "RUSTUP_AUTO_INSTALL": "0", "RUSTUP_DIST_SERVER": "http://127.0.0.1:9"}
+            for name in ("RUSTC", "RUSTUP_TOOLCHAIN", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+                         "CARGO_BUILD_RUSTC", "CARGO_TARGET_DIR"):
+                env.pop(name, None)
+            with mock.patch.dict(os.environ, env, clear=True):
+                subprocess.run([installed["cargo"], "generate-lockfile", "--offline"], cwd=project,
+                               check=True, capture_output=True, timeout=20)
+                command = [installed["cargo"], "check", "--locked", "--offline"]
+                control = subprocess.run(command, cwd=project, capture_output=True, timeout=30)
+                self.assertEqual(control.returncode, 101, control.stderr)
+                self.assertIn(b"1.78.0", control.stderr)
+                child_env = source.cargo_rustc_environment(project)
+                self.assertEqual(Path(child_env["RUSTC"]), installed["rustc"])
+                checked = subprocess.run(command, cwd=project, env=child_env, capture_output=True, timeout=30)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                self.assertNotIn("RUSTC", os.environ)
 
 
 if __name__ == "__main__":

@@ -218,6 +218,13 @@ def selected_binary(name, root):
     return checked_path(Path(program).resolve(strict=True))
 
 
+def cargo_rustc_environment(root):
+    # Cargo invokes rustc from each dependency's directory. Resolve the project's
+    # selected compiler before a dependency-local rust-toolchain.toml can apply.
+    compiler = selected_binary(os.environ.get("RUSTC") or "rustc", root)
+    return {**os.environ, "RUSTC": str(compiler)}
+
+
 def bindgen_binary(root):
     local = root / ("runtime/tools/wasm-bindgen/wasm-bindgen-" + BINDGEN_VERSION + "-x86_64-pc-windows-msvc/wasm-bindgen.exe")
     # The packaged tool must be an ordinary file. An explicit alternate install
