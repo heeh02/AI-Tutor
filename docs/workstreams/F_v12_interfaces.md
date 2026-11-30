@@ -86,3 +86,14 @@ The PM C1–C4 and existing C6 interfaces do not change. A native build-report v
 Only the explicitly owned Windows Job can retire its pre-pinned compiler helper, using one held process handle and matching full image path plus SHA-256. This produces `compiler_helper_retired`, `termination_requested:true`, and the dedicated exit value `17234` (`0x4352`). It is not a natural exit. Unknown members, changed tools, incomplete cleanup and abnormal natural exits remain ERROR. `linker_sha256` identifies the selected host MSVC tool; it alone does not identify the final WASM linker.
 
 Compatibility: historical v1 and v2 records with no optional field retain their existing evidence scope. A v1 report cannot add this v2 proof. A v2 report declaring it must provide both original files and matching embedded records, verified Cargo/linker hashes and successful exits. A missing file, altered byte, reused invocation, additional unregistered receipt or mismatched selected tool is rejected. Exports carry the originals; program installation excludes them. Existing verifiers cannot grant the new lifecycle claim merely because they accept the older report fields.
+
+
+## Optional compiler failure diagnostics
+
+Portable public command records may include `compiler_failure`. This additive v1 object contains `diagnostics` (at most 32 unique rows), and integer `diagnostic_lines`, `unclassified_lines`, `omitted_lines`, and `oversized_lines` counts. A row has `log_line`, a fixed `tool` label, a standard error `code` or null, fixed symptom `classes`, and at most four registered source `locations`. A location has `file`, `line`, and `column` (null if the diagnostic has no column). For example:
+
+```json
+{"schema_version":1,"diagnostics":[{"log_line":7,"tool":"rustc","code":"E0425","classes":[],"locations":[{"file":"rust/ai-tutor/src/lib.rs","line":9,"column":5}]}],"diagnostic_lines":1,"unclassified_lines":0,"omitted_lines":0,"oversized_lines":0}
+```
+
+This is a synthetic format example. The observation is derived from the original log whose byte count and SHA remain in the enclosing command record. No raw message, source excerpt, environment value or unregistered absolute path is exported. Input is bounded to 16 MiB; incomplete classification remains explicit and does not explain every compiler failure. Diagnostic hints never turn a nonzero compile, failed cleanup or missing output into PASS. Earlier summaries without the optional field retain their original evidence scope.
