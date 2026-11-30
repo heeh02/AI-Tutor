@@ -114,11 +114,18 @@ class Case:
         if path.startswith("/api/") and request.method == "POST":
             self.posts.append((path, request.post_data_json if request.post_data else {}))
 
-    def page(self):
+    def page(self, view="home"):
         page = self.context.new_page()
         page.set_default_timeout(20000)
-        page.goto(self.args.url, wait_until="domcontentloaded")
-        expect(page.locator("main.home-view .home-talk-button")).to_be_enabled()
+        if view == "home":
+            page.goto(self.args.url, wait_until="domcontentloaded")
+            expect(page.locator("main.home-view .home-talk-button")).to_be_enabled()
+        else:
+            # The second tab shares the original authenticated browser context.
+            # Open its normal product route without mounting a second unused 3-D home.
+            page.goto(urljoin(self.args.url, f"/#/{view}"), wait_until="domcontentloaded")
+            expect(page.locator(f"main.{view}-view")).to_be_visible()
+            expect(page.locator(".connection.connected")).to_have_count(1)
         return page
 
     def state(self, page):
@@ -524,7 +531,7 @@ def question_voice(c, page):
             assert fact["source"]["input_source"] == "asr_confirmed" and fact["source"]["text"] == EDITED
             c.evidence["answer_source"] = fact
         else:
-            second_page = c.page()
+            second_page = c.page("records")
             changed = teacher_question(second_page)
             assert changed["event_id"] != q["event_id"]
             page.bring_to_front()
@@ -551,7 +558,7 @@ def memory_rows(page):
 
 def forget(c, page):
     # Two real UI tabs share an authenticated simulator, each binding its own preview.
-    second = c.page()
+    second = c.page("records")
     first_rows = memory_rows(page)
     second_rows = memory_rows(second)
     root = first_rows.filter(has_text="D12 lighthouse")
@@ -782,8 +789,7 @@ def motion_preempt(c, page):
 
     # The other tab already displays the activity selection before this grant
     # exists. Its explicit Start is the first change to the current activity.
-    selector = c.page()
-    selector.get_by_role("link", name="Activities", exact=True).click()
+    selector = c.page("activities")
     selector.locator("button[data-activity='story']").click()
     start_activity = selector.locator("button.activity-start")
     expect(start_activity).to_be_enabled()
