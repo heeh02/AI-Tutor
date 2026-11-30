@@ -1274,3 +1274,82 @@ fn operational_unknown_counts_follow_confirmed_stops_replacement_and_read_only_e
     assert_eq!(f.status("two", 5_004)["status"], "expired_unconfirmed");
     assert_eq!(f.kernel.diagnostics_projection(f.at(5_004)), expired);
 }
+
+#[test]
+fn future_capture_does_not_consume_the_request_window_and_the_exact_boundary_is_inclusive() {
+    for offset in [Duration::ZERO, Duration::from_nanos(1)] {
+        let mut f = Fixture::new();
+        replace_with_arm(&mut f);
+        f.kernel
+            .reserve_plan(&f.owner, &f.renderer, "edges", f.start)
+            .unwrap();
+        store_arm(&mut f, "edges", 0);
+        arm_sample(&mut f, 1, 2.0053522829578814, 0.0, 1);
+        let capture = f.at(1);
+        let before = capture - Duration::from_nanos(1);
+        assert_eq!(
+            arm_claim(&mut f, "edges", before).unwrap_err().to_string(),
+            "motion_start_pose_future"
+        );
+        assert_eq!(
+            f.kernel.world_projection(&f.owner, before)["observation"]["fresh"],
+            false
+        );
+        // The rejected sample must not seal its clock or retire the intent. The
+        // first usable capture is observed later with the original exact elbow.
+        arm_sample(&mut f, 2, 2.0053522829578814, 0.0, 3);
+        let edge = f.at(3) + START_POSE_FRESHNESS + offset;
+        if offset.is_zero() {
+            let grant = arm_claim(&mut f, "edges", edge).unwrap();
+            assert_eq!(grant["pose_binding"]["sample_age_ms"], 250);
+            assert_eq!(grant["pose_binding"]["start_window_remaining_ms"], 0);
+            assert_eq!(
+                grant["pose_binding"]["start_angles"]["elbow_left"]["bend"]
+                    .as_f64()
+                    .unwrap()
+                    .to_bits(),
+                2.0053522829578814_f64.to_bits()
+            );
+        } else {
+            assert_eq!(
+                arm_claim(&mut f, "edges", edge).unwrap_err().to_string(),
+                "motion_start_pose_stale"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_terminal_receipt_cannot_predate_the_accepted_start_even_with_a_higher_sequence() {
+    let mut f = Fixture::new();
+    f.ready("clocked", 0);
+    f.observe(1, 0).unwrap();
+    let grant = f.claim("clocked", 1).unwrap();
+    f.report(&grant["execution_id"], 1, "started", None, 2)
+        .unwrap();
+    let early = f.at(2) - Duration::from_nanos(1);
+    let data = f.message(
+        json!({"execution_id":grant["execution_id"],"receipt_seq":2,"status":"completed"}),
+    );
+    assert_eq!(
+        f.kernel
+            .receipt(&f.owner, &data, early)
+            .unwrap_err()
+            .to_string(),
+        "motion_receipt_clock_regressed"
+    );
+    assert_eq!(f.status("clocked", 3)["last_receipt"]["receipt_seq"], 1);
+    let final_at = f.at(4);
+    f.kernel.receipt(&f.owner, &data, final_at).unwrap();
+    assert_eq!(
+        f.kernel.receipt(&f.owner, &data, final_at).unwrap()["replay"],
+        true
+    );
+    assert_eq!(
+        f.report(&grant["execution_id"], 1, "started", None, 5)
+            .unwrap_err()
+            .to_string(),
+        "motion_receipt_out_of_order"
+    );
+    assert_eq!(f.status("clocked", 6)["status"], "completed");
+}

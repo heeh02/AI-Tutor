@@ -1,0 +1,53 @@
+# Pro A v1.3 场景验收
+
+开发基线为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。正式手动场景使用原八条 `/api/companion/scene/` 路由。教学建议的 create 分派仍待 PM 冻结。A 的 HTTP 测试仅在这个入口加载同一 Workstation 上的候选处理器，其他端点均通过正式路由。独立本机探针直接请求给定原生二进制，由该二进制决定支持哪个入口。生产路由可以继续独立检验旧按钮。
+
+## 可以重放的证据
+
+| 案例 | 输入或中断 | 独立核对 |
+|---|---|---|
+| A13-04 教学机会 | 向当前会话的 `POST /api/sessions/{sid}/turns` 提交 v2 输入。使用一次脚本化教学传输和一个固定活动策略选择。B 测试适配器把同一回执的机会键发送给候选 create 一次 | 真实 SQLite 的 request/event/version、同一 Three 根的位置、每次 claim 的有界端点及后继观察、独立 status 的前缀。真实 B C1 桥提交序号 1 的 started 和序号 2 的 completed。执行期不新增模型调用。 |
+| A13-04 目标与页面停止 | 活动要求的红积木缺失。另用原产品 `CompanionSceneActivity.run()` 持有已生效的 claim 成功响应，调用 stop 后才交付响应 | 缺失时无 task、无根运动、零步授权。停止场景只发一次 create/claim，立即重按被拒，旧成功响应送达后根仍静止，300 ms 后再次采样。 |
+| A13-06 传输故障 | 在 create、Scene claim、C1 claim、两次 C1 receipt、finish、cancel、recover 各自测试发前丢失、处理成功后丢正文、相同提交重放 | 正式 status/recover 分别核对未建、队列、在途、已证完成或停止后末步未知。只接纳有新观测的 finish，同一 C1 执行 ID 与原租约保持不变。 |
+| A13-06 真实进程重启 | 第一进程确认面向，再实际收到 C1 started。强制结束该子进程，同库及同学习身份启动第二进程 | 旧 receipt 拒绝。新绑定以完整 previous_owner 回读一个已证步骤和一个未知挥手。原 C1 请求只读返回 started 的来源与执行摘要，无执行凭据。新动作须跨重启保护期并重新观察。 |
+| A13-07 纳秒与竞争 | 一份 JSON 分别构造相对首次捕获的 −1、0、249999999、250000000、250000001 ns，另以独立 Scene 许可期限的 −1、0、+1 ns 查询 | 四舍五入前比较 Instant。未来返回 `motion_start_pose_future`，恰好 250 ms 有效，再多 1 ns 为 stale。Scene 在绝对到期点已是 unknown。另测旧 owner 迟到取消、停止期间新 claim 明确受阻、释放后的新观测。 |
+| A13-09 容量 | 同一个逻辑 ID 并发创建、领步和读取。从旧 owner 对新页发起只能归属旧 owner 的请求。创建 tombstone 直至 64 个任务槽满 | 已完成前缀保持不变。第 65 个键拒绝，更早的 tombstone 仍可回读，其他读取不占新槽。 |
+
+Node CPU peer 装入生产 Three 对象、scene host、activity、C1 bridge 及序列化器。DOM、RAF 调度和渲染 fence 使用受控测试端。其报告包含步骤/来源摘要、Core 接纳时序、CPU 采样、位置变化和真实 HTTP 回执。正式 Yew 页面、物理 GPU、桌面后台窗口、设备休眠和实际模型质量各有独立现场条件。公开报告不写教学正文、Cookie 或执行凭据。
+
+## 固定版本与首次失败
+
+| 运行 | 结论 |
+|---|---|
+| 独立原生重启的首次驱动 | 原生 Core `86c3f387440f81cc3bb0bbee1803d4ad7b354c56`，二进制 SHA-256 `061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2`。两次进程图像核对通过。首次在新进程读取 world 时遇到 KeyError。该版可省略空 renderer_binding，修正驱动后保留了原始失败。[首次 JSON](A13_FIXTURES/evidence/restart-86-first-driver.json) |
+| 修正驱动、同一旧二进制 | 已证一个 face 步骤，第二步挥手收到序号 1 后进程被强制结束。重启后旧 receipt 拒绝、后继登记成功。恢复返回 HTTP 400 / `scene_archive_unknown`，旧版本未保留这个已证前缀。诊断 SHA-256 为 `6f95eaa535ec2d4eed7d4f6f545c29b261d0cc7a1bf29fb106675ae3fc54e8bd`。[产品失败 JSON](A13_FIXTURES/evidence/restart-86-archive-fail.json) |
+| 同一旧二进制，产品停止 | 使用受控 render fence 采样 24 帧；旧 claim 延迟交付，create 与 claim 各 1，300 ms 复核零根变化、零 C1 回执。 |
+| 同一旧二进制，故障注入 | 原八路由及 C1 接收故障矩阵通过，回读单一 C1 许可，已证前缀 1，32 次并发 status 和 64 任务槽核验通过。 |
+| 同一旧二进制，候选教学 create | 普通活动输入持久化，受管本地 TLS 替身接收一次教学请求。旧版 create 拒绝新结构 `scene_fields`。 |
+
+以上行各自归属所列旧产物。新分支某次全 libtest 编译被 SIGKILL，缩减非 companion 测试函数的编译也遭到 SIGKILL。独立真实 companion 内核的一次开发迭代有 136 项通过、0 项断言失败、1 项忽略，但编译过程中源码变化，候选一致性检查报 FAIL。固定候选复验与历史行分别登记。
+
+## 复跑命令
+
+以下命令从仓库根目录执行。Python 3.11+，CPU peer 需要 Node 22+。教学进程场景还需要 Python cryptography。原生进程使用一次性 simulator 根；正常探针关闭其子进程，重启用例只强杀自己的一个子进程。每次选择新的仓库外输出名，保留先前 JSON。详见[输入及来源规则](A13_INTENT_PROPOSAL.md)。
+
+```sh
+python -m unittest discover -s docs/workstreams/A13_FIXTURES -p test_evidence.py
+python docs/workstreams/A13_FIXTURES/run_http.py --list
+python docs/workstreams/A13_FIXTURES/run_http.py --expected-commit "$CANDIDATE" --output "$EVIDENCE/http.json"
+python docs/workstreams/A13_FIXTURES/kernel_harness.py --target-dir "$CARGO_TARGET_DIR" --output "$EVIDENCE/kernel.json"
+python docs/workstreams/A13_FIXTURES/kernel_harness.py --ignored-reference --target-dir "$CARGO_TARGET_DIR" --output "$EVIDENCE/reference.json"
+python docs/workstreams/A13_FIXTURES/native_restart.py --core "$CORE" --expected-core-sha256 "$CORE_SHA256" --candidate "$CANDIDATE" --output "$EVIDENCE/restart.json"
+python docs/workstreams/A13_FIXTURES/native_peer.py --core "$CORE" --expected-core-sha256 "$CORE_SHA256" --candidate "$CANDIDATE" --mode faults --output "$EVIDENCE/faults.json"
+python docs/workstreams/A13_FIXTURES/native_peer.py --core "$CORE" --expected-core-sha256 "$CORE_SHA256" --candidate "$CANDIDATE" --mode stop --output "$EVIDENCE/stop.json"
+python docs/workstreams/A13_FIXTURES/native_peer.py --core "$OPT_IN_CORE" --expected-core-sha256 "$OPT_IN_SHA256" --candidate "$CANDIDATE" --mode missing --output "$EVIDENCE/missing.json"
+python docs/workstreams/A13_FIXTURES/native_peer.py --core "$OPT_IN_CORE" --expected-core-sha256 "$OPT_IN_SHA256" --candidate "$CANDIDATE" --mode activity --output "$EVIDENCE/activity.json"
+```
+
+`run_http.py` 按全名执行每个原 libtest，要求恰好一个具名 PASS 并核对计数和退出码。未执行、被过滤、被忽略、子进程非零与断言失败均不能记为通过。独立 kernel 驱动直接编译本树 `companion/mod.rs` 及其测试，自原源码读取模型目录、模型名、摄像机姿态时限和 Store 字符串取值 helper。注册表依赖从原锁文件核对 name/version/source/checksum，再离线执行测试。该工具不装入 Workstation、正式 HTTP 或设备。原生探针的 `--candidate` 是操作员给出的构建来源；二进制及 Linux 运行图像另行计算 SHA-256。独立选择提案时记录可执行文件、实际补丁与分支的各自摘要。
+
+## 设备批次
+
+- Windows 精确时钟和重启使用同一候选 EXE，运行上面的 `run_http.py --case clock` 和 `native_restart.py`。另在可休眠/恢复的已登记测试机位重复发放、停止及原许可到期后的独立回读，记录 Windows 构建、时钟和恢复事件。受控 Instant 采样与宿主机实际睡眠分开归档。
+- 正式窗口、真实 WebGL 首末帧、软件和硬件渲染隔离复跑 [PM 正式场景](PM_V12_SCENE_REVIEW.md)。对 Windows `ab.m1.wave_stay` 保留 bf9 的 PRODUCT_ASSERTION；对 `f.release.webgl` 保留缺可信后台标签观测的记录。[最近候选三项状态](../coordination/v1.3/12_CANDIDATE_FOLLOWUP.md)
+- A13-11 需要 C/D/B 选定候选模型、产品活动接纳入口、同一 renderer 和当前 Core 提案分派。按[正式场景命令](PM_V12_SCENE_REVIEW.md)固定 Core/dist/浏览器后，从教学活动提交、接纳、授权、观察、C1 回执至少跑一轮，记录模型权重、实际调用数和真实帧。当前固定 TLS 替身只验证传输与执行期新增调用数。未接入的产品调用方列 WAIT_DEP，未具备的权重、物理 GPU、Windows 桌面列 WAIT_ENV。

@@ -426,3 +426,192 @@ fn a_fresh_capture_near_the_task_deadline_cannot_authorize_an_unfinishable_step(
         assert_eq!(blocked["steps_issued"], 0);
     }
 }
+
+#[test]
+fn an_edit_during_measured_motion_waits_for_a_stationary_sample_and_preserves_the_proved_prefix() {
+    for remove_target in [false, true] {
+        let request = intent("dynamic", false);
+        let owner = &request.owner;
+        let start = Instant::now();
+        let mut snapshot = room();
+        let mut kernel = ready(&request, &snapshot, start);
+        let first = kernel.claim(owner, "dynamic", start).unwrap();
+        let first_end = first["step"]["skill"]["duration_ms"].as_u64().unwrap();
+        let to = &first["step"]["skill"]["to"];
+        snapshot.robot.x = to["x"].as_f64().unwrap();
+        snapshot.robot.z = to["z"].as_f64().unwrap();
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        kernel
+            .observe(owner, snapshot.clone(), at(start, first_end))
+            .unwrap();
+        let prefix = kernel
+            .finish_spatial(owner, "dynamic", task_id(&first), at(start, first_end))
+            .unwrap()["completed_prefix"]
+            .clone();
+        let second = kernel
+            .claim(owner, "dynamic", at(start, first_end))
+            .unwrap();
+        let issued = at(start, first_end);
+        let target = &second["step"]["skill"]["to"];
+        let dx = target["x"].as_f64().unwrap() - snapshot.robot.x;
+        let dz = target["z"].as_f64().unwrap() - snapshot.robot.z;
+        let elapsed = second["step"]["skill"]["duration_ms"].as_u64().unwrap();
+        snapshot.robot.x += dx * 0.1;
+        snapshot.robot.z += dz * 0.1;
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        snapshot.layout_revision += 1;
+        if remove_target {
+            snapshot.entities.clear();
+        } else {
+            snapshot.entities[0].z += 0.25;
+            snapshot.entities[0].revision += 1;
+        }
+        let edit = kernel
+            .observe(owner, snapshot.clone(), at(issued, elapsed / 4))
+            .unwrap();
+        assert_eq!(edit["revoked_step_id"], task_id(&second));
+        let waiting = kernel
+            .status(owner, "dynamic", at(issued, elapsed / 4))
+            .unwrap();
+        assert_eq!(waiting["awaiting_stopped_observation"], true);
+        assert_eq!(waiting["completed_prefix"], prefix);
+        assert!(
+            kernel
+                .finish_spatial(owner, "dynamic", task_id(&second), at(issued, elapsed / 4))
+                .is_err()
+        );
+        let expiry = at(issued, lease(&second));
+        assert!(kernel.claim(owner, "dynamic", expiry).is_err());
+        // The first post-expiry measurement still reports travel. A duplicate of it does not prove a stop.
+        snapshot.robot.x += dx * 0.1;
+        snapshot.robot.z += dz * 0.1;
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        kernel.observe(owner, snapshot.clone(), expiry).unwrap();
+        assert_eq!(
+            kernel
+                .observe(owner, snapshot.clone(), at(expiry, 1))
+                .unwrap()["replay"],
+            true
+        );
+        assert!(kernel.claim(owner, "dynamic", at(expiry, 1)).is_err());
+        snapshot.observation_seq += 1;
+        kernel
+            .observe(owner, snapshot.clone(), at(expiry, 2))
+            .unwrap();
+        let outcome = kernel.status(owner, "dynamic", at(expiry, 2)).unwrap();
+        assert_eq!(outcome["invalidated_steps"][0]["step_id"], task_id(&second));
+        assert_eq!(
+            outcome["invalidated_steps"][0]["stopped_observation_seq"],
+            snapshot.observation_seq
+        );
+        assert_eq!(outcome["completed_prefix"], prefix);
+        if remove_target {
+            assert_eq!(outcome["reason"], "scene_target_missing");
+        } else {
+            let new = kernel.claim(owner, "dynamic", at(expiry, 2)).unwrap();
+            assert_ne!(task_id(&new), task_id(&second));
+            assert_eq!(new["step"]["skill"]["start"], json!(snapshot.robot));
+            assert_eq!(new["replans"], 1);
+        }
+    }
+}
+
+#[test]
+fn durable_recovery_keeps_confirmed_facts_and_never_reopens_the_previous_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let request = intent("original", false);
+    let owner = &request.owner;
+    let start = Instant::now();
+    let mut snapshot = room();
+    let (prefix, lost_step) = {
+        let mut kernel = SceneTaskKernel::default();
+        kernel.attach_recovery(&path, start).unwrap();
+        kernel.bind(owner, None, start).unwrap();
+        kernel.observe(owner, snapshot.clone(), start).unwrap();
+        kernel.create(owner, &request, start).unwrap();
+        let first = kernel.claim(owner, "original", start).unwrap();
+        let at_end = at(
+            start,
+            first["step"]["skill"]["duration_ms"].as_u64().unwrap(),
+        );
+        let to = &first["step"]["skill"]["to"];
+        snapshot.robot.x = to["x"].as_f64().unwrap();
+        snapshot.robot.z = to["z"].as_f64().unwrap();
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        kernel.observe(owner, snapshot.clone(), at_end).unwrap();
+        let observed = kernel
+            .finish_spatial(owner, "original", task_id(&first), at_end)
+            .unwrap();
+        let second = kernel.claim(owner, "original", at_end).unwrap();
+        (
+            observed["completed_prefix"].clone(),
+            task_id(&second).to_owned(),
+        )
+    };
+    let mut kernel = SceneTaskKernel::default();
+    let boot = at(start, 1000);
+    kernel.attach_recovery(&path, boot).unwrap();
+    let mut fresh = intent("new", false);
+    fresh.owner.renderer.execution_epoch += 1;
+    fresh.owner.backend.instance_id = "fresh-room".into();
+    let next = &fresh.owner;
+    kernel.bind(next, None, boot).unwrap();
+    snapshot.scene_instance_id = next.backend.instance_id.clone();
+    kernel.observe(next, snapshot.clone(), boot).unwrap();
+    kernel.create(next, &fresh, boot).unwrap();
+    let observer = rusqlite::Connection::open(&path).unwrap();
+    let read_version = || {
+        observer
+            .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = read_version();
+    for _ in 0..300 {
+        let view = kernel.recover(next, owner, "original", boot).unwrap();
+        assert_eq!(view["completed_prefix"], prefix);
+        assert_eq!(view["status"], "unknown");
+        assert_eq!(view["reason"], "scene_core_restarted");
+        assert_eq!(view["unconfirmed_step"]["step_id"], lost_step);
+        assert_eq!(view["unconfirmed_step"]["lease_remaining_ms"], 0);
+        assert_eq!(view["automatic_replay"], false);
+        assert!(view["step"].is_null());
+        kernel.status(next, "new", boot).unwrap();
+        kernel.attach_recovery(&path, at(boot, 4000)).unwrap();
+    }
+    assert_eq!(read_version(), before, "polls performed a durable write");
+    assert!(kernel.claim(next, "new", at(boot, 4999)).is_err());
+    snapshot.observation_seq += 1;
+    kernel
+        .observe(next, snapshot.clone(), at(boot, 4999))
+        .unwrap();
+    assert_eq!(
+        kernel
+            .claim(next, "new", at(boot, 5000))
+            .unwrap_err()
+            .to_string(),
+        "scene_observation_after_release_required"
+    );
+    snapshot.observation_seq += 1;
+    kernel.observe(next, snapshot, at(boot, 5001)).unwrap();
+    let granted = kernel.claim(next, "new", at(boot, 5001)).unwrap();
+    assert_ne!(task_id(&granted), lost_step);
+    assert!(kernel.cancel(owner, "original", at(boot, 5002)).is_err());
+}
+
+#[test]
+fn a_legacy_manual_identifier_that_looks_like_an_opportunity_remains_a_manual_task() {
+    let id = format!("activity-{}", "f".repeat(64));
+    let manual = intent(&id, false);
+    let now = Instant::now();
+    let mut kernel = ready(&manual, &room(), now);
+    assert_eq!(
+        kernel.create(&manual.owner, &manual, now).unwrap()["status"],
+        "queued"
+    );
+    assert!(kernel.claim(&manual.owner, &id, now).unwrap()["step"].is_object());
+}

@@ -591,6 +591,7 @@ impl Workstation {
         );
         if let Some(scenes) = scenes {
             let mut scenes = scenes.lock().unwrap();
+            scenes.attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
             let now = Instant::now();
             scenes.reconcile_context(&current, &activity, &mut kernel, now)?;
             scenes.check_sequence_admission(&mut kernel, now)?;
@@ -600,15 +601,33 @@ impl Workstation {
         let Phase::Ready(sequence) = &mut entry.phase else {
             bail!("motion_sequence_closed")
         };
-        sequence.claim(
+        if let Some(scenes) = scenes {
+            scenes.lock().unwrap().check_c1_request(
+                &current,
+                &envelope.owner.renderer,
+                sequence.segment_request_id(index)?,
+            )?;
+        }
+        let grant_time = Instant::now();
+        let mut result = sequence.claim(
             &mut kernel,
             &current,
             &envelope.owner.renderer,
             index,
             s(&world, "world_revision"),
             s(&world, "rig_version"),
-            Instant::now(),
-        )
+            grant_time,
+        )?;
+        if let Some(scenes) = scenes {
+            scenes.lock().unwrap().record_c1_grant(
+                &current,
+                &envelope.owner.renderer,
+                &mut result["segment"],
+                &mut kernel,
+                grant_time,
+            )?;
+        }
+        Ok(result)
     }
 
     pub(in crate::server) async fn status_companion_sequence(

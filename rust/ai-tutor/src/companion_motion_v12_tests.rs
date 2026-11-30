@@ -682,9 +682,25 @@ async fn v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new
     client
         .reject(RECEIPT, &old_end, "motion_renderer_unregistered")
         .await?;
-    client
-        .reject(STATUS, &prior_request, "motion_renderer_unregistered")
-        .await?;
+    let archived = client.post(STATUS, &prior_request).await?;
+    assert_eq!(archived["read_only"], true);
+    assert_eq!(archived["can_execute"], false);
+    assert_eq!(archived["automatic_replay"], false);
+    assert_eq!(archived["lease_remaining_ms"], 0);
+    assert_eq!(archived["status"], "unknown");
+    assert_eq!(archived["reason"], "motion_core_restarted");
+    assert_eq!(archived["last_receipt"]["receipt_seq"], 1);
+    assert_eq!(archived["last_receipt"]["status"], "started");
+    assert_eq!(
+        archived["last_receipt"]["source"],
+        "browser_renderer_report"
+    );
+    use sha2::{Digest, Sha256};
+    assert_eq!(
+        archived["execution_digest"],
+        format!("{:x}", Sha256::digest(s(&prior, "execution_id").as_bytes()))
+    );
+    assert!(archived.get("execution_id").is_none() && archived.get("plan").is_none());
     let stale_predecessor = registration(&owner, profile, "after-boot", Some(&old));
     client
         .reject(
@@ -695,9 +711,11 @@ async fn v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new
         .await?;
 
     let active = client.mount(&owner, profile, "after-boot", None).await?;
+    // The restarted Core has only the previous execution fact and a conservative
+    // resource wait. A fresh mount has no authority over the old credential.
     client
         .reject(
-            CLAIM,
+            STATUS,
             &claim(&active, "old-intent"),
             "motion_candidate_unknown",
         )
@@ -713,6 +731,25 @@ async fn v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new
     );
     client.post(OBSERVE, &observe(&active, 1, None)).await?;
     let new_claim = claim(&active, "new-intent");
+    client
+        .reject(CLAIM, &new_claim, "scene_resources_busy")
+        .await?;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    client
+        .reject(
+            CLAIM,
+            &new_claim,
+            "scene_observation_after_release_required",
+        )
+        .await?;
+    client.post(OBSERVE, &observe(&active, 2, None)).await?;
+    client
+        .reject(
+            CLAIM,
+            &claim(&active, "old-intent"),
+            "motion_candidate_unknown",
+        )
+        .await?;
     let grant = client.post(CLAIM, &new_claim).await?;
     assert_ne!(grant["execution_id"], prior["execution_id"]);
     client
@@ -1344,4 +1381,12 @@ async fn v12_http_proposed_sequence_rejected_second_node_is_terminal_and_never_i
     assert!(calls.try_recv().is_err());
     app.close().await;
     Ok(())
+}
+
+#[path = "../../../docs/workstreams/A13_FIXTURES/kernel_clock.rs"]
+mod a13_clock;
+
+#[test]
+fn a13_pose_and_scene_deadlines_use_independent_nanosecond_boundaries() -> Result<()> {
+    a13_clock::check()
 }

@@ -12,7 +12,7 @@ use super::{
     execution::StopRule,
     execution_capabilities::CANDIDATE_WINDOW,
     motion::{LITE_RIG_VERSION, valid_motion_id},
-    trajectory::START_POSE_FRESHNESS,
+    trajectory::{START_POSE_FRESHNESS, observed_age},
 };
 
 pub const MOTION_SEQUENCE_VERSION: &str = "companion_motion_sequence_v1";
@@ -154,6 +154,16 @@ impl MotionSequence {
         ensure!(self.identity.matches(current), "motion_identity_mismatch");
         ensure!(self.renderer == *renderer, "motion_renderer_mismatch");
         Ok(())
+    }
+
+    /// The gateway checks the durable C1 tombstone for this already compiled child
+    /// before granting it. Looking up its ID does not select or advance a segment.
+    pub fn segment_request_id(&self, index: usize) -> Result<&str> {
+        let node = self
+            .nodes
+            .get(index)
+            .ok_or_else(|| anyhow!("motion_sequence_segment_order"))?;
+        Ok(node["plan_id"].as_str().expect("compiled child id"))
     }
 
     fn child_request(&self, index: usize) -> Value {
@@ -420,9 +430,8 @@ impl MotionSequence {
                 seq > self.observation_floor.max(floor) && received >= self.ready_since,
                 "motion_sequence_observation_required"
             );
-            let age = now
-                .checked_duration_since(received)
-                .ok_or_else(|| anyhow!("motion_start_pose_future"))?;
+            let age =
+                observed_age(now, received).ok_or_else(|| anyhow!("motion_start_pose_future"))?;
             if age > START_POSE_FRESHNESS {
                 self.stop(SequenceState::StartExpired, "start_pose_expired");
                 bail!("motion_sequence_start_expired");

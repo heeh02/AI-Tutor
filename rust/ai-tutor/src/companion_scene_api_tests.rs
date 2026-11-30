@@ -1,7 +1,6 @@
 //! Real authenticated loopback HTTP, isolated SQLite learning state and the production
 //! scene/C1 gateways. Synthetic peers submit explicit renderer observations and receipts.
 use super::*;
-use crate::companion::SceneRuntime;
 
 const SCENE_FIXTURE: &str =
     include_str!("../../../docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json");
@@ -21,98 +20,19 @@ const C1_CANCEL: &str = "companion/motion/execution/cancel";
 const RECEIPT: &str = "companion/motion/receipt";
 const STATUS: &str = "companion/motion/execution/status";
 
-#[derive(Clone)]
-struct ProposedSceneRoutes {
-    app: Arc<Workstation>,
-    scenes: Arc<Mutex<SceneRuntime>>,
-    claim_entered: Arc<Notify>,
-}
-
-impl ProposedSceneRoutes {
-    fn mount(app: Arc<Workstation>, claim_entered: Arc<Notify>) -> Router {
-        let state = Self {
-            app: app.clone(),
-            scenes: Arc::default(),
-            claim_entered,
-        };
-        Router::new()
-            .route(
-                "/api/companion/scene/{operation}",
-                axum::routing::post(Self::scene),
-            )
-            .route(
-                "/api/companion/motion/claim",
-                axum::routing::post(Self::claim),
-            )
-            .route(
-                "/api/companion/motion/execution/cancel",
-                axum::routing::post(Self::cancel_c1),
-            )
-            .route(
-                "/api/companion/renderer/observe",
-                axum::routing::post(Self::observe),
-            )
-            .layer(DefaultBodyLimit::max(24000))
-            .layer(middleware::from_fn_with_state(app.clone(), protect))
-            .with_state(state)
-            .fallback_service(router(app))
-    }
-
-    async fn scene(
-        State(state): State<Self>,
-        Path(operation): Path<String>,
-        axum::Json(data): axum::Json<Value>,
-    ) -> Response {
-        if operation == "claim" {
-            state.claim_entered.notify_one();
-        }
-        state
-            .app
-            .dispatch_companion_scene(
-                &state.app.motion_execution,
-                &state.scenes,
-                &operation,
-                &data,
-            )
-            .await
-            .map(success)
-            .unwrap_or_else(api_error)
-    }
-
-    async fn claim(State(state): State<Self>, axum::Json(data): axum::Json<Value>) -> Response {
-        state
-            .app
-            .claim_companion_motion_with_scene(&state.app.motion_execution, &state.scenes, &data)
-            .await
-            .map(success)
-            .unwrap_or_else(api_error)
-    }
-
-    async fn observe(State(state): State<Self>, axum::Json(data): axum::Json<Value>) -> Response {
-        state
-            .app
-            .observe_companion_renderer_with_scene(
-                &state.app.motion_execution,
-                &state.scenes,
-                &data,
-            )
-            .await
-            .map(success)
-            .unwrap_or_else(api_error)
-    }
-
-    async fn cancel_c1(State(state): State<Self>, axum::Json(data): axum::Json<Value>) -> Response {
-        state
-            .app
-            .cancel_companion_execution_with_scene(
-                &state.app.motion_execution,
-                &state.scenes,
-                &data,
-            )
-            .await
-            .map(success)
-            .unwrap_or_else(api_error)
-    }
+// The queue test observes arrival without taking ownership of any endpoint or kernel.
+fn observe_claim_arrival(app: Arc<Workstation>, entered: Arc<Notify>) -> Router {
+    router(app).layer(middleware::from_fn(
+        move |request: axum::extract::Request, next: middleware::Next| {
+            let entered = entered.clone();
+            async move {
+                if request.uri().path() == "/api/companion/scene/claim" {
+                    entered.notify_one();
+                }
+                next.run(request).await
+            }
+        },
+    ))
 }
 
 struct Loopback {
@@ -280,18 +200,11 @@ impl ScenePage {
     }
 }
 
-// Run the very same requests through the A-owned test mount and, independently,
-// the unmodified application's router after applying PM's two wiring patches.
-async fn wave_and_stop_through_workstation(pm_router: bool) -> Result<()> {
+async fn wave_and_stop_through_workstation() -> Result<()> {
     let (_dir, mut app, _, sid) = fixture()?;
     let mut calls = transport!(app);
     let before = app.stores.lock().unwrap()["simulator"].session(&sid)?;
-    let routes = if pm_router {
-        router(app.clone())
-    } else {
-        ProposedSceneRoutes::mount(app.clone(), Arc::default())
-    };
-    let server = Loopback::serve(routes).await?;
+    let server = Loopback::serve(router(app.clone())).await?;
     let tab = &server.tab;
     let page = ScenePage::register(tab, &before["activity_id"], "scene-http-tab", None).await?;
     let unauthenticated = tab
@@ -449,14 +362,14 @@ async fn wave_and_stop_through_workstation(pm_router: bool) -> Result<()> {
 #[tokio::test]
 async fn s1_http_activity_scope_and_local_wave_require_current_observed_roots_and_c1_receipts()
 -> Result<()> {
-    wave_and_stop_through_workstation(false).await
+    wave_and_stop_through_workstation().await
 }
 
 #[tokio::test]
-#[ignore = "apply sequence and scene PM wiring patches on isolated checkout"]
+#[ignore = "historical v1.2 runner alias; both component cases run on the production router by default"]
 async fn s1_pm_patch_routes_scene_wave_and_stop_through_workstation() -> Result<()> {
-    wave_and_stop_through_workstation(true).await?;
-    c1_cancel_through_workstation(true).await
+    wave_and_stop_through_workstation().await?;
+    c1_cancel_through_workstation().await
 }
 
 #[tokio::test]
@@ -466,7 +379,7 @@ async fn s1_http_cancel_preempts_queued_scene_claim_without_creating_a_c1_candid
     let mut calls = transport!(app);
     let session = app.stores.lock().unwrap()["simulator"].session(&sid)?;
     let entered = Arc::new(Notify::new());
-    let server = Loopback::serve(ProposedSceneRoutes::mount(app.clone(), entered.clone())).await?;
+    let server = Loopback::serve(observe_claim_arrival(app.clone(), entered.clone())).await?;
     let tab = &server.tab;
     let page = ScenePage::register(tab, &session["activity_id"], "scene-http-tab", None).await?;
     tab.post(BIND, &page.owner).await?;
@@ -512,17 +425,12 @@ async fn s1_http_cancel_preempts_queued_scene_claim_without_creating_a_c1_candid
     Ok(())
 }
 
-async fn c1_cancel_through_workstation(pm_router: bool) -> Result<()> {
+async fn c1_cancel_through_workstation() -> Result<()> {
     let (_dir, mut app, _, sid) = fixture()?;
     let mut calls = transport!(app);
     let session = app.stores.lock().unwrap()["simulator"].session(&sid)?;
     let activity = &session["activity_id"];
-    let routes = if pm_router {
-        router(app.clone())
-    } else {
-        ProposedSceneRoutes::mount(app.clone(), Arc::default())
-    };
-    let server = Loopback::serve(routes).await?;
+    let server = Loopback::serve(router(app.clone())).await?;
     let tab = &server.tab;
 
     let old = ScenePage::register(tab, activity, "first-page", None).await?;
@@ -636,5 +544,8 @@ async fn c1_cancel_through_workstation(pm_router: bool) -> Result<()> {
 #[tokio::test]
 async fn s1_http_c1_cancel_scopes_prepared_waves_and_mount_retirement_to_the_exact_renderer()
 -> Result<()> {
-    c1_cancel_through_workstation(false).await
+    c1_cancel_through_workstation().await
 }
+
+#[path = "companion_scene_v13_api_tests.rs"]
+mod v13;

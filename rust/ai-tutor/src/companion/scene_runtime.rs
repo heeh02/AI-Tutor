@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 use super::execution_capabilities::{MOTION_CONTRACT_V2, WAVE_DURATION_MS};
 use super::scene_contract::{SceneOwner, SceneSnapshot, SceneTaskIntent};
+use super::scene_intent::ActivitySceneCreate;
 use super::scene_task::SceneTaskKernel;
+use super::trajectory::observed_age;
 use super::{
     CompanionIdentity, ExecutionRig, MotionExecutionKernel, MotionIntent, RendererBinding,
 };
@@ -19,6 +21,113 @@ pub struct SceneRuntime {
 }
 
 impl SceneRuntime {
+    /// Attach once before the first scene operation under the Workstation's scene lock.
+    pub fn attach_recovery(&mut self, path: &std::path::Path) -> Result<()> {
+        self.tasks.attach_recovery(path, Instant::now())
+    }
+
+    pub fn check_c1_request(
+        &self,
+        identity: &CompanionIdentity,
+        renderer: &RendererBinding,
+        id: &str,
+    ) -> Result<()> {
+        self.tasks
+            .c1_recovery()
+            .check_c1_key(identity, renderer, id)
+    }
+
+    pub fn recover_c1(
+        &self,
+        identity: &CompanionIdentity,
+        renderer: &RendererBinding,
+        id: &str,
+    ) -> Result<Option<Value>> {
+        self.tasks.c1_recovery().c1(identity, renderer, id)
+    }
+
+    /// Called under the same locks as the kernel claim, before exposing the plan.
+    /// Only the matching live C1 record can contribute a durable execution fact.
+    pub fn record_c1_grant(
+        &mut self,
+        identity: &CompanionIdentity,
+        renderer: &RendererBinding,
+        grant: &mut Value,
+        c1: &mut MotionExecutionKernel,
+        now: Instant,
+    ) -> Result<()> {
+        let id = grant["request_id"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("motion_request_id"))?;
+        let (execution, facts, bound) = c1.recovery_fact(identity, renderer, id, now)?;
+        ensure!(
+            grant["execution_id"] == execution
+                && grant["renderer"] == json!(renderer)
+                && grant["identity"] == identity.as_value(),
+            "motion_execution_unknown"
+        );
+        let mut request = json!({"contract_version":ExecutionRig::contract_for_rig_version(&renderer.rig_version),
+            "expected_identity":identity.as_value(),"renderer":renderer,"request_id":id});
+        if let Err(error) = self.tasks.recovery().record_c1(
+            identity,
+            renderer,
+            id,
+            &execution,
+            &facts,
+            bound,
+            grant["replay"] == false,
+        ) {
+            if grant["replay"] == false {
+                request["reason"] = json!("explicit_cancel");
+                let _ = c1.cancel(identity, &request, now);
+            }
+            return Err(error);
+        }
+        // SQLite can consume the renderer's original start/lease window.
+        let after = Instant::now().max(now);
+        let current = c1.status(identity, &request, after)?;
+        ensure!(
+            matches!(current["status"].as_str(), Some("authorized" | "started")),
+            "motion_execution_expired"
+        );
+        grant["lease_remaining_ms"] = current["lease_remaining_ms"].clone();
+        if let Some(binding) = current.get("pose_binding") {
+            grant["pose_binding"] = binding.clone();
+        }
+        Ok(())
+    }
+
+    pub fn activity_for_c1_step(
+        &self,
+        identity: &CompanionIdentity,
+        renderer: &RendererBinding,
+        id: &str,
+    ) -> Option<(&str, &ActivitySceneCreate)> {
+        self.tasks.activity_for_c1_step(identity, renderer, id)
+    }
+
+    pub fn activity_request(
+        &self,
+        owner: &SceneOwner,
+        id: &str,
+    ) -> Result<Option<&ActivitySceneCreate>> {
+        self.tasks.activity_request(owner, id)
+    }
+
+    pub fn create_activity(
+        &mut self,
+        request: &ActivitySceneCreate,
+        c1: &mut MotionExecutionKernel,
+        now: Instant,
+    ) -> Result<Value> {
+        let owner = &request.owner;
+        let rig = c1.registered_rig(&owner.identity, &owner.renderer)?;
+        self.reconcile(c1, now)?;
+        self.tasks
+            .create_activity(request, &rig, now)
+            .map(|view| Self::envelope(owner, view))
+    }
+
     pub fn current_owner(&self) -> Option<&SceneOwner> {
         self.tasks.current_owner()
     }
@@ -116,6 +225,21 @@ impl SceneRuntime {
     ) -> Result<Value> {
         self.reconcile_context(identity, activity_id, c1, now)?;
         let result = c1.receipt(identity, data, now)?;
+        let renderer = RendererBinding::from_wire(&result["renderer"])?;
+        let id = result["request_id"]
+            .as_str()
+            .expect("C1 returned its own request");
+        let (execution, facts, bound) = c1.recovery_fact(identity, &renderer, id, now)?;
+        self.tasks
+            .recovery()
+            .record_c1(identity, &renderer, id, &execution, &facts, bound, false)?;
+        if let Some(owner) = self.tasks.current_owner().cloned().filter(|owner| {
+            owner.identity.matches(identity)
+                && owner.activity_id == activity_id
+                && result["renderer"] == json!(owner.renderer)
+        }) {
+            self.tasks.remember_c1_receipt(&owner, &result)?;
+        }
         self.reconcile_context(identity, activity_id, c1, now)?;
         Ok(result)
     }
@@ -178,8 +302,7 @@ impl SceneRuntime {
             .expect("snapshot has its Core clock");
         ensure!(
             !require_scene_fresh
-                || now
-                    .checked_duration_since(received)
+                || observed_age(now, received)
                     .is_some_and(|age| age <= super::scene_task::SCENE_OBSERVATION_FRESHNESS),
             "scene_observation_stale"
         );
@@ -296,7 +419,13 @@ impl SceneRuntime {
         if let Some(id) = wave
             && still_live.as_deref() != Some(id.as_str())
         {
+            let unissued = c1
+                .status(&owner.identity, &Self::c1_request(owner, &id), now)
+                .is_ok_and(|status| status["executed"] == false);
             Self::stop_wave(c1, owner, &id, now);
+            if unissued {
+                self.tasks.unclaimed_wave_stopped(owner, &id)?;
+            }
         }
         result.map(|view| Self::envelope(owner, view))
     }
@@ -397,6 +526,13 @@ impl SceneRuntime {
             };
             match preparation {
                 Ok(candidate) => {
+                    c1.bind_scene_deadline(
+                        &owner.identity,
+                        &owner.renderer,
+                        &request_id,
+                        self.tasks.active_deadline(owner, id)?,
+                        now,
+                    )?;
                     view = self.tasks.mark_wave_prepared(owner, id, &request_id, now)?;
                     view["step"]["requires_c1_claim"] =
                         json!(candidate["status"] == "candidate_ready");
@@ -422,6 +558,28 @@ impl SceneRuntime {
             }
         }
         Ok(Self::envelope(owner, view))
+    }
+
+    /// Re-read the issued step at the transport boundary after the durable write.
+    pub fn refresh_claim_response(
+        &mut self,
+        owner: &SceneOwner,
+        id: &str,
+        view: &mut Value,
+        c1: &mut MotionExecutionKernel,
+        now: Instant,
+    ) -> Result<()> {
+        let Some(original) = view["step"]["step_id"].as_str() else {
+            return Ok(());
+        };
+        let current = self.status(owner, id, c1, now)?;
+        if current["step"]["step_id"].as_str() != Some(original) {
+            *view = current;
+        } else {
+            view["step"]["lease_remaining_ms"] = current["step"]["lease_remaining_ms"].clone();
+            view["task_remaining_ms"] = current["task_remaining_ms"].clone();
+        }
+        Ok(())
     }
 
     pub fn status(
@@ -497,6 +655,8 @@ impl SceneRuntime {
         now: Instant,
     ) -> Result<()> {
         self.reconcile(c1, now)?;
+        self.tasks.check_restart_c1(c1, now)?;
+        self.check_c1_request(identity, renderer, request_id)?;
         let owner = self
             .tasks
             .current_owner()
@@ -534,6 +694,7 @@ impl SceneRuntime {
         now: Instant,
     ) -> Result<()> {
         self.reconcile(c1, now)?;
+        self.tasks.check_restart_c1(c1, now)?;
         ensure!(
             !self.tasks.competing_motion_blocked("", now)?,
             "scene_resources_busy"

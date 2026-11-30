@@ -86,6 +86,8 @@ pub enum SceneCommand {
 #[derive(Clone, Debug, Serialize)]
 pub struct SceneSkill {
     target_entity_id: String,
+    #[serde(skip)]
+    target_revision: u64,
     start: SceneRobot,
     dependency_digest: String,
     duration_ms: u64,
@@ -96,6 +98,12 @@ pub struct SceneSkill {
 }
 
 impl SceneSkill {
+    /// The entity captured when Core compiled this candidate. Its revision stays fixed
+    /// even when a later observation reuses the same entity ID.
+    pub fn target_binding(&self) -> (&str, u64) {
+        (&self.target_entity_id, self.target_revision)
+    }
+
     pub fn command(&self) -> SceneCommand {
         self.command
     }
@@ -540,6 +548,7 @@ pub fn compile_next_skill(scene: &SceneSnapshot, goal: &SceneGoal) -> Result<Opt
     };
     Ok(Some(SceneSkill {
         target_entity_id: goal.target_entity_id.clone(),
+        target_revision: target.revision,
         start: scene.robot,
         dependency_digest: dependencies(scene, goal),
         duration_ms: ms,
@@ -636,6 +645,49 @@ pub fn validate_observed_motion(
 ) -> Result<()> {
     check_dependencies(skill, previous, &skill.goal)?;
     check_dependencies(skill, next, &skill.goal)?;
+    validate_segment_progress(skill, previous, next, elapsed)
+}
+
+/// An external edit can coincide with motion already applied on the old segment.
+/// Check the last displacement against the old authority and both observed collision
+/// layouts. A valid sample proves neither a stopped robot nor a completed old step.
+pub(super) fn validate_stopping_motion(
+    skill: &SceneSkill,
+    previous: &SceneSnapshot,
+    next: &SceneSnapshot,
+    elapsed: Duration,
+) -> Result<()> {
+    check_dependencies(skill, previous, &skill.goal)?;
+    next.validate()?;
+    ensure!(
+        previous.scene_instance_id == next.scene_instance_id
+            && previous.surface == next.surface
+            && previous.robot.radius == next.robot.radius,
+        "scene_step_dependencies"
+    );
+    validate_previous_stop_layout(previous, next)?;
+    validate_segment_progress(skill, previous, next, elapsed)
+}
+
+/// Check the swept displacement against the actual layout before the last edit.
+/// When edits continue during stopping this layout can differ from both the
+/// original scene at grant and the newest obstacle arrangement.
+pub(super) fn validate_previous_stop_layout(
+    previous: &SceneSnapshot,
+    next: &SceneSnapshot,
+) -> Result<()> {
+    let from = ScenePoint::robot(&previous.robot);
+    let to = ScenePoint::robot(&next.robot);
+    ensure!(can_travel(previous, from, to), "scene_step_path");
+    Ok(())
+}
+
+fn validate_segment_progress(
+    skill: &SceneSkill,
+    previous: &SceneSnapshot,
+    next: &SceneSnapshot,
+    elapsed: Duration,
+) -> Result<()> {
     ensure!(
         next.observation_seq > previous.observation_seq && next.tick >= previous.tick,
         "scene_step_progress"

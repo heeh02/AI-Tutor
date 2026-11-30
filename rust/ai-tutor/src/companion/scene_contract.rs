@@ -65,7 +65,7 @@ const OWNER_FIELDS: &[&str] = &[
     "backend",
 ];
 
-fn fields(value: &Value, required: &[&str], extra: &[&str]) -> Result<()> {
+pub(super) fn fields(value: &Value, required: &[&str], extra: &[&str]) -> Result<()> {
     ensure!(
         value
             .as_object()
@@ -81,13 +81,13 @@ pub(super) fn scene_id(value: &str) -> Result<()> {
     Ok(())
 }
 
-fn id(value: &Value) -> Result<String> {
+pub(super) fn id(value: &Value) -> Result<String> {
     let value = value.as_str().ok_or_else(|| anyhow!("scene_identifier"))?;
     scene_id(value)?;
     Ok(value.into())
 }
 
-fn counter(value: &Value, min: u64) -> Result<u64> {
+pub(super) fn counter(value: &Value, min: u64) -> Result<u64> {
     value
         .as_u64()
         .filter(|n| (min..=JS_SAFE_MAX).contains(n))

@@ -19,6 +19,12 @@ use super::{
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 pub const START_POSE_FRESHNESS: Duration = Duration::from_millis(250);
 
+/// Windows may tolerate a small reversed Instant in checked_duration_since.
+/// A Core sample from the future has no age, even at a one-nanosecond offset.
+pub(super) fn observed_age(now: Instant, received: Instant) -> Option<Duration> {
+    (received <= now).then(|| now.duration_since(received))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum JointOwner {
@@ -231,12 +237,8 @@ pub fn validate_arm_start(
         binding == &sample.binding && binding.rig_version == rig.rig_version(),
         "motion_start_pose_binding"
     );
-    // Windows Instant tolerates small reversed readings in checked_duration_since.
-    // A capture ahead of the claim clock has no admissible age.
-    ensure!(sample.received_at <= now, "motion_start_pose_future");
-    let age = now
-        .checked_duration_since(sample.received_at)
-        .ok_or_else(|| anyhow!("motion_start_pose_future"))?;
+    let age =
+        observed_age(now, sample.received_at).ok_or_else(|| anyhow!("motion_start_pose_future"))?;
     ensure!(age <= START_POSE_FRESHNESS, "motion_start_pose_stale");
     ensure!(
         expected_ownership_epoch == sample.pose.ownership_epoch,

@@ -237,7 +237,9 @@ fn delayed_c1_start_is_limited_by_the_original_scene_lease_and_status_revokes_it
     f.observe_c1(0.0, 0.0, 2000);
     let grant = f.claim_c1(id, 2000).unwrap();
     f.receipt(&grant, 1, "started", 2001).unwrap();
-    assert_eq!(f.c1_status(id, 3200)["status"], "started");
+    assert_eq!(grant["lease_remaining_ms"], 1200);
+    assert_eq!(f.c1_status(id, 3199)["status"], "started");
+    assert_eq!(f.c1_status(id, 3200)["status"], "revoked_unconfirmed");
     let expired = f.scene_status(3201);
     assert_eq!(expired["status"], "unknown");
     assert_eq!(expired["unconfirmed_step"]["step_id"], id);
@@ -537,7 +539,7 @@ fn a_late_c1_receipt_cannot_start_or_finish_the_scene_wave_without_any_status_po
             json!({"execution_id":grant["execution_id"],"receipt_seq":seq,"status":status}),
         );
         // The packet itself is the first event after the enclosing scene lease; C1 would
-        // otherwise still consider its separately issued authorization live until t=5200.
+        // otherwise expose its independently issued authorization until t=5200.
         let now = f.at(3201);
         let o = &f.request.owner;
         code(
@@ -746,4 +748,160 @@ fn a_retirement_from_the_predecessor_renderer_cannot_cancel_the_replacement_scen
         live
     );
     assert_eq!(f.c1_status(live, 3301)["status"], "candidate_ready");
+}
+
+#[test]
+fn ordinary_long_v2_and_its_terminal_receipt_have_distinct_restart_barriers() {
+    for completed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.sqlite3");
+        let mut f = Fixture::new(MOTION_CONTRACT_V2, "clear");
+        let old = f.request.owner.clone();
+        let mut runtime = SceneRuntime::default();
+        runtime.tasks.attach_recovery(&path, f.start).unwrap();
+        let id = "long-ordinary";
+        f.c1.reserve_plan(&old.identity, &old.renderer, id, f.start)
+            .unwrap();
+        f.c1.store_candidate(
+            &old.identity,
+            &old.renderer,
+            id,
+            json!({"protocol_version":1,"plan_id":id,"duration_ms":10000,"action":"wave",
+                "root_motion":{"kind":"stay"},"keyframes":[]}),
+            WORLD,
+            LITE_RIG_VERSION,
+            f.start,
+        )
+        .unwrap();
+        f.observe_c1(0.0, 0.0, 1);
+        let moment = f.at(2);
+        let mut grant = f.claim_c1(id, 2).unwrap();
+        assert_eq!(grant["lease_remaining_ms"], 12000);
+        runtime
+            .record_c1_grant(&old.identity, &old.renderer, &mut grant, &mut f.c1, moment)
+            .unwrap();
+        let started = f.envelope(
+            json!({"execution_id":grant["execution_id"],"receipt_seq":1,"status":"started"}),
+        );
+        let start_receipt = f.at(3);
+        runtime
+            .accept_c1_receipt(
+                &old.identity,
+                &old.activity_id,
+                &mut f.c1,
+                &started,
+                start_receipt,
+            )
+            .unwrap();
+        if completed {
+            let done = f.envelope(
+                json!({"execution_id":grant["execution_id"],"receipt_seq":2,"status":"completed"}),
+            );
+            let end_receipt = f.at(10003);
+            runtime
+                .accept_c1_receipt(
+                    &old.identity,
+                    &old.activity_id,
+                    &mut f.c1,
+                    &done,
+                    end_receipt,
+                )
+                .unwrap();
+        }
+        drop(runtime);
+        drop(f);
+        let mut fresh = Fixture::new(MOTION_CONTRACT_V2, "clear");
+        let owner = fresh.request.owner.clone();
+        let mut runtime = SceneRuntime::default();
+        runtime.tasks.attach_recovery(&path, fresh.start).unwrap();
+        let saved = runtime
+            .recover_c1(&old.identity, &old.renderer, id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            saved["last_receipt"]["receipt_seq"],
+            if completed { 2 } else { 1 }
+        );
+        assert_eq!(
+            saved["status"],
+            if completed { "completed" } else { "unknown" }
+        );
+        assert_eq!(saved["can_execute"], false);
+        assert_eq!(saved["lease_remaining_ms"], 0);
+        assert!(saved.get("plan").is_none() && saved.get("execution_id").is_none());
+        assert!(
+            runtime
+                .recover_c1(&old.identity, &owner.renderer, id)
+                .unwrap()
+                .is_none()
+        );
+        if !completed {
+            let before = fresh.at(11999);
+            fresh.observe_c1(0.0, 0.0, 11999);
+            code(
+                runtime.check_sequence_admission(&mut fresh.c1, before),
+                "scene_resources_busy",
+            );
+            let edge = fresh.at(12000);
+            code(
+                runtime.check_c1_admission(
+                    &owner.identity,
+                    &owner.activity_id,
+                    &owner.renderer,
+                    "new",
+                    &mut fresh.c1,
+                    edge,
+                ),
+                "scene_observation_after_release_required",
+            );
+        }
+        let allowed_ms = if completed { 1 } else { 12001 };
+        fresh.observe_c1(0.0, 0.0, allowed_ms);
+        let allowed = fresh.at(allowed_ms);
+        runtime
+            .check_c1_admission(
+                &owner.identity,
+                &owner.activity_id,
+                &owner.renderer,
+                "new",
+                &mut fresh.c1,
+                allowed,
+            )
+            .unwrap();
+        code(
+            runtime.check_c1_admission(
+                &owner.identity,
+                &owner.activity_id,
+                &owner.renderer,
+                id,
+                &mut fresh.c1,
+                allowed,
+            ),
+            "motion_request_id_used",
+        );
+    }
+}
+
+#[test]
+fn a_failed_durable_claim_is_revoked_before_a_reply_can_escape() {
+    let mut f = Fixture::new(MOTION_CONTRACT_V2, "clear");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("recovery.sqlite3");
+    let mut runtime = SceneRuntime::default();
+    runtime.tasks.attach_recovery(&path, f.start).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TRIGGER unavailable BEFORE INSERT ON motion_recovery_v1 BEGIN SELECT RAISE(ABORT,'test unavailable'); END;").unwrap();
+    let id = "withheld";
+    f.canonical_wave_candidate(id, 0);
+    f.observe_c1(0.0, 0.0, 1);
+    let mut grant = f.claim_c1(id, 2).unwrap();
+    let at = f.at(2);
+    let o = &f.request.owner;
+    assert!(
+        runtime
+            .record_c1_grant(&o.identity, &o.renderer, &mut grant, &mut f.c1, at)
+            .is_err()
+    );
+    assert_eq!(f.c1_status(id, 3)["status"], "revoked_unconfirmed");
+    assert!(f.claim_c1(id, 3).is_err());
 }
