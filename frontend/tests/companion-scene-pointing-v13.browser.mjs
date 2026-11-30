@@ -82,18 +82,25 @@ function verify(r) {
     && step.rendered_mesh_draws.blue>0, 'Actual prop and cap draw required');
   const expected={ opaque:'occluded', transparent:'visibility_unconfirmed', offscreen:'offscreen', moved:'target_changed' }[r.name];
   const now=step.terminal_observation, proof=step.completed_frame;
+  assert.equal(proof.executed, false);
+  assert.equal(proof.presentation.executed, false);
   if(expected) {
     assert.equal(now.pointing?.status ?? now.status,expected);
-    assert.notEqual(proof?.presentation?.status,'presented_geometry');
+    assert.equal(proof.presentation.status, 'unconfirmed');
+    assert.equal(proof.presentation.reason, expected);
   } else if(r.name==='late') {
     assert.equal(now.pointing.status,'ray_target');
-    assert.ok(step.injected_main_thread_gap_ms>=310); assert.notEqual(proof?.presentation?.status,'presented_geometry');
+    assert.ok(step.injected_main_thread_gap_ms>=310);
+    assert.equal(proof.presentation.status, 'unconfirmed');
+    // A due timeout and the renderer's gap retirement can run in either order.
+    assert.ok(['pointing_frame_timeout', 'frame_gap'].includes(proof.presentation.reason), proof.presentation.reason);
   } else {
     assert.equal(now.pointing.first_hit.entity_id,targetId); assert.equal(now.pointing.target_revision,rev);
     assert.equal(proof?.pointing?.status,'ray_target'); assert.equal(proof.pointing.first_hit.entity_id,targetId);
     for(const ndc of [proof.pointing.finger_ndc,proof.pointing.target_ndc]) assert.ok(Object.values(ndc).every(n=>Number.isFinite(n)&&Math.abs(n)<=1));
     const f=proof.presentation;
-    assert.equal(f.status,'presented_geometry');assert.equal(f.executed,false);assert.equal(f.source,'webgl_gpu_completed');
+    assert.equal(f.status,'presented_geometry');assert.equal(f.source,'webgl_gpu_completed');
+    assert.equal(f.request_id, id);
     assert.equal(f.submitted_at_ms,step.terminal_submit_ms);assert.ok(f.completed_at_ms>=f.submitted_at_ms && f.completed_at_ms-f.submitted_at_ms<=250);
     assert.equal(f.renderer.renderer_instance_id,r.binding.renderer_instance_id);assert.equal(f.renderer.execution_epoch,r.binding.execution_epoch);
     assert.equal(f.target_id,targetId);assert.equal(f.target_revision,rev);

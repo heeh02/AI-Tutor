@@ -157,6 +157,7 @@ async function exerciseApp() {
     document.addEventListener('keydown', barrier, true);
     document.addEventListener('click', barrier, true);
   });
+  report.stage = 'gesture_admission';
   const interrupt = scenario === 'record-start' || scenario === 'activity-change';
   const trigger = () => input === 'keyboard' ? button.press('Enter') : button.click({ timeout: 8000 });
   if (scenario === 'reenter-planning') report.suppressed = await verifySuppressedPlanning(page, robot, trigger, requests);

@@ -83,5 +83,8 @@
     "frontend/vendor/three/GLTFLoader.js": "30531ae54b775554ef082d5e7621db4b04511c05b95b7aa5c539db5cbb7698ad",
     "frontend/vendor/three/three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
     "frontend/vendor/three/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6"
-  }
+  },
+  "source_capture_timing": "post_run",
+  "inputs_unchanged_during_run_verified": false,
+  "evidence_limit": "Development checkpoint while agents finished new tests; the inventory was captured after exit. Use the later frozen candidate run for exact source attribution."
 }

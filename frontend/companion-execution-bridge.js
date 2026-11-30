@@ -377,7 +377,7 @@ export class CompanionExecutionBridge {
     return pending;
   }
 
-  cancel(reason = 'cancelled') { this.#cancel(reason, true); }
+  cancel(reason = 'cancelled', { localOnly = false } = {}) { this.#cancel(reason, !localOnly); }
 
   #cancel(reason, notifyServer) {
     reason = safeReason(reason);

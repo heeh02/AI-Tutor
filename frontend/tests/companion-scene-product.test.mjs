@@ -275,3 +275,124 @@ test('an authoritative cancel lease of 600 ms releases the new opportunity at th
   await h.pump(() => h.count('scene/create') === 2 && !demo.activity.active);
   assert.equal((await successor).status, 'blocked');
 });
+
+test('whole-task timeout during an unanswered claim reads the original tuple without sending Scene or C1 cancel', async t => {
+  const h = productHarness(t, 'task-timeout'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const start = h.clock.now;
+  const retirements = [];
+  demo.nodes.robot.addEventListener('motion-binding-change', e => {
+    if (e.detail?.reason === 'frame_gap') retirements.push(h.clock.now);
+  });
+  h.intercept = (path, data, options) => {
+    if (path === 'scene/claim') return new Promise((_,reject) => options.signal.addEventListener('abort',
+      () => reject(new DOMException('request was aborted','AbortError')), { once: true }));
+    if (path === 'scene/status') return h.response({ detail: 'service_unavailable' }, 503);
+  };
+  const run = consume(demo.applySceneIntent(h.intent(demo)));
+  await h.pump(() => h.count('scene/claim') === 1);
+  // Keep ordinary frames below 250 ms. The task's own 60-second timer is
+  // delivered while the fetch promise is outstanding, before its abort turns.
+  while (h.clock.now < start + 59968) h.advance(Math.min(32, start + 59968 - h.clock.now));
+  assert.deepEqual(retirements, [], 'no slow-presentation retirement preempted the injected deadline');
+  assert.equal(h.count('scene/cancel'), 0);
+  assert.ok(demo.activity.active);
+  h.advance(32);
+  await turn();
+  assert.equal(h.count('scene/cancel'), 0, 'a timeout is not the user stop control');
+  assert.equal(h.count('motion/execution/cancel'), 0);
+  await h.pump(() => h.count('scene/status') === 1 && !demo.activity.active);
+  await run;
+  assert.equal(h.count('scene/create'), 1);
+  assert.equal(h.count('scene/claim'), 1);
+  const grant = h.calls.find(c => c.path === 'scene/claim'), read = h.calls.find(c => c.path === 'scene/status');
+  assert.deepEqual(read.data, grant.data);
+  assert.equal(demo.activity.host.snapshot().world.tick, 0);
+  assert.equal(demo.dataset.scenePhase, 'unknown');
+  assert.equal(demo.activity.waitingForRelease(), true);
+  await h.pump(() => !demo.activity.waitingForRelease(), 330);
+  assert.ok(h.clock.now - start <= 65032, 'bounded wait is charged from the newly discovered unknown delivery');
+});
+
+test('readback of opportunity A cannot take over while B awaits a cancel acknowledgment and C can start after release', async t => {
+  const h = productHarness(t, 'stop-readback'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const a = h.intent(demo), prior = consume(demo.applySceneIntent(a));
+  await h.pump(() => h.count('scene/claim') === 1 && !demo.activity.active);
+  await prior;
+  const b = { ...a, opportunity_seq: 8, opportunity_key: 'B-stop-readback' };
+  const bTask = 'intent-' + b.opportunity_key;
+  const claim = Promise.withResolvers(), cancel = Promise.withResolvers();
+  h.intercept = (path, data) => {
+    if (path === 'scene/claim' && data.task_id === bTask) return claim.promise;
+    if (path === 'scene/cancel') return cancel.promise;
+  };
+  const work = consume(demo.applySceneIntent(b));
+  await h.pump(() => h.count('scene/claim') === 2);
+  demo.activity.stop('explicit_stop');
+  await h.pump(() => h.count('scene/cancel') === 1);
+  const registers = h.count('renderer/register'), phase = demo.dataset.scenePhase;
+  const readA = consume(demo.applySceneIntent({ ...a, decision: 'readback' }));
+  const readB = consume(demo.applySceneIntent({ ...b, decision: 'readback' }));
+  await turn();
+  assert.equal(demo.activity.active, null);
+  assert.equal(demo.dataset.scenePhase, phase);
+  assert.equal(h.count('renderer/register'), registers);
+  assert.equal(h.count('scene/status') + h.count('scene/recover'), 0);
+  const original = h.tasks.get(bTask);
+  cancel.resolve(h.response({ ...original, status: 'cancelled', step: null, unconfirmed_step: null }));
+  claim.resolve(h.response(original));
+  await Promise.all([readA,readB,work]);
+  assert.equal(demo.activity.stopPending, false);
+  assert.equal(demo.activity.waitingForRelease(), false);
+  assert.equal(h.facts.at(-1).task_id, bTask);
+  const c = { ...b, opportunity_seq: 9, opportunity_key: 'C-after-stop' }, next = consume(demo.applySceneIntent(c));
+  await h.pump(() => h.count('scene/create') === 3 && !demo.activity.active);
+  assert.equal((await next).status, 'blocked');
+  assert.equal(h.count('scene/cancel'), 1);
+});
+
+const sceneJournalKey = 'ai-tutor.scene-opportunities.v1';
+
+test('full opportunity journal reloads 128 original owners with maximum escaped identity lengths before idempotency checks', async t => {
+  const h = productHarness(t, 'ledger-capacity');
+  const identity = { namespace: 'simulator', learner_id: '\\'.repeat(128), learner_epoch: Number.MAX_SAFE_INTEGER,
+    session_id: '\\'.repeat(128), generation: Number.MAX_SAFE_INTEGER };
+  const scope = { activity_id: 'a'.repeat(96) };
+  const goal = { kind: 'approach_entity', target_entity_id: 't'.repeat(96), target_revision: Number.MAX_SAFE_INTEGER, wave: true };
+  const archivedOwner = { protocol_version: 'companion_scene_task_v1', expected_identity: identity,
+    renderer: { renderer_instance_id: 'r'.repeat(96), execution_epoch: Number.MAX_SAFE_INTEGER, rig_version: 'wave_stay_v1' },
+    scope, backend: { kind: 'kinematic_v1', instance_id: 'b'.repeat(96) } };
+  const wireGoal = { target_entity_id: goal.target_entity_id, max_distance: 1.133569, yaw_tolerance_rad: .08, wave: true };
+  const rows = Array.from({ length: 128 }, (_, index) => ({
+    intent: { version: 'b_scene_activity_intent_v1', identity, ...scope, opportunity_key: 'k'.repeat(86) + String(index + 1).padStart(3, '0'),
+      opportunity_seq: index + 1, decision: 'accepted', goal }, owner: archivedOwner, wireGoal
+  }));
+  const encoded = JSON.stringify(rows);
+  assert.ok(encoded.length > 256000, 'valid original owner and wire goal exceed the historical read limit');
+  sessionStorage.setItem(sceneJournalKey, encoded);
+  const demo = h.mount({ owner: identity, scope: scope.activity_id });
+  await h.pump(() => ready(demo));
+  for (const row of [rows[0], rows.at(-1)]) {
+    const preview = { ...row.intent, decision: 'preview' };
+    assert.deepEqual(await demo.applySceneIntent(preview), { status: 'preview' });
+    await assert.rejects(demo.applySceneIntent({ ...preview, goal: { ...goal, wave: false } }), { reason: 'scene_intent_conflict' });
+  }
+  await assert.rejects(demo.applySceneIntent({ ...rows.at(-1).intent, opportunity_key: 'next', opportunity_seq: 129 }),
+    { reason: 'scene_intent_history_limit' });
+  assert.equal(sessionStorage.getItem(sceneJournalKey), encoded);
+  assert.deepEqual(h.calls, []);
+});
+
+test('storage quota failure rejects an accepted opportunity before creating or claiming a Core task', async t => {
+  const h = productHarness(t, 'quota-before-create'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const save = sessionStorage.setItem.bind(sessionStorage);
+  t.mock.method(sessionStorage, 'setItem', (key, value) => {
+    if (key === sceneJournalKey) throw new DOMException('Session storage is full', 'QuotaExceededError');
+    return save(key, value);
+  });
+  await assert.rejects(demo.applySceneIntent(h.intent(demo)), { reason: 'scene_intent_history_unavailable' });
+  assert.equal(sessionStorage.getItem(sceneJournalKey), null);
+  assert.deepEqual(h.calls, []);
+});

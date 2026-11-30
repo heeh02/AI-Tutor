@@ -35,9 +35,9 @@ export B_SCENE_NATIVE_SHA256=061685e81b79ba667f31bbccced725224d32615cb6959f4940e
 export PLAYWRIGHT_MODULE_PATH=/opt/codex/cua_node/lib/node_modules/playwright/index.mjs
 export B_RENDERER_CHROMIUM_EXECUTABLE=/workspace/scratch/71cb651e6608/build-tools/browser/chrome-headless-shell-linux64/chrome-headless-shell
 export B_RENDERER_EVIDENCE_DIR=/absolute/path/to/new-evidence-directory
-export B_RENDERER_CANDIDATE=<40-character-release-source>
-export B_RENDERER_UI_MANIFEST_SHA256=<64-character-release-manifest-digest>
-export B_RENDERER_DRIVER_SHA256=<64-character-digest-of-the-selected-driver>
+export B_RENDERER_CANDIDATE="REPLACE_WITH_THE_40_CHARACTER_RELEASE_SOURCE"
+export B_RENDERER_UI_MANIFEST_SHA256="REPLACE_WITH_THE_INDEPENDENT_MANIFEST_SHA256"
+export B_RENDERER_DRIVER_SHA256="REPLACE_WITH_THE_SELECTED_DRIVER_SHA256"
 B_SCENE_PRODUCT_CASES=direct,moved,detour,blocked,stop python frontend/tests/fixtures/companion-scene-native.py manual /absolute/path/to/dist
 ```
 
@@ -48,7 +48,7 @@ B_SCENE_PRODUCT_CASES=direct,moved,detour,blocked,stop python frontend/tests/fix
 | home,voice,direct | 页面入口，场景的单个可见 canvas 和 GPU 完成帧；旧 Home 房间与角色分开释放。 |
 | intent | 在正式元素注入合成活动机会。预览零请求、接受与重复一次建任务、接近/面向/C1 挥手序号1/2、同挂状态回读和重入后原 owner 的 recover。 |
 | dynamic-target,dynamic-remove,dynamic-obstacle | 已出现非零真实根推进且仍持有授权时修改实体。逐帧核验 Three 与世界，检查新观察、旧授权立即停止、旧 step 无 finish。 |
-| stop-reenter,claim-lost | 从可见按钮停止、300 ms 后根保持、退役及新挂重新授权；真正受理 claim 后截断回应，保留上游状态和原 step ID。 |
+| stop-reenter,claim-lost,wave-claim-lost | 从可见按钮停止、300 ms 后根保持、退役及新挂重新授权；真正受理 claim 后截断回应，保留上游状态和原 step ID。另测丢失 Scene 内 C1 挥手 claim 回应，仅允许读回，核对零动作回执。 |
 | core-restart | 同一临时库、端口和二进制重启真正的服务进程。捕获两个 PID、实际镜像、原 claim 上游答复，并在重新认证后验证回读或明确的身份更换。 |
 | materials,context-loss | 分别核验两次 Home 挂载消费的 GLB/PNG 摘要和真网格材质所用图片来源，记录释放后的几何、纹理与 RAF；通过 WebGL 扩展触发上下文丢失和恢复。 |
 
@@ -60,6 +60,6 @@ B_SCENE_V13_CASES=core-restart python frontend/tests/fixtures/companion-scene-na
 
 ## Windows 和原生设备
 
-`bf9c2dd0c9a99580c1dca94fa2a796e164e58a12` 的 Windows `ab.m1.wave_stay` 保持 FAIL / PRODUCT_ASSERTION、exit 1。F 可从两支 wave 驱动的 `B_WAVE_STAGE` 诊断定位失败于渲染夹具或正式界面、导航/按钮、绑定、授权/回执或 Core 回读。保留注册、claim、回执计数、GPU 完成数和实际最大帧隙，再按同版 source/Core/UI/浏览器定向复验。原始日志只含当时公开字段，不能追填尚未采到的阶段。[原 Windows 中央索引](../coordination/v1.3/evidence/ci-bf9c2dd-central-index.json)
+`bf9c2dd0c9a99580c1dca94fa2a796e164e58a12` 的 Windows `ab.m1.wave_stay` 保持 FAIL / PRODUCT_ASSERTION、exit 1。F 可从两支 wave 驱动的 `B_WAVE_STAGE` 诊断定位失败于渲染夹具或正式界面、导航/按钮、绑定、授权/回执或 Core 回读。保留注册、claim、回执计数、GPU 完成数和实际最大帧隙，再按同版 source/Core/UI/浏览器定向复验。对应 F 的可应用补丁只提取固定阶段/端口类别、计数及最大帧隙，已通过三文件 dry-run。[F 中央索引诊断补丁](B_V13_EVIDENCE/F_WINDOWS_WAVE_STAGE.patch) 原始日志只含当时公开字段，不能追填尚未采到的阶段。[原 Windows 中央索引](../coordination/v1.3/evidence/ci-bf9c2dd-central-index.json)
 
 原生物理 GPU、可信桌面后台标签隐藏/恢复及 Windows 安装版的本轮实机验证为 WAIT_ENV。实际设备按同一冻结产物，设置 `B_RENDERER_WEBGL_BACKEND=native`；真实桌面另设 `B_RENDERER_HEADFUL=1`。后台隐藏需实际新前台窗口/标签和浏览器可信 visibilitychange。旧 Windows `f.release.webgl` 的具体原因保留为 `browser_did_not_hide_background_tab`。真实模型、麦克风、教学效果与物理抓取另有独立验收。

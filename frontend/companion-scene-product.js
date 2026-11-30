@@ -22,9 +22,19 @@ const post = { id: 'low-post', kind: 'obstacle', x: 0, z: 1.46, halfX: 0.025, ha
   height: 0.35, collidable: true, interactions: [] };
 
 async function http(path, body, signal, keepalive = false) {
-  const response = await fetch('/api/companion/' + path, { method: body ? 'POST' : 'GET', credentials: 'same-origin',
-    cache: 'no-store', signal, keepalive, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  return { status: response.status, body: await response.json() };
+  if (signal?.aborted) throw fail('cancelled');
+  const request = fetch('/api/companion/' + path, { method: body ? 'POST' : 'GET', credentials: 'same-origin',
+    cache: 'no-store', signal, keepalive, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+  }).then(async response => ({ status: response.status, body: await response.json() }));
+  if (!signal) return request;
+  // A delayed body reader may settle after local retirement. End our wait immediately.
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(fail('cancelled'));
+    signal.addEventListener('abort', abort, { once: true });
+    request.then(value => { signal.removeEventListener('abort', abort); resolve(value); },
+      cause => { signal.removeEventListener('abort', abort); reject(cause); });
+    if (signal.aborted) abort();
+  });
 }
 
 function read(response) {
@@ -58,6 +68,7 @@ const factVersion = 'b_scene_activity_fact_v1';
 const roomVersion = 'companion_scene_snapshot_room_v1';
 const storeKey = 'ai-tutor.scene-opportunities.v1';
 const maxRecords = 128;
+const maxJournalLength = maxRecords * 4096; // Includes escaped identity strings and the original wire owner.
 const maxLease = 5000;
 const terminal = ['completed', 'blocked', 'cancelled', 'unknown'];
 const busyReasons = ['scene_resources_busy', 'scene_c1_resources_busy', 'scene_observation_after_release_required',
@@ -116,7 +127,7 @@ function records() {
     const storage = globalThis.sessionStorage;
     if (journal && storage === journalStore) return journal;
     const encoded = storage?.getItem(storeKey);
-    if (encoded && encoded.length > 256000) throw fail('scene_intent_history_unavailable');
+    if (encoded && encoded.length > maxJournalLength) throw fail('scene_intent_history_unavailable');
     const entries = encoded == null ? [] : JSON.parse(encoded);
     if (!Array.isArray(entries) || entries.length > maxRecords) throw fail('scene_intent_history_unavailable');
     entries.forEach(checkStoredRow);
@@ -126,7 +137,9 @@ function records() {
 }
 
 function saveRecords() {
-  try { globalThis.sessionStorage?.setItem(storeKey, JSON.stringify(journal)); }
+  const encoded = JSON.stringify(journal);
+  if (encoded.length > maxJournalLength) throw fail('scene_intent_history_limit');
+  try { globalThis.sessionStorage?.setItem(storeKey, encoded); }
   catch { throw fail('scene_intent_history_unavailable'); }
 }
 
@@ -207,6 +220,8 @@ export class CompanionSceneActivity {
   async scene(r, operation, fields, absoluteDeadline = r.deadline) {
     if (!this.current(r) || now() >= absoluteDeadline) throw fail('cancelled');
     const signal = AbortSignal.any([r.abort.signal, AbortSignal.timeout(Math.max(1, Math.ceil(absoluteDeadline - now())))]);
+    const mutation = ['create', 'claim', 'finish'].includes(operation);
+    if (mutation) r.pendingMutation = operation;
     try {
       const result = read(await http('scene/' + operation, { ...r.owner, ...fields }, signal));
       if (!this.current(r) || signal.aborted || now() >= absoluteDeadline) throw fail('cancelled');
@@ -214,6 +229,8 @@ export class CompanionSceneActivity {
       return fields.task_id ? checkTask(view, r.goal) : view;
     } catch (cause) {
       throw Object.assign(cause, { sceneOperation: operation });
+    } finally {
+      if (mutation && r.pendingMutation === operation) r.pendingMutation = null;
     }
   }
 
@@ -312,7 +329,10 @@ export class CompanionSceneActivity {
     if (!lookup && i.opportunity_seq < latest) throw fail('scene_intent_stale');
     const running = flights.get(row);
     if (running?.activity.current(running.run)) return running.run.promise;
-    if (this.stopPending && this.lastStop?.row === row) return this.lastStop.stopPromise;
+    if (this.stopPending) {
+      if (this.lastStop?.row === row) return this.lastStop.stopPromise;
+      throw fail('scene_busy');
+    }
     if (this.active || (!lookup && this.waitingForRelease())) throw fail('scene_busy');
     row.intent.decision = 'accepted';
     saveRecords();
@@ -341,8 +361,15 @@ export class CompanionSceneActivity {
       goal: row?.wireGoal ?? null, targetId: row?.intent.goal.target_entity_id ?? 'red-block' };
     this.active = r;
     if (!lookup) this.lastStop = null;
-    const timer = setTimeout(() => { if (this.current(r)) this.stop('scene_deadline'); }, 60000);
-    r.promise = Promise.resolve().then(() => this.execute(r)).finally(() => {
+    const timer = setTimeout(() => {
+      if (!this.current(r) || r.readingAfterLoss) return;
+      const readOnly = r.lookup || Boolean(r.pendingMutation || this.bridge?.snapshot().pending_request_id);
+      this.#stop('scene_deadline', readOnly);
+    }, 60000);
+    r.promise = Promise.resolve().then(() => this.execute(r)).catch(cause => {
+      if (r.abort.signal.aborted && r.stopPromise) return r.stopPromise;
+      throw cause;
+    }).finally(() => {
       clearTimeout(timer);
       if (this.active === r) this.active = null;
       if (row && flights.get(row)?.run === r) flights.delete(row);
@@ -352,7 +379,7 @@ export class CompanionSceneActivity {
   }
 
   async readOriginal(r) {
-    const old = r.row?.owner ?? r.owner, key = { task_id: r.id }, deadline = Math.min(r.deadline, now() + 3000);
+    const old = r.row?.owner ?? r.owner, key = { task_id: r.id }, deadline = now() + 3000;
     if (same(old.renderer, r.owner.renderer) && same(old.backend, r.owner.backend)) return this.scene(r, 'status', key, deadline);
     return this.scene(r, 'recover', { ...key, previous_owner: old }, deadline);
   }
@@ -514,7 +541,9 @@ export class CompanionSceneActivity {
     return Boolean(this.stopPending) || until > now();
   }
 
-  stop(reason = 'explicit_stop') {
+  stop(reason = 'explicit_stop') { this.#stop(reason, false); }
+
+  #stop(reason, readOnly) {
     const r = this.active;
     this.active = null;
     if (r) {
@@ -523,7 +552,7 @@ export class CompanionSceneActivity {
       r.abort.abort(reason);
     }
     this.host.stop(reason);
-    this.bridge?.cancel(reason);
+    this.bridge?.cancel(reason, { localOnly: readOnly });
     if (!r || this.disposed) return;
     this.lastStop = r;
     if (r.row && !r.lookup) {
@@ -532,9 +561,10 @@ export class CompanionSceneActivity {
       try { saveRecords(); } catch { /* The already-written owner still prevents a fresh create. */ }
     }
     this.stopPending = r.mayHaveTask && Boolean(r.owner) && !r.readingAfterLoss;
-    this.onState({ phase: 'stopping', reason, prefix: r.prefix, stoppedLocally: true });
     if (!this.stopPending) {
-      this.lastState = { phase: r.readingAfterLoss || r.lookup ? 'unknown' : 'cancelled', reason, prefix: r.prefix, stoppedLocally: true };
+      const phase = readOnly || r.readingAfterLoss || r.lookup ? 'unknown' : 'cancelled';
+      r.stopPromise = Promise.resolve({ status: phase, reason });
+      this.lastState = { phase, reason, prefix: r.prefix, stoppedLocally: true };
       this.onState(this.lastState);
       if (r.row && !r.lookup && this.lastStop === r && !this.disposed) this.onFact(taskFact(r.row, null, reason));
       return;
@@ -544,11 +574,11 @@ export class CompanionSceneActivity {
       const view = read(await http('scene/' + op, body, AbortSignal.timeout(3000), op === 'cancel'));
       return checkTask(checkEnvelope(view, r.owner, r.id), r.goal);
     };
-    r.stopPromise = (async () => {
+    r.stopPromise = Promise.resolve().then(async () => {
       let view = null;
-      try { view = await original('cancel'); }
+      try { view = await original(readOnly ? 'status' : 'cancel'); }
       catch {
-        if (!this.disposed && this.lastStop === r) {
+        if (!readOnly && !this.disposed && this.lastStop === r) {
           try { view = await original('status'); } catch { /* Keep the original hold and unknown outcome. */ }
         }
       }
@@ -561,7 +591,8 @@ export class CompanionSceneActivity {
       this.onState(this.lastState);
       if (r.row && this.lastStop === r && !this.disposed) this.onFact(taskFact(r.row, view, reason));
       return view ?? { status: 'unknown', reason };
-    })();
+    });
+    this.onState({ phase: readOnly ? 'unknown' : 'stopping', reason, prefix: r.prefix, stoppedLocally: true });
   }
 
   dispose() {

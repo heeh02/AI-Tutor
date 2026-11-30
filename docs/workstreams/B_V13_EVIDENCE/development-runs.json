@@ -206,6 +206,80 @@
         "ℹ duration_ms 1490.101041"
       ],
       "bounded_failure_excerpt": []
+    },
+    {
+      "stage": "checkpoint-first-unisolated-timeout-and-stop-readback",
+      "production_source": "5347bb676a2f4f47e35bec53886291c38ecfdb1d",
+      "tests": "two new regression definitions, outside checkpoint",
+      "raw_sha256": "ef12c405af4ed29437783afa956c5acf44c30ea984a59fe4300d195bd3093305",
+      "tap_summary": {
+        "tests": 2,
+        "pass": 0,
+        "fail": 2
+      },
+      "assertions": [
+        {
+          "case": "60 second task deadline during unanswered claim",
+          "expected_scene_cancel": 0,
+          "actual_scene_cancel": 1
+        },
+        {
+          "case": "readback of previous A during B pending cancel",
+          "expected_phase": "stopping",
+          "actual_phase": "blocked"
+        }
+      ],
+      "limitation": "128 ms between JS RAF callbacks could exceed 250 ms between completed sink fences, producing an earlier frame_gap retirement. That first run did not isolate the task deadline."
+    },
+    {
+      "stage": "b13-checkpoint-races-stable-original",
+      "production_source": "5347bb676a2f4f47e35bec53886291c38ecfdb1d",
+      "driver_sha256": "30ef252138abd1bb31c80ae28bdf679162081fa80f414f5edd08d2ad9d9b1788",
+      "raw_sha256": "68c767a8c5a065c23a8339fa8b8624f41128cca383ff95aeb60ff8f8175f48ac",
+      "raw_gzip": "b13-checkpoint-races-stable-original.tap.gz",
+      "result": "FAIL",
+      "tests": 2,
+      "confirmed_preconditions": [
+        "every RAF interval at most 32 ms",
+        "original active task and zero cancel through 59,968 ms",
+        "no frame_gap retirement before original 60,000 ms timer"
+      ]
+    },
+    {
+      "stage": "b13-races-stable-fences",
+      "production_source": "development_worktree_with_timeout_and_stop_fix",
+      "driver_sha256": "30ef252138abd1bb31c80ae28bdf679162081fa80f414f5edd08d2ad9d9b1788",
+      "raw_sha256": "39e98472d78beb2a7798e8feb9308203d1e4826c5d3de5b84b33db7d6ef237c8",
+      "raw_gzip": "b13-races-stable-fences.tap.gz",
+      "result": "PASS",
+      "tests": 2,
+      "confirmed_preconditions": [
+        "every RAF interval at most 32 ms",
+        "original active task and zero cancel through 59,968 ms",
+        "no frame_gap retirement before original 60,000 ms timer"
+      ]
+    },
+    {
+      "stage": "b13-ledger-original",
+      "production_source": "5347bb676a2f4f47e35bec53886291c38ecfdb1d",
+      "driver_sha256": "bf56590ab86a72e14b8f2ebff118982d63015d24ec6349e2c96c6456028f0506",
+      "raw_sha256": "9b80d1a9b5f984c08085f9b3d8d1730e050b69218e7587a6a13fc0cf0661634b",
+      "raw_gzip": "b13-ledger-original.tap.gz",
+      "tests": 2,
+      "passed": 1,
+      "result": "FAIL",
+      "verified_input": "128 complete original owners, wire goals, and identities with two escaped 128-byte fields, above the historical 256000-character limit; synthetic storage quota before dispatch"
+    },
+    {
+      "stage": "b13-ledger-fixed",
+      "production_source": "development_worktree_with_524288_read_and_write_bound",
+      "driver_sha256": "bf56590ab86a72e14b8f2ebff118982d63015d24ec6349e2c96c6456028f0506",
+      "raw_sha256": "467a9483841864b24f054e3b6c17a4aaa0f39e3c807a503e0fe15d348597f467",
+      "raw_gzip": "b13-ledger-fixed.tap.gz",
+      "tests": 2,
+      "passed": 2,
+      "result": "PASS",
+      "verified_input": "128 complete original owners, wire goals, and identities with two escaped 128-byte fields, above the historical 256000-character limit; synthetic storage quota before dispatch"
     }
   ]
 }

@@ -200,12 +200,13 @@ try {
   for (const c of report.cases) if (c.status === 'NOT_RUN') c.reason = report.reason || (report.running ? 'PREVIOUS_CASE_FAILED' : 'SETUP_FAILED');
   if (page && !page.isClosed()) report.trace = await page.evaluate(() => window.c1 ? {
     calls: c1.calls.slice(-64).map(c => [c.op, c.status, c.body.request_id, c.reply.status, c.reply.detail]),
+    counts: Object.fromEntries(['register','claim','receipt'].map(op => [op,c1.calls.filter(c => c.op === op).length])),
     owner: c1.bridge?.snapshot(), events: c1.events.slice(-16).map(e => [e.kind, e.status, e.reason, e.request_id]),
     diagnostics: c1.robot.getRendererDiagnostics?.() } : null).catch(() => null);
-  const calls = report.trace?.calls ?? [], graphics = report.trace?.diagnostics;
+  const counts = report.trace?.counts, graphics = report.trace?.diagnostics;
   report.wave_diagnostic = { surface: 'renderer_fixture', stage: report.stage,
-    register: calls.filter(row => row[0] === 'register').length, claim: calls.filter(row => row[0] === 'claim').length,
-    receipts: calls.filter(row => row[0] === 'receipt').length, gpu_completed: graphics?.gpu_completed_draws ?? null,
+    register: counts?.register ?? null, claim: counts?.claim ?? null,
+    receipts: counts?.receipt ?? null, gpu_completed: graphics?.gpu_completed_draws ?? null,
     max_gap_ms: graphics?.max_gap_ms ?? null };
   console.error('B_WAVE_STAGE ' + JSON.stringify(report.wave_diagnostic));
   throw error;

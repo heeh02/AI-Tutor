@@ -13,7 +13,7 @@ import { materialRemount } from './fixtures/companion-v13-assets.mjs';
 const [origin, sourceDist, targetDist] = process.argv.slice(2);
 const cases = (process.env.B_SCENE_V13_CASES || 'home,voice,direct').split(',');
 const allowed = ['home','voice','direct','dynamic-target','dynamic-remove','dynamic-obstacle','stop-reenter',
-  'claim-lost','context-loss','materials','intent','core-restart'];
+  'claim-lost','wave-claim-lost','context-loss','materials','intent','core-restart'];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.ok(cases.length > 0 && cases.length <= allowed.length && cases.every(n => allowed.includes(n)));
 assert.equal(new Set(cases).size, cases.length);
@@ -89,12 +89,14 @@ async function acceptedIntent(page, demo, result, wire) {
   assert.ok(final.arrived && final.facing && final.pointing === null);
 }
 
-async function cutClaim(page, result) {
-  await page.route('**/api/companion/scene/claim', async route => {
+async function cutClaim(page, result, c1 = false) {
+  const path = c1 ? 'motion/claim' : 'scene/claim';
+  await page.route('**/api/companion/' + path, async route => {
     const actual = await route.fetch({ timeout: 5000 });
     const value = await actual.json();
-    result.fault = { operation: 'scene/claim', upstream: actual.status(), id: value.step?.step_id,
-      lease_remaining_ms: value.step?.lease_remaining_ms, status: value.status };
+    result.fault = { operation: path, upstream: actual.status(), id: c1 ? value.request_id : value.step?.step_id,
+      lease_remaining_ms: c1 ? value.lease_remaining_ms : value.step?.lease_remaining_ms, status: value.status };
+    if (c1) result.fault.root = await page.locator(selector).evaluate(el => el.activity.host.snapshot().actual_root);
     await actual.dispose();
     await route.abort('connectionreset');
   }, { times: 1 });
@@ -191,7 +193,15 @@ async function trial(page, name, result, wire, pins, sizes) {
     return;
   }
   if (name === 'dynamic-obstacle') await demo.locator('[data-scene-layout]').selectOption('detour');
-  await demo.locator('input[type=checkbox]').uncheck();
+  if (name === 'wave-claim-lost') {
+    await cutClaim(page, result, true);
+    await demo.evaluate(el => {
+      window.__v13waveReceipts = [];
+      el.nodes.robot.addEventListener('motion-receipt', e => {
+        if (window.__v13waveReceipts.length < 6) window.__v13waveReceipts.push([e.detail.request_id,e.detail.receipt_seq,e.detail.status]);
+      });
+    });
+  } else await demo.locator('input[type=checkbox]').uncheck();
   const dynamic = name.startsWith('dynamic-');
   await demo.evaluate(watchRoot, dynamic ? name : null);
   if (name === 'claim-lost') await cutClaim(page, result);
@@ -222,6 +232,16 @@ async function trial(page, name, result, wire, pins, sizes) {
     assert.ok(wire.events.slice(index + 1).some(row => row.key === 'scene/status'), 'original task reconciled');
     assert.ok(['completed','blocked','cancelled','unknown'].includes(result.core.status));
     if (name === 'dynamic-remove') assert.notEqual(result.core.status, 'completed');
+  } else if (name === 'wave-claim-lost') {
+    assert.equal(result.fault?.upstream, 200);
+    assert.equal(result.fault.status, 'authorized');
+    assert.equal(wire.events.filter(r => r.key === 'motion/claim').length, 1);
+    assert.equal(wire.events.filter(r => r.key === 'motion/receipt' || r.key === 'scene/cancel').length, 0);
+    assert.deepEqual(await page.evaluate(() => window.__v13waveReceipts), []);
+    assert.deepEqual(result.end.root, result.fault.root);
+    assert.ok(!result.core.confirmed.some(row => row[0] === result.fault.id || row[1] === 'wave'));
+    assert.ok(wire.events.some(r => r.key === 'motion/execution/status'));
+    assert.ok(wire.events.some(r => r.key === 'scene/status'));
   } else if (name === 'claim-lost') {
     assert.equal(result.fault?.status, 'awaiting_result');
     assert.equal(result.fault.upstream, 200);
@@ -278,7 +298,7 @@ try {
   report.launch = { viewport: [1024, 1000], dpr: 0.65, headless: chromiumLaunchOptions.headless, args: chromiumLaunchOptions.args };
   monitor = await monitorBrowser(browser);
   for (const name of cases) {
-    const result = { name, status: 'FAIL', errors: [], input: name === 'claim-lost' ? 'upstream_accepted_response_cut'
+    const result = { name, status: 'FAIL', errors: [], input: name.endsWith('claim-lost') ? 'upstream_accepted_response_cut'
       : name.startsWith('dynamic-') ? 'visible_manual_start_then_host_entity_edit' : 'formal_product_controls' };
     report.cases.push(result);
     const context = await browser.newContext({ viewport: { width: 1024, height: 1000 }, deviceScaleFactor: 0.65, reducedMotion: 'no-preference' });
