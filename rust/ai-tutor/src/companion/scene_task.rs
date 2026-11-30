@@ -169,10 +169,17 @@ struct UnconfirmedStep {
     expires: Instant,
 }
 
+fn remaining_hold_ms(expires: Instant, now: Instant) -> u64 {
+    expires
+        .saturating_duration_since(now)
+        .as_nanos()
+        .div_ceil(1_000_000) as u64
+}
+
 impl UnconfirmedStep {
     fn view(&self, now: Instant) -> Value {
         json!({"step_id":self.id,"kind":kind_name(self.kind),"status":"unknown",
-            "lease_remaining_ms":self.expires.saturating_duration_since(now).as_nanos().div_ceil(1_000_000) as u64})
+            "lease_remaining_ms":remaining_hold_ms(self.expires, now)})
     }
 }
 
@@ -273,18 +280,20 @@ impl Task {
                 .is_some_and(|s| now < s.expires)
     }
 
-    fn recovery_facts(&self) -> Value {
+    // Only same-process reads can compare a real step deadline to the Core clock.
+    // Durable facts carry the step reference with zero reusable duration.
+    fn recovery_facts(&self, local_now: Option<Instant>) -> Value {
         let (state, reason) = self.state.label();
         let pending = self
             .state
             .active()
-            .map(|step| (step.id.as_str(), step.skill.kind()))
+            .map(|step| (step.id.as_str(), step.skill.kind(), step.expires))
             .or_else(|| {
                 self.unconfirmed_step
                     .as_ref()
-                    .map(|step| (step.id.as_str(), step.kind))
+                    .map(|step| (step.id.as_str(), step.kind, step.expires))
             });
-        let (state, reason) = if self.state.is_terminal() {
+        let (state, reason) = if local_now.is_some() || self.state.is_terminal() {
             (state, reason)
         } else if pending.is_some() {
             ("unknown", Some("scene_core_restarted"))
@@ -295,18 +304,14 @@ impl Task {
             "completed_prefix":self.prefix,"verified_effects":self.effects,
             "verified_interruption":self.verified_interruption,"invalidated_steps":self.invalidated,
             "last_c1_receipt":self.last_c1_receipt,
-            "unconfirmed_step":pending.map(|(id,kind)|json!({"step_id":id,"kind":kind_name(kind),
-                "status":"unknown","lease_remaining_ms":0})),
+            "unconfirmed_step":pending.map(|(id,kind,expires)|json!({"step_id":id,"kind":kind_name(kind),
+                "status":"unknown","lease_remaining_ms":local_now.map_or(0, |now| remaining_hold_ms(expires, now))})),
             "stage_counts":{"target_selections":usize::from(self.goal.is_some()),
                 "compile_calls":self.compile_calls,"step_grants":self.issued}})
     }
 
-    fn read_only_view(&self, id: &str) -> Value {
-        let mut facts = self.recovery_facts();
-        let (status, reason) = self.state.label();
-        facts["status"] = json!(status);
-        facts["reason"] = json!(reason);
-        SceneRecovery::read_only_view(facts, id)
+    fn read_only_view(&self, id: &str, now: Instant) -> Value {
+        SceneRecovery::read_only_view(self.recovery_facts(Some(now)), id)
     }
 
     fn replan(&mut self, digest: Option<String>) {
@@ -607,7 +612,7 @@ impl SceneTaskKernel {
                         &run.owner,
                         &id,
                         None,
-                        &task.recovery_facts(),
+                        &task.recovery_facts(None),
                         task.tracks_opportunity(&id),
                     ) {
                         // A prior opportunity or a full journal already prevents
@@ -639,7 +644,7 @@ impl SceneTaskKernel {
                     owner,
                     id,
                     task.content_digest.as_deref(),
-                    &task.recovery_facts(),
+                    &task.recovery_facts(None),
                     task.may_hold(now),
                     task.tracks_opportunity(id),
                 )?;
@@ -913,18 +918,29 @@ impl SceneTaskKernel {
         if current == previous
             && let Some(task) = self.current(current)?.tasks.get(task_id)
         {
-            return Ok(task.read_only_view(task_id));
+            return Ok(task.read_only_view(task_id, now));
         }
         if let Some(archive) = self.previous.as_ref().filter(|a| &a.owner == previous) {
             let task = archive
                 .tasks
                 .get(task_id)
                 .ok_or_else(|| anyhow!("scene_task_unknown"))?;
-            return Ok(task.read_only_view(task_id));
+            return Ok(task.read_only_view(task_id, now));
         }
-        self.recovery
+        let mut view = self
+            .recovery
             .previous(previous, task_id)?
-            .ok_or_else(|| anyhow!("scene_archive_unknown"))
+            .ok_or_else(|| anyhow!("scene_archive_unknown"))?;
+        // Even after a second owner change, an outstanding original hold can
+        // still live in this process. A restarted kernel has no such deadline.
+        if let Some(hold) = &self.hold
+            && &hold.owner == previous
+            && view["unconfirmed_step"]["step_id"].as_str() == Some(hold.step_id.as_str())
+        {
+            view["unconfirmed_step"]["lease_remaining_ms"] =
+                json!(remaining_hold_ms(hold.expires, now));
+        }
+        Ok(view)
     }
 
     pub fn observe(
@@ -1104,7 +1120,7 @@ impl SceneTaskKernel {
             owner,
             id,
             task.content_digest.as_deref(),
-            &task.recovery_facts(),
+            &task.recovery_facts(None),
             task.tracks_opportunity(id),
         )?;
         task.dirty = false;

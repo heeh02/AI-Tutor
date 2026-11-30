@@ -245,19 +245,39 @@ fn an_impossible_motion_invalidates_the_original_grant_and_retains_the_stop_barr
 fn exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes() {
     let req = intent("same", false);
     let old = &req.owner;
-    let now = Instant::now();
-    let mut k = ready(&req, &room(), now);
-    let granted = k.claim(old, "same", now).unwrap();
+    let start = Instant::now();
+    let mut k = ready(&req, &room(), start);
+    let granted = k.claim(old, "same", start).unwrap();
+    let original = lease(&granted);
+    assert!(original > 10);
     assert!(granted["step"]["skill"].is_object());
-    let live_read = k.recover(old, old, "same", now).unwrap();
+    let live_read = k.recover(old, old, "same", start).unwrap();
     assert_eq!(live_read["status"], "awaiting_result");
     assert_eq!(live_read["unconfirmed_step"]["step_id"], task_id(&granted));
-    assert_eq!(live_read["unconfirmed_step"]["lease_remaining_ms"], 0);
+    assert_eq!(
+        live_read["unconfirmed_step"]["lease_remaining_ms"],
+        original
+    );
     assert_eq!(live_read["task_remaining_ms"], 0);
     assert_eq!(live_read["read_only"], true);
     assert_eq!(live_read["can_execute"], false);
     assert!(live_read["step"].is_null());
-    assert_eq!(k.status(old, "same", now).unwrap()["step"], granted["step"]);
+    assert_eq!(
+        k.status(old, "same", start).unwrap()["step"],
+        granted["step"]
+    );
+    let now = at(start, 2);
+    let remaining_at_bind = original - 2;
+    for _ in 0..2 {
+        let view = k.recover(old, old, "same", now).unwrap();
+        assert_eq!(
+            view["unconfirmed_step"],
+            json!({"step_id":task_id(&granted),
+            "kind":granted["step"]["kind"],"status":"unknown","lease_remaining_ms":remaining_at_bind})
+        );
+        assert!(view["step"].is_null());
+        assert_eq!(view["can_execute"], false);
+    }
     let mut next = old.clone();
     next.backend.instance_id = "new-room".into();
     assert!(k.bind(&next, None, now).is_err());
@@ -265,7 +285,10 @@ fn exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance
     let archive = k.recover(&next, old, "same", now).unwrap();
     assert_eq!(archive["status"], "unknown");
     assert!(archive["step"].is_null());
-    assert_eq!(archive["unconfirmed_step"]["lease_remaining_ms"], 0);
+    assert_eq!(
+        archive["unconfirmed_step"]["lease_remaining_ms"],
+        remaining_at_bind
+    );
     assert_eq!(archive["unconfirmed_step"]["step_id"], task_id(&granted));
     assert!(k.bind(old, Some(&next), now).is_err());
     assert!(k.cancel(old, "same", at(now, 1)).is_err());
@@ -284,6 +307,36 @@ fn exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance
     fresh.owner = next.clone();
     k.create(&next, &fresh, now).unwrap();
     assert!(k.claim(&next, "same", now).is_err());
+    for _ in 0..2 {
+        let view = k.recover(&next, old, "same", at(now, 7)).unwrap();
+        assert_eq!(
+            view["unconfirmed_step"]["lease_remaining_ms"],
+            remaining_at_bind - 7
+        );
+        assert_eq!(view["task_remaining_ms"], 0);
+        assert_eq!(view["can_execute"], false);
+        assert!(view["step"].is_null());
+    }
+
+    // The full previous task moves out of memory at the second replacement.
+    // The matching original resource hold still belongs to this process.
+    let mut third = next.clone();
+    third.backend.instance_id = "third-room".into();
+    k.bind(&third, Some(&next), at(now, 7)).unwrap();
+    let expiry = at(start, original);
+    for (instant, expected) in [
+        (at(now, 8), remaining_at_bind - 8),
+        (expiry - Duration::from_nanos(1), 1),
+        (expiry, 0),
+    ] {
+        let view = k.recover(&third, old, "same", instant).unwrap();
+        assert_eq!(view["unconfirmed_step"]["step_id"], task_id(&granted));
+        assert_eq!(view["unconfirmed_step"]["lease_remaining_ms"], expected);
+        assert!(view["step"].is_null());
+        assert_eq!(view["read_only"], true);
+        assert_eq!(view["can_execute"], false);
+        assert_eq!(view["task_remaining_ms"], 0);
+    }
 }
 
 #[test]
