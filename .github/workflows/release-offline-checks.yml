@@ -6,7 +6,9 @@ on:
     branches: [work/f-windows-release, work/v1.2-f-release-evidence, integration/companion-next]
   pull_request:
 concurrency:
-  group: release-checks-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # A new source revision must not cancel evidence collection for a frozen
+  # candidate. Push/PR duplicates of the same branch and SHA still deduplicate.
+  group: release-checks-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 permissions:
