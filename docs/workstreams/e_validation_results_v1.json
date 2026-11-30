@@ -1,0 +1,273 @@
+{
+  "schema_version": 1,
+  "workstream": "E",
+  "reported_date": "2026-11-30",
+  "timezone": "Asia/Singapore",
+  "base_sha": "300de384424175f809d2a4b5b2679971e5176342",
+  "branch": "work/e-learning-memory",
+  "tested_tree_sha": "5d0e45a733cd3acf1ea9c853742a7e2c4a2ed02a",
+  "environment": {
+    "os": "Linux x86_64",
+    "rust": "1.100.1",
+    "cargo": "1.100.1",
+    "libclang": "19",
+    "cargo_build_jobs": 3,
+    "dev_debug": 0,
+    "test_debug": 0,
+    "incremental": false
+  },
+  "evidence_boundary": {
+    "sqlite": "real Store with temporary databases",
+    "workstation": "real library and loopback HTTP where named",
+    "inputs": "synthetic learner profiles and records",
+    "provider": "recorded or scripted test boundaries; no live model inference",
+    "embeddings": "synthetic vectors/encoder fixtures where named",
+    "browser": false,
+    "windows": false,
+    "physical_audio_or_devices": false
+  },
+  "library": {
+    "command": "cargo test --locked --offline -p ai-tutor --lib -- --test-threads=4 --skip vision::tests::native_face_model_contract_and_blank_inference",
+    "exit_code": 0,
+    "log_filename": "e-library-tests-request-context.log",
+    "log_sha256": "5db795d0d877d510135c697124009d26ad36b30421cc1da1d20847b1fe3a1c21",
+    "results": [
+      {
+        "target": "lib",
+        "status": "ok",
+        "passed": 711,
+        "failed": 0,
+        "ignored": 6,
+        "measured": 0,
+        "filtered_out": 1
+      }
+    ],
+    "totals": {
+      "passed": 711,
+      "failed": 0,
+      "ignored": 6,
+      "measured": 0,
+      "filtered_out": 1
+    },
+    "ignored_tests": [
+      "audio::barge_diagnostic::fixed_sapi_aec_vad_configuration_diagnostic ... ignored, Offline fixed-SAPI AEC/VAD diagnostic; requires an explicit new report path; no devices/models/network",
+      "audio::barge_in::tests::real_vad_aec_echo_only_does_not_interrupt ... ignored, Fixed author-written synthetic far speech with linear echo; real Sonora AEC/VAD, no acoustic acceptance",
+      "audio::barge_in::tests::real_vad_processed_near_voice_keeps_bounded_prefix ... ignored, Fixed author-written adult synthetic WAV; real Sonora AEC/VAD, no devices or ASR/model service",
+      "audio::streaming_asr::tests::real_local_service_fixed_synthetic_wav_pipeline ... ignored, Explicit local Zipformer service and existing fixed SAPI corpus only; no devices",
+      "kimi::tests::real_kimi_native_probe ... ignored, real authenticated CLI requests; explicit developer probe",
+      "vision::vision_photo_probe::annotated_internet_photo_face_detection_probe ... ignored, Explicit offline probe using a separately downloaded, attributed photo"
+    ],
+    "explicitly_filtered_test": "vision::tests::native_face_model_contract_and_blank_inference"
+  },
+  "integration": {
+    "command": "python rust/ai-tutor/tests/run_activity_domain_tests.py",
+    "exit_code": 0,
+    "uses_original_test_paths": true,
+    "repository_manifest_and_lock_unchanged": true,
+    "log_filename": "e-integration-tests-final-v11.log",
+    "log_sha256": "f28c1ead9d1d2a07bd78dfd2032f76d8096e661b26df624b38aa265b3e8acbb1",
+    "results": [
+      {
+        "target": "activity_continuation",
+        "status": "ok",
+        "passed": 10,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "context_retrieval",
+        "status": "ok",
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "education_memory",
+        "status": "ok",
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "education_provenance",
+        "status": "ok",
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "learner_answer",
+        "status": "ok",
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "memory_activity",
+        "status": "ok",
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "memory_embeddings",
+        "status": "ok",
+        "passed": 13,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "memory_jobs",
+        "status": "ok",
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "memory_pending_grounding",
+        "status": "ok",
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "memory_support_levels",
+        "status": "ok",
+        "passed": 7,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "memory_worker",
+        "status": "ok",
+        "passed": 10,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "product_workflow",
+        "status": "ok",
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "request_context",
+        "status": "ok",
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "scoped_semantic_context",
+        "status": "ok",
+        "passed": 7,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "selective_forget",
+        "status": "ok",
+        "passed": 13,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      },
+      {
+        "target": "semantic_preference_priority",
+        "status": "ok",
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered_out": 0
+      }
+    ],
+    "totals": {
+      "passed": 128,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered_out": 0
+    }
+  },
+  "checks": [
+    {
+      "command": "git diff --check",
+      "status": "PASS"
+    },
+    {
+      "command": "git apply --check docs/workstreams/e_pm_evidence_wiring.patch",
+      "status": "PASS",
+      "applied": false
+    },
+    {
+      "command": "git apply --check docs/workstreams/e_selective_speech_handoff.patch",
+      "status": "PASS",
+      "applied": false
+    },
+    {
+      "command": "rustfmt --check --edition 2024 <changed Rust files>",
+      "status": "PASS"
+    }
+  ],
+  "recorded_failures": [
+    {
+      "command": "cargo test --locked --offline -p ai-tutor --test activity_continuation --test education_provenance --test product_workflow",
+      "status": "FAIL_BUILD",
+      "reason": "auto-discovered ptz-read-probe uses std::os::windows and JobObjects on Linux",
+      "assertions_executed": false,
+      "owner": "F",
+      "resolution": "Linux external integration harness passes original test sources; native Windows or portable bin gating still required"
+    },
+    {
+      "suite": "request_context first run",
+      "status": "FAIL_ASSERTIONS_FIXED",
+      "failed": 5,
+      "reason": "fixture wrote a source into a session archived by subsequent session creation",
+      "resolution": "fixture creation order and profile binding corrected; 5/5 targeted and all 16 integration targets rerun passed"
+    },
+    {
+      "suite": "earlier library parent digest",
+      "status": "FAIL_ASSERTION_FIXED",
+      "failed": 1,
+      "reason": "new evidence filtering incorrectly excluded unlinked legacy memory from parent count",
+      "resolution": "compatible visible_memory_count implemented; final full library passes"
+    }
+  ],
+  "central_acceptance": {
+    "software_cases_pass": 12,
+    "product_cases_not_run": 7,
+    "matrix": "e_central_acceptance_v1.md"
+  },
+  "tested_implementation_commit": "83410438f0032938f6fb31748fe4fe2aedde29f5"
+}

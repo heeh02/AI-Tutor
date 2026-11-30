@@ -15,8 +15,37 @@ pub struct ConfirmForgetProps {
 #[function_component(ConfirmForget)]
 pub fn confirm_forget(props: &ConfirmForgetProps) -> Html {
     let language = props.ui_language.as_str();
+    html! {<ForgetDialog
+        title={t(language,if props.all{"清除这个档案的学习数据？"}else{"忘记这条学习记忆？"}).to_owned()}
+        cancel_label={t(language,"取消").to_owned()}
+        primary_label={Some(t(language,if props.all{"确认清除档案数据"}else{"确认忘记这条记忆"}).to_owned())}
+        primary_disabled={props.busy} danger={true} on_cancel={props.on_cancel.clone()} on_primary={props.on_confirm.clone()}>
+        {if props.all{html!{<p><strong>{t(language,"档案：")}</strong>{&props.content}</p>}}else{html!{<p>{&props.content}</p>}}}
+        <small id="forget-warning">{t(language,"相关派生记录和本应用创建的对话记录也将清理。此操作无法撤销。")}</small>
+    </ForgetDialog>}
+}
+
+#[derive(Properties, PartialEq)]
+pub(crate) struct ForgetDialogProps {
+    pub title: String,
+    pub cancel_label: String,
+    pub primary_label: Option<String>,
+    #[prop_or_default]
+    pub primary_disabled: bool,
+    #[prop_or_default]
+    pub cancel_disabled: bool,
+    #[prop_or_default]
+    pub danger: bool,
+    pub on_cancel: Callback<MouseEvent>,
+    pub on_primary: Callback<MouseEvent>,
+    pub children: Children,
+}
+
+#[function_component(ForgetDialog)]
+pub(crate) fn forget_dialog(props: &ForgetDialogProps) -> Html {
     let cancel = use_node_ref();
     let confirm = use_node_ref();
+    let dialog = use_node_ref();
     let previous_focus = use_mut_ref(|| {
         web_sys::window()
             .and_then(|window| window.document())
@@ -40,11 +69,41 @@ pub fn confirm_forget(props: &ConfirmForgetProps) -> Html {
             }
         });
     }
+    {
+        let dialog = dialog.clone();
+        let cancel = cancel.clone();
+        use_effect_with(props.cancel_disabled, move |pending| {
+            if *pending {
+                if let Some(node) = dialog.cast::<HtmlElement>() {
+                    let _ = node.focus();
+                }
+            } else if web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|doc| doc.active_element())
+                .is_some_and(|node| node.id() == "forget-dialog")
+            {
+                if let Some(button) = cancel.cast::<HtmlElement>() {
+                    let _ = button.focus();
+                }
+            }
+        });
+    }
     let onkeydown = {
         let cancel = cancel.clone();
         let confirm = confirm.clone();
-        let busy = props.busy;
+        let secondary_enabled = !props.cancel_disabled;
+        let primary_enabled = props.primary_label.is_some() && !props.primary_disabled;
         Callback::from(move |event: KeyboardEvent| {
+            if event.key() == "Escape" {
+                event.prevent_default();
+                event.stop_propagation();
+                if secondary_enabled {
+                    if let Some(button) = cancel.cast::<HtmlElement>() {
+                        button.click();
+                    }
+                }
+                return;
+            }
             if event.key() != "Tab" {
                 return;
             }
@@ -53,7 +112,7 @@ pub fn confirm_forget(props: &ConfirmForgetProps) -> Html {
                 .and_then(|window| window.document())
                 .and_then(|document| document.active_element())
                 .is_some_and(|element| element.id() == "forget-cancel");
-            let target = if !busy && cancel_focused {
+            let target = if primary_enabled && (cancel_focused || !secondary_enabled) {
                 &confirm
             } else {
                 &cancel
@@ -63,10 +122,10 @@ pub fn confirm_forget(props: &ConfirmForgetProps) -> Html {
             }
         })
     };
-    html! {<div class="modal-backdrop" role="presentation"><div class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="forget-title" aria-describedby="forget-warning" onkeydown={onkeydown}>
-        <span class="modal-icon">{icon("trash")}</span><h2 id="forget-title">{t(language,if props.all{"清除这个档案的学习数据？"}else{"忘记这条学习记忆？"})}</h2>
-        {if props.all{html!{<p><strong>{t(language,"档案：")}</strong>{&props.content}</p>}}else{html!{<p>{&props.content}</p>}}}
-        <small id="forget-warning">{t(language,"相关派生记录和本应用创建的对话记录也将清理。此操作无法撤销。")}</small>
-        <div><button id="forget-cancel" ref={cancel} class="secondary" onclick={props.on_cancel.clone()}>{t(language,"取消")}</button><button id="forget-confirm" ref={confirm} class="danger-button" disabled={props.busy} onclick={props.on_confirm.clone()}>{t(language,if props.all{"确认清除档案数据"}else{"确认忘记这条记忆"})}</button></div>
+    html! {<div class="modal-backdrop" role="presentation"><div id="forget-dialog" ref={dialog} tabindex="-1" class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="forget-title" aria-describedby="forget-warning" onkeydown={onkeydown}>
+        <span class="modal-icon">{icon("trash")}</span><h2 id="forget-title">{&props.title}</h2>
+        {for props.children.iter()}
+        <div><button id="forget-cancel" type="button" ref={cancel} class="secondary" disabled={props.cancel_disabled} onclick={props.on_cancel.clone()}>{&props.cancel_label}</button>
+        {props.primary_label.as_ref().map(|label| html!{<button id="forget-confirm" type="button" ref={confirm} class={if props.danger{"danger-button"}else{"primary"}} disabled={props.primary_disabled} onclick={props.on_primary.clone()}>{label}</button>}).unwrap_or_default()}</div>
     </div></div>}
 }

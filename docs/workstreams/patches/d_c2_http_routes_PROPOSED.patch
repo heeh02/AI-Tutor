@@ -1,0 +1,26 @@
+--- a/rust/ai-tutor/src/server.rs
++++ b/rust/ai-tutor/src/server.rs
+@@ -1096,7 +1096,14 @@
+         ("GET", ["api", "state"]) => {
+             // Capture adoption changes the session generation and lease together.
+             let _control = app.control.lock().await;
+-            app.state()
++            let mut state = app.state()?;
++            if state["capabilities"].is_null() {
++                state["capabilities"] = json!({});
++            }
++            state["capabilities"]["activity_start"] = json!({
++                "available": true, "contract_version": "c2_activity_start_v1"
++            });
++            Ok(state)
+         }
+         ("GET", ["api", "parent", "digest"]) => {
+             let _control = app.control.lock().await;
+@@ -1178,6 +1185,7 @@
+             );
+             app.stores.lock().unwrap()[ns].create_learner(name, language, style)
+         }
++        ("POST", ["api", "activities", "start"]) => app.start_activity(data).await,
+         ("POST", ["api", "sessions"]) => {
+             allowed_keys(data, &["learner_id", "resume"])?;
+             app.select(

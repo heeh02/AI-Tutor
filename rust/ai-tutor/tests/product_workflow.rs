@@ -1,8 +1,9 @@
 //! Product lifecycle regressions using the real HTTP router and temporary SQLite.
 //! All records are synthetic. No camera, audio capture or remote model is invoked.
 use ai_tutor::{
+    context::build_context,
     server::{Workstation, router},
-    store::{Store, s},
+    store::{ActivityStartIntent, ConfirmedInputSource, Store, s},
 };
 use anyhow::{Result, ensure};
 use axum::{
@@ -96,6 +97,138 @@ impl Workbench {
         )
         .await
     }
+}
+
+#[tokio::test]
+async fn confirmed_story_keeps_application_guidance_out_of_child_words_after_refresh() -> Result<()>
+{
+    let w = Workbench::new()?;
+    let learner = w.learner("合成故事档案", "real").await?;
+    let lid = s(&learner, "learner_id");
+    let previous = w.select(&learner, true).await?;
+    let store = w.store("real")?;
+    // Start through E's Store interface. The new selection/ASR wire fields await PM routing.
+    let intent = ActivityStartIntent {
+        namespace: "real".into(),
+        learner_id: lid.into(),
+        learner_epoch: learner["epoch"].as_i64().unwrap(),
+        expected_current_session_id: s(&previous, "session_id").into(),
+        expected_generation: previous["generation"].as_i64().unwrap(),
+        client_submission_id: "whale-story".into(),
+        activity_kind: "story".into(),
+    };
+    assert!(store.activity_start_replay(&intent)?.is_none());
+    let after_cancel = store.bump(s(&previous, "session_id"), "idle")?;
+    let selected = store.start_activity(&intent, after_cancel)?;
+    let sid = s(&selected, "session_id");
+    let resumed = w.select(&learner, true).await?;
+    assert_eq!(resumed["session_id"], sid);
+    assert_eq!(resumed["activity_id"], selected["activity_id"]);
+    assert_eq!(resumed["activity_kind"], "story");
+    assert_eq!(resumed["state"]["requires_inventory_confirmation"], false);
+    assert!(store.recent_evidence(sid)?.is_empty());
+    assert_eq!(resumed["turns"], json!([]));
+
+    let child_words = "让小鲸鱼去找月亮";
+    let generation = store.bump(sid, "generating")?;
+    let receipt = store.record_confirmed_learner_input(
+        lid,
+        sid,
+        generation,
+        "whale-request",
+        child_words,
+        ConfirmedInputSource::AsrConfirmed {
+            transcript: child_words.to_owned(),
+        },
+    )?;
+    let eid = s(&receipt, "event_id");
+    let events = store.recent_evidence(sid)?;
+    assert_eq!(events.len(), 1);
+    let source = &events[0];
+    assert_eq!(source["event_id"], eid);
+    assert_eq!(source["event_kind"], "learner_statement");
+    assert_eq!(source["source_type"], "learner_report");
+    assert_eq!(source["content"]["text"], child_words);
+    assert_eq!(source["content"]["input_source"], "asr_confirmed");
+    assert_eq!(source["content"]["asr_transcript"], child_words);
+    let snapshot = store.session(sid)?;
+    let turns = snapshot["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0]["turn_id"], receipt["turn_id"]);
+    assert_eq!(turns[0]["role"], "user");
+    assert_eq!(turns[0]["content"], child_words);
+    assert_eq!(turns[0]["evidence"], json!([eid]));
+
+    let context = build_context(&store, &snapshot, &learner, child_words, eid, &json!({}))?;
+    assert_eq!(context["activity_kind"], "story");
+    assert_eq!(context["activity_id"], selected["activity_id"]);
+    assert_eq!(context["user_input"], child_words);
+    assert_eq!(context["current_user_event_id"], eid);
+    assert_eq!(context["evidence"].as_array().unwrap().len(), 1);
+    assert_eq!(context["evidence"][0]["event_id"], eid);
+    assert_eq!(
+        context["evidence"][0]["content_reference"]["verbatim"],
+        true
+    );
+    assert_eq!(context["activity_guidance"]["source"], "application");
+    let guidance = context["activity_guidance"]["text"].as_str().unwrap();
+    assert!(!guidance.is_empty() && guidance != child_words);
+    assert_eq!(context["task"]["requires_inventory_confirmation"], false);
+    assert_eq!(context["current_hardware_status"], "not_applicable");
+
+    // Synthetic assistant text and display receipts exercise the real whole-turn HTTP route.
+    let delivery = format!("/api/sessions/{sid}/delivery");
+    let first_text = "小鲸鱼来到了海面。";
+    let first = store.add_turn(
+        sid,
+        "first-reply",
+        generation,
+        "assistant",
+        first_text,
+        "generated",
+        &[],
+    )?;
+    w.api("POST", &delivery, json!({"turn_id":first,"status":"shown"}))
+        .await?;
+    let next_text = "月亮从云后露出了脸。";
+    let next = store.add_turn(
+        sid,
+        "next-reply",
+        generation,
+        "assistant",
+        next_text,
+        "generated",
+        &[],
+    )?;
+    w.api("POST", "/api/ui/preferences", json!({"ui_language":"en"}))
+        .await?;
+    let state = w.api("GET", "/api/state", Value::Null).await?;
+    assert_eq!(state["session"]["activity_kind"], "story");
+    assert_eq!(state["session"]["state"]["last_delivered_hint"], first_text);
+    let digest = w.api("GET", "/api/parent/digest", Value::Null).await?;
+    assert_eq!(digest["activity_title"], "互动故事");
+    assert_eq!(digest["recent_child_words"], json!([child_words]));
+    assert_eq!(digest["memory_count"], 0);
+    let shown = json!({"turn_id":next,"status":"shown"});
+    w.api("POST", &delivery, shown.clone()).await?;
+    let revision = store.state_revision(sid)?;
+    w.api("POST", &delivery, shown).await?;
+    assert_eq!(store.state_revision(sid)?, revision);
+    assert_eq!(
+        store.session(sid)?["state"]["last_delivered_hint"],
+        next_text
+    );
+    assert_eq!(
+        w.api("GET", "/api/parent/digest", Value::Null).await?,
+        digest
+    );
+    w.app.close().await;
+    drop(store);
+    let refreshed = w.store("real")?.session(sid)?;
+    assert_eq!(refreshed["activity_kind"], "story");
+    assert_eq!(refreshed["activity_id"], selected["activity_id"]);
+    assert_eq!(refreshed["state"]["last_delivered_hint"], next_text);
+    Ok(())
 }
 
 #[tokio::test]

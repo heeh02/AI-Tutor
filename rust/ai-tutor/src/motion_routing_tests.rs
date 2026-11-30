@@ -490,3 +490,95 @@ async fn motion_delivery_wait_retires_while_the_host_lock_is_unavailable() -> Re
     }
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn motion_attempts_receive_remaining_registration_budget_after_queue_wait() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut provider = KimiProvider::new(dir.path())?;
+    let mut requests = provider.scripted_motion_for_test();
+    let (background, permit, _) = provider.register_call("background", "other", true)?;
+    let snap = snapshot("simulator", "budget", 1);
+    let op = provider.start_motion("budget", "wave", snap.clone(), true)?;
+    let (result, ()) = tokio::join!(op, async {
+        tokio::time::advance(Duration::from_secs(20)).await;
+        drop(permit);
+        drop(background);
+        let omni = next(&mut requests).await;
+        assert_eq!(omni.provider, "qwen_omni");
+        assert_eq!(omni.remaining_budget, Duration::from_secs(70));
+        tokio::time::advance(Duration::from_secs(30)).await;
+        omni.response
+            .send(Err(anyhow!("local provider failure")))
+            .unwrap();
+        let remote = next(&mut requests).await;
+        assert_eq!(remote.provider, "deepseek_flash");
+        assert_eq!(remote.remaining_budget, Duration::from_secs(40));
+        assert_eq!(remote.user, omni.user);
+        remote.response.send(Ok(valid("budget"))).unwrap();
+    });
+    let result = result?.finish()?;
+    assert_eq!(result["provider"], "deepseek_flash");
+    assert_eq!(result["context_snapshot_id"], snap.id());
+    assert!(requests.try_recv().is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn motion_sidecar_deadline_never_spends_remote_fallback_permission() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut provider = KimiProvider::new(dir.path())?;
+    let mut requests = provider.scripted_motion_for_test();
+    let op = provider.start_motion(
+        "sidecar-deadline",
+        "wave",
+        snapshot("simulator", "deadline", 1),
+        true,
+    )?;
+    let (result, ()) = tokio::join!(op, async {
+        let local = next(&mut requests).await;
+        assert_eq!(local.provider, "qwen_omni");
+        local.response.send(Err(anyhow!("omni_deadline"))).unwrap();
+    });
+    assert_eq!(
+        result.err().expect("expired local request").to_string(),
+        "motion_deadline"
+    );
+    assert!(
+        requests.try_recv().is_err(),
+        "deadline must not start DeepSeek"
+    );
+    assert!(provider.calls.lock().unwrap().is_empty());
+    assert_eq!(provider.gate.available_permits(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn motion_sidecar_disconnect_or_owner_stop_never_enters_remote_fallback() -> Result<()> {
+    for code in ["omni_client_disconnected", "omni_service_stopping"] {
+        let dir = tempfile::tempdir()?;
+        let mut provider = KimiProvider::new(dir.path())?;
+        let mut requests = provider.scripted_motion_for_test();
+        let operation = provider.start_motion(
+            "sidecar-cancelled",
+            "wave",
+            snapshot("simulator", "cancelled", 1),
+            true,
+        )?;
+        let (result, ()) = tokio::join!(operation, async {
+            let local = next(&mut requests).await;
+            assert_eq!(local.provider, "qwen_omni");
+            local.response.send(Err(anyhow!(code))).unwrap();
+        });
+        assert_eq!(
+            result.err().expect("terminal cancellation").to_string(),
+            "foreground_cancelled"
+        );
+        assert!(
+            requests.try_recv().is_err(),
+            "{code} must not start DeepSeek"
+        );
+        assert!(provider.calls.lock().unwrap().is_empty());
+        assert_eq!(provider.gate.available_permits(), 1);
+    }
+    Ok(())
+}

@@ -1,0 +1,406 @@
+"""Freeze or verify the exact executable and UI bytes of one release candidate.
+
+The external manifest identifies an observed file set. Keep its SHA-256 with
+the build log when carrying the artifacts to another machine. Git identifies
+the checkout observed during packaging, not the compiler history of an exe.
+"""
+import argparse
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+
+
+BUILD_MANIFEST = "build-manifest.json"
+BINDGEN_VERSION = "0.2.100"
+WASM_PATH = "assets/tutor_ui_bg.wasm"
+WASM_HEADER = b"\0asm\x01\0\0\0"
+
+
+class ArtifactError(ValueError):
+    """A candidate cannot be identified or does not match its evidence."""
+
+
+def safe_name(name):
+    """Canonical portable, slash-separated file name (also safe as an HTTP path)."""
+    if not isinstance(name, str) or not name:
+        raise ArtifactError(f"invalid asset path: {name!r}")
+    for part in name.split("/"):
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part)
+                or part.endswith(".") or ".." in part
+                or re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]",
+                                part.split(".", 1)[0], re.I)):
+            raise ArtifactError(f"unsafe asset path: {name!r}")
+    return name
+
+
+def check_entry(path, directory=False):
+    try:
+        info = path.lstat()
+    except OSError as error:
+        raise ArtifactError(f"cannot access {path}: {error}") from error
+    if (stat.S_ISLNK(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ArtifactError(f"symlink or reparse point: {path}")
+    if directory:
+        if not stat.S_ISDIR(info.st_mode):
+            raise ArtifactError(f"expected directory: {path}")
+    elif not stat.S_ISREG(info.st_mode) or not info.st_size:
+        raise ArtifactError(f"expected non-empty regular file: {path}")
+
+
+def checked_path(path, directory=False):
+    path = Path(os.path.abspath(path))
+    for parent in reversed(path.parents):
+        check_entry(parent, directory=True)
+    check_entry(path, directory=directory)
+    return path
+
+
+def hash_file(path):
+    path = checked_path(path)
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(block)
+    except OSError as error:
+        raise ArtifactError(f"cannot hash {path}: {error}") from error
+    return digest.hexdigest()
+
+
+def object_without_duplicates(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ArtifactError(f"duplicate JSON key: {key!r}")
+        obj[key] = value
+    return obj
+
+
+def check_hash(name, expected, actual):
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ArtifactError(f"invalid SHA-256 for {name}: {expected!r}")
+    if expected != actual:
+        raise ArtifactError(f"SHA-256 mismatch for {name}: expected {expected}, observed {actual}")
+
+
+def read_json(path, expected_hash=None):
+    path = checked_path(path)
+    try:
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if expected_hash is not None:
+            check_hash(path, expected_hash, digest)
+        obj = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=object_without_duplicates)
+    except (OSError, ValueError) as error:
+        raise ArtifactError(f"{path}: {error}") from error
+    if not isinstance(obj, dict):
+        raise ArtifactError(f"expected a JSON object: {path}")
+    return obj, digest
+
+
+def check_names(label, expected, observed):
+    missing = sorted(set(expected) - set(observed))
+    extra = sorted(set(observed) - set(expected))
+    if missing or extra:
+        raise ArtifactError(f"{label}: missing {missing}, extra {extra}")
+
+
+def check_version(obj, label):
+    if type(obj.get("schema_version")) is not int or obj["schema_version"] != 1:
+        raise ArtifactError(f"{label}: expected schema_version 1; rebuild legacy UI output")
+
+
+def validate_git(info):
+    if not isinstance(info, dict):
+        raise ArtifactError("release evidence needs the Git checkout used by the UI build")
+    check_names("Git fields", ("sha", "dirty"), info)
+    if (not isinstance(info["sha"], str) or not re.fullmatch(r"[0-9a-f]{40}", info["sha"])
+            or type(info["dirty"]) is not bool):
+        raise ArtifactError(f"invalid Git evidence: {info!r}")
+    return info
+
+
+def checkout_git(root, staging=None):
+    """Return None for an ordinary source distribution without Git metadata."""
+    root = Path(root).resolve()
+    if not (root / ".git").exists() or not shutil.which("git"):
+        return None
+
+    def git(*args):
+        try:
+            return subprocess.check_output(["git", "-C", str(root), *args],
+                                           stderr=subprocess.PIPE).strip()
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise ArtifactError(f"cannot read Git {args[0]} at {root}: {error}") from error
+    if Path(os.fsdecode(git("rev-parse", "--show-toplevel"))).resolve() != root:
+        raise ArtifactError(f"expected the Git working tree root at {root}")
+    status_args = ["status", "--porcelain=v1", "--untracked-files=normal"]
+    if staging is not None and staging.is_relative_to(root):
+        status_args += ["--", ".", ":(top,exclude,literal)" + staging.relative_to(root).as_posix()]
+    return validate_git({
+        "sha": git("rev-parse", "--verify", "HEAD").decode("ascii"),
+        "dirty": bool(git(*status_args)),
+    })
+
+
+@dataclass(frozen=True)
+class Asset:
+    source: str = ""
+    pin: str = ""
+
+
+def renderer_module_files(policy, directory):
+    """Include the whole group once a member exists or the entry references one."""
+    if "renderer_modules" not in policy:
+        return []
+    group = policy["renderer_modules"]
+    if not isinstance(group, dict) or set(group) != {"entry", "files"}:
+        raise ArtifactError("invalid renderer_modules inventory")
+    entry, members = safe_name(group["entry"]), group["files"]
+    if (entry not in policy["static"] or not entry.endswith(".js") or "/" in entry
+            or not isinstance(members, list) or not members):
+        raise ArtifactError("invalid renderer_modules entry or file list")
+    declared = {safe_name(name).casefold() for name in policy["static"] + policy["generated"] + policy["companion"]}
+    for name in members:
+        if not safe_name(name).endswith(".js") or "/" in name or name.casefold() in declared:
+            raise ArtifactError(f"invalid or duplicate renderer module: {name!r}")
+        declared.add(name.casefold())
+    source = checked_path(directory / entry)
+    active = any(os.path.lexists(directory / name) for name in members)
+    if not active:
+        # Skip comments and match literal module paths, including multiline
+        # imports, re-exports and import('./name.js?version'). No JS is executed.
+        tokens = re.finditer(r'//[^\r\n]*|/\*[\s\S]*?\*/|'
+                             r'\x22(?:\\[\s\S]|[^\x22\\])*\x22|\x27(?:\\[\s\S]|[^\x27\\])*\x27|'
+                             r'\x60(?:\\[\s\S]|[^\x60\\])*\x60', source.read_text(encoding="utf-8-sig"))
+        active = any(re.split(r"[?#]", token[0][1:-1], maxsplit=1)[0].rsplit("/", 1)[-1] in members
+                     for token in tokens if not token[0].startswith("/"))
+    if active:
+        for name in members:
+            checked_path(directory / name)
+        return members
+    return []
+
+
+def asset_contract(root, ui=None):
+    policy, _ = read_json(root / "frontend/release_assets.json")
+    companion, _ = read_json(root / "models/companion/whale-child.json")
+    check_version(policy, "asset inventory")
+    check_version(companion, "companion inventory")
+    fields = {"schema_version", "static", "vendor_sha256", "companion", "generated"}
+    if "renderer_modules" in policy:
+        fields.add("renderer_modules")
+    check_names("asset inventory fields", fields, policy)
+    assets = {}
+
+    def add(name, source="", pin=""):
+        name = safe_name(name)
+        if name.casefold() in {p.casefold() for p in assets}:
+            raise ArtifactError(f"duplicate asset path: {name}")
+        if pin and (not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin)):
+            raise ArtifactError(f"invalid fixed SHA-256 for {name}")
+        assets[name] = Asset(source, pin)
+
+    try:
+        for key in ("static", "generated", "companion"):
+            if not isinstance(policy[key], list) or not policy[key]:
+                raise ArtifactError(f"expected a non-empty {key} inventory")
+        pins = policy["vendor_sha256"]
+        if not isinstance(pins, dict) or any(not pin for pin in pins.values()):
+            raise ArtifactError("invalid vendor SHA-256 inventory")
+        if not set(pins).issubset(policy["static"]):
+            raise ArtifactError("vendor pin for an undeclared static file")
+        for name in policy["static"]:
+            safe_name(name)
+            add(name if name == "index.html" else "assets/" + name,
+                "frontend/" + name, pins.get(name, ""))
+        renderer = renderer_module_files(policy, root / "frontend")
+        if ui is not None and renderer != renderer_module_files(policy, ui / "assets"):
+            raise ArtifactError("renderer module group differs between checkout and UI")
+        for name in renderer:
+            add("assets/" + name, "frontend/" + name)
+        for name in policy["generated"]:
+            add("assets/" + safe_name(name))
+        if not {"index.html", "assets/tutor_ui.js", WASM_PATH}.issubset(assets):
+            raise ArtifactError("asset inventory must include index.html, tutor_ui.js and tutor_ui_bg.wasm")
+        if not isinstance(companion["textures"], list):
+            raise ArtifactError("expected companion texture records")
+        entries = [(companion["file"], companion["file_sha256"])]
+        entries.extend((row["file"], row["sha256"]) for row in companion["textures"])
+        expected = ["models/companion/" + safe_name(name) for name in policy["companion"]]
+        for name, digest in entries:
+            safe_name(name)
+            if not digest:
+                raise ArtifactError(f"missing fixed SHA-256 for {name}")
+            add("assets/" + name.rsplit("/", 1)[-1], name, digest)
+        check_names("companion source paths", expected, [name for name, _ in entries])
+    except (KeyError, TypeError) as error:
+        raise ArtifactError(f"malformed release asset inventory: {error}") from error
+    return assets
+
+
+def collect_files(ui, assets, has_manifest=False, recorded=None):
+    """Walk the actual tree, including hidden files; never follow redirects."""
+    ui = checked_path(ui, directory=True)
+    paths = {}
+    expected = set(assets)
+    if has_manifest:
+        expected.add(BUILD_MANIFEST)
+
+    def visit(directory):
+        for child in directory.iterdir():
+            name = safe_name(child.relative_to(ui).as_posix())
+            if child.is_dir():
+                check_entry(child, directory=True)
+                if not any(item.startswith(name + "/") for item in expected):
+                    raise ArtifactError(f"extra directory: {name}")
+                visit(child)
+            else:
+                check_entry(child)
+                paths[name] = child
+    try:
+        visit(ui)
+    except OSError as error:
+        raise ArtifactError(f"cannot enumerate {ui}: {error}") from error
+    check_names("UI files", expected, paths)
+    files = {name: hash_file(paths[name]) for name in sorted(assets)}
+    if has_manifest:
+        compare_files(BUILD_MANIFEST, recorded, files)
+    try:
+        with paths[WASM_PATH].open("rb") as wasm:
+            header = wasm.read(len(WASM_HEADER))
+    except OSError as error:
+        raise ArtifactError(f"cannot read {WASM_PATH}: {error}") from error
+    if header != WASM_HEADER:
+        raise ArtifactError(f"{WASM_PATH}: expected WebAssembly header {WASM_HEADER.hex()}, observed {header.hex()}")
+    for name, asset in assets.items():
+        if asset.pin:
+            check_hash(name, asset.pin, files[name])
+    return files
+
+
+def compare_files(label, recorded, actual):
+    if not isinstance(recorded, dict):
+        raise ArtifactError(f"{label}: expected a file hash map")
+    seen = set()
+    for name in recorded:
+        folded = safe_name(name).casefold()
+        if folded in seen:
+            raise ArtifactError(f"{label}: duplicate asset path {name!r}")
+        seen.add(folded)
+    check_names(label, actual, recorded)
+    for name, digest in actual.items():
+        check_hash(name, recorded[name], digest)
+
+
+def _candidate(root, exe, ui, require_source_match):
+    root, ui = Path(root), Path(ui)
+    exe = checked_path(exe)
+    assets = asset_contract(root, ui)
+    build, build_sha = read_json(ui / BUILD_MANIFEST)
+    check_version(build, BUILD_MANIFEST)
+    check_names(BUILD_MANIFEST, ("schema_version", "git", "wasm_bindgen_version", "files"), build)
+    if build["wasm_bindgen_version"] != BINDGEN_VERSION:
+        raise ArtifactError(f"{BUILD_MANIFEST}: expected wasm-bindgen {BINDGEN_VERSION}")
+    git = validate_git(build["git"])
+    checkout = validate_git(checkout_git(root))
+    if git["sha"] != checkout["sha"] or (require_source_match and git != checkout):
+        raise ArtifactError(f"UI build Git {git} differs from checkout {checkout}")
+    files = collect_files(ui, assets, has_manifest=True, recorded=build["files"])
+    if require_source_match:
+        for name, asset in assets.items():
+            if asset.source and not asset.pin:
+                check_hash(name, hash_file(root / asset.source), files[name])
+    return {
+        "schema_version": 1,
+        "git": git,
+        "executable": {"name": safe_name(exe.name), "sha256": hash_file(exe)},
+        "ui_manifest_sha256": build_sha,
+        "files": files,
+    }
+
+
+def external_manifest(ui, manifest):
+    path = Path(os.path.abspath(manifest))
+    if path.resolve().is_relative_to(Path(ui).resolve()):
+        raise ArtifactError("keep the release manifest outside the UI directory")
+    checked_path(path.parent, directory=True)
+    return path
+
+
+def create_candidate(root, exe, ui, manifest):
+    path = external_manifest(ui, manifest)
+    candidate = _candidate(root, exe, ui, require_source_match=True)
+    data = (json.dumps(candidate, indent=2) + "\n").encode("utf-8")
+    # Link/rename a complete record with no-overwrite semantics, even for two
+    # concurrent publishers. A failed write never becomes a candidate record.
+    try:
+        with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
+            staged = Path(temporary) / "candidate.json"
+            staged.write_bytes(data)
+            if os.name == "nt":
+                staged.rename(path)  # Windows rejects an existing destination.
+            else:
+                os.link(staged, path)
+    except OSError as error:
+        raise ArtifactError(f"cannot create a fresh release manifest {path}: {error}") from error
+    return candidate
+
+
+def verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=None):
+    path = external_manifest(ui, manifest)
+    if expected_manifest_sha256 is not None:
+        if not isinstance(expected_manifest_sha256, str):
+            raise ArtifactError("expected a hexadecimal release manifest SHA-256")
+        expected_manifest_sha256 = expected_manifest_sha256.lower()
+    record, _ = read_json(path, expected_manifest_sha256)
+    check_version(record, path)
+    actual = _candidate(root, exe, ui, require_source_match=False)
+    check_names("candidate fields", actual, record)
+    if validate_git(record["git"]) != actual["git"]:
+        raise ArtifactError("candidate Git evidence differs from the UI build manifest")
+    binary = record["executable"]
+    if not isinstance(binary, dict):
+        raise ArtifactError("candidate executable must contain name and sha256")
+    check_names("executable fields", actual["executable"], binary)
+    if actual["executable"]["name"] != binary["name"]:
+        raise ArtifactError(f"wrong candidate executable: expected {binary['name']!r}, observed {Path(exe).name!r}")
+    check_hash(binary["name"], binary["sha256"], actual["executable"]["sha256"])
+    check_hash(BUILD_MANIFEST, record["ui_manifest_sha256"], actual["ui_manifest_sha256"])
+    compare_files("candidate files", record["files"], actual["files"])
+    return record
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("create", "verify"))
+    parser.add_argument("--root", type=Path, required=True, help="source checkout")
+    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--ui", type=Path, required=True, help="built UI directory")
+    parser.add_argument("--manifest", type=Path, required=True, help="external candidate record")
+    parser.add_argument("--manifest-sha256", help="independently recorded manifest hash (verify)")
+    args = parser.parse_args()
+    inputs = (args.root, args.exe, args.ui, args.manifest)
+    try:
+        if args.operation == "create":
+            if args.manifest_sha256 is not None:
+                parser.error("--manifest-sha256 applies to verify")
+            result = create_candidate(*inputs)
+        else:
+            result = verify_candidate(*inputs, expected_manifest_sha256=args.manifest_sha256)
+        print(json.dumps({"manifest": str(args.manifest), "manifest_sha256": hash_file(args.manifest),
+                          "git": result["git"], "ui_files": len(result["files"])}))
+    except (ArtifactError, OSError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

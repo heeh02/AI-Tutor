@@ -1,0 +1,1007 @@
+"""Freeze, preflight, run and audit the v1 release acceptance matrix.
+
+Exit 0: all required cases passed. 1: a product assertion failed. 2: required
+work remains untested. 3: executor, integrity or cleanup error. A run always
+creates a new directory; --previous links evidence and never imports its passes.
+"""
+import argparse
+import ctypes
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import shutil
+import signal
+import stat
+import string
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+from release_artifacts import (WASM_PATH, check_hash, checked_path, checkout_git,
+                               hash_file, read_json, safe_name, verify_candidate)
+import release_preflight as preflight
+import release_field_observation as field
+
+
+class RunnerError(ValueError):
+    pass
+
+
+def require(condition, detail):
+    if not condition:
+        raise RunnerError(detail)
+
+
+def encoded(value):
+    return (json.dumps(value, ensure_ascii=True, sort_keys=True, indent=2,
+                       allow_nan=False) + "\n").encode("utf-8")
+
+
+def digest(value):
+    return hashlib.sha256(encoded(value)).hexdigest()
+
+
+def new_file(path, value):
+    """Publish complete bytes without replacing another run's evidence."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        staged = Path(temp) / "record"
+        staged.write_bytes(value if isinstance(value, bytes) else encoded(value))
+        if os.name == "nt":
+            staged.rename(path)
+        else:
+            os.link(staged, path)
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def absolute(path):
+    # checked_path must see the original names to reject reparse points.
+    return Path(os.path.abspath(path))
+
+
+def catalog_at(path):
+    catalog, sha = read_json(path)
+    cases = preflight.validate_catalog(catalog)
+    require(cases and any(c["required"] for c in cases), "empty catalog or no required cases")
+    for case in cases:
+        safe_name(case["case_id"])  # A validated ID is also a portable directory name.
+    return catalog, sha, cases
+
+
+def project_files(root, files):
+    result = {}
+    for name in sorted(set(files)):
+        preflight.repo_path(name)
+        path = root / name
+        # Missing future owner inputs are frozen as missing. An unexpected file
+        # cannot silently replace that dependency without creating a new freeze.
+        result[name] = hash_file(path) if path.exists() or path.is_symlink() else None
+    return result
+
+
+def native_provenance(location, expected_sha, candidate, manifest_sha, root):
+    require(bool(location) == bool(expected_sha), "supply --build-report and an independently recorded --build-report-sha256 together")
+    if not location:
+        return {"status": "EXE_BYTES_ONLY"}
+    build, sha = read_json(location, expected_sha)
+    exe = candidate["executable"]
+    commands = build.get("commands", [])
+    require(isinstance(commands, list) and all(isinstance(c, dict) and c.get("exit_code") == 0
+            and isinstance(c.get("arguments"), list) for c in commands), "incomplete native build command log")
+    def step(suffix, flags):
+        found = [i for i, c in enumerate(commands) if any(str(a).replace("\\", "/").endswith(suffix)
+                 for a in c["arguments"]) and all(flag in c["arguments"] for flag in flags)]
+        require(len(found) == 1, f"native provenance lacks a unique completed {suffix} step")
+        return found[0]
+    native = step("/scripts/build-rust.ps1", ("build", "--locked", "--release", "--target-dir",
+                                              "--target", "x86_64-pc-windows-msvc", "--bin", "ai-tutor"))
+    frontend = step("/frontend/build.ps1", ("-OutputDirectory",))
+    manifest = step("/scripts/validation/release_artifacts.py", ("create", "--exe", "--ui", "--manifest"))
+    require(build.get("schema_version") == 1 and build.get("git") == candidate["git"]
+            and build.get("status") in {"built_http_not_run", "verified_http"}
+            and build.get("candidate_manifest_sha256") == manifest_sha
+            and build.get("build_script_sha256") == hash_file(root / "scripts/build-release-candidate.ps1")
+            and build.get("native_files", {}).get(exe["name"]) == exe["sha256"]
+            and native < frontend < manifest,
+            "native build report does not bind this candidate, Git revision and completed build")
+    return {"status": "BUILD_REPORT_LINKED", "sha256": sha}
+
+
+def prior_install_spec(path):
+    if not path:
+        return None
+    data, sha = read_json(path)
+    require(set(data) == {"root", "bundle", "manifest_sha256", "build_sha256"}
+            and all(isinstance(data[key], str) and data[key] for key in ("root", "bundle"))
+            and all(isinstance(data[key], str) and re.fullmatch("[0-9a-f]{64}", data[key])
+                    for key in ("manifest_sha256", "build_sha256")), "invalid previous installation spec")
+    require(all(Path(data[key]).is_absolute() or PureWindowsPath(data[key]).is_absolute()
+                for key in ("root", "bundle")), "previous install requires absolute paths")
+    return {"sha256": sha, "manifest_sha256": data["manifest_sha256"], "build_sha256": data["build_sha256"]}
+
+
+def frozen_state(paths, pin, build_pin=None):
+    root, exe, ui, manifest, catalog = (Path(paths[k]) for k in ("root", "exe", "ui", "manifest", "catalog"))
+    record = verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=pin)
+    require(record["git"] == checkout_git(root) and not record["git"]["dirty"],
+            "central acceptance requires a clean source checkout matching the frozen UI Git revision")
+    spec, catalog_sha, cases = catalog_at(catalog)
+    artifacts = project_files(root, [p for c in cases for p in c["probe_files"] + c["input_files"]])
+    snapshots = {}
+    for case in cases:
+        cid = case["case_id"]
+        snapshots[cid] = {"definition": case,
+                          "probes": {p: artifacts[p] for p in case["probe_files"]},
+                          "inputs": {p: artifacts[p] for p in case["input_files"]}}
+    return {"schema_version": 1, "kind": "acceptance_freeze", "paths": paths,
+            "source_sha": record["git"]["sha"], "candidate_manifest_sha256": pin,
+            "executable_sha256": record["executable"]["sha256"], "ui_manifest_sha256": record["ui_manifest_sha256"],
+            "wasm_sha256": record["files"][WASM_PATH], "ui_files": record["files"],
+            "catalog_version": spec["catalog_version"], "catalog_sha256": catalog_sha,
+            "native_provenance": native_provenance(paths.get("build_report"), build_pin, record, pin, root),
+            "previous_install": prior_install_spec(paths.get("previous_install")),
+            "observations": field.frozen_spec(paths.get("observations"), snapshots),
+            "executor_modules": {name: hash_file(Path(__file__).with_name(name))
+                                 for name in ("release_acceptance.py", "release_preflight.py", "release_artifacts.py",
+                                              "release_field_observation.py")},
+            "case_order": [c["case_id"] for c in cases], "cases": snapshots}
+
+
+def load_freeze(path, expected=None, live=True, locations=None):
+    freeze, sha = read_json(path, expected)
+    require(freeze.get("kind") == "acceptance_freeze" and freeze.get("schema_version") == 1,
+            "invalid acceptance freeze")
+    if locations:
+        require(set(locations) <= set(freeze["paths"]), "unknown relocation binding")
+        freeze["paths"] = {**freeze["paths"], **{k: str(absolute(v)) for k, v in locations.items()}}
+    if live:
+        require(frozen_state(freeze["paths"], freeze["candidate_manifest_sha256"], freeze["native_provenance"].get("sha256")) == freeze,
+                "candidate, test process, probe, input, catalog or build report changed since freeze")
+    return freeze, sha
+
+
+def missing(case, snapshot, root, context, freeze):
+    issues = list(preflight.check_requirements(case, root, context))
+    absent = [p for p, h in {**snapshot["probes"], **snapshot["inputs"]}.items() if h is None]
+    if absent or not case["argv"]:
+        issues.append({"reason": "DEP_REQUIRED", "detail": "Unfrozen probe/input: " + ", ".join(absent)
+                       if absent else "An executable probe from the case owner is required."})
+    args = " ".join(case["argv"])
+    if "{observation}" in args:
+        entry = field.locator(freeze, case["case_id"])
+        path = Path(entry["path"]) if entry else None
+        if path is None or not (path.exists() or path.is_symlink()):
+            issues.append({"reason": "ENV_REQUIRED", "detail": "A pinned, redacted operator field observation is required."})
+        elif not any(r["reason"] == "NOT_AUTHORIZED" for r in issues):
+            field.read_observation(path, entry["sha256"])
+    if "{build_report" in args and freeze.get("native_provenance", {}).get("status") != "BUILD_REPORT_LINKED":
+        issues.append({"reason": "ENV_REQUIRED", "detail": "Freeze the candidate's --build-report and its independently recorded --build-report-sha256."})
+    if "{previous_install}" in args:
+        old = freeze.get("previous_install")
+        if not old:
+            issues.append({"reason": "ENV_REQUIRED", "detail": "Freeze a pinned --previous-install spec for this upgrade."})
+        else:
+            data, _ = read_json(freeze["paths"]["previous_install"], old["sha256"])
+            bundle = Path(data["bundle"])
+            files = {"candidate-manifest.json": old["manifest_sha256"], "release-build.json": old["build_sha256"]}
+            if not Path(data["root"]).is_dir() or not all((bundle / f).is_file() for f in files):
+                issues.append({"reason": "ENV_REQUIRED", "detail": "The specified previous checkout or release bundle is absent."})
+            else:
+                for name, pin in files.items():
+                    check_hash(name, pin, hash_file(bundle / name))
+    return issues
+
+
+def selection(freeze, ids):
+    order = freeze["case_order"]
+    wanted = order[:] if ids is None else list(ids)
+    require(wanted and len(set(wanted)) == len(wanted) and set(wanted) <= set(order),
+            "selection is empty, duplicated or references unknown case IDs")
+    expanded = set(wanted)
+    for cid in reversed(order):
+        if cid in expanded:
+            expanded.update(freeze["cases"][cid]["definition"].get("after", []))
+    return wanted, [cid for cid in order if cid in expanded]
+
+
+def context_at(path):
+    return read_json(path)[0] if path else {}
+
+
+def preflight_matrix(freeze, root, context, ids=None):
+    _, selected = selection(freeze, ids)
+    facts = preflight.inspect_environment(root, context)
+    rows = []
+    for cid in selected:
+        snapshot = freeze["cases"][cid]
+        case = snapshot["definition"]
+        issues = missing(case, snapshot, root, context, freeze)
+        rows.append({"case_id": cid, "required": case["required"], "available": not issues, "issues": issues})
+    return {"kind": "acceptance_preflight", "schema_version": 1, "environment": facts, "cases": rows,
+            "exit_code": 2 if any(row["required"] and not row["available"] for row in rows) else 0}
+
+
+def command_for(case, freeze, work, run_id, context, sha):
+    paths = freeze["paths"]
+    values = {**paths, "case_id": case["case_id"], "run_id": run_id,
+              "source_sha": freeze["source_sha"], "manifest_sha256": freeze["candidate_manifest_sha256"],
+              "freeze_sha256": sha, "case_output": str(work), "probe_output": str(work / "probe"),
+              "report": str(work / "probe-report.json")}
+    if "{observation}" in " ".join(case["argv"]):
+        entry = field.locator(freeze, case["case_id"])
+        values.update(observation=entry["path"], observation_sha256=entry["sha256"],
+                      case_snapshot_sha256=digest(freeze["cases"][case["case_id"]]))
+    if "sha256" in freeze["native_provenance"]:
+        values["build_report_sha256"] = freeze["native_provenance"]["sha256"]
+    http_cases = [i for i in case.get("after", []) if freeze["cases"][i]["definition"]["result_format"] == "http_v1"]
+    if len(http_cases) == 1:
+        values["http_report"] = str(work.parent / http_cases[0] / "probe/report.json")
+    formatter = string.Formatter()
+    argv = []
+    for item in case["argv"]:
+        for _, name, spec, conversion in formatter.parse(item):
+            if name is None:
+                continue
+            require(re.fullmatch(r"[a-z][a-z0-9_]*", name) and not spec and not conversion,
+                    "invalid argv placeholder")
+            if name not in values:
+                require(name in case["requirements"].get("tools", []) or name == "python", f"unknown argv placeholder {name}")
+                values[name] = preflight.resolve_tool(name, Path(paths["root"]), context)
+                require(values[name], f"tool disappeared after preflight: {name}")
+        argv.append(item.format_map(values))
+    return argv
+
+
+class WindowsJob:
+    """The Python gate waits for one byte before spawning the actual argv."""
+    def __init__(self):
+        from ctypes import wintypes as w
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.api = k
+        functions = {"CreateJobObjectW": ([w.LPVOID, w.LPCWSTR], w.HANDLE),
+                     "SetInformationJobObject": ([w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD], w.BOOL),
+                     "AssignProcessToJobObject": ([w.HANDLE, w.HANDLE], w.BOOL),
+                     "QueryInformationJobObject": ([w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD, w.LPVOID], w.BOOL),
+                     "TerminateJobObject": ([w.HANDLE, w.UINT], w.BOOL),
+                     "CloseHandle": ([w.HANDLE], w.BOOL)}
+        for name, (args, result) in functions.items():
+            getattr(k, name).argtypes, getattr(k, name).restype = args, result
+
+        class Limits(ctypes.Structure):
+            _fields_ = [("process_time", ctypes.c_longlong), ("job_time", ctypes.c_longlong),
+                        ("flags", w.DWORD), ("min_working", ctypes.c_size_t), ("max_working", ctypes.c_size_t),
+                        ("max_processes", w.DWORD), ("affinity", ctypes.c_size_t), ("priority", w.DWORD),
+                        ("scheduling", w.DWORD)]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [("limits", Limits), ("io_counters", ctypes.c_ulonglong * 6),
+                        ("memory_limits", ctypes.c_size_t * 4)]
+
+        class Accounting(ctypes.Structure):
+            _fields_ = [("times", ctypes.c_longlong * 4), ("page_faults", w.DWORD), ("total", w.DWORD),
+                        ("active", w.DWORD), ("terminated", w.DWORD)]
+
+        self.accounting = Accounting
+        self.handle = k.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        limit = Extended()
+        limit.limits.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        try:
+            self.check(k.SetInformationJobObject(self.handle, 9, ctypes.byref(limit), ctypes.sizeof(limit)))
+        except BaseException:
+            self.close()
+            raise
+
+    @staticmethod
+    def check(result):
+        if not result:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def active(self):
+        data = self.accounting()
+        self.check(self.api.QueryInformationJobObject(self.handle, 1, ctypes.byref(data), ctypes.sizeof(data), None))
+        return bool(data.active)
+
+    def close(self):
+        self.api.CloseHandle(self.handle)
+
+
+def group_active(pid):
+    try:
+        os.killpg(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def linux_gate(control, argv):
+    """A private subreaper also owns orphan grandchildren that open a new session."""
+    stopping = []
+    signal.signal(signal.SIGTERM, lambda *_: stopping.append(True))
+    child = None
+    info = {"confirmed": False, "forced": False, "exit_code": None, "error": None}
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+            raise OSError(ctypes.get_errno(), "could not establish owned process tree")
+        children = Path(f"/proc/self/task/{os.getpid()}/children")
+        def direct_children():
+            if children.exists():
+                return [int(pid) for pid in children.read_text().split()]
+            # Some kernels omit CONFIG_PROC_CHILDREN. Read only parent IDs and
+            # signal only direct children of this dedicated, single-case reaper.
+            own = []
+            for proc in Path("/proc").iterdir():
+                if proc.name.isdigit():
+                    try:
+                        stat = (proc / "stat").read_bytes().rsplit(b") ", 1)[1].split()
+                        if int(stat[1]) == os.getpid():
+                            own.append(int(proc.name))
+                    except (FileNotFoundError, ProcessLookupError, PermissionError):
+                        continue
+            return own
+        direct_children()
+        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL)
+        info["pid"] = child.pid
+        while child.poll() is None and not stopping:
+            time.sleep(.025)
+        if child.poll() is None:
+            info["forced"] = True
+            child.kill()
+        info["exit_code"] = child.wait(timeout=2)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                while os.waitpid(-1, os.WNOHANG)[0]:
+                    info["forced"] = True  # an uncollected descendant
+            except ChildProcessError:
+                info["confirmed"] = True
+                break
+            for pid in direct_children():
+                # These direct children cannot have their PID recycled before
+                # this single-threaded reaper waits for them.
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                    info["forced"] = True
+                except ProcessLookupError:
+                    pass
+            time.sleep(.025)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        info["error"] = "owned_supervisor_error: " + str(exc)
+        if child is None:
+            info["confirmed"] = True
+    new_file(control, info)
+
+
+def linux_launch(argv, cwd, env, timeout, log):
+    control = log.parent / "process-tree.json"
+    with log.open("xb") as out:
+        gate = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "_linux_child", str(control), *argv],
+                                cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+        error = None
+        try:
+            gate.wait(timeout=timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
+            error = "run_cancelled" if isinstance(exc, KeyboardInterrupt) else "probe_timeout"
+            gate.terminate()
+            try:
+                gate.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                os.killpg(gate.pid, signal.SIGKILL)
+                gate.wait(timeout=3)
+        try:
+            data, _ = read_json(control)
+            code = data.pop("exit_code")
+            own_error = data.pop("error")
+            if data["forced"] or not data["confirmed"]:
+                own_error = own_error or "probe_left_processes_or_cleanup_unconfirmed"
+            return code, data, error or own_error
+        except (OSError, ValueError, KeyError):
+            return None, {"confirmed": False, "forced": True}, error or "missing_owned_tree_receipt"
+
+
+def launch(argv, cwd, env, timeout, log):
+    if sys.platform.startswith("linux"):
+        return linux_launch(argv, cwd, env, timeout, log)
+    cleanup = {"confirmed": False, "forced": False}
+    error = None
+    process, job, assigned = None, None, False
+    with log.open("xb") as out:
+        try:
+            if os.name == "nt":
+                job = WindowsJob()
+                launch_error = log.parent / "process-launch-error.json"
+                gate = [sys.executable, "-B", str(Path(__file__).resolve()), "_child", str(launch_error), *argv]
+                process = subprocess.Popen(gate, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=out, stderr=out)
+                job.check(job.api.AssignProcessToJobObject(job.handle, int(process._handle)))
+                assigned = True
+                process.stdin.write(b"1")
+                process.stdin.close()
+            else:
+                process = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True,
+                                           stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+            process.wait(timeout=timeout)
+            if job and launch_error.exists():
+                error = "probe_launch_error: " + str(read_json(launch_error)[0].get("error"))
+        except subprocess.TimeoutExpired:
+            error = "probe_timeout"
+        except KeyboardInterrupt:
+            error = "run_cancelled"
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            error = "probe_launch_error: " + str(exc)
+        finally:
+            if process is not None:
+                try:
+                    if job and not assigned:
+                        process.kill()  # The gate never received permission to spawn the probe.
+                        process.wait(timeout=3)
+                        cleanup["confirmed"] = True
+                    else:
+                        active = job.active if job else lambda: group_active(process.pid)
+                        if active():
+                            cleanup["forced"] = True
+                            if job:
+                                job.check(job.api.TerminateJobObject(job.handle, 1))
+                            else:
+                                os.killpg(process.pid, signal.SIGKILL)
+                        process.wait(timeout=3)
+                        deadline = time.monotonic() + 1
+                        while active() and time.monotonic() < deadline:
+                            time.sleep(.05)
+                        # A forcibly interrupted POSIX probe may have created a separate
+                        # session. A Windows Job also contains those descendants.
+                        cleanup["confirmed"] = not active() and not (not job and cleanup["forced"])
+                    cleanup["pid" if not job or assigned else "gate_pid"] = process.pid
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    error = error or ("owned_tree_cleanup_error: " + str(exc))
+            else:
+                cleanup["confirmed"] = True
+            if job:
+                job.close()
+    if cleanup["forced"] or not cleanup["confirmed"]:
+        error = error or "probe_left_processes_or_cleanup_unconfirmed"
+    return process.returncode if process else None, cleanup, error
+
+
+def reserve(resources, run_id, cid, directory):
+    if not resources:
+        return [], None
+    directory.mkdir(parents=True, exist_ok=True)
+    held = []
+    try:
+        for resource in sorted(resources):
+            # One host-local lock per operator resource, including across concurrent runs.
+            lock = directory / (hashlib.sha256(resource.encode()).hexdigest() + ".lock")
+            try:
+                handle = lock.open("x", encoding="utf-8")
+            except FileExistsError:
+                for acquired in held:
+                    acquired.unlink()
+                return [], resource
+            with handle:
+                handle.write(json.dumps({"run_id": run_id, "case_id": cid, "resource": resource}))
+            held.append(lock)
+    except BaseException:
+        for acquired in held:
+            acquired.unlink()
+        raise
+    return held, None
+
+
+def release_locks(locks, run_id, cid):
+    for lock in locks:
+        owner = read_json(lock)[0]
+        require((owner.get("run_id"), owner.get("case_id")) == (run_id, cid), "resource lock owner changed")
+        lock.unlink()
+
+
+def log_record(path):
+    checked_path(path.parent, directory=True)
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            "probe log is not a regular file")
+    sha = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            sha.update(block)
+    return {"file": path.name, "bytes": info.st_size, "sha256": sha.hexdigest()}
+
+
+def evidence_digest(work, name):
+    path = work / safe_name(name)
+    # No output from a compiler is itself an observation. Keep empty log files
+    # distinguishable from missing evidence; other v1 artifacts are non-empty.
+    return log_record(path)["sha256"] if name.casefold().endswith(".log") else hash_file(path)
+
+
+def parse_probe(case, work, binding, code):
+    fmt = case["result_format"]
+    if fmt == "exit_code":
+        return ("PASS" if code == 0 else "FAIL", None if code == 0 else "PRODUCT_ASSERTION",
+                {"exit_code": code}, True, {})
+    path = work / ("probe/report.json" if fmt == "http_v1" else "probe-report.json")
+    require(path.stat().st_size <= 16 * 1024 * 1024, "probe report is too large")
+    data, sha = read_json(path)
+    evidence = {str(path.relative_to(work).as_posix()): sha}
+    require(type(data.get("schema_version")) is int and data["schema_version"] == 1, "invalid probe report schema")
+    extra = data.get("evidence_files", {})
+    require(isinstance(extra, dict) and len(extra) <= 16, "invalid probe evidence attachments")
+    if fmt == "browser_v1":
+        # The v1 protocol fixes the two gait frames and three page views. Audit
+        # each actual file, including partial observations recorded on failure.
+        names = {"left-support.png", "right-support.png", "desktop-walking.png", "desktop-whale.png", "narrow-robot.png"}
+        shots = data.get("screenshots", [])
+        require(isinstance(shots, list) and len(shots) <= len(names), "invalid browser screenshot list")
+        if shots or data.get("status") == "PASS":
+            require(data.get("artifacts_directory") == "probe", "invalid browser screenshot directory")
+        seen = set()
+        extra = dict(extra)
+        for shot in shots:
+            require(isinstance(shot, dict) and isinstance(shot.get("file"), str) and shot["file"] in names
+                    and shot["file"] not in seen, "invalid or duplicate browser screenshot")
+            name = shot["file"]
+            rel = "probe/" + name
+            require(rel not in extra or extra[rel] == shot.get("sha256"), "conflicting browser screenshot digests")
+            extra[rel] = shot.get("sha256")
+            seen.add(name)
+        require(data.get("status") != "PASS" or seen == names, "browser PASS lacks all five screenshot receipts")
+    used = {name.casefold() for name in evidence}
+    for name, pin in extra.items():
+        require(len(safe_name(name)) <= 255 and name.casefold() not in used
+                and name.casefold() not in {"result.json", "probe.log", "process-tree.json"},
+                "invalid or duplicate probe evidence path")
+        check_hash(name, pin, evidence_digest(work, name))
+        evidence[name] = pin
+        used.add(name.casefold())
+    require(data.get("candidate_manifest_sha256") == binding["candidate_manifest_sha256"],
+            "probe report belongs to a different candidate")
+    if fmt == "http_v1":
+        require(data.get("test_type") == "release_process_http_fixture" and type(data.get("passed")) is bool
+                and data.get("executable", {}).get("sha256") == binding["executable_sha256"],
+                "wrong HTTP report type or executable")
+        require((data.get("acceptance_run_id"), data.get("acceptance_case_id")) ==
+                (binding["run_id"], binding["case_id"]), "stale HTTP run or case")
+        checked_git = data.get("ui_build_git", data.get("git", {}))
+        require(checked_git.get("sha") == binding["source_sha"], "HTTP report belongs to another Git revision")
+        require(data.get("candidate_verified") is True and data.get("candidate_unchanged_after_run") is True
+                and not str(data.get("error", "")).startswith("asset_http_hash_mismatch"),
+                "HTTP artifact mismatch or incomplete candidate evidence")
+        clean = (data.get("process_exit_code") == 0 and data.get("shutdown_http_accepted") is True
+                 and data.get("descriptor_removed_by_process") is True and not data.get("forced_owned_process_stop"))
+        passed = data["passed"]
+        require((passed and code == 0) or (not passed and code == 1), "HTTP report/exit mismatch")
+        if passed:
+            require(clean and data.get("checks_passed") is True, "incomplete HTTP PASS receipt")
+        elif not data.get("checks_passed"):
+            require(data.get("error_type") in ("AssertionError", "SmokeFailure"),
+                    "HTTP probe infrastructure failed before it established a product assertion")
+        return ("PASS" if passed else "FAIL", None if passed else "PRODUCT_ASSERTION",
+                {"http_passed": passed, "error_type": data.get("error_type")},
+                clean, evidence)
+    require(data.get("run_id") == binding["run_id"] and data.get("case_id") == binding["case_id"],
+            "stale probe run or case ID")
+    require(data.get("executable_sha256") == binding["executable_sha256"]
+            and data.get("git", {}).get("sha") == binding["source_sha"], "probe reports a different exe or Git revision")
+    status, reason = data.get("status"), data.get("reason")
+    clean = data.get("cleanup", {}).get("confirmed")
+    require(type(clean) is bool and status in {"PASS", "FAIL", "NOT_RUN"}, "invalid probe status or cleanup")
+    if fmt == "browser_v1":
+        require(data.get("test_type") == "release_browser_webgl", "wrong browser report type")
+        if status == "PASS":
+            require(data.get("passed") is True and data.get("execution_layer") == "release_webgl"
+                    and data.get("candidate_attributed") is True and data.get("browser", {}).get("engine") == "chromium"
+                    and bool(data.get("browser", {}).get("version")), "browser PASS lacks real release WebGL evidence")
+    else:
+        require(fmt == "receipt_v1" and data.get("freeze_sha256") == binding["freeze_sha256"],
+                "unknown or stale acceptance probe receipt")
+    if reason == "EXECUTOR_ERROR":
+        require(status in {"NOT_RUN", "FAIL"} and code == 3, "executor-error receipt and exit code disagree")
+        return "NOT_RUN", reason, {"reported_status": status, "detail": data.get("observation"),
+                                   "error_code": data.get("error_code")}, clean, evidence
+    require((status == "PASS" and reason is None and code == 0) or
+            (status == "FAIL" and reason == "PRODUCT_ASSERTION" and code == 1) or
+            (status == "NOT_RUN" and reason in {"ENV_REQUIRED", "DEP_REQUIRED", "NOT_AUTHORIZED"} and code == 2),
+            "probe result, reason and exit code disagree")
+    if "observation_sha256" in binding and status in {"PASS", "FAIL"}:
+        observed = data.get("observation")
+        require(data.get("source") == "operator_observation" and isinstance(observed, dict)
+                and observed.get("source") == "operator_observation" and observed.get("source_run_id") != binding["run_id"]
+                and observed.get("source_receipt_sha256") == binding["observation_sha256"]
+                and evidence.get("field-source.json") == binding["observation_sha256"]
+                and isinstance(observed.get("site_cleanup_confirmed"), bool), "missing or wrong independent field evidence")
+        raw, _ = field.read_observation(work / "field-source.json", binding["observation_sha256"])
+        accepted, original = field.evaluate(raw, binding["case_id"], binding, binding["case_snapshot_sha256"],
+                                            allow_missing_build=True)
+        require((status == "PASS") == accepted and all(observed.get(k) == v for k, v in original.items()),
+                "field import result disagrees with original observation")
+        if "installed_sha256" in raw:
+            require(observed.get("installed_sha256", {}).get("observed") == raw["installed_sha256"],
+                    "installed file observation changed on import")
+    return status, reason, {"status": status, "detail": data.get("observation", data.get("error_code"))}, clean, evidence
+
+
+def binding_for(freeze, sha, run_id, cid):
+    binding = {"run_id": run_id, "case_id": cid, "freeze_sha256": sha, "source_sha": freeze["source_sha"],
+            "executable_sha256": freeze["executable_sha256"],
+            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
+            "case_snapshot_sha256": digest(freeze["cases"][cid])}
+    if freeze.get("observations") and cid in freeze["observations"]["receipt_sha256"]:
+        binding["observation_sha256"] = freeze["observations"]["receipt_sha256"][cid]
+        binding["ui_manifest_sha256"] = freeze["ui_manifest_sha256"]
+    return binding
+
+
+def fresh_row(case, binding):
+    return {"schema_version": 1, "binding": binding, "owner": case["owner"], "feature": case["feature"],
+            "level": case["level"], "required": case["required"], "requirements": case["requirements"],
+            "implementation_commit": binding["source_sha"] if case["implementation_commit"] == "candidate"
+            else case["implementation_commit"],
+            "expected": case["expected"], "cleanup_expected": case["cleanup"], "executed": False,
+            "probe_started": False, "status": "NOT_RUN", "reason": "NOT_SELECTED", "observed": {},
+            "cleanup": {"confirmed": True, "forced": False}, "evidence": {}, "runner_errors": []}
+
+
+def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
+    cid, binding = case["case_id"], row["binding"]
+    issues = missing(case, freeze["cases"][cid], root, context, freeze)
+    if issues:
+        row.update(reason=issues[0]["reason"], observed={"issues": issues})
+        return
+    verify_inputs()
+    argv = command_for(case, freeze, work, binding["run_id"], context, binding["freeze_sha256"])
+    held, busy = reserve(case["resources"], binding["run_id"], cid, lockdir)
+    if busy:
+        row.update(reason="ENV_REQUIRED", observed={"busy_resource": busy})
+        return
+    try:
+        env = {**os.environ, **{"AI_TUTOR_ACCEPTANCE_" + key.upper(): str(value) for key, value in binding.items()}}
+        env["AI_TUTOR_ACCEPTANCE_UI_MANIFEST_SHA256"] = freeze["ui_manifest_sha256"]
+        overrides = context.get("tools", {})
+        directories = [str(Path(overrides[k]).parent) for k in case["requirements"].get("tools", []) if k in overrides]
+        if directories:
+            env["PATH"] = os.pathsep.join([*dict.fromkeys(directories), env.get("PATH", "")])
+        program = shutil.which(argv[0], path=env.get("PATH"))
+        require(program is not None, f"case executable is unavailable: {argv[0]}")
+        real_program = Path(program).resolve()
+        row["launch_program"] = {"path": str(real_program), "sha256": hash_file(real_program)}
+        row.update(argv=argv, started_at=now(), cleanup={"confirmed": False, "forced": False})
+        code, cleanup, error = launch(argv, root, env, case["timeout_seconds"], work / "probe.log")
+        row.update(probe_started="pid" in cleanup, exit_code=code, cleanup=cleanup, ended_at=now())
+        if error:
+            row.update(reason="EXECUTOR_ERROR", observed={"process_error": error})
+            row["runner_errors"].append(error)
+        tree_confirmed = cleanup["confirmed"]
+        cleanup["process_tree_confirmed"] = tree_confirmed
+        if row["probe_started"] and case["resources"] and (case["result_format"] != "exit_code" or error):
+            # Resource recovery needs the structured probe's receipt as well as
+            # the OS process check. A broken report cannot free a GPU/device slot.
+            cleanup["confirmed"] = False
+        row["log"] = log_record(work / "probe.log")
+        if case["result_format"] != "exit_code":
+            raw_name = "probe/report.json" if case["result_format"] == "http_v1" else "probe-report.json"
+            if (work / raw_name).exists():
+                row["evidence"][raw_name] = hash_file(work / raw_name)
+        if row["probe_started"] and code is not None and (not error or error == "probe_left_processes_or_cleanup_unconfirmed"):
+            status, reason, observed, probe_clean, evidence = parse_probe(case, work, binding, code)
+            row.update(status=status, reason=reason, executed=status in {"PASS", "FAIL"},
+                       observed=observed, evidence=evidence)
+            cleanup["confirmed"] = tree_confirmed and probe_clean
+            if reason == "EXECUTOR_ERROR":
+                row["probe_reported_executor_error"] = True
+                error_code = observed.get("error_code")
+                row["runner_errors"].append(error_code if isinstance(error_code, str) and error_code else "probe_reported_executor_error")
+            if not probe_clean:
+                row["runner_errors"].append("probe_cleanup_unconfirmed")
+            if status == "PASS" and not cleanup["confirmed"]:
+                row.update(status="NOT_RUN", reason="EXECUTOR_ERROR", executed=False)
+    finally:
+        if row["cleanup"]["confirmed"]:
+            release_locks(held, binding["run_id"], cid)
+        else:
+            row["cleanup"]["held_resource_locks"] = [str(p) for p in held]
+
+
+def audit_run(directory, freeze, sha, expected_run=None):
+    """Re-open every required report, including its raw probe evidence, before counting it."""
+    directory = checked_path(directory, directory=True)
+    run, run_sha = read_json(directory / "run.json", expected_run)
+    require(run.get("kind") == "acceptance_run" and run.get("schema_version") == 1
+            and run.get("freeze_sha256") == sha and run.get("source_sha") == freeze["source_sha"],
+            "run belongs to a different freeze or Git revision")
+    original = read_json(directory / "freeze.json", sha)[0]
+    require({**original, "paths": freeze["paths"]} == freeze, "run has a different freeze snapshot")
+    for field in ("environment_sha256", "start_sha256"):
+        require(isinstance(run.get(field), str) and re.fullmatch("[0-9a-f]{64}", run[field]), "missing run evidence digest")
+    read_json(directory / "environment.json", run["environment_sha256"])
+    start, _ = read_json(directory / "run-start.json", run["start_sha256"])
+    require(all(start.get(k) == run.get(k) for k in (
+        "run_id", "source_sha", "freeze_sha256", "requested", "selected", "previous", "started_at",
+        "context_sha256", "environment_sha256")), "run changed identity or selection after starting")
+    run_id = run.get("run_id")
+    require(isinstance(run_id, str) and re.fullmatch("[0-9a-f]{32}", run_id), "missing or invalid run ID")
+    requested, selected = selection(freeze, run.get("requested", []))
+    require(run.get("selected") == selected, "run selection is inconsistent")
+    order = freeze["case_order"]
+    errors = list(run.get("runner_errors", []))
+    integrity_errors = []
+    rows = []
+    case_root = checked_path(directory / "cases", directory=True)
+    if set(run["receipts"]) != set(order) or {p.name for p in case_root.iterdir()} != set(order):
+        integrity_errors.append("missing, duplicate or foreign case records")
+    for cid in order:
+        case = freeze["cases"][cid]["definition"]
+        binding = binding_for(freeze, sha, run_id, cid)
+        try:
+            work = checked_path(case_root / cid, directory=True)
+            expected_sha = run["receipts"][cid]
+            require(isinstance(expected_sha, str) and re.fullmatch("[0-9a-f]{64}", expected_sha),
+                    "missing case receipt digest")
+            row, receipt_sha = read_json(work / "result.json", expected_sha)
+            require(row.get("schema_version") == 1 and row.get("binding") == binding
+                    and row.get("required") is case["required"] and row.get("expected") == case["expected"],
+                    "stale case, candidate, input, run or expected assertion")
+            require(isinstance(row.get("runner_errors"), list) and type(row.get("executed")) is bool
+                    and type(row.get("cleanup", {}).get("confirmed")) is bool, "invalid case receipt")
+            if row.get("probe_started") or "log" in row:
+                require(row.get("log") == log_record(work / "probe.log"), "probe log digest mismatch")
+            status = row.get("status")
+            require(status in {"PASS", "FAIL", "NOT_RUN"} and row["executed"] == (status in {"PASS", "FAIL"}),
+                    "invalid case outcome")
+            require((cid in selected or (status == "NOT_RUN" and row.get("reason") == "NOT_SELECTED"))
+                    and (status != "NOT_RUN" or bool(row.get("reason"))), "selected case mismatch")
+            if status in {"PASS", "FAIL"} or row.get("probe_reported_executor_error") is True:
+                require(row.get("probe_started") and type(row.get("exit_code")) is int,
+                        "tested case is missing execution evidence")
+                outcome, expected_reason, observation, clean, expected_evidence = parse_probe(case, work, binding, row["exit_code"])
+                require(outcome == status and expected_reason == row["reason"] and row.get("evidence") == expected_evidence
+                        and row["observed"] == observation, "case outcome, observation or report digest mismatch")
+                require(status != "PASS" or (clean and row["cleanup"]["confirmed"]), "PASS without verified cleanup")
+            for rel, expected in row["evidence"].items():
+                check_hash(rel, expected, evidence_digest(work, rel))
+            if row["reason"] == "EXECUTOR_ERROR" or not row["cleanup"]["confirmed"]:
+                require(bool(row["runner_errors"]), "executor/cleanup failure omitted from errors")
+            errors.extend(f"{cid}: {e}" for e in row["runner_errors"])
+            rows.append({"case_id": cid, "required": case["required"], "status": status,
+                         "reason": row["reason"], "receipt_sha256": receipt_sha,
+                         "evidence": f"cases/{cid}/result.json"})
+            if row.get("execution_mode") == "offline_observation_import":
+                rows[-1].update(execution_mode="offline_observation_import", physical_action_executed_by_runner=False)
+                detail = row["observed"].get("detail")
+                if isinstance(detail, dict) and detail.get("source") == "operator_observation":
+                    for key in ("source", "source_run_id", "observed_at", "site_cleanup_confirmed"):
+                        rows[-1][key] = detail[key]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            integrity_errors.append(f"{cid}: {exc}")
+            rows.append({"case_id": cid, "required": case["required"], "status": "NOT_RUN",
+                         "reason": "EXECUTOR_ERROR"})
+    counts = {status: sum(r["status"] == status for r in rows) for status in ("PASS", "FAIL", "NOT_RUN")}
+    errors.extend(integrity_errors)
+    code = (3 if errors else 1 if counts["FAIL"] else
+            2 if any(r["required"] and r["status"] != "PASS" for r in rows) else 0)
+    result = {"schema_version": 1, "kind": "acceptance_summary", "run_id": run_id, "run_sha256": run_sha,
+            "freeze_sha256": sha, "source_sha": freeze["source_sha"], "native_provenance": freeze["native_provenance"],
+            "candidate_manifest_sha256": freeze["candidate_manifest_sha256"], "executable_sha256": freeze["executable_sha256"],
+            "requested": requested, "selected": selected, "cases": rows, "counts": counts,
+            "previous": run.get("previous"), "runner_errors": errors, "integrity_errors": integrity_errors, "exit_code": code,
+            "outcome": ("REQUIRED_PASSED", "PRODUCT_FAILED", "INCOMPLETE", "EXECUTOR_ERROR")[code]}
+    stored = directory / "summary.json"
+    if stored.exists():
+        try:
+            require(read_json(stored)[0] == result, "stored summary differs from independently audited case receipts")
+        except (OSError, ValueError) as exc:
+            result["runner_errors"].append(str(exc))
+            result["integrity_errors"].append(str(exc))
+            result.update(exit_code=3, outcome="EXECUTOR_ERROR")
+    return result
+
+
+def previous_record(path, pin, selected, new_source_sha):
+    if not path:
+        return None
+    old_freeze, old_sha = load_freeze(path / "freeze.json", live=False)
+    old = audit_run(path, old_freeze, old_sha, pin)
+    # Broken artifacts must never serve as a prior failure anchor. Genuine probe
+    # timeouts and cleanup errors still have an intact, explicitly untested receipt.
+    require(not old["integrity_errors"], "previous run has missing or corrupt evidence")
+    return {"run_id": old["run_id"], "run_sha256": old["run_sha256"], "freeze_sha256": old_sha,
+            "source_sha": old["source_sha"], "retest_source_sha": new_source_sha,
+            "candidate_manifest_sha256": old["candidate_manifest_sha256"],
+            "case_records": [r for r in old["cases"] if r["status"] == "FAIL" or r["case_id"] in selected]}
+
+
+def run_matrix(path, pin, output, ids, context, prior=None, prior_sha=None, lockdir=None, locations=None):
+    freeze, sha = load_freeze(path, pin, locations=locations)
+    wanted, selected = selection(freeze, ids)
+    root = Path(freeze["paths"]["root"])
+    output = absolute(output)
+    require(not output.is_relative_to(Path(freeze["paths"]["ui"])), "run output cannot be inside the UI")
+    previous = previous_record(prior, prior_sha, selected, freeze["source_sha"])
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    checked_path(output, directory=True)
+    (output / "cases").mkdir()
+    frozen_bytes = Path(path).read_bytes()
+    check_hash(path, sha, hashlib.sha256(frozen_bytes).hexdigest())
+    new_file(output / "freeze.json", frozen_bytes)
+    run_id = uuid.uuid4().hex
+    run = {"schema_version": 1, "kind": "acceptance_run", "run_id": run_id,
+           "source_sha": freeze["source_sha"], "freeze_sha256": sha, "requested": wanted,
+           "selected": selected, "previous": previous, "started_at": now(),
+           "context_sha256": digest(context), "receipts": {}, "runner_errors": []}
+    new_file(output / "environment.json", preflight.inspect_environment(root, context))
+    run["environment_sha256"] = hash_file(output / "environment.json")
+    new_file(output / "run-start.json", run)
+    run["start_sha256"] = hash_file(output / "run-start.json")
+    lockdir = Path(lockdir or (Path(tempfile.gettempdir()) / "ai-tutor-acceptance-reservations-v1"))
+    done, blocked, stop = {}, set(), None
+    for cid in freeze["case_order"]:
+        snapshot = freeze["cases"][cid]
+        case = snapshot["definition"]
+        row = fresh_row(case, binding_for(freeze, sha, run_id, cid))
+        row.update(input_sha256=snapshot["inputs"], probe_sha256=snapshot["probes"])
+        if "{observation}" in " ".join(case["argv"]):
+            row.update(execution_mode="offline_observation_import", physical_action_executed_by_runner=False)
+        work = output / "cases" / cid
+        work.mkdir()
+        if cid in selected:
+            try:
+                unmet = [i for i in case.get("after", []) if done.get(i) != "PASS"]
+                if stop or "*" in blocked or blocked.intersection(case["resources"]):
+                    row.update(reason="CANCELLED" if stop == "run_cancelled" else "CLEANUP_UNCONFIRMED",
+                               observed={"detail": stop or "A conflicting earlier case has unconfirmed cleanup."})
+                elif unmet:
+                    row.update(reason="DEP_REQUIRED", observed={"unpassed_prerequisites": unmet})
+                else:
+                    run_one(case, freeze, row, work, root, context, lockdir,
+                            lambda: load_freeze(path, sha, locations=locations))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+                row.update(reason="EXECUTOR_ERROR")
+                row["runner_errors"].append(str(exc))
+            except KeyboardInterrupt:
+                row.update(reason="EXECUTOR_ERROR")
+                row["runner_errors"].append("run_cancelled")
+            if not row["cleanup"]["confirmed"]:
+                blocked.update(case["resources"] or ["*"])
+            detail = row["observed"].get("detail")
+            if isinstance(detail, dict) and detail.get("source") == "operator_observation" and detail.get("site_cleanup_confirmed") is False:
+                blocked.update(field.SITE_RESOURCES.get(cid, ()))
+            if "run_cancelled" in row["runner_errors"]:
+                stop = "run_cancelled"
+        if previous:
+            row["previous_records"] = [r for r in previous["case_records"] if r["case_id"] == cid]
+        done[cid] = row["status"] if not row["runner_errors"] else "ERROR"
+        report_path = work / "result.json"
+        new_file(report_path, row)
+        run["receipts"][cid] = hash_file(report_path)
+    try:
+        load_freeze(path, sha, locations=locations)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        run["runner_errors"].append(f"post-run candidate, probes or source changed: {exc}")
+    run["finished_at"] = now()
+    new_file(output / "run.json", run)
+    summary = audit_run(output, freeze, sha)
+    new_file(output / "summary.json", summary)
+    return summary
+
+
+def options():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="operation", required=True)
+    freeze = commands.add_parser("freeze")
+    for name in ("exe", "ui", "manifest", "output"):
+        freeze.add_argument("--" + name, type=Path, required=True)
+    freeze.add_argument("--root", type=Path, default=Path.cwd())
+    freeze.add_argument("--catalog", type=Path)
+    freeze.add_argument("--manifest-sha256", required=True)
+    freeze.add_argument("--build-report", type=Path, help="release-build.json from the candidate build")
+    freeze.add_argument("--build-report-sha256", help="publisher's independently recorded SHA-256 of release-build.json")
+    freeze.add_argument("--previous-install", type=Path, help="previous installation source/bundle and two independent hashes")
+    freeze.add_argument("--observations", type=Path, help="spec with pinned, redacted field observation files (optional)")
+    before = commands.add_parser("preflight")
+    choice = before.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--freeze", type=Path)
+    choice.add_argument("--catalog", type=Path, help="read-only preview before candidate assets are available")
+    before.add_argument("--root", type=Path, default=Path.cwd())
+    before.add_argument("--output", type=Path, help="new optional preflight report")
+    run = commands.add_parser("run")
+    run.add_argument("--freeze", type=Path, required=True)
+    run.add_argument("--output", type=Path, required=True)
+    run.add_argument("--previous", type=Path, help="previous run directory; does not count old passes")
+    run.add_argument("--previous-run-sha256")
+    for cmd in (before, run):
+        cmd.add_argument("--context", type=Path, help="operator authorization and occupancy JSON")
+        cmd.add_argument("--case", action="append", dest="ids", help="case ID, repeat for additional cases")
+    summary = commands.add_parser("summarize")
+    summary.add_argument("--freeze", type=Path, required=True)
+    summary.add_argument("--run", type=Path, required=True)
+    summary.add_argument("--run-sha256")
+    for cmd in (before, run, summary):
+        cmd.add_argument("--freeze-sha256", help="independently recorded acceptance freeze hash")
+        cmd.add_argument("--at", action="append", default=[], metavar="KEY=PATH",
+                         help="relocate identical root/exe/ui/manifest/catalog/build_report onto this host")
+    return parser
+
+
+def main(argv=None):
+    args = options().parse_args(argv)
+    try:
+        locations = {}
+        for item in getattr(args, "at", []):
+            key, sep, value = item.partition("=")
+            require(sep and key and value and key not in locations, "invalid or duplicate --at binding")
+            locations[key] = value
+        if args.operation == "freeze":
+            root = absolute(args.root)
+            paths = {k: str(absolute(getattr(args, k))) for k in ("exe", "ui", "manifest")}
+            paths.update(root=str(root), catalog=str(absolute(args.catalog or root / "scripts/validation/release_cases_v1.json")))
+            if args.build_report:
+                paths["build_report"] = str(absolute(args.build_report))
+            if args.previous_install:
+                paths["previous_install"] = str(absolute(args.previous_install))
+            if args.observations:
+                paths["observations"] = str(absolute(args.observations))
+            freeze = frozen_state(paths, args.manifest_sha256, args.build_report_sha256)
+            if args.observations:
+                field.validate_present_records(freeze)
+            require(not absolute(args.output).is_relative_to(Path(paths["ui"])), "freeze output cannot be inside the UI")
+            new_file(args.output, freeze)
+            result = {"freeze": str(args.output), "freeze_sha256": hash_file(args.output),
+                      "source_sha": freeze["source_sha"], "cases": len(freeze["case_order"]), "exit_code": 0}
+        elif args.operation == "preflight":
+            if args.freeze:
+                freeze, _ = load_freeze(args.freeze, args.freeze_sha256, locations=locations)
+                root = Path(freeze["paths"]["root"])
+            else:
+                require(not args.freeze_sha256 and not locations, "freeze SHA and --at require --freeze")
+                root = absolute(args.root)
+                _, _, cases = catalog_at(args.catalog)
+                freeze = {"case_order": [c["case_id"] for c in cases],
+                          "cases": {c["case_id"]: {"definition": c, "probes": project_files(root, c["probe_files"]),
+                                    "inputs": project_files(root, c["input_files"])} for c in cases}}
+            result = preflight_matrix(freeze, root, context_at(args.context), args.ids)
+            if args.output:
+                new_file(args.output, result)
+        elif args.operation == "run":
+            require(not args.previous_run_sha256 or args.previous, "previous run SHA requires --previous")
+            result = run_matrix(args.freeze, args.freeze_sha256, args.output, args.ids, context_at(args.context),
+                                args.previous, args.previous_run_sha256, locations=locations)
+        else:
+            freeze, sha = load_freeze(args.freeze, args.freeze_sha256, locations=locations)
+            result = audit_run(args.run, freeze, sha, args.run_sha256)
+        print(json.dumps(result, ensure_ascii=True, indent=2))
+        return result["exit_code"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"kind": "acceptance_error", "outcome": "EXECUTOR_ERROR", "exit_code": 3,
+                          "runner_errors": [str(exc)]}, ensure_ascii=True))
+        return 3
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["_linux_child"]:
+        linux_gate(sys.argv[2], sys.argv[3:])
+        raise SystemExit(0)
+    if sys.argv[1:2] == ["_child"]:
+        # A Windows Job owns this gate before it can create any descendants.
+        if sys.stdin.buffer.read(1) != b"1":
+            raise SystemExit(125)
+        try:
+            child_code = subprocess.call(sys.argv[3:], stdin=subprocess.DEVNULL)
+        except OSError as exc:
+            new_file(sys.argv[2], {"error": str(exc)})
+            child_code = 125
+        raise SystemExit(child_code)
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupt)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, interrupt)
+    raise SystemExit(main())

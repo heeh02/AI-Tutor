@@ -1,50 +1,134 @@
-"""Build the Rust workbench and its local 3D renderer without a shell build script."""
+"""Build the release UI into a fresh directory and publish it after verification."""
 import argparse
-import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import tempfile
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/validation"))
+from release_artifacts import (ArtifactError, BINDGEN_VERSION, BUILD_MANIFEST, asset_contract,
+                               check_entry, check_hash, checked_path, checkout_git, collect_files, hash_file)
+
+
+def bindgen_path(root):
+    windows = root / ("runtime/tools/wasm-bindgen/wasm-bindgen-" + BINDGEN_VERSION
+                      + "-x86_64-pc-windows-msvc/wasm-bindgen.exe")
+    program = windows if os.name == "nt" or windows.exists() else shutil.which("wasm-bindgen")
+    if not program:
+        raise ArtifactError(f"install wasm-bindgen {BINDGEN_VERSION} before building")
+    checked_path(program)
+    actual = subprocess.check_output([str(program), "--version"], text=True).strip()
+    if actual != "wasm-bindgen " + BINDGEN_VERSION:
+        raise ArtifactError(f"expected wasm-bindgen {BINDGEN_VERSION}, observed {actual!r}")
+    return str(program)
+
+
+def publish(stage, output):
+    lock = output.with_name("." + output.name + ".publish.lock")
+    backup = output.with_name("." + output.name + ".previous-" + uuid.uuid4().hex)
+    with lock.open("xb") as handle:
+        try:
+            if output.exists() or output.is_symlink():
+                checked_path(output, directory=True)
+                if any(output.iterdir()) and not ((output / "index.html").is_file()
+                        and (output / "assets/tutor_ui_bg.wasm").is_file()):
+                    raise ArtifactError(f"refusing to replace an unrelated non-empty directory: {output}")
+                output.rename(backup)
+            try:
+                stage.rename(output)
+            except OSError:
+                if backup.exists():
+                    backup.rename(output)
+                raise
+            if backup.exists():
+                try:
+                    shutil.rmtree(backup)
+                except OSError as error:
+                    print(f"published UI; previous output retained at {backup}: {error}", file=sys.stderr)
+        finally:
+            handle.close()
+            lock.unlink()
+
+
+def build(root, output):
+    root = Path(root).resolve()
+    output = Path(os.path.abspath(output))
+    assets = asset_contract(root)
+    inputs = [root / asset.source for asset in assets.values() if asset.source]
+    inputs += [root / name for name in ("frontend/build.py", "frontend/build.ps1",
+               "frontend/release_assets.json", "Cargo.toml", "Cargo.lock", "target")]
+    source_dirs = [root / name for name in ("rust", "scripts", "vendor", ".cargo", ".git", "models", "runtime/tools")]
+    if (any(path.is_relative_to(output) for path in inputs + source_dirs)
+            or any(output.is_relative_to(path) for path in source_dirs)):
+        raise ArtifactError(f"output overlaps build inputs: {output}")
+    for parent in reversed(output.parents):
+        if not parent.exists():
+            parent.mkdir(exist_ok=True)
+        check_entry(parent, directory=True)
+    work_parent = output.parent
+    if output.is_relative_to(root):
+        # The ignored target directory also hides concurrent builders' temporary
+        # files from Git when publishing the default frontend/dist.
+        cargo_root = root / "target"
+        cargo_root.mkdir(exist_ok=True)
+        check_entry(cargo_root, directory=True)
+        if cargo_root.stat().st_dev == output.parent.stat().st_dev:
+            work_parent = cargo_root
+    expected = {}
+    for name, asset in assets.items():
+        if asset.source:
+            expected[name] = hash_file(root / asset.source)
+            if asset.pin:
+                check_hash(asset.source, asset.pin, expected[name])
+    git = checkout_git(root)
+    bindgen = bindgen_path(root)
+    cargo = ["cargo"]
+    if os.name == "nt":
+        cargo = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(root / "scripts/build-rust.ps1")]
+    with tempfile.TemporaryDirectory(dir=work_parent, prefix="." + output.name + ".build-") as temp:
+        # Cargo releases its target lock before wasm-bindgen reads the result.
+        # The private target directory keeps concurrent builds' inputs distinct.
+        target = Path(temp) / "cargo"
+        subprocess.run(cargo + ["build", "--locked", "-p", "tutor-ui", "--target-dir", str(target),
+                                "--target", "wasm32-unknown-unknown", "--release"], cwd=root, check=True)
+        wasm = checked_path(target / "wasm32-unknown-unknown/release/tutor-ui.wasm")
+        stage = Path(temp) / "dist"
+        (stage / "assets").mkdir(parents=True)
+        subprocess.run([bindgen, "--target", "web", "--no-typescript", "--out-dir", str(stage / "assets"),
+                        "--out-name", "tutor_ui", str(wasm)], cwd=root, check=True)
+        collect_files(stage, {name: asset for name, asset in assets.items() if not asset.source})
+        for name in expected:
+            destination = stage / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / assets[name].source, destination)
+        files = collect_files(stage, assets)
+        if asset_contract(root, stage) != assets:
+            raise ArtifactError("asset inventory changed during the UI build")
+        for name, digest in expected.items():
+            check_hash(name, digest, files[name])
+        if checkout_git(root, staging=Path(temp)) != git:
+            raise ArtifactError("source checkout changed during the UI build")
+        manifest = {"schema_version": 1, "git": git, "wasm_bindgen_version": BINDGEN_VERSION, "files": files}
+        (stage / BUILD_MANIFEST).write_bytes((json.dumps(manifest, separators=(",", ":")) + "\n").encode("ascii"))
+        publish(stage, output)
+    return {"output": str(output), "files": len(files)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    frontend = Path(__file__).resolve().parent
-    root = frontend.parent
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    assets = output / 'assets'
-    assets.mkdir(exist_ok=True)
-    bindgen = root / 'runtime/tools/wasm-bindgen/wasm-bindgen-0.2.100-x86_64-pc-windows-msvc/wasm-bindgen.exe'
-    subprocess.run(['cargo','build','--locked','-p','tutor-ui','--target-dir','target/ui',
-                    '--target','wasm32-unknown-unknown','--release'], cwd=root, check=True)
-    subprocess.run([str(bindgen),'--target','web','--no-typescript','--out-dir',str(assets),
-                    '--out-name','tutor_ui',str(root/'target/ui/wasm32-unknown-unknown/release/tutor-ui.wasm')],
-                   cwd=root, check=True)
-    shutil.copyfile(frontend/'index.html',output/'index.html')
-    for name in ['style.css','home.css','activity-gallery.css','parent-center.css','home-environment.css','layout.css','bootstrap.js','robot-companion.js','home-environment.js','scene-camera.js','companion-roaming.js','app-icon.svg','manifest.webmanifest']:
-        shutil.copyfile(frontend/name,assets/name)
-    companion = json.loads((root/'models/companion/whale-child.json').read_text(encoding='utf-8'))
-    companion_path = root/companion['file']
-    if not companion_path.is_file() or hashlib.sha256(companion_path.read_bytes()).hexdigest()!=companion['file_sha256']:
-        raise RuntimeError('Companion GLB is missing or differs from the pinned SHA-256.')
-    shutil.copyfile(companion_path,assets/'whale-child.glb')
-    for texture in companion['textures']:
-        texture_path = root/texture['file']
-        if not texture_path.is_file() or hashlib.sha256(texture_path.read_bytes()).hexdigest()!=texture['sha256']:
-            raise RuntimeError('Companion texture is missing or differs from the pinned SHA-256.')
-        shutil.copyfile(texture_path,assets/texture_path.name)
-    for source in (frontend/'vendor/three').iterdir():
-        if source.is_file():
-            target=assets/'vendor/three'/source.name
-            target.parent.mkdir(parents=True,exist_ok=True)
-            shutil.copyfile(source,target)
-    hashes={str(p.relative_to(output)):hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in output.rglob('*') if p.is_file() and p.name!='build-manifest.json'}
-    (output/'build-manifest.json').write_text(json.dumps(hashes,indent=2),encoding='utf-8')
-    print(json.dumps({'output':str(output),'files':len(hashes)}))
+    try:
+        print(json.dumps(build(ROOT, args.output)))
+    except (ArtifactError, OSError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"{error}\n")
 
 
-if __name__=='__main__': main()
+if __name__ == "__main__":
+    main()

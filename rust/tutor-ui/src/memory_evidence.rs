@@ -4,6 +4,7 @@ use crate::{
     api::{api, ApiResult},
     comparison_memory::ComparisonMemory,
     evidence_labels::{source_description, source_label},
+    forget_preview_state::{ForgetOwner, ForgetSelection},
 };
 use serde_json::Value;
 use yew::prelude::*;
@@ -117,6 +118,8 @@ pub struct EvidenceProps {
     pub ui_language: String,
     pub reading_level: String,
     pub enabled: bool,
+    #[prop_or_default]
+    pub on_withdraw_source: Option<Callback<ForgetSelection>>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -198,6 +201,7 @@ impl EvidenceState {
 
 pub enum EvidenceMsg {
     Toggle,
+    Withdraw(u64, ForgetSelection),
     Fetch,
     Result(u64, ApiResult),
 }
@@ -228,6 +232,17 @@ impl Component for MemoryEvidence {
                     ctx.link().send_message(EvidenceMsg::Fetch);
                 }
                 true
+            }
+            EvidenceMsg::Withdraw(revision, selection) => {
+                if self.evidence.revision == revision
+                    && self.evidence.open
+                    && self.evidence.context.enabled
+                {
+                    if let Some(listener) = &ctx.props().on_withdraw_source {
+                        listener.emit(selection);
+                    }
+                }
+                false
             }
             EvidenceMsg::Fetch => {
                 if self.pending.is_some() || !self.evidence.needs_request() {
@@ -263,6 +278,17 @@ impl Component for MemoryEvidence {
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let language = &ctx.props().ui_language;
+        let context = &self.evidence.context;
+        let owner = ForgetOwner {
+            namespace: context.namespace.clone(),
+            learner_id: context.learner_id.clone(),
+            learner_epoch: context.learner_epoch,
+        };
+        let revision = self.evidence.revision;
+        let withdraw = ctx.props().on_withdraw_source.as_ref().map(|_| {
+            ctx.link()
+                .callback(move |selection| EvidenceMsg::Withdraw(revision, selection))
+        });
         html! {
             <div class="memory-evidence">
                 <button class="text-button evidence-toggle" type="button"
@@ -273,7 +299,7 @@ impl Component for MemoryEvidence {
                         else { tr(language,"查看记忆依据","View evidence") }}
                 </button>
                 {if !self.evidence.open { Html::default() }
-                else if let Some(value) = &self.evidence.value { render_evidence(language, &ctx.props().reading_level, value) }
+                else if let Some(value) = &self.evidence.value { render_evidence(language, &ctx.props().reading_level, value, withdraw.as_ref().map(|listener| (&owner, listener))) }
                 else if self.evidence.unavailable { html! {
                     <p class="evidence-status" role="status">{tr(language,
                         "来源暂不可用，记录可能已变更。请刷新记忆列表后重新展开。",
@@ -319,7 +345,12 @@ fn explicit_preference_reason(language: &str, value: &Value) -> Option<&'static 
         )
     })
 }
-fn render_evidence(language: &str, reading_level: &str, value: &Value) -> Html {
+fn render_evidence(
+    language: &str,
+    reading_level: &str,
+    value: &Value,
+    withdraw: Option<(&ForgetOwner, &Callback<ForgetSelection>)>,
+) -> Html {
     let metadata = &value["education_metadata"];
     let namespace = value["namespace"].as_str().unwrap_or("");
     let grade = source_grade(namespace, &value["memory"]["source_type"]);
@@ -375,6 +406,11 @@ fn render_evidence(language: &str, reading_level: &str, value: &Value) -> Html {
                         <div class="evidence-source-heading"><span class="source">{source_label(language,grade)}</span><span>{event_label(language,source["event_kind"].as_str().unwrap_or(""))}</span><time>{date(&source["created_at"]).unwrap_or_else(||tr(language,"日期未记录","Date not recorded"))}</time></div>
                         {if quotes.is_empty() {html!{<p class="evidence-note">{tr(language,"该来源没有可展示的原句。","This source has no original wording to display.")}</p>}}
                         else {html!{for quotes.iter().map(|quote| html!{<blockquote>{*quote}</blockquote>})}}}
+                        {withdraw.and_then(|(owner, callback)| {
+                            let selection = ForgetSelection::source(owner, value, source)?;
+                            Some(html!{<button type="button" class="text-button forget-source-preview" onclick={callback.reform(move |_| selection.clone())}>
+                                {tr(language,"预览撤回此来源的影响","Preview withdrawal of this source")}</button>})
+                        }).unwrap_or_default()}
                     </li>}
                 })}</ol>
             </section>
@@ -412,7 +448,7 @@ mod tests {
                 "You explicitly chose to use this explanation preference in future activities.",
             ),
         ] {
-            let rendered = format!("{:?}", render_evidence(language, "plain", &value));
+            let rendered = format!("{:?}", render_evidence(language, "plain", &value, None));
             assert!(rendered.contains(category) && rendered.contains(reason));
             assert!(!rendered.contains("/3"));
         }
@@ -575,7 +611,10 @@ mod tests {
             assert!(state.receive(state.revision, Ok(value.clone())));
             for language in ["zh", "en"] {
                 for reading_level in ["plain", "standard", "technical"] {
-                    let rendered = format!("{:?}", render_evidence(language, reading_level, value));
+                    let rendered = format!(
+                        "{:?}",
+                        render_evidence(language, reading_level, value, None)
+                    );
                     assert!(rendered.contains(record["expected_original"].as_str().unwrap()));
                     assert!(!rendered.contains(value["memory"]["memory_id"].as_str().unwrap()));
                     assert!(!rendered.contains(value["sources"][0]["event_id"].as_str().unwrap()));
@@ -584,5 +623,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn withdrawal_control_requires_the_capability_and_a_live_link_to_that_source() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../fixtures/memory-evidence-20261104.json"))
+                .unwrap();
+        let mut value = fixture["records"][0]["response"].clone();
+        let owner = ForgetOwner {
+            namespace: value["namespace"].as_str().unwrap().to_owned(),
+            learner_id: value["memory"]["learner_id"].as_str().unwrap().to_owned(),
+            learner_epoch: 0,
+        };
+        let choose: Callback<ForgetSelection> = Callback::noop();
+        let draw = |value: &Value, enabled: bool| {
+            format!(
+                "{:?}",
+                render_evidence("en", "plain", value, enabled.then_some((&owner, &choose)))
+            )
+        };
+        assert!(!draw(&value, false).contains("Preview withdrawal of this source"));
+        let valid = draw(&value, true);
+        assert!(valid.contains("Preview withdrawal of this source"));
+        assert!(!valid.contains(value["sources"][0]["event_id"].as_str().unwrap()));
+        value["source_links"][0]["event_version"] = json!(502);
+        let stale = draw(&value, true);
+        assert!(!stale.contains("Preview withdrawal of this source"));
+        assert!(stale.contains(fixture["records"][0]["expected_original"].as_str().unwrap()));
     }
 }

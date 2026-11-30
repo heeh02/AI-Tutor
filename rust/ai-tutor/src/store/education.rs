@@ -228,6 +228,17 @@ impl Store {
 
     /// Resolve every source from live evidence, not from a copied summary.
     pub fn memory_evidence(&self, lid: &str, mid: &str) -> Result<Value> {
+        self.tx(|| {
+            let evidence = self.direct_memory_evidence(lid, mid)?;
+            ensure!(
+                self.summary_dependencies_current(lid, mid)?,
+                "派生摘要的输入已失效"
+            );
+            Ok(evidence)
+        })
+    }
+
+    pub(super) fn direct_memory_evidence(&self, lid: &str, mid: &str) -> Result<Value> {
         self.learner(lid)?;
         let memory = self
             .one(
@@ -255,6 +266,10 @@ impl Store {
         );
         let sources = self.source_events(lid, &ids)?;
         ensure!(sources.len() == unique.len(), "记忆来源不完整");
+        ensure!(
+            self.structured_answer_sources_current(&sources)?,
+            "作答关系或提示来源已失效"
+        );
         ensure!(
             sources
                 .iter()

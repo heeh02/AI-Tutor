@@ -18,6 +18,15 @@ export class CompanionRoaming {
     this.activity = 'waiting';
   }
 
+  holdAt(x, z, yaw) {
+    // Resume the route at the actual root captured by the incoming gesture.
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.fraction = 0;
+    this.activity = 'paused';
+  }
+
   update(delta, allowed) {
     if (!allowed) {
       this.activity = 'paused';

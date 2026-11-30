@@ -651,6 +651,32 @@ impl KimiProvider {
         generation: u64,
         sender: mpsc::Sender<TutorSegment>,
     ) -> Result<ValidatedTutorReply> {
+        self.generate_segments_configured(request, generation, sender, None)
+            .await
+    }
+
+    /// An additive, explicitly authorized teaching route. Keep a policy clone
+    /// for identity-checked shown/audio receipts and permission revocation.
+    /// The policy binds this immutable request and shares one 90-second budget
+    /// across queueing, local inference, optional fallback, and channel delivery.
+    pub async fn generate_segments_with_route_policy(
+        &self,
+        request: &Value,
+        generation: u64,
+        sender: mpsc::Sender<TutorSegment>,
+        policy: TeachingRoutePolicy,
+    ) -> Result<ValidatedTutorReply> {
+        self.generate_segments_configured(request, generation, sender, Some(policy))
+            .await
+    }
+
+    async fn generate_segments_configured(
+        &self,
+        request: &Value,
+        generation: u64,
+        sender: mpsc::Sender<TutorSegment>,
+        route_policy: Option<TeachingRoutePolicy>,
+    ) -> Result<ValidatedTutorReply> {
         let kimi = self.foreground.is_kimi();
         let mut metrics = if kimi {
             initial_metrics(request, generation)
@@ -667,7 +693,13 @@ impl KimiProvider {
             metrics["requested_model_alias"] = json!(alias);
         }
         let result = self
-            .generate_segments_inner(request, generation, sender, &mut metrics)
+            .generate_segments_inner(
+                request,
+                generation,
+                sender,
+                &mut metrics,
+                route_policy.as_ref(),
+            )
             .await;
         // Preparation/spawn failures also replace the previous call's metrics.
         // Cleanup fields stay null when that outcome was not explicitly observed.
@@ -682,6 +714,10 @@ impl KimiProvider {
                     metrics["failure_code"] = json!(code);
                 } else if matches!(acp_failure(error), Some(AcpFailure::Cancelled)) {
                     metrics["failure_code"] = json!("request_cancelled");
+                } else if matches!(acp_failure(error), Some(AcpFailure::Deadline)) {
+                    metrics["failure_code"] = json!("teaching_deadline");
+                } else if matches!(acp_failure(error), Some(AcpFailure::ConsumerClosed)) {
+                    metrics["failure_code"] = json!("consumer_closed");
                 } else if metrics["failure_code"].is_null() {
                     metrics["failure_code"] = json!("foreground_operation_failed");
                 }
@@ -702,15 +738,21 @@ impl KimiProvider {
         generation: u64,
         sender: mpsc::Sender<TutorSegment>,
         metrics: &mut Value,
+        route_policy: Option<&TeachingRoutePolicy>,
     ) -> Result<ValidatedTutorReply> {
         phase(metrics, Phase::Prepare);
+        if let Some(policy) = route_policy {
+            policy.validate(request, generation)?;
+            metrics["context_snapshot_id"] = json!(policy.snapshot_id());
+            ensure!(!sender.is_closed(), AcpFailure::ConsumerClosed);
+        }
         if self.foreground.is_kimi() {
             ensure!(
                 self.state.lock().unwrap().ready,
                 "Kimi尚未完成原生无工具验证"
             );
         } else {
-            self.foreground.ensure_ready()?;
+            self.foreground.ensure_ready_for_route(route_policy)?;
         }
         ensure!(
             sender.max_capacity() <= SEGMENT_CHANNEL_CAPACITY,
@@ -718,33 +760,59 @@ impl KimiProvider {
         );
         SegmentDecoder::new(request, generation)?;
         let rid = s(request, "request_id");
+        let deadline = route_policy.map(|_| tokio::time::Instant::now() + DEADLINE);
         let (_guard, _, mut cancellation) =
             self.register_call(rid, s(request, "learner_id"), false)?;
         let queued = Instant::now();
         phase(metrics, Phase::Queue);
-        let _permit = tokio::select! { biased; _=cancellation.changed()=>bail!(AcpFailure::Cancelled), permit=self.gate.acquire()=>permit? };
+        let _permit = if let Some(deadline) = deadline {
+            tokio::select! { biased;
+                _ = cancellation.changed() => bail!(AcpFailure::Cancelled),
+                _ = tokio::time::sleep_until(deadline) => bail!(AcpFailure::Deadline),
+                _ = sender.closed() => bail!(AcpFailure::ConsumerClosed),
+                permit = self.gate.acquire() => permit?,
+            }
+        } else {
+            tokio::select! { biased;
+                _ = cancellation.changed() => bail!(AcpFailure::Cancelled),
+                permit = self.gate.acquire() => permit?,
+            }
+        };
         let acquired = Instant::now();
         ensure!(!*cancellation.borrow(), AcpFailure::Cancelled);
         #[cfg(test)]
         {
             let transport = self.scripted_segments.lock().unwrap().clone();
             if let Some(transport) = transport {
-                return self
-                    .run_scripted_segments(
-                        transport,
-                        request,
-                        generation,
-                        &sender,
-                        &mut cancellation,
-                    )
-                    .await;
+                let operation = self.run_scripted_segments(
+                    transport,
+                    request,
+                    generation,
+                    &sender,
+                    &mut cancellation,
+                );
+                return if let Some(deadline) = deadline {
+                    tokio::time::timeout_at(deadline, operation)
+                        .await
+                        .map_err(|_| AcpFailure::Deadline)?
+                } else {
+                    operation.await
+                };
             }
         }
         if !self.foreground.is_kimi() {
             metrics["queue_wait_ms"] =
                 json!(acquired.duration_since(queued).as_secs_f64() * 1000.0);
             return self
-                .run_flash_stream(request, generation, sender, cancellation, metrics)
+                .run_flash_stream(
+                    request,
+                    generation,
+                    sender,
+                    cancellation,
+                    metrics,
+                    route_policy,
+                    deadline,
+                )
                 .await;
         }
         phase(metrics, Phase::Prepare);
@@ -756,6 +824,9 @@ impl KimiProvider {
             .map_err(|_| AcpFailure::Prepare)?;
         let prompt = stream_prompt(&policy, schema, request).map_err(|_| AcpFailure::Prepare)?;
         ensure!(!*cancellation.borrow(), AcpFailure::Cancelled);
+        if let Some(deadline) = deadline {
+            ensure!(tokio::time::Instant::now() < deadline, AcpFailure::Deadline);
+        }
         let launching = Instant::now();
         phase(metrics, Phase::Spawn);
         let mut child = isolated_command(self, &home)
@@ -786,7 +857,7 @@ impl KimiProvider {
         metrics["prompt_utf8_bytes"] = json!(prompt.len());
         self.increment("requests");
         self.increment("acp_segment_requests");
-        let (result, stderr_done, mut stderr_ok, mut stderr_bytes) = {
+        let (mut result, stderr_done, mut stderr_ok, mut stderr_bytes) = {
             let operation = workflow(
                 &home, &mut wire, request, generation, &prompt, &sender, metrics,
             );
@@ -795,7 +866,9 @@ impl KimiProvider {
                 &mut cancellation,
                 &sender,
                 &mut stderr_task,
-                DEADLINE,
+                deadline
+                    .map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()))
+                    .unwrap_or(DEADLINE),
             )
             .await
         };
@@ -825,6 +898,23 @@ impl KimiProvider {
         metrics["total_duration_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         metrics["stderr_bytes"] = json!(stderr_bytes);
         let cleanup_ok = record_cleanup(metrics, reaped, cleaned, stderr_ok);
+        if result.is_ok()
+            && let Some(deadline) = deadline
+        {
+            let stale = if *cancellation.borrow() {
+                Some(AcpFailure::Cancelled)
+            } else if tokio::time::Instant::now() >= deadline {
+                Some(AcpFailure::Deadline)
+            } else if sender.is_closed() {
+                Some(AcpFailure::ConsumerClosed)
+            } else {
+                None
+            };
+            if let Some(stale) = stale {
+                result = Err(stale.into());
+                record_operation(metrics, &result);
+            }
+        }
         match result {
             Err(error) => {
                 self.increment(if *cancellation.borrow() {

@@ -64,6 +64,12 @@ impl Fixture {
             "expected_current_session_id":self.current["session_id"],
             "expected_generation":self.current["generation"]})
     }
+    fn start_intent(&self) -> Value {
+        json!({"namespace":"simulator","learner_id":self.lid,"learner_epoch":0,
+            "client_submission_id":"first-story","activity_kind":"story",
+            "expected_current_session_id":self.current["session_id"],
+            "expected_generation":self.current["generation"]})
+    }
     fn path(&self) -> String {
         format!(
             "/api/learners/{}/sessions/{}/continue",
@@ -85,6 +91,7 @@ impl Fixture {
         let stores = self.app.stores.lock().unwrap();
         Ok(json!({"current":current,"pending":pending,
             "sessions":stores["simulator"].rows("SELECT session_id,learner_id,activity_id,generation,status,state FROM sessions ORDER BY rowid",[])?,
+            "starts":stores["simulator"].rows("SELECT * FROM activity_start_receipts ORDER BY rowid",[])?,
             "events":stores["simulator"].rows("SELECT count(*) AS n FROM events",[])?,
             "recording_generation":self.app.audio.status()["recording_generation"],
             "speech_epoch":self.app.audio.speech_epoch(),"ptz_intent":self.app.ptz.intent_generation(),
@@ -133,6 +140,223 @@ impl Fixture {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         ))
     }
+}
+
+#[tokio::test]
+async fn typed_start_commits_once_and_replays_without_interrupting_current_work() -> Result<()> {
+    let f = Fixture::new()?;
+    let intent = f.start_intent();
+    let previous_sid = s(&f.current, "session_id");
+    f.pending(previous_sid, "previous-reply", 0);
+    let (a, b) = tokio::join!(f.app.start_activity(&intent), f.app.start_activity(&intent));
+    let (a, b) = (a?, b?);
+    assert_ne!(a["replayed"], b["replayed"]);
+    assert_eq!(a["session_id"], b["session_id"]);
+    assert_eq!(a["activity_id"], b["activity_id"]);
+    assert_ne!(a["activity_id"], f.current["activity_id"]);
+    assert_eq!(a["session"]["activity_kind"], "story");
+    assert_eq!(
+        a["session"]["state"]["requires_inventory_confirmation"],
+        false
+    );
+    assert!(!f.app.pending.lock().unwrap().contains_key("previous-reply"));
+    let sid = s(&a, "session_id");
+    let generation = {
+        let stores = f.app.stores.lock().unwrap();
+        let store = &stores["simulator"];
+        assert_eq!(store.session(previous_sid)?["status"], "finished");
+        assert_eq!(store.session(previous_sid)?["activity_kind"], "unknown");
+        assert_eq!(store.recent_evidence(sid)?, Vec::<Value>::new());
+        assert!(a["session"]["turns"].as_array().unwrap().is_empty());
+        store.bump(sid, "generating")?
+    };
+    f.pending(sid, "current-reply", generation);
+    f.app.audio.reserve_speech_epoch();
+    let before = f.markers()?;
+    assert_eq!(before["starts"].as_array().unwrap().len(), 1);
+    assert_eq!(f.app.start_activity(&intent).await?["replayed"], true);
+    let mut conflict = intent.clone();
+    conflict["activity_kind"] = json!("play");
+    assert!(f.app.start_activity(&conflict).await.is_err());
+    assert_eq!(f.markers()?, before);
+
+    // Another profile may become current while this learner's story stays active.
+    f.app.select(&f.other_lid, true).await?;
+    let switched = f.markers()?;
+    assert!(f.app.start_activity(&intent).await.is_err());
+    assert_eq!(f.markers()?, switched);
+    f.app.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_typed_starts_leave_pending_audio_and_store_untouched() -> Result<()> {
+    let f = Fixture::new()?;
+    f.pending(s(&f.current, "session_id"), "untouched-reply", 0);
+    let valid = f.start_intent();
+    let before = f.markers()?;
+    for (key, value) in [
+        ("extra", json!(true)),
+        ("namespace", json!("real")),
+        ("learner_id", json!(f.other_lid)),
+        ("learner_epoch", json!(1)),
+        ("activity_kind", json!("互动故事")),
+        ("activity_kind", json!("unknown")),
+        ("client_submission_id", json!("invalid id")),
+        (
+            "expected_current_session_id",
+            f.source["session_id"].clone(),
+        ),
+        ("expected_generation", json!("0")),
+        ("expected_generation", json!(1)),
+    ] {
+        let mut request = valid.clone();
+        request[key] = value;
+        assert!(f.app.start_activity(&request).await.is_err(), "{key}");
+        assert_eq!(f.markers()?, before, "{key}");
+    }
+    // A different learner's real, current Store session is outside the
+    // Workstation's current selection even with that learner's valid epoch.
+    let mut foreign = valid.clone();
+    {
+        let stores = f.app.stores.lock().unwrap();
+        let store = &stores["simulator"];
+        let other = store.latest_session(&f.other_lid)?.unwrap();
+        foreign["learner_id"] = json!(f.other_lid);
+        foreign["expected_current_session_id"] = other["session_id"].clone();
+        foreign["expected_generation"] = other["generation"].clone();
+        let intent: ActivityStartIntent = serde_json::from_value(foreign.clone())?;
+        assert!(store.activity_start_replay(&intent)?.is_none());
+    }
+    assert!(f.app.start_activity(&foreign).await.is_err());
+    assert_eq!(f.markers()?, before);
+    let mut missing = valid;
+    missing.as_object_mut().unwrap().remove("learner_epoch");
+    assert!(f.app.start_activity(&missing).await.is_err());
+    assert_eq!(f.markers()?, before);
+    f.app.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn story_parent_quotes_follow_live_child_sources_across_delivery_and_language_changes()
+-> Result<()> {
+    let f = Fixture::new()?;
+    let start = f.app.start_activity(&f.start_intent()).await?;
+    let sid = s(&start, "session_id");
+    let words = format!("  {}  ", "让小鲸鱼去找月亮。".repeat(70));
+    let reply = {
+        let stores = f.app.stores.lock().unwrap();
+        let store = &stores["simulator"];
+        let saved = store.record_confirmed_learner_input(
+            &f.lid,
+            sid,
+            0,
+            "child-story",
+            &words,
+            crate::store::ConfirmedInputSource::Typed,
+        )?;
+        let teacher_words = "教师的说明";
+        let teacher = store.record_education_event(
+            &f.lid,
+            sid,
+            "operator_confirmed",
+            "teacher_setting",
+            &json!({"text":teacher_words}),
+        )?;
+        // A mismatched role cannot turn a teacher setting or orphan text into
+        // child speech. Only the exact, source-backed words can be quoted.
+        store.add_turn(
+            sid,
+            "mislabelled-teacher",
+            0,
+            "user",
+            teacher_words,
+            "shown",
+            &[s(&teacher, "event_id").into()],
+        )?;
+        store.add_turn(
+            sid,
+            "orphan-turn",
+            0,
+            "user",
+            "没有关联来源的文本",
+            "shown",
+            &[],
+        )?;
+        let reply = store.add_turn(
+            sid,
+            "child-story",
+            0,
+            "assistant",
+            "小鲸鱼遇见了一朵云。",
+            "generated",
+            &[],
+        )?;
+        let mut session = store.session(sid)?;
+        session["activity_kind"] = json!("modular_rover");
+        session["state"]["requires_inventory_confirmation"] = json!(true);
+        let learner = store.learner(&f.lid)?;
+        let ctx = build_context(
+            store,
+            &session,
+            &learner,
+            &words,
+            s(&saved, "event_id"),
+            &json!({}),
+        )?;
+        assert_eq!(ctx["activity_kind"], "story");
+        assert_eq!(ctx["task"]["requires_inventory_confirmation"], false);
+        assert_eq!(ctx["user_input"], words);
+        assert_eq!(ctx["recent_delivered_dialogue"], json!([]));
+        assert!(
+            build_context(
+                store,
+                &session,
+                &learner,
+                teacher_words,
+                s(&teacher, "event_id"),
+                &json!({})
+            )
+            .is_err()
+        );
+        reply
+    };
+    let before = f.app.parent_digest()?;
+    assert_eq!(before["recent_child_words"], json!([words]));
+    assert_eq!(before["activity_title"], "互动故事");
+    assert_eq!(before["memory_count"], 0);
+    f.app.stores.lock().unwrap()["simulator"].acknowledge(sid, &reply, "shown")?;
+    assert_eq!(f.app.parent_digest()?, before);
+    dispatch(
+        f.app.clone(),
+        &Method::POST,
+        "/api/ui/preferences",
+        &json!({"ui_language":"en"}),
+    )
+    .await?;
+    let state = f.app.state()?;
+    assert_eq!(state["session"]["activity_kind"], "story");
+    assert_eq!(state["parent_digest"], before);
+    dispatch(
+        f.app.clone(),
+        &Method::POST,
+        &format!("/api/sessions/{sid}/settings"),
+        &json!({"language":"en-US"}),
+    )
+    .await?;
+    let state = f.app.state()?;
+    assert_eq!(state["session"]["activity_kind"], "story");
+    assert_eq!(
+        state["parent_digest"]["activity_title"],
+        "Interactive stories"
+    );
+    assert_eq!(
+        state["parent_digest"]["recent_child_words"],
+        before["recent_child_words"]
+    );
+    f.app.close().await;
+    Ok(())
 }
 
 #[tokio::test]
@@ -438,7 +662,8 @@ async fn activity_catalog_http_is_owner_paged_and_read_only() -> Result<()> {
 }
 
 #[tokio::test]
-async fn comparison_history_http_pages_finished_activity_without_changing_current_work() -> Result<()> {
+async fn comparison_history_http_pages_finished_activity_without_changing_current_work()
+-> Result<()> {
     let f = Fixture::new()?;
     let historical_sid = s(&f.current, "session_id");
     let (new_current, real_lid) = {
@@ -454,10 +679,12 @@ async fn comparison_history_http_pages_finished_activity_without_changing_curren
                 "pending_plan":{"text":"下次改变跨度再试，控制条件未定。","accepted":false}
             }))?;
         }
-        let invalid = store.one(
-            "SELECT pending_id FROM experiment_comparisons WHERE submission_id='history-13'",
-            [],
-        )?.unwrap();
+        let invalid = store
+            .one(
+                "SELECT pending_id FROM experiment_comparisons WHERE submission_id='history-13'",
+                [],
+            )?
+            .unwrap();
         store.db.execute(
             "UPDATE education_event_meta SET version=version+1 WHERE event_id=?",
             [s(&invalid, "pending_id")],
@@ -469,7 +696,10 @@ async fn comparison_history_http_pages_finished_activity_without_changing_curren
     *f.app.current.lock().unwrap() =
         Some(("simulator".into(), s(&new_current, "session_id").to_owned()));
     f.pending(s(&new_current, "session_id"), "preserve-current-reply", 0);
-    let base = format!("/api/learners/{}/sessions/{historical_sid}/comparison-history", f.lid);
+    let base = format!(
+        "/api/learners/{}/sessions/{historical_sid}/comparison-history",
+        f.lid
+    );
     let before = f.markers()?;
     let (status, _) = f.http(Method::GET, &base, None, false).await?;
     ensure!(status == StatusCode::UNAUTHORIZED);
@@ -481,28 +711,62 @@ async fn comparison_history_http_pages_finished_activity_without_changing_curren
     ensure!(first["items"][9]["submission_id"] == "history-3");
     ensure!(first["items"][0]["trials"][1]["status"] == "not_tested");
     ensure!(first["items"][0]["pending_plan"]["accepted"] == false);
-    let cursor = first["next_before"].as_i64().ok_or_else(|| anyhow!("missing history cursor"))?;
-    let (status, last) = f.http(Method::GET, &format!("{base}?before={cursor}&limit=10"), None, true).await?;
+    let cursor = first["next_before"]
+        .as_i64()
+        .ok_or_else(|| anyhow!("missing history cursor"))?;
+    let (status, last) = f
+        .http(
+            Method::GET,
+            &format!("{base}?before={cursor}&limit=10"),
+            None,
+            true,
+        )
+        .await?;
     ensure!(status == StatusCode::OK && last["items"].as_array().unwrap().len() == 3);
-    ensure!(last["items"][0]["submission_id"] == "history-2"
-        && last["items"][2]["submission_id"] == "history-0"
-        && last["next_before"].is_null());
-    let (status, legacy) = f.http(Method::GET,
-        &format!("/api/learners/{}/sessions/{historical_sid}/comparisons", f.lid), None, true).await?;
+    ensure!(
+        last["items"][0]["submission_id"] == "history-2"
+            && last["items"][2]["submission_id"] == "history-0"
+            && last["next_before"].is_null()
+    );
+    let (status, legacy) = f
+        .http(
+            Method::GET,
+            &format!(
+                "/api/learners/{}/sessions/{historical_sid}/comparisons",
+                f.lid
+            ),
+            None,
+            true,
+        )
+        .await?;
     ensure!(status == StatusCode::OK && legacy["items"] == first["items"]);
     ensure!(legacy.as_object().unwrap().len() == 3);
     for invalid in [
-        format!("{base}?limit=0"), format!("{base}?limit=21"),
-        format!("{base}?before=0"), format!("{base}?before=-1"),
+        format!("{base}?limit=0"),
+        format!("{base}?limit=21"),
+        format!("{base}?before=0"),
+        format!("{base}?before=-1"),
         format!("{base}?before=invalid"),
-        format!("/api/learners/{}/sessions/{historical_sid}/comparison-history", f.other_lid),
+        format!(
+            "/api/learners/{}/sessions/{historical_sid}/comparison-history",
+            f.other_lid
+        ),
         format!("/api/learners/{real_lid}/sessions/{historical_sid}/comparison-history"),
-        format!("/api/learners/{}/sessions/missing-session/comparison-history", f.lid),
+        format!(
+            "/api/learners/{}/sessions/missing-session/comparison-history",
+            f.lid
+        ),
     ] {
         let (status, _) = f.http(Method::GET, &invalid, None, true).await?;
-        ensure!(status == StatusCode::BAD_REQUEST, "invalid history request accepted: {invalid}");
+        ensure!(
+            status == StatusCode::BAD_REQUEST,
+            "invalid history request accepted: {invalid}"
+        );
     }
-    ensure!(f.markers()? == before, "comparison history interrupted current work");
+    ensure!(
+        f.markers()? == before,
+        "comparison history interrupted current work"
+    );
     f.app.close().await;
     Ok(())
 }

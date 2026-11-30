@@ -1,0 +1,199 @@
+{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--test","--test-reporter=tap","frontend/tests/companion-execution-bridge.test.mjs"],"candidate_sha":"f45ded68fa923788cb21eb7f43c587c0dc26e15b"}
+TAP version 13
+# Subtest: extended named requests retain click action and use the same receipt path
+ok 1 - extended named requests retain click action and use the same receipt path
+  ---
+  duration_ms: 27.991062
+  type: 'test'
+  ...
+# Subtest: explicit keyframe request reaches the live preflight port only on the v2 profile
+ok 2 - explicit keyframe request reaches the live preflight port only on the v2 profile
+  ---
+  duration_ms: 6.394926
+  type: 'test'
+  ...
+# Subtest: wave convenience and explicit intent reject a differently authorized action
+ok 3 - wave convenience and explicit intent reject a differently authorized action
+  ---
+  duration_ms: 6.396207
+  type: 'test'
+  ...
+# Subtest: reentrant bind cannot adopt a new coordinator after cancelling the old identity
+ok 4 - reentrant bind cannot adopt a new coordinator after cancelling the old identity
+  ---
+  duration_ms: 3.363743
+  type: 'test'
+  ...
+# Subtest: stale event detail cannot erase the coordinator bound by an earlier listener
+ok 5 - stale event detail cannot erase the coordinator bound by an earlier listener
+  ---
+  duration_ms: 2.420133
+  type: 'test'
+  ...
+# Subtest: dispose cancels actual held execution even before the hidden renderer callback runs
+ok 6 - dispose cancels actual held execution even before the hidden renderer callback runs
+  ---
+  duration_ms: 10.284873
+  type: 'test'
+  ...
+# Subtest: actual lifecycle terminal is sent before server mount retirement, including idle registration
+ok 7 - actual lifecycle terminal is sent before server mount retirement, including idle registration
+  ---
+  duration_ms: 4.272791
+  type: 'test'
+  ...
+# Subtest: pending planning cancellation never waits on an unrelated hung old receipt
+ok 8 - pending planning cancellation never waits on an unrelated hung old receipt
+  ---
+  duration_ms: 5.3721
+  type: 'test'
+  ...
+# Subtest: definitively inadmissible old receipts remain unconfirmed and cannot block a new mount
+ok 9 - definitively inadmissible old receipts remain unconfirmed and cannot block a new mount
+  ---
+  duration_ms: 3.437891
+  type: 'test'
+  ...
+# Subtest: Core rejecting a first-frame pose stops only the still-owned live execution
+ok 10 - Core rejecting a first-frame pose stops only the still-owned live execution
+  ---
+  duration_ms: 8.594364
+  type: 'test'
+  ...
+# Subtest: a delayed first-frame pose rejection cannot cancel a newer bound action
+ok 11 - a delayed first-frame pose rejection cannot cancel a newer bound action
+  ---
+  duration_ms: 4.259732
+  type: 'test'
+  ...
+# Subtest: saved candidate is claimed by ID; only rendered execution produces receipts
+ok 12 - saved candidate is claimed by ID; only rendered execution produces receipts
+  ---
+  duration_ms: 3.951448
+  type: 'test'
+  ...
+# Subtest: planned_only is never execution authorization
+ok 13 - planned_only is never execution authorization
+  ---
+  duration_ms: 1.744919
+  type: 'test'
+  ...
+# Subtest: cancel before adapter dispatch sends no planning or claim operation
+ok 14 - cancel before adapter dispatch sends no planning or claim operation
+  ---
+  duration_ms: 1.214067
+  type: 'test'
+  ...
+# Subtest: planning timeout explicitly cancels; adapter ignoring abort cannot revive request
+ok 15 - planning timeout explicitly cancels; adapter ignoring abort cannot revive request
+  ---
+  duration_ms: 0.780509
+  type: 'test'
+  ...
+# Subtest: same learner new activity and old mount reject late claim without a second wave
+ok 16 - same learner new activity and old mount reject late claim without a second wave
+  ---
+  duration_ms: 1.429635
+  type: 'test'
+  ...
+# Subtest: receipt outage retains ordered facts; retry does not replay rendering
+ok 17 - receipt outage retains ordered facts; retry does not replay rendering
+  ---
+  duration_ms: 3.175485
+  type: 'test'
+  ...
+# Subtest: mismatched acknowledgement cannot erase an undelivered receipt
+ok 18 - mismatched acknowledgement cannot erase an undelivered receipt
+  ---
+  duration_ms: 3.480955
+  type: 'test'
+  ...
+# Subtest: dispose terminates local execution and rejects any late authorization
+ok 19 - dispose terminates local execution and rejects any late authorization
+  ---
+  duration_ms: 1.232014
+  type: 'test'
+  ...
+# Subtest: missing frozen-contract adapter fails closed while local greet remains independent
+ok 20 - missing frozen-contract adapter fails closed while local greet remains independent
+  ---
+  duration_ms: 0.724506
+  type: 'test'
+  ...
+# Subtest: malformed input and invalid candidate cannot silently enable remote fallback
+ok 21 - malformed input and invalid candidate cannot silently enable remote fallback
+  ---
+  duration_ms: 1.41306
+  type: 'test'
+  ...
+# Subtest: disposing an unused or retired coordinator cannot stop a newer owner
+ok 22 - disposing an unused or retired coordinator cannot stop a newer owner
+  ---
+  duration_ms: 2.366624
+  type: 'test'
+  ...
+# Subtest: renderer admission throw releases reservation without forging a terminal or duplicate cancel
+ok 23 - renderer admission throw releases reservation without forging a terminal or duplicate cancel
+  ---
+  duration_ms: 2.052662
+  type: 'test'
+  ...
+# Subtest: reentrant cancellation during receipt upload preserves the unacknowledged terminal
+ok 24 - reentrant cancellation during receipt upload preserves the unacknowledged terminal
+  ---
+  duration_ms: 1.885917
+  type: 'test'
+  ...
+# Subtest: hung receipt attempt times out; late ACK cannot consume a retried head
+ok 25 - hung receipt attempt times out; late ACK cannot consume a retried head
+  ---
+  duration_ms: 5.814702
+  type: 'test'
+  ...
+# Subtest: wrong request ACK remains unconfirmed even with matching execution and sequence
+ok 26 - wrong request ACK remains unconfirmed even with matching execution and sequence
+  ---
+  duration_ms: 1.207598
+  type: 'test'
+  ...
+# Subtest: lost local terminal releases retired owner as unknown; new activity may still run
+ok 27 - lost local terminal releases retired owner as unknown; new activity may still run
+  ---
+  duration_ms: 1.60273
+  type: 'test'
+  ...
+# Subtest: premature or backwards terminal is rejected and receipt payload is normalized
+ok 28 - premature or backwards terminal is rejected and receipt payload is normalized
+  ---
+  duration_ms: 1.382906
+  type: 'test'
+  ...
+# Subtest: explicit user intent cannot be silently relabeled as an AI motion
+ok 29 - explicit user intent cannot be silently relabeled as an AI motion
+  ---
+  duration_ms: 1.128181
+  type: 'test'
+  ...
+# Subtest: an already bound descriptor cannot be co-owned by a second coordinator
+ok 30 - an already bound descriptor cannot be co-owned by a second coordinator
+  ---
+  duration_ms: 1.00478
+  type: 'test'
+  ...
+# Subtest: a synchronously interrupted admission retains its terminal until matching ACK
+ok 31 - a synchronously interrupted admission retains its terminal until matching ACK
+  ---
+  duration_ms: 3.087676
+  type: 'test'
+  ...
+1..31
+# tests 31
+# suites 0
+# pass 31
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 273.038662
+
+{"status":"PASS","reason":null,"exit_code":0,"signal":null}

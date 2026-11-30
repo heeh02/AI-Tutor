@@ -1,0 +1,357 @@
+"""Evidence/ownership tests using only temporary synthetic artifacts and controlled adapters."""
+import argparse
+from contextlib import contextmanager, redirect_stdout
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import MagicMock, Mock, patch
+
+import release_artifacts as artifacts
+import release_browser_smoke as probe
+from test_release_artifacts import png, triangle_glb, WASM
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def json_file(path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+class BrowserEvidence(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="browser evidence ")
+        self.addCleanup(temp.cleanup)
+        work = Path(temp.name).resolve()
+        self.root, self.ui = work / "source", work / "ui"
+        front, models = self.root / "frontend", self.root / "models/companion"
+        front.mkdir(parents=True)
+        models.mkdir(parents=True)
+        policy = {"schema_version": 1, "static": ["index.html"], "vendor_sha256": {},
+                  "companion": ["whale-child.glb","whale-full.png","whale-lips.png"],
+                  "generated": ["tutor_ui.js","tutor_ui_bg.wasm"]}
+        json_file(front / "release_assets.json", policy)
+        (front / "index.html").write_text("<!doctype html><title>Fixture</title>", encoding="ascii")
+        model = triangle_glb()
+        textures = [("whale-full.png", png([10,20,30,255])), ("whale-lips.png", png([40,50,60,255]))]
+        md = {"schema_version":1, "file":"models/companion/whale-child.glb", "file_sha256":digest(model),
+              "textures":[{"file":"models/companion/" + name,"sha256":digest(data)} for name, data in textures]}
+        json_file(models / "whale-child.json", md)
+        git_cmd = ["git","-C",str(self.root),"-c","user.name=Synthetic","-c","user.email=fixture@example.invalid",
+                   "-c","commit.gpgsign=false","-c","core.autocrlf=false"]
+        for args in (["init","-q"],["config","core.autocrlf","false"],["add","."],["commit","-qm","synthetic"]):
+            subprocess.run(git_cmd + args, check=True)
+        (self.ui / "assets").mkdir(parents=True)
+        self.bodies = {"index.html":(front / "index.html").read_bytes(), "assets/tutor_ui.js": b"export default () => {};",
+                       artifacts.WASM_PATH: WASM, "assets/whale-child.glb":model,
+                       **{"assets/"+name:data for name,data in textures}}
+        for name, data in self.bodies.items():
+            (self.ui / name).write_bytes(data)
+        json_file(self.ui / artifacts.BUILD_MANIFEST, {"schema_version":1, "wasm_bindgen_version":"0.2.100",
+                  "git":artifacts.checkout_git(self.root), "files":{k:digest(v) for k,v in self.bodies.items()}})
+        exe = work / "ai-tutor.exe"
+        exe.write_bytes(b"Hash fixture; never executed.")
+        manifest = work / "candidate.json"
+        self.candidate = artifacts.create_candidate(self.root, exe, self.ui, manifest)
+        self.args = argparse.Namespace(root=self.root, exe=exe, ui=self.ui, manifest=manifest,
+            manifest_sha256=artifacts.hash_file(manifest), output=work / "probe", report=work / "receipt.json",
+            headless=True, browser_executable=work/"absent-browser", http_report=None, allow_device_enumeration=False)
+
+    @contextmanager
+    def browser(self, args, report):
+        report["cleanup"]["browser_started"] = True
+        report["browser"] = {"engine":"test_adapter","version":"synthetic"}
+        try:
+            yield object()
+        finally:
+            report["cleanup"]["browser_closed"] = True
+
+    @contextmanager
+    def server(self, args, fixture, report):
+        self.assertEqual((fixture / "frontend/dist" / artifacts.WASM_PATH).read_bytes(), WASM)
+        report["cleanup"]["server_started"] = True
+        try:
+            yield ("http://127.0.0.1:1","fixture-secret-not-for-publication")
+        finally:
+            report["cleanup"].update(server_exit_code=0, shutdown_accepted=True, descriptor_removed=True, port_released=True)
+
+    def drive(self, browser, session, candidate, args, report):
+        for key in probe.CHECKS:
+            report["checks"][key] = {"status":"PASS"}
+        for name, body in self.bodies.items():
+            probe.asset_receipt(report, name, candidate["files"][name], 200, body)
+        for i, name in enumerate(probe.SCREENSHOTS):
+            shot = args.output / name
+            shot.write_bytes(png([10,10,10+i,255]))
+            report["screenshots"].append({"file":name, "sha256":artifacts.hash_file(shot)})
+
+    def run_probe(self, drive=None, browser=None, server=None):
+        with patch.dict(os.environ, {"AI_TUTOR_ACCEPTANCE_RUN_ID":"batch-123","AI_TUTOR_ACCEPTANCE_CASE_ID":"f.release.browser"}), redirect_stdout(io.StringIO()):
+            code = probe.run(self.args, browser or self.browser, server or self.server, drive or self.drive)
+        raw = self.args.report.read_text(encoding="utf-8")
+        self.assertNotIn("fixture-secret", raw)
+        return code, json.loads(raw)
+
+    def test_bound_handoff_preserves_every_receipt_without_calling_software_a_real_browser(self):
+        code, row = self.run_probe()
+        self.assertEqual(code,0)
+        self.assertEqual((row["run_id"],row["case_id"]),("batch-123","f.release.browser"))
+        self.assertEqual(row["candidate_manifest_sha256"],self.args.manifest_sha256)
+        self.assertEqual(row["execution_layer"],"adapter_fixture")
+        self.assertFalse(row["candidate_attributed"])
+        self.assertTrue(row["candidate_unchanged_after_run"] and row["cleanup"]["confirmed"])
+        self.assertEqual(set(row["observed_assets"]),set(self.bodies))
+        self.assertEqual(row["artifacts_directory"],"probe")
+        self.assertEqual(row["evidence_files"], {
+            "probe/" + name: artifacts.hash_file(self.args.output / name) for name in probe.SCREENSHOTS
+        })
+        self.assertFalse(any(p.name.startswith("isolated-") for p in self.args.output.iterdir()))
+
+    def test_missing_browser_is_not_run_on_a_verified_candidate(self):
+        server = Mock(side_effect=AssertionError("must not start a server"))
+        code, row = self.run_probe(browser=probe.open_browser, server=server)
+        self.assertEqual((code,row["status"],row["reason"]),(2,"NOT_RUN","ENV_REQUIRED"))
+        self.assertTrue(row["candidate_verified"])
+        self.assertTrue(row["cleanup"]["confirmed"])
+        server.assert_not_called()
+
+    def test_cli_emits_environment_receipt_for_the_bound_run_without_launching(self):
+        args = self.args
+        command = [sys.executable, str(Path(__file__).with_name("release_browser_smoke.py")),
+                   "--root",str(args.root),"--exe",str(args.exe),"--ui",str(args.ui),
+                   "--manifest",str(args.manifest),"--manifest-sha256",args.manifest_sha256,
+                   "--output",str(args.output),"--report",str(args.report),
+                   "--browser-executable",str(args.browser_executable)]
+        env = {**os.environ,"AI_TUTOR_ACCEPTANCE_RUN_ID":"from-executor","AI_TUTOR_ACCEPTANCE_CASE_ID":"f.release.browser"}
+        result = subprocess.run(command, env=env, capture_output=True)
+        self.assertEqual(result.returncode,2,result.stderr)
+        receipt = json.loads(args.report.read_bytes())
+        self.assertEqual((receipt["status"],receipt["reason"],receipt["run_id"]),("NOT_RUN","ENV_REQUIRED","from-executor"))
+        self.assertEqual(receipt["candidate_manifest_sha256"],args.manifest_sha256)
+        self.assertEqual(receipt["execution_layer"],"release_webgl")
+        self.assertFalse(receipt["cleanup"]["server_started"] or receipt["cleanup"]["browser_started"])
+        self.assertTrue(receipt["cleanup"]["confirmed"])
+
+    def test_served_hash_mismatch_retains_both_hashes_and_revokes_attribution(self):
+        def changed(browser, session, candidate, args, report):
+            name = artifacts.WASM_PATH
+            probe.asset_receipt(report,name,candidate["files"][name],200,b"other")
+        code, row = self.run_probe(changed)
+        self.assertEqual((code,row["reason"]),(3,"EXECUTOR_ERROR"))
+        entry = row["observed_assets"][artifacts.WASM_PATH]
+        self.assertEqual(entry["expected_sha256"],digest(WASM))
+        self.assertEqual(entry["responses"][0]["sha256"],digest(b"other"))
+        self.assertFalse(row["candidate_attributed"])
+
+    def test_render_assertion_keeps_its_own_check_and_cleanup(self):
+        def broken(browser, session, candidate, args, report):
+            report["active_check"] = "footsteps_shadow"
+            probe.require(False,"footsteps_not_alternating")
+        code, row = self.run_probe(broken)
+        self.assertEqual((code,row["status"],row["reason"]),(1,"FAIL","PRODUCT_ASSERTION"))
+        self.assertEqual(row["checks"]["footsteps_shadow"]["error_code"],"footsteps_not_alternating")
+        self.assertTrue(row["cleanup"]["confirmed"])
+
+    def test_stale_http_receipt_prevents_launch(self):
+        self.args.http_report = self.args.report.with_name("old-http.json")
+        json_file(self.args.http_report,{"passed":True,"candidate_manifest_sha256":"0"*64})
+        browser = Mock(side_effect=AssertionError("browser must not start"))
+        code, row = self.run_probe(browser=browser)
+        self.assertEqual((code,row["error_code"]),(3,"http_evidence_mismatch"))
+        browser.assert_not_called()
+
+    def test_prior_http_binds_this_run_every_http_body_and_normal_shutdown(self):
+        args, candidate = self.args, self.candidate
+        path = args.report.with_name("preceding-http.json")
+        receipt = {"schema_version":1, "test_type":"release_process_http_fixture", "passed":True,
+                   "checks_passed":True, "candidate_verified":True, "candidate_unchanged_after_run":True,
+                   "candidate_manifest_sha256":args.manifest_sha256, "executable":candidate["executable"],
+                   "ui_manifest_sha256":candidate["ui_manifest_sha256"], "ui_build_git":candidate["git"],
+                   "expected_files":candidate["files"], "process_exit_code":0, "descriptor_removed_by_process":True,
+                   "shutdown_http_accepted":True, "acceptance_run_id":"this-run", "acceptance_case_id":"f.release.http",
+                   "http_assets":{k:{"sha256":v, "expected_sha256":v, "http_status":200, "bytes":len(self.bodies[k])}
+                                  for k,v in candidate["files"].items()}}
+        with patch.dict(os.environ, {"AI_TUTOR_ACCEPTANCE_RUN_ID":"this-run","AI_TUTOR_ACCEPTANCE_CASE_ID":"f.release.webgl"}):
+            json_file(path,receipt)
+            self.assertEqual(probe.verify_http(path,args.manifest_sha256,candidate),artifacts.hash_file(path))
+            for change, error in (({"acceptance_run_id":"old-run"},"another_run"),
+                                  ({"http_assets":{}},"incomplete"),
+                                  ({"http_assets":{**receipt["http_assets"], "index.html":{}}},"invalid_response"),
+                                  ({"forced_owned_process_stop":True},"mismatch")):
+                with self.subTest(error=error):
+                    json_file(path,{**receipt,**change})
+                    with self.assertRaisesRegex(probe.ProbeIssue,error):
+                        probe.verify_http(path,args.manifest_sha256,candidate)
+
+    def test_wrong_executable_prevents_browser_and_original_digests_are_recorded(self):
+        self.args.exe.write_bytes(b"wrong candidate")
+        browser = Mock(side_effect=AssertionError("browser must not start"))
+        code, row = self.run_probe(browser=browser)
+        self.assertEqual((code,row["reason"]),(3,"EXECUTOR_ERROR"))
+        self.assertIn(self.candidate["executable"]["sha256"],row["integrity_detail"])
+        self.assertIn(digest(b"wrong candidate"),row["integrity_detail"])
+        browser.assert_not_called()
+
+    def test_artifacts_swapped_during_the_session_fail_postflight(self):
+        def swap(*args):
+            self.drive(*args)
+            (self.ui / artifacts.WASM_PATH).write_bytes(WASM + b"\0\x02\x01x")
+        code, row = self.run_probe(swap)
+        self.assertEqual((code,row["reason"]),(3,"EXECUTOR_ERROR"))
+        self.assertFalse(row["candidate_unchanged_after_run"])
+
+    def test_zero_real_observations_cannot_pass(self):
+        def missing_receipts(*args):
+            self.drive(*args)
+            args[-1]["observed_assets"][artifacts.WASM_PATH]["responses"].clear()
+        code, row = self.run_probe(missing_receipts)
+        self.assertEqual(code,3)
+        self.assertIn("invalid_network_receipt",row["error_code"])
+
+    def test_identical_support_screenshots_cannot_pass_as_visible_motion(self):
+        def same_pixels(browser,session,candidate,args,report):
+            self.drive(browser,session,candidate,args,report)
+            replacement = args.output / "right-support.png"
+            replacement.write_bytes((args.output / "left-support.png").read_bytes())
+            next(s for s in report["screenshots"] if s["file"] == replacement.name)["sha256"] = artifacts.hash_file(replacement)
+        code, row = self.run_probe(same_pixels)
+        self.assertEqual((code,row["error_code"]),(1,"rendered_footsteps_visually_identical"))
+
+    def test_browser_request_finished_callback_hashes_actual_body_and_records_csp(self):
+        origin = "http://127.0.0.1:4321"
+        report = {"observed_assets":{}}
+        watch = probe.BrowserResponses(origin,self.candidate["files"],report)
+        req = Mock()
+        req.url = origin + "/"
+        response = req.response.return_value
+        response.status = 200
+        response.header_value.return_value = "script-src 'self' 'wasm-unsafe-eval'"
+        response.body.return_value = self.bodies["index.html"]
+        watch.finished(req)
+        watch.check()
+        self.assertEqual(report["document_csp"],response.header_value.return_value)
+        self.assertEqual(report["observed_assets"]["index.html"]["responses"][0]["sha256"],digest(response.body.return_value))
+        response.body.return_value = b"changed"
+        watch.finished(req)
+        with self.assertRaisesRegex(probe.ProbeIssue,"browser_asset_identity"):
+            watch.check()
+        self.assertEqual(len(report["observed_assets"]["index.html"]["responses"]),2)
+
+    def test_optional_distributed_bridge_uses_a_separately_labeled_browser_response(self):
+        origin, name, body = "http://127.0.0.1:4321", probe.DISTRIBUTED_BRIDGE, b"export default 'synthetic';"
+        report = {"observed_assets":{}}
+        watch = probe.BrowserResponses(origin,{name:digest(body)},report)
+        page, req = MagicMock(), Mock()
+        req.response.return_value.status = 200
+        req.response.return_value.body.return_value = body
+        def respond(script, url):
+            req.url = url
+            watch.finished(req)
+        page.evaluate.side_effect = respond
+        watch.check_distributed_bridge(page)
+        watch.check(complete=True)
+        self.assertEqual(report["observed_assets"][name]["responses"][0]["request_source"],"distribution_probe")
+        watch.check_distributed_bridge(page)
+        page.evaluate.assert_called_once()
+        req.url = origin + "/" + name
+        watch.finished(req)
+        self.assertEqual(report["observed_assets"][name]["responses"][1]["request_source"],"application")
+
+    def test_incomplete_visibility_is_environment_required_even_if_other_scenes_pass(self):
+        def no_background(*args):
+            self.drive(*args)
+            args[-1]["checks"]["hidden_restore"] = {"status":"NOT_RUN","reason":"ENV_REQUIRED","error_code":"no_hidden_tab"}
+        code, row = self.run_probe(no_background)
+        self.assertEqual((code,row["status"],row["error_code"]),(2,"NOT_RUN","no_hidden_tab"))
+        self.assertEqual(row["checks"]["narrow_viewport"]["status"],"PASS")
+
+    def test_failed_owned_cleanup_takes_precedence_over_otherwise_good_receipts(self):
+        @contextmanager
+        def unclean(args, fixture, report):
+            with self.server(args,fixture,report) as session:
+                yield session
+            report["cleanup"]["forced_stop"] = True
+        code, row = self.run_probe(server=unclean)
+        self.assertEqual((code,row["reason"]),(3,"EXECUTOR_ERROR"))
+        self.assertFalse(row["cleanup"]["confirmed"])
+        self.assertFalse(row["passed"])
+
+    def test_foreign_pid_cannot_supply_token_or_receive_shutdown(self):
+        fake = Mock(pid=1234, returncode=0)
+        fake.poll.return_value = None
+        original_popen = subprocess.Popen
+        def launch(*args, **kwargs):
+            if args[0][0] != str(self.args.exe):
+                return original_popen(*args, **kwargs)
+            descriptor = kwargs["cwd"] / "runtime/server.json"
+            descriptor.parent.mkdir(exist_ok=True)
+            json_file(descriptor,{"pid":4321,"port":1,"token":"fixture-secret"})
+            return fake
+        with patch.object(probe.subprocess,"Popen",side_effect=launch), patch.object(probe,"HttpClient") as client:
+            code, row = self.run_probe(server=probe.owned_server)
+            client.assert_not_called()
+        self.assertEqual(code,3)
+        self.assertEqual(row["outcome_before_cleanup"]["error_code"],"owned_server_descriptor_mismatch")
+        self.assertTrue(fake.wait.called)
+
+    def test_enumeration_and_external_network_policies_are_observable(self):
+        origin = "http://127.0.0.1:123"
+        for allow in (False,True):
+            with self.subTest(allow=allow):
+                report={"input":{"allow_device_enumeration":allow},"transport_modified":False,
+                        "device_enumeration_blocked":{},"device_enumeration_allowed":{}}
+                watch = probe.BrowserResponses(origin,{},report)
+                for path in probe.ENUMERATION:
+                    route = Mock()
+                    route.request.url, route.request.method = origin + path,"GET"
+                    watch.route(route)
+                    if allow:
+                        route.continue_.assert_called_once()
+                    else:
+                        route.fulfill.assert_called_once()
+                        self.assertEqual(route.fulfill.call_args.kwargs["status"],403)
+                self.assertEqual(report["transport_modified"],not allow)
+                self.assertEqual(len(report["device_enumeration_allowed" if allow else "device_enumeration_blocked"]),2)
+                for url,method in [(origin+"/api/audio/record/start","POST"),("https://example.invalid/","GET")]:
+                    route = Mock()
+                    route.request.url,route.request.method = url,method
+                    watch.route(route)
+                    route.abort.assert_called_once()
+                    route.continue_.assert_not_called()
+                with self.assertRaisesRegex(probe.ProbeIssue,"unexpected_network_operation"):
+                    watch.check()
+
+    def test_enumeration_modes_have_different_input_digests(self):
+        _, blocked = self.run_probe()
+        self.args.output = self.args.output.with_name("authorized-probe")
+        self.args.report = self.args.report.with_name("authorized-receipt.json")
+        self.args.allow_device_enumeration = True
+        _, allowed = self.run_probe()
+        self.assertNotEqual(allowed["input_sha256"],blocked["input_sha256"])
+
+    def test_foot_evidence_rejects_frozen_shadow_and_same_side_steps(self):
+        def sample(x,left):
+            return {"route":{"activity":"walking","x":x,"z":0}, "webgl":True,"draws":3,"triangles":10,
+                    "shadowVisible":True,"root":[x,0,0],"shadow":[x,0,0],"frame":1 if left else 2,
+                    "feet":[[0,.025,.04],[0,0,-.04]] if left else [[0,0,-.04],[0,.025,.04]]}
+        self.assertIsNotNone(probe.gait_evidence([sample(0,True),sample(.06,False)]))
+        self.assertIsNone(probe.gait_evidence([sample(0,True),sample(.06,True)]))
+        self.assertIsNone(probe.gait_evidence([sample(0,True),{**sample(.06,False),"shadow":[0,0,0]}]))
+
+    @unittest.skipUnless(shutil.which("node"),"Node needed for browser observer syntax check")
+    def test_injected_observers_and_readers_parse_as_javascript(self):
+        for script in (probe.OBSERVERS,probe.SNAPSHOT,probe.TEXTURES):
+            result = subprocess.run(["node","--check"],input=script,text=True,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

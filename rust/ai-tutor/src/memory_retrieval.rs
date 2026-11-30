@@ -2,7 +2,7 @@
 //! Model I/O never holds teaching control or Store locks. Store owns source validity.
 use super::Workstation;
 use crate::{
-    context::{build_context, build_context_with_semantic, memory_recall_query},
+    context::{build_context, build_context_with_semantic, session_recall_query},
     local_memory::{EmbeddingRole, EncodeResult, Encoded, LocalMemoryPolicy, OwnedEmbedding},
     memory_embedding::EmbeddingProfile,
     store::{
@@ -613,18 +613,38 @@ impl Workstation {
         cancelled_by_user: &mut watch::Receiver<bool>,
     ) -> Result<Value> {
         let Some(binding) = binding else {
+            let _control = self.control.lock().await;
+            ensure!(
+                !*cancelled_by_user.borrow() && !self.shutting_down.load(Ordering::SeqCst),
+                "教学请求已取消"
+            );
+            let (namespace, sid) = self
+                .current
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or_else(|| anyhow!("教学请求所属活动已切换"))?;
+            ensure!(
+                request["session_id"] == sid && request["context"]["namespace"] == namespace,
+                "教学请求所属活动或空间已变化"
+            );
+            let stores = self.stores.lock().unwrap();
+            let store = stores
+                .get(&namespace)
+                .ok_or_else(|| anyhow!("教学请求空间无效"))?;
+            store.bind_tutor_context(&request)?;
             return Ok(request);
         };
         let key = PROFILE.model_key();
-        let query = memory_recall_query(&binding.text, s(&binding.session["state"], "goal"))
-            .ok_or_else(|| anyhow!("记忆查询为空"))?
-            .to_owned();
-        let before = {
+        let (query, before) = {
             let _control = self.control.lock().await;
             let stores = self.stores.lock().unwrap();
             let store = &stores[&binding.scope.namespace];
             binding.validate(self, store)?;
-            store.embedding_coverage_for_session(&binding.scope.session, &key)?
+            (
+                session_recall_query(store, &binding.session, &binding.text)?,
+                store.embedding_coverage_for_session(&binding.scope.session, &key)?,
+            )
         };
         let result = if before.eligible == 0 {
             QueryResult {
@@ -650,6 +670,10 @@ impl Workstation {
         };
         ensure!(!*cancelled_by_user.borrow(), "已取消的旧记忆查询");
         let _control = self.control.lock().await;
+        ensure!(
+            !*cancelled_by_user.borrow() && !self.shutting_down.load(Ordering::SeqCst),
+            "教学请求已取消"
+        );
         let stores = self.stores.lock().unwrap();
         let store = &stores[&binding.scope.namespace];
         binding.validate(self, store)?;
@@ -723,10 +747,13 @@ impl Workstation {
             "query_vector_sha256_f32le":vector_sha,"ranked_candidates":ranked,
             "context_selection":context["context_selection"]});
         request["context"] = context;
-        store.set_run_payload_chars(
-            s(&request, "request_id"),
-            request.to_string().chars().count(),
-        )?;
+        store.tx(|| {
+            store.bind_tutor_context(&request)?;
+            store.set_run_payload_chars(
+                s(&request, "request_id"),
+                request.to_string().chars().count(),
+            )
+        })?;
         self.local_memory
             .coverage(binding.scope.clone(), &coverage, false);
         self.local_memory.control.lock().unwrap().last_query = Some((binding.scope, receipt));

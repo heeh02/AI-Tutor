@@ -8,6 +8,8 @@ pub type ApiResult = Result<Value, String>;
 fn request_timeout_ms(path: &str, method: &str) -> u32 {
     if path == "/api/omni/infer" {
         300_000
+    } else if path == crate::motion_adapter::PLAN_PATH && method == "POST" {
+        crate::motion_intent::MOTION_PLAN_TIMEOUT_MS
     } else if path.contains("/voice-loop/")
         || (matches!(path, "/api/audio/status" | "/api/camera/pose") && method == "GET")
     {
@@ -41,8 +43,8 @@ fn error_detail(data: &Value) -> String {
         .to_owned()
 }
 
-/// Only continuation needs to distinguish a definite rejection from a lost
-/// result: its server contract guarantees no new session on a 4xx response.
+/// Continuation distinguishes definite rejection from a lost result because
+/// its server contract guarantees no new session on a 4xx response.
 pub enum ContinueResult {
     Applied(Value),
     Rejected(String),
@@ -62,10 +64,40 @@ pub async fn continue_activity(path: &str, body: Value) -> ContinueResult {
     continuation_result(request(path, "POST", Some(body)).await)
 }
 
-async fn request(path: &str, method: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+pub(crate) async fn request(
+    path: &str,
+    method: &str,
+    body: Option<Value>,
+) -> Result<(u16, Value), String> {
+    request_with_timeout(path, method, body, request_timeout_ms(path, method)).await
+}
+
+/// C1 control jobs have lease-sized budgets; other application calls keep their defaults.
+pub(crate) async fn motion_api(
+    request: crate::motion_adapter::MotionPost,
+    timeout_ms: u32,
+) -> ApiResult {
+    if !request.path.starts_with("/api/companion/") || timeout_ms == 0 {
+        return Err("Invalid companion request budget".into());
+    }
+    let budget = timeout_ms.min(request_timeout_ms(request.path, "POST"));
+    let (status, data) =
+        request_with_timeout(request.path, "POST", Some(request.body), budget).await?;
+    if !(200..300).contains(&status) {
+        return Err(error_detail(&data));
+    }
+    Ok(data)
+}
+
+async fn request_with_timeout(
+    path: &str,
+    method: &str,
+    body: Option<Value>,
+    timeout_ms: u32,
+) -> Result<(u16, Value), String> {
     let controller = AbortController::new().map_err(|_| "无法建立本机请求".to_owned())?;
     let abort = controller.clone();
-    let timeout = Timeout::new(request_timeout_ms(path, method), move || abort.abort());
+    let timeout = Timeout::new(timeout_ms, move || abort.abort());
     let request = RequestBuilder::new(path)
         .method(method.parse().map_err(|_| "请求方式无效".to_owned())?)
         .credentials(RequestCredentials::SameOrigin)
@@ -224,6 +256,27 @@ mod tests {
             request_timeout_ms("/api/audio/local-asr/stop", "POST"),
             15_000
         );
+    }
+    #[test]
+    fn only_motion_planning_gets_the_ninety_second_budget_margin() {
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/plan", "POST"),
+            95_000
+        );
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/plan", "GET"),
+            20_000
+        );
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/cancel", "POST"),
+            20_000
+        );
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/claim", "POST"),
+            20_000
+        );
+        assert_eq!(request_timeout_ms("/api/omni/infer", "POST"), 300_000);
+        assert_eq!(request_timeout_ms("/api/state", "GET"), 20_000);
     }
     #[test]
     fn finish_and_new_activity_save_the_last_observation_first() {

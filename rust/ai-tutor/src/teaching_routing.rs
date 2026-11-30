@@ -1,0 +1,403 @@
+//! Explicit teaching fallback within the already-registered foreground call.
+use super::*;
+use tokio::time::Instant as Deadline;
+
+pub(super) struct TeachingPrompts {
+    pub(super) system: String,
+    policy: String,
+    schema: Value,
+}
+
+impl TeachingPrompts {
+    pub(super) fn load(root: &Path) -> Result<Self> {
+        let policy = String::from_utf8(read_bounded_file(
+            &root.join("prompts/tutor_core.md"),
+            32 * 1024,
+        )?)
+        .map_err(|_| anyhow!("teaching_policy_utf8_invalid"))?;
+        let schema = serde_json::from_slice(&read_bounded_file(
+            &root.join("implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"), 128 * 1024,
+        )?)?;
+        let agent = String::from_utf8(read_bounded_file(
+            &root.join("prompts/tutor-agent.md"),
+            32 * 1024,
+        )?)
+        .map_err(|_| anyhow!("teaching_agent_utf8_invalid"))?
+        .replace("\r\n", "\n");
+        let system = agent
+            .strip_prefix("---\n")
+            .ok_or_else(|| anyhow!("teaching_agent_header_invalid"))?
+            .split_once("\n---\n")
+            .ok_or_else(|| anyhow!("teaching_agent_body_missing"))?
+            .1
+            .trim()
+            .to_owned();
+        Ok(Self {
+            system,
+            policy,
+            schema,
+        })
+    }
+
+    pub(super) fn complete(&self, request: &Value) -> Result<String> {
+        complete_prompt(&self.policy, self.schema.clone(), request)
+    }
+
+    pub(super) fn metadata(&self, request: &Value) -> Result<String> {
+        ensure!(!self.system.is_empty(), "teaching_agent_body_empty");
+        stream_prompt_metadata(&self.policy, self.schema.clone(), request)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Failure {
+    Unavailable,
+    Provider,
+    InvalidOutput,
+    Prepare,
+    Cancelled,
+    Deadline,
+    ConsumerClosed,
+    Invalidated,
+}
+
+impl Failure {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Unavailable => "teaching_candidate_unavailable",
+            Self::Provider => "teaching_provider_failed",
+            Self::InvalidOutput => "teaching_invalid_output",
+            Self::Prepare => "teaching_route_prepare",
+            Self::Cancelled => "foreground_cancelled",
+            Self::Deadline => "teaching_deadline",
+            Self::ConsumerClosed => "consumer_closed",
+            Self::Invalidated => "teaching_fallback_invalidated",
+        }
+    }
+
+    fn allows_fallback(self) -> bool {
+        matches!(
+            self,
+            Self::Unavailable | Self::Provider | Self::InvalidOutput
+        )
+    }
+
+    fn from_error(error: anyhow::Error, otherwise: Self) -> Self {
+        match error.to_string().as_str() {
+            "omni_deadline" | "request_deadline_exceeded" => Self::Deadline,
+            "foreground_cancelled" | "omni_client_disconnected" | "omni_service_stopping" => {
+                Self::Cancelled
+            }
+            "consumer_closed" => Self::ConsumerClosed,
+            "omni_not_ready" => Self::Unavailable,
+            "omni_empty_response" | "omni_response_model_mismatch" => Self::InvalidOutput,
+            _ if contract_failure_code(&error).is_some() => Self::InvalidOutput,
+            _ => otherwise,
+        }
+    }
+}
+
+type CandidateResult = std::result::Result<ValidatedTutorReply, Failure>;
+
+struct TeachingCall<'a> {
+    owner: &'a KimiProvider,
+    request: &'a Value,
+    generation: u64,
+    policy: &'a TeachingRoutePolicy,
+    prompts: TeachingPrompts,
+    sender: mpsc::Sender<TutorSegment>,
+    cancellation: watch::Receiver<bool>,
+    deadline: Deadline,
+}
+
+impl TeachingCall<'_> {
+    fn check_current(&self, fallback: bool) -> std::result::Result<(), Failure> {
+        if *self.cancellation.borrow() {
+            Err(Failure::Cancelled)
+        } else if Deadline::now() >= self.deadline {
+            Err(Failure::Deadline)
+        } else if self.sender.is_closed() {
+            Err(Failure::ConsumerClosed)
+        } else if fallback && !self.policy.fallback_current() {
+            Err(Failure::Invalidated)
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn candidate(
+        &self,
+        selected: Selection,
+        fallback: bool,
+        sender: mpsc::Sender<TutorSegment>,
+        trace: &mut Value,
+    ) -> CandidateResult {
+        self.check_current(fallback)?;
+        let local = selected == Selection::Omni;
+        let prompt = if local {
+            self.prompts.complete(self.request)
+        } else {
+            self.prompts.metadata(self.request)
+        }
+        .map_err(|_| Failure::Prepare)?;
+        self.check_current(fallback)?;
+        #[cfg(test)]
+        if let Some(transport) = &self.owner.foreground.teaching_transport
+            && (!local || transport.local)
+        {
+            return tests::scripted_candidate(
+                self,
+                &transport.requests,
+                selected,
+                &prompt,
+                sender,
+                trace,
+            )
+            .await;
+        }
+        if local {
+            let service = self
+                .owner
+                .foreground
+                .omni
+                .as_ref()
+                .filter(|service| service.ready())
+                .ok_or(Failure::Unavailable)?;
+            let payload = json!({"messages":[{"role":"system","content":self.prompts.system},
+                {"role":"user","content":prompt}],"modalities":["text"],"max_tokens":2048});
+            self.owner.increment("omni_requests");
+            let response = service
+                .infer_with_timeout(
+                    payload,
+                    self.deadline.saturating_duration_since(Deadline::now()),
+                )
+                .await
+                .map_err(|error| Failure::from_error(error, Failure::Provider))?;
+            self.check_current(false)?;
+            let content = response["choices"][0]["message"]["content"]
+                .as_str()
+                .ok_or(Failure::InvalidOutput)?;
+            return deepseek_client::complete_omni_reply(
+                content,
+                self.request,
+                self.generation,
+                &sender,
+                &mut self.cancellation.clone(),
+                trace,
+            )
+            .await
+            .map_err(|error| Failure::from_error(error, Failure::InvalidOutput));
+        }
+        #[cfg(windows)]
+        {
+            let client = match &self.owner.foreground.client {
+                Some(client) => client.clone(),
+                None if fallback => {
+                    deepseek_client::new_client().map_err(|_| Failure::Unavailable)?
+                }
+                None => return Err(Failure::Unavailable),
+            };
+            self.check_current(fallback)?;
+            self.owner.increment("deepseek_segment_requests");
+            deepseek_client::stream(
+                &client,
+                self.request,
+                self.generation,
+                &self.prompts.system,
+                &prompt,
+                selected.arm().map_err(|_| Failure::Unavailable)?,
+                deepseek_client::StreamContract::MetadataV2,
+                sender,
+                self.cancellation.clone(),
+                trace,
+            )
+            .await
+            .map_err(|error| Failure::from_error(error, Failure::Provider))
+        }
+        #[cfg(not(windows))]
+        Err(Failure::Unavailable)
+    }
+
+    async fn attempt(
+        &self,
+        selected: Selection,
+        fallback: bool,
+        metrics: &mut Value,
+    ) -> CandidateResult {
+        self.check_current(fallback)?;
+        let local = selected == Selection::Omni;
+        let name = if local { "qwen_omni" } else { "deepseek_flash" };
+        metrics["route_target"] = json!(name);
+        metrics["stream_contract"] = json!("metadata_v2");
+        metrics["transport"] = json!(if local {
+            "local_omni_http_complete"
+        } else {
+            "deepseek_http"
+        });
+        metrics["reply_text_origin"] = json!(if local {
+            "local_complete_json_validated_server_sentence_split"
+        } else {
+            "server_segment_concatenation"
+        });
+        let started = Deadline::now();
+        let (input, mut receiver) = mpsc::channel(1);
+        let mut trace = json!({});
+        let candidate = self.candidate(selected, fallback, input, &mut trace);
+        let forward = async {
+            while let Some(segment) = receiver.recv().await {
+                let permit = self
+                    .sender
+                    .reserve()
+                    .await
+                    .map_err(|_| Failure::ConsumerClosed)?;
+                // Hold the cancellation read across the nonawaiting permit transfer.
+                // A cancellation writer that won the race cannot publish a late segment.
+                let cancelled = self.cancellation.borrow();
+                if *cancelled {
+                    return Err(Failure::Cancelled);
+                }
+                let sent = self.policy.hand_off(fallback, || {
+                    if Deadline::now() >= self.deadline || self.sender.is_closed() {
+                        return false;
+                    }
+                    permit.send(segment);
+                    true
+                });
+                drop(cancelled);
+                if !sent {
+                    self.check_current(fallback)?;
+                    return Err(Failure::Invalidated);
+                }
+                let count = metrics["segments_enqueued"].as_u64().unwrap_or(0);
+                if count == 0 {
+                    metrics["first_segment_enqueued_ms"] =
+                        json!(started.elapsed().as_secs_f64() * 1000.0);
+                }
+                metrics["segments_enqueued"] = json!(count + 1);
+                metrics["provider"] = json!(name);
+            }
+            Ok(())
+        };
+        let mut cancelled = self.cancellation.clone();
+        let outcome = tokio::select! {
+            biased;
+            _ = cancelled.changed() => Err(Failure::Cancelled),
+            _ = tokio::time::sleep_until(self.deadline) => Err(Failure::Deadline),
+            _ = self.sender.closed() => Err(Failure::ConsumerClosed),
+            _ = self.policy.wait_for_fallback_invalidation(), if fallback => Err(Failure::Invalidated),
+            result = async {
+                // Drain valid prefixes from the bounded input even if parsing a
+                // later record failed. A published prefix fences the next provider.
+                let (model, relay) = tokio::join!(candidate, forward);
+                relay?;
+                model
+            } => result,
+        };
+        // Save only typed/non-content evidence, scoped to the last candidate.
+        metrics["candidate_evidence"] = json!({"http_status":trace["http_status"].as_u64(),
+            "request_attempted":trace["request_attempted"].as_bool(), "api_stream_complete":trace["api_stream_complete"].as_bool()});
+        self.check_current(fallback)?;
+        if outcome.is_ok() {
+            metrics["provider"] = json!(name);
+        }
+        outcome
+    }
+
+    async fn run(&self, selected: Selection, metrics: &mut Value) -> CandidateResult {
+        match self.attempt(selected, false, metrics).await {
+            Err(reason) if selected == Selection::Omni && reason.allows_fallback() => {
+                self.check_current(false)?;
+                if !self.policy.try_begin_fallback() {
+                    return Err(reason);
+                }
+                metrics["fallback_from"] = json!("qwen_omni");
+                metrics["fallback_reason"] = json!(reason.code());
+                self.attempt(Selection::FlashOff, true, metrics).await
+            }
+            result => result,
+        }
+    }
+}
+
+impl KimiProvider {
+    pub(super) async fn run_teaching_route(
+        &self,
+        request: &Value,
+        generation: u64,
+        sender: mpsc::Sender<TutorSegment>,
+        cancellation: watch::Receiver<bool>,
+        metrics: &mut Value,
+        policy: &TeachingRoutePolicy,
+        deadline: Deadline,
+    ) -> Result<ValidatedTutorReply> {
+        let selected = self.foreground.selected;
+        ensure!(
+            matches!(
+                selected,
+                Selection::Omni | Selection::FlashOff | Selection::FlashLow
+            ),
+            "teaching_candidate_unavailable"
+        );
+        metrics["context_snapshot_id"] = json!(policy.snapshot_id());
+        metrics["selected_provider"] = json!(if selected == Selection::Omni {
+            "qwen_omni"
+        } else {
+            "deepseek_flash"
+        });
+        metrics["provider"] = Value::Null;
+        metrics["fallback_from"] = Value::Null;
+        metrics["fallback_reason"] = Value::Null;
+        metrics["segments_enqueued"] = json!(0);
+        metrics["handoff_time_origin"] = json!("candidate_attempt");
+        let result = async {
+            let prompts = TeachingPrompts::load(&self.root).map_err(|_| Failure::Prepare)?;
+            let call = TeachingCall {
+                owner: self,
+                request,
+                generation,
+                policy,
+                prompts,
+                sender,
+                cancellation,
+                deadline,
+            };
+            call.run(selected, metrics).await
+        };
+        self.increment("requests");
+        match result.await {
+            Ok(reply) => {
+                self.increment("completed");
+                Ok(reply)
+            }
+            Err(error) => {
+                self.increment(if error == Failure::Cancelled {
+                    "cancelled"
+                } else {
+                    "errors"
+                });
+                metrics["failure_code"] = json!(error.code());
+                Err(anyhow!(error.code()))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) struct ScriptedTeachingTransport {
+    local: bool,
+    requests: mpsc::Sender<ScriptedTeachingRequest>,
+}
+
+#[cfg(test)]
+struct ScriptedTeachingRequest {
+    selected: Selection,
+    system: String,
+    prompt: String,
+    snapshot_id: String,
+    remaining: Duration,
+    response: tokio::sync::oneshot::Sender<Result<tests::Reply>>,
+}
+
+#[cfg(test)]
+#[path = "teaching_routing_tests.rs"]
+mod tests;

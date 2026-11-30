@@ -1,0 +1,430 @@
+"""Exercise the centralized runner with a real Git/asset freeze and short native child processes."""
+from contextlib import redirect_stdout
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+import release_acceptance as runner
+import release_artifacts as assets
+
+
+PROBE = r'''
+import hashlib, json, os, pathlib, subprocess, sys, time
+env = os.environ
+mode, report = sys.argv[1:3]
+report = pathlib.Path(report)
+if mode == "timeout":
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(12)"],
+                             start_new_session=(sys.platform.startswith("linux")))
+    (report.parent / "owned-child.pid").write_text(str(child.pid))
+    time.sleep(12)
+if mode == "missing":
+    raise SystemExit(0)
+if mode == "broken":
+    report.write_text("{INVALID")
+    raise SystemExit(0)
+if mode in ("bundle", "upgrade"):
+    build = pathlib.Path(sys.argv[3]).read_bytes()
+    if hashlib.sha256(build).hexdigest() != sys.argv[4]:
+        raise SystemExit(6)
+    if mode == "upgrade":
+        previous = json.loads(pathlib.Path(sys.argv[5]).read_bytes())
+        observed = hashlib.sha256((pathlib.Path(previous["bundle"]) / "release-build.json").read_bytes()).hexdigest()
+        if observed != previous["build_sha256"]:
+            raise SystemExit(7)
+data = {"schema_version": 1, "status": "PASS", "reason": None,
+        "run_id": env["AI_TUTOR_ACCEPTANCE_RUN_ID"], "case_id": env["AI_TUTOR_ACCEPTANCE_CASE_ID"],
+        "git": {"sha": env["AI_TUTOR_ACCEPTANCE_SOURCE_SHA"]},
+        "freeze_sha256": env["AI_TUTOR_ACCEPTANCE_FREEZE_SHA256"],
+        "candidate_manifest_sha256": env["AI_TUTOR_ACCEPTANCE_CANDIDATE_MANIFEST_SHA256"],
+        "executable_sha256": env["AI_TUTOR_ACCEPTANCE_EXECUTABLE_SHA256"],
+        "cleanup": {"confirmed": True}, "observation": "synthetic expected observation"}
+if mode == "fail":
+    data.update(status="FAIL", reason="PRODUCT_ASSERTION", observation="wrong product value")
+if mode == "leak":
+    data["cleanup"]["confirmed"] = False
+if mode == "old":
+    data["run_id"] = "0" * 32
+if mode == "old-sha":
+    data["git"]["sha"] = "0" * 40
+if mode == "other-exe":
+    data["executable_sha256"] = "0" * 64
+if mode.startswith("http-"):
+    data.update(test_type="release_process_http_fixture", passed=True, candidate_verified=True,
+                candidate_unchanged_after_run=True, checks_passed=True, process_exit_code=0,
+                shutdown_http_accepted=True, descriptor_removed_by_process=True,
+                ui_build_git=data["git"], executable={"sha256":data["executable_sha256"]},
+                acceptance_run_id=data["run_id"], acceptance_case_id=data["case_id"])
+    if mode == "http-stale":
+        data["acceptance_run_id"] = "previous-run"
+    report.parent.mkdir(parents=True, exist_ok=True)
+if mode.startswith("browser-"):
+    data.update(test_type="release_browser_webgl", passed=True, execution_layer="release_webgl",
+                candidate_attributed=True, browser={"engine":"chromium","version":"synthetic protocol sample"})
+    data.update(artifacts_directory="probe", screenshots=[])
+    shots = ("left-support.png", "right-support.png", "desktop-walking.png", "desktop-whale.png", "narrow-robot.png")
+    (report.parent / "probe").mkdir()
+    for name in shots:
+        payload = ("synthetic screenshot receipt " + name).encode()
+        (report.parent / "probe" / name).write_bytes(payload)
+        data["screenshots"].append({"file":name,"sha256":hashlib.sha256(payload).hexdigest()})
+    if mode == "browser-fake":
+        data["execution_layer"] = "adapter_fixture"
+    if mode == "browser-missing":
+        (report.parent / "probe" / shots[0]).unlink()
+    if mode == "browser-incomplete":
+        data["screenshots"].pop()
+    if mode == "browser-traversal":
+        data["screenshots"][0]["file"] = "../private.png"
+    if mode == "browser-duplicate":
+        data["screenshots"][-1] = data["screenshots"][0]
+if mode.startswith("attachment-"):
+    name = mode.removeprefix("attachment-")
+    private = report.parent / "raw-camera" / "report.json"
+    private.parent.mkdir()
+    private.write_bytes(b"synthetic redacted receipt")
+    data["evidence_files"] = {{"good":"raw-camera/report.json", "executor":"raw-camera/report.json",
+                               "path":"../escape", "reserved":"result.json"}[name]:
+                              hashlib.sha256(private.read_bytes()).hexdigest()}
+    if name == "executor":
+        data.update(status="NOT_RUN", reason="EXECUTOR_ERROR", error_code="fixture_compiler_diagnostic",
+                    observation={"stage": "synthetic compiler"})
+        log = report.parent / "probe" / "cargo-output.log"
+        log.parent.mkdir()
+        log.write_bytes(b"")
+        data["evidence_files"]["probe/cargo-output.log"] = hashlib.sha256(log.read_bytes()).hexdigest()
+report.write_text(json.dumps(data), encoding="utf-8")
+raise SystemExit(3 if mode == "attachment-executor" else 1 if mode == "fail" else 0)
+'''
+
+
+def write(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, dict):
+        content = runner.encoded(content)
+    path.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
+
+
+def case(cid, mode="pass", **changes):
+    fields = {"case_id": cid, "owner": "F", "feature": "synthetic contract", "implementation_commit": "candidate",
+              "required": True, "level": "fixture", "expected": "probe observes the synthetic input",
+              "requirements": {"tools": ["python"]}, "resources": [], "probe_files": ["probe.py"],
+              "input_files": ["sample.txt"], "argv": ["{python}", "{root}/probe.py", mode, "{report}"],
+              "result_format": "receipt_v1", "timeout_seconds": 8, "cleanup": "owned processes exited"}
+    return {**fields, **changes}
+
+
+class AcceptanceRunnerTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="central acceptance ")
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name).resolve()
+        self.root = self.temp / "checkout"
+        self.root.mkdir()
+        self.ui = self.temp / "UI"
+        self.exe = self.temp / "ai-tutor.exe"
+        self.catalog = self.root / "catalog.json"
+        self.manifest = self.temp / "candidate.json"
+        self.freeze = self.temp / "freeze.json"
+        glb = b"pinned synthetic asset"
+        write(self.root / "probe.py", PROBE)
+        write(self.root / "sample.txt", "synthetic fixed input")
+        write(self.root / "scripts/build-release-candidate.ps1", "# synthetic builder identity only")
+        write(self.root / "frontend/index.html", "<html>Synthetic</html>")
+        write(self.root / "frontend/release_assets.json", {"schema_version": 1, "static": ["index.html"],
+              "generated": ["tutor_ui.js", "tutor_ui_bg.wasm"], "companion": ["model.glb"], "vendor_sha256": {}})
+        write(self.root / "models/companion/model.glb", glb)
+        write(self.root / "models/companion/whale-child.json", {"schema_version": 1,
+              "file": "models/companion/model.glb", "file_sha256": hashlib.sha256(glb).hexdigest(), "textures": []})
+        self.git("init", "-q")
+        self.git("config", "core.autocrlf", "false")
+        self.git("config", "user.name", "Synthetic Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        write(self.exe, b"Synthetic bytes; only Python probe processes run.")
+        for name, value in {"index.html": "<html>Synthetic</html>", "assets/model.glb": glb,
+                            "assets/tutor_ui.js": "export {};", assets.WASM_PATH: assets.WASM_HEADER}.items():
+            write(self.ui / name, value)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.root), *args]).decode().strip()
+
+    def call(self, argv):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = runner.main([str(x) for x in argv])
+        return code, json.loads(output.getvalue())
+
+    def prepare(self, cases):
+        write(self.catalog, {"schema_version": 1, "catalog_version": "fixtures-v1", "cases": cases})
+        self.git("add", ".")
+        self.git("commit", "--allow-empty", "-qm", "fixed fixture")
+        head = self.git("rev-parse", "HEAD")
+        files = {p.relative_to(self.ui).as_posix(): assets.hash_file(p) for p in self.ui.rglob("*")
+                 if p.is_file() and p.name != assets.BUILD_MANIFEST}
+        write(self.ui / assets.BUILD_MANIFEST, {"schema_version": 1, "git": {"sha": head, "dirty": False},
+              "wasm_bindgen_version": assets.BINDGEN_VERSION, "files": files})
+        self.manifest = self.temp / (head + "-manifest.json")
+        self.freeze = self.temp / (head + "-freeze.json")
+        assets.create_candidate(self.root, self.exe, self.ui, self.manifest)
+        return self.call(["freeze", "--root", self.root, "--catalog", self.catalog, "--exe", self.exe,
+                          "--ui", self.ui, "--manifest", self.manifest, "--manifest-sha256",
+                          assets.hash_file(self.manifest), "--output", self.freeze])
+
+    def run_cases(self, *args, name="run"):
+        return self.call(["run", "--freeze", self.freeze, "--output", self.temp / name, *args])
+
+    def audit(self, name="run"):
+        return self.call(["summarize", "--freeze", self.freeze, "--run", self.temp / name])
+
+    def synthetic_build_report(self, native_files):
+        commands = [[str(self.root / "scripts/build-rust.ps1"), "build", "--locked", "--release", "--target",
+                     "x86_64-pc-windows-msvc", "--target-dir", "native-build", "--bin", "ai-tutor"],
+                    [str(self.root / "frontend/build.ps1"), "-OutputDirectory", str(self.ui)],
+                    [str(self.root / "scripts/validation/release_artifacts.py"), "create", "--exe", str(self.exe),
+                     "--ui", str(self.ui), "--manifest", str(self.manifest)]]
+        return {"schema_version": 1, "git": {"sha": self.git("rev-parse", "HEAD"), "dirty": False},
+                "status": "built_http_not_run", "candidate_manifest_sha256": assets.hash_file(self.manifest),
+                "build_script_sha256": assets.hash_file(self.root / "scripts/build-release-candidate.ps1"),
+                "native_files": native_files, "commands": [{"exit_code": 0, "arguments": a} for a in commands]}
+
+    def test_full_pass_preflight_and_reopen(self):
+        self.assertEqual(self.prepare([case("alpha"), case("beta", after=["alpha"])])[0], 0)
+        self.assertEqual(self.call(["preflight", "--freeze", self.freeze])[0], 0)
+        code, result = self.run_cases("--case", "beta")
+        self.assertEqual((code, result["selected"], result["counts"]["PASS"]), (0, ["alpha", "beta"], 2), result)
+        self.assertEqual(self.audit()[1], result)
+        self.assertEqual(self.run_cases()[0], 3)
+
+    def test_missing_environment_and_failed_product_are_independent(self):
+        self.prepare([case("absent", requirements={"files": [{"path": "missing.onnx"}]}), case("wrong", "fail")])
+        code, result = self.run_cases()
+        self.assertEqual(code, 1, result)
+        self.assertEqual([(r["status"], r["reason"]) for r in result["cases"]],
+                         [("NOT_RUN", "ENV_REQUIRED"), ("FAIL", "PRODUCT_ASSERTION")])
+        code, result = self.run_cases("--case", "absent", name="subset")
+        self.assertEqual((code, result["counts"]["NOT_RUN"]), (2, 2))
+
+    def test_empty_or_repeated_case_ids_rejected(self):
+        self.assertEqual(self.prepare([])[0], 3)
+        self.assertEqual(self.prepare([case("same"), case("same")])[0], 3)
+
+    def test_missing_damaged_wrong_exe_stale_run_and_old_commit_are_executor_errors(self):
+        cases = [case(mode, mode) for mode in ("missing", "broken", "other-exe", "old", "old-sha")]
+        self.prepare(cases)
+        code, result = self.run_cases()
+        self.assertEqual(code, 3, result)
+        self.assertEqual(result["counts"]["PASS"], 0)
+        self.assertEqual(len(result["runner_errors"]), len(cases))
+
+    def test_reject_altered_or_missing_case_or_probe_report_on_summarize(self):
+        self.prepare([case("alpha"), case("beta")])
+        self.assertEqual(self.run_cases()[0], 0)
+        (self.temp / "run/cases/alpha/result.json").unlink()
+        (self.temp / "run/cases/beta/probe-report.json").write_text("{broken")
+        code, result = self.audit()
+        self.assertEqual((code, result["counts"]["PASS"]), (3, 0), result)
+
+    def test_http_and_browser_receipt_binding_rejects_stale_http_and_adapter_fixture(self):
+        http = lambda cid, mode: case(cid, result_format="http_v1",
+            argv=["{python}", "{root}/probe.py", mode, "{probe_output}/report.json"])
+        self.prepare([http("http", "http-good"), case("browser", "browser-good", result_format="browser_v1", after=["http"]),
+                      http("replay", "http-stale"), case("simulated", "browser-fake", result_format="browser_v1")])
+        code, result = self.run_cases()
+        self.assertEqual(code, 3, result)
+        self.assertEqual([r["status"] for r in result["cases"]], ["PASS", "PASS", "NOT_RUN", "NOT_RUN"])
+        self.assertTrue(any("stale HTTP" in e for e in result["runner_errors"]))
+        self.assertTrue(any("WebGL evidence" in e for e in result["runner_errors"]))
+
+    def test_actual_browser_screenshots_required_and_hashed_on_reopen(self):
+        modes = ("good", "missing", "incomplete", "traversal", "duplicate")
+        self.prepare([case(m, "browser-" + m, result_format="browser_v1") for m in modes])
+        code, result = self.run_cases()
+        self.assertEqual((code, result["counts"]["PASS"], result["counts"]["NOT_RUN"]), (3, 1, 4), result)
+        evidence = assets.read_json(self.temp / "run/cases/good/result.json")[0]["evidence"]
+        self.assertEqual(len([k for k in evidence if k.startswith("probe/")]), 5)
+        (self.temp / "run/cases/good/probe/desktop-whale.png").write_bytes(b"replaced screenshot")
+        code, result = self.audit()
+        self.assertEqual((code, result["counts"]["PASS"]), (3, 0))
+
+    def test_case_evidence_attachment_paths_and_reopen(self):
+        modes = ("good", "path", "reserved", "executor")
+        self.prepare([case(m, "attachment-" + m) for m in modes])
+        code, result = self.run_cases()
+        self.assertEqual((code, result["counts"]["PASS"], result["counts"]["NOT_RUN"]), (3, 1, 3), result)
+        self.assertIn("executor: fixture_compiler_diagnostic", result["runner_errors"])
+        self.assertFalse(result["integrity_errors"])
+        diagnostic = assets.read_json(self.temp / "run/cases/executor/result.json")[0]
+        self.assertEqual(diagnostic["status"], "NOT_RUN")
+        self.assertEqual(set(diagnostic["evidence"]), {"probe-report.json", "raw-camera/report.json", "probe/cargo-output.log"})
+        self.assertEqual(diagnostic["evidence"]["probe/cargo-output.log"], hashlib.sha256(b"").hexdigest())
+        (self.temp / "run/cases/executor/probe/cargo-output.log").write_bytes(b"replaced diagnostic")
+        (self.temp / "run/cases/good/raw-camera/report.json").unlink()
+        audit = self.audit()[1]
+        self.assertEqual(audit["counts"]["PASS"], 0)
+        self.assertTrue(any("executor:" in e for e in audit["integrity_errors"]))
+
+    def test_damaged_summary_and_log_cannot_be_reused_as_retest_anchor(self):
+        self.prepare([case("case-one")])
+        self.assertEqual(self.run_cases()[0], 0)
+        directory = self.temp / "run"
+        (directory / "summary.json").write_text("{", encoding="ascii")
+        self.assertEqual(self.audit()[0], 3)
+        self.assertEqual(self.run_cases("--previous", directory, name="retest")[0], 3)
+        (directory / "cases/case-one/probe.log").write_text("replacement", encoding="ascii")
+        self.assertTrue(any("probe log digest" in e for e in self.audit()[1]["integrity_errors"]))
+
+    def test_reject_changed_executable_checkout_and_probe_inputs(self):
+        self.prepare([case("alpha")])
+        original = self.exe.read_bytes()
+        self.exe.write_bytes(b"other executable")
+        self.assertEqual(self.run_cases()[0], 3)
+        self.exe.write_bytes(original)
+        write(self.root / "sample.txt", "changed input")
+        self.assertEqual(self.run_cases()[0], 3)
+        self.git("add", "sample.txt")
+        self.git("commit", "-qm", "new revision")
+        self.assertEqual(self.run_cases()[0], 3)
+
+    def test_relocation_accepts_identical_files_and_rejects_different_binary(self):
+        self.prepare([case("relocated")])
+        new_root = self.temp / "copied checkout"
+        shutil.copytree(self.root, new_root)
+        new_exe = self.temp / "other host" / self.exe.name
+        write(new_exe, self.exe.read_bytes())
+        location = ["--at", f"root={new_root}", "--at", f"exe={new_exe}", "--at", f"catalog={new_root}/catalog.json"]
+        code, result = self.run_cases(*location)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(self.call(["summarize", "--freeze", self.freeze, "--run", self.temp / "run", *location])[0], 0)
+        write(new_exe, "changed")
+        self.assertEqual(self.run_cases(*location, name="another-run")[0], 3)
+
+    def test_bound_build_report_and_previous_install_apply_only_to_their_cases(self):
+        def install(cid, mode, extra):
+            return case(cid, argv=["{python}", "{root}/probe.py", mode, "{report}", "{build_report}",
+                                   "{build_report_sha256}", *extra])
+        self.assertEqual(self.prepare([install("install", "bundle", []),
+                                       install("upgrade", "upgrade", ["{previous_install}"])])[0], 0)
+        base = ["freeze", "--root", self.root, "--catalog", self.catalog, "--exe", self.exe,
+                "--ui", self.ui, "--manifest", self.manifest, "--manifest-sha256", assets.hash_file(self.manifest)]
+        code, unlinked = self.run_cases(name="unlinked")
+        self.assertEqual((code, unlinked["counts"]["NOT_RUN"]), (2, 2))
+        report = self.temp / "release-build.json"
+        build = self.synthetic_build_report({self.exe.name: assets.hash_file(self.exe)})
+        auxiliary = self.temp / "tutorctl.exe"
+        write(auxiliary, b"original synthetic auxiliary bytes")
+        build["native_files"][auxiliary.name] = assets.hash_file(auxiliary)
+        write(report, build)
+        published_pin = assets.hash_file(report)
+        self.freeze = self.temp / "native-freeze.json"
+        self.assertEqual(self.call([*base, "--build-report", report, "--output", self.freeze])[0], 3)
+        self.assertEqual(self.call([*base, "--build-report-sha256", published_pin, "--output", self.freeze])[0], 3)
+        native_args = ["--build-report", report, "--build-report-sha256", published_pin]
+        self.assertEqual(self.call([*base, *native_args, "--output", self.freeze])[0], 0)
+        code, native = self.run_cases(name="native-only")
+        self.assertEqual((code, native["counts"]["PASS"], native["cases"][1]["reason"]), (2, 1, "ENV_REQUIRED"), native)
+        self.assertEqual(native["native_provenance"]["status"], "BUILD_REPORT_LINKED")
+        bundle = self.temp / "previous release"
+        write(bundle / "candidate-manifest.json", {"synthetic_prior": 1})
+        write(bundle / "release-build.json", {"synthetic_prior_build": 1})
+        spec = self.temp / "previous.json"
+        write(spec, {"root": str(self.root), "bundle": str(bundle),
+                     "manifest_sha256": assets.hash_file(bundle / "candidate-manifest.json"),
+                     "build_sha256": assets.hash_file(bundle / "release-build.json")})
+        self.freeze = self.temp / "with-old-freeze.json"
+        self.assertEqual(self.call([*base, *native_args, "--previous-install", spec, "--output", self.freeze])[0], 0)
+        self.assertEqual(self.run_cases(name="with-upgrade")[0], 0)
+        write(bundle / "candidate-manifest.json", {"wrong_prior": 2})
+        code, wrong = self.run_cases(name="changed-prior")
+        self.assertEqual((code, wrong["cases"][0]["status"], wrong["cases"][1]["reason"]), (3, "PASS", "EXECUTOR_ERROR"))
+        # The main executable and UI manifest are unchanged. Replacing an
+        # auxiliary program and rewriting its report must fail the publisher pin.
+        write(auxiliary, b"substituted synthetic auxiliary bytes")
+        build["native_files"][auxiliary.name] = assets.hash_file(auxiliary)
+        write(report, build)
+        self.assertEqual(self.run_cases(name="wrong-build")[0], 3)
+        code, wrong = self.call([*base, *native_args, "--output", self.temp / "substituted-freeze.json"])
+        self.assertEqual(code, 3)
+        self.assertIn("SHA-256 mismatch", str(wrong))
+
+    def test_only_owned_process_is_timed_out_and_conflicting_work_is_quarantined(self):
+        resource = "synthetic-slot"
+        self.prepare([case("slow", "timeout", timeout_seconds=1, resources=[resource]),
+                      case("conflict", resources=[resource]), case("unrelated")])
+        settings = {"occupancy": {resource: "free"}}
+        with subprocess.Popen([sys.executable, "-c", "import time;time.sleep(20)"]) as outsider:
+            try:
+                result = runner.run_matrix(self.freeze, None, self.temp / "run", None, settings,
+                                           lockdir=self.temp / "locks")
+                self.assertIsNone(outsider.poll())
+            finally:
+                outsider.terminate()
+        self.assertEqual(result["exit_code"], 3, result)
+        self.assertIn("probe_timeout", " ".join(result["runner_errors"]))
+        self.assertEqual(result["cases"][-1]["status"], "PASS")
+        self.assertEqual(result["cases"][1]["reason"], "CLEANUP_UNCONFIRMED")
+        if sys.platform.startswith("linux"):
+            pid = int((self.temp / "run/cases/slow/owned-child.pid").read_text())
+            self.assertFalse(Path(f"/proc/{pid}").exists(), f"owned detached child was not reaped: {pid}")
+
+    def test_unconfirmed_probe_cleanup_blocks_another_run_using_same_resource(self):
+        self.prepare([case("leftover", "leak", resources=["slot"]), case("next", resources=["slot"])])
+        settings = {"occupancy": {"slot": "free"}}
+        lockdir = self.temp / "locks"
+        first = runner.run_matrix(self.freeze, None, self.temp / "first", None, settings, lockdir=lockdir)
+        self.assertEqual(first["exit_code"], 3)
+        self.assertEqual(first["cases"][1]["reason"], "CLEANUP_UNCONFIRMED")
+        second = runner.run_matrix(self.freeze, None, self.temp / "second", ["next"], settings, lockdir=lockdir)
+        self.assertEqual(second["cases"][1]["reason"], "ENV_REQUIRED")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "SIGTERM and Linux subreaper")
+    def test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases(self):
+        self.prepare([case("interrupt", "timeout", timeout_seconds=15), case("later")])
+        out = self.temp / "interrupted"
+        cmd = [sys.executable, "-B", runner.__file__, "run", "--freeze", str(self.freeze), "--output", str(out)]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+            try:
+                marker = out / "cases/interrupt/owned-child.pid"
+                deadline = time.monotonic() + 6
+                while not marker.exists() and time.monotonic() < deadline and process.poll() is None:
+                    time.sleep(.025)
+                self.assertTrue(marker.exists())
+                process.send_signal(signal.SIGTERM)
+                stdout, _ = process.communicate(timeout=10)
+                self.assertEqual(process.returncode, 3, stdout)
+                summary = json.loads(stdout)
+                self.assertEqual(summary["cases"][1]["reason"], "CANCELLED")
+                self.assertFalse(Path("/proc", marker.read_text().strip()).exists())
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+    def test_targeted_retest_keeps_prior_failure_and_never_borrows_old_passes(self):
+        self.prepare([case("prior-pass"), case("fixed", "fail")])
+        code, old = self.run_cases(name="before")
+        self.assertEqual(code, 1)
+        prior_receipt = old["cases"][1]["receipt_sha256"]
+        self.prepare([case("prior-pass"), case("fixed")])
+        code, new = self.run_cases("--previous", self.temp / "before", "--previous-run-sha256",
+                                   old["run_sha256"], "--case", "fixed", name="after")
+        self.assertEqual(code, 2, new)
+        self.assertEqual(new["cases"][0]["reason"], "NOT_SELECTED")
+        self.assertEqual(new["cases"][1]["status"], "PASS")
+        self.assertEqual(new["previous"]["source_sha"], old["source_sha"])
+        self.assertNotEqual(new["previous"]["retest_source_sha"], old["source_sha"])
+        self.assertTrue(any(r["receipt_sha256"] == prior_receipt and r["status"] == "FAIL"
+                            for r in new["previous"]["case_records"]))
+        self.assertEqual(self.call(["summarize", "--freeze", self.freeze, "--run", self.temp / "before"])[0], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

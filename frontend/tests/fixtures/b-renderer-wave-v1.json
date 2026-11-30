@@ -1,0 +1,50 @@
+{
+  "fixture_scope": "B-local synthetic adapter fixture; not a PM-frozen C1 wire contract",
+  "now_ms": 1000,
+  "binding": {
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "synthetic-learner",
+      "learner_epoch": 1,
+      "session_id": "synthetic-session",
+      "generation": 1
+    },
+    "renderer_instance_id": "synthetic-mount-1",
+    "execution_epoch": 1,
+    "rig_version": "xiaoyu_wave_v1"
+  },
+  "authorization": {
+    "bridge_version": "b_renderer_v1",
+    "status": "authorized",
+    "identity": {
+      "namespace": "simulator",
+      "learner_id": "synthetic-learner",
+      "learner_epoch": 1,
+      "session_id": "synthetic-session",
+      "generation": 1
+    },
+    "renderer_instance_id": "synthetic-mount-1",
+    "execution_epoch": 1,
+    "rig_version": "xiaoyu_wave_v1",
+    "request_id": "synthetic-wave-1",
+    "execution_id": "synthetic-execution-1",
+    "deadline_ms": 5000,
+    "source": "explicit_user",
+    "plan": {
+      "protocol_version": 1,
+      "plan_id": "synthetic-wave-1",
+      "duration_ms": 1200,
+      "action": "wave",
+      "root_motion": { "kind": "stay" },
+      "keyframes": []
+    }
+  },
+  "scenarios": [
+    { "name": "completed", "render_hz": [12, 60], "expected_receipts": ["started", "completed"] },
+    { "name": "voice_preemption", "interrupt_at_ms": 400, "expected_receipts": ["started", "interrupted"] },
+    { "name": "duplicate_delivery", "expected_animation_count": 1 },
+    { "name": "old_mount", "renderer_instance_id": "synthetic-retired-mount", "expected_admission": "rejected" },
+    { "name": "late_receipt", "execution_epoch": 0, "expected_delivery": "rejected" },
+    { "name": "receipt_loss", "expected_server_outcome": "unconfirmed" }
+  ]
+}

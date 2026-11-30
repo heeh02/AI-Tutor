@@ -1,7 +1,7 @@
 //! Whole-record context selection with exact current input and source ownership.
 #[path = "context_comparison.rs"]
 mod comparison;
-use crate::store::{CandidateRanking, QueryEmbedding, Store, s, strings};
+use crate::store::{CandidateRanking, QueryEmbedding, Store, model_evidence_content, s, strings};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -72,10 +72,20 @@ fn source(
         None => "outside_selected_chain",
     });
     result["ancestor_depth"] = json!(depth);
+    if let Some(origin @ ("typed" | "asr_confirmed")) = row["content"]["input_source"].as_str() {
+        result["input_source"] = json!(origin);
+    }
     if let Some(reference) = reference {
         result["content_reference"] = reference
     } else {
-        result["content"] = row["content"].clone()
+        // The local source keeps the original ASR for audit. A later context
+        // may quote only the words the learner accepted after editing.
+        if row["content"].get("asr_transcript").is_some()
+            || row["content"]["answer_record_version"] == 1
+        {
+            result["original_content_included"] = json!(false);
+        }
+        result["content"] = model_evidence_content(&row["content"]);
     }
     result
 }
@@ -94,11 +104,9 @@ fn count(context: &mut Value, key: &str, number: usize) {
     context["context_selection"][key] = json!(number);
 }
 
-/// Select retrieval text independently of the teaching goal. Concrete input is
-/// kept verbatim; only a complete continuation command borrows the goal. Any
-/// future query encoder must consume this same selection, not append the goal.
-/// The activity fallback preserves explicit resume without a current goal.
-pub fn memory_recall_query<'a>(text: &'a str, goal: &'a str) -> Option<&'a str> {
+// A complete continuation command may borrow the goal. An empty borrowed goal
+// lets the caller supply the fallback for its actual activity.
+fn input_or_goal<'a>(text: &'a str, goal: &'a str) -> Option<&'a str> {
     if text.trim().is_empty() {
         return None;
     }
@@ -111,14 +119,62 @@ pub fn memory_recall_query<'a>(text: &'a str, goal: &'a str) -> Option<&'a str> 
         .to_ascii_lowercase();
     if ["继续", "上次", "接着", "resume", "continue", "last time"].contains(&command.as_str())
     {
-        Some(if goal.trim().is_empty() {
-            "小车活动"
-        } else {
-            goal
-        })
+        Some(goal)
     } else {
         Some(text)
     }
+}
+
+/// Query selection for callers without a selected session or an activity kind.
+pub fn memory_recall_query<'a>(text: &'a str, goal: &'a str) -> Option<&'a str> {
+    input_or_goal(text, goal).map(|query| {
+        if query.trim().is_empty() {
+            "本次活动"
+        } else {
+            query
+        }
+    })
+}
+
+/// Lexical recall and the optional query encoder use the same Store-backed
+/// fallback. Concrete input always retains its spelling and whitespace.
+pub fn session_recall_query(store: &Store, session: &Value, text: &str) -> Result<String> {
+    let query = input_or_goal(text, s(&session["state"], "goal"))
+        .ok_or_else(|| anyhow::anyhow!("请输入内容"))?;
+    if query.trim().is_empty() {
+        store.activity_default_query(s(session, "session_id"))
+    } else {
+        Ok(query.to_owned())
+    }
+}
+
+fn activity_guidance(kind: &str) -> &'static str {
+    match kind {
+        "story" => {
+            "和孩子一起编原创故事，接住孩子给出的角色和情节。每次讲一小段，给一个简单选择。把虚构情节留在故事中。"
+        }
+        "curiosity" => {
+            "从孩子实际提出的问题开始，结合生活中的例子一起找解释，区分观察、猜想和已知事实。"
+        }
+        "play" => "让孩子选择小创作或语言游戏，一次给一个玩法或步骤。动手创作时再了解所需材料。",
+        "feelings" => {
+            "倾听孩子愿意分享的经历和感受，用孩子自己的说法回应，给孩子决定是否继续分享的空间。"
+        }
+        "modular_rover" => {
+            "围绕孩子选择的小车实验交流。涉及实物操作时，用当前活动中有来源的报告核对所需条件。"
+        }
+        "conversation" => "跟随孩子这次想聊的话题，用所选教学语言自然回应。",
+        _ => "这次活动没有可核实的类型。跟随孩子的原话，必要时请孩子说明想做什么。",
+    }
+}
+
+fn matches_input_source(row: &Value, sid: &str, kind: &str, words: &str) -> bool {
+    // Untyped clients can submit an exact existing report (including an
+    // observation). Keep its recorded event kind; typed activities use learner input.
+    s(row, "session_id") == sid
+        && (kind == "unknown"
+            || matches!(s(row, "event_kind"), "learner_statement" | "learner_answer"))
+        && row["content"]["text"].as_str() == Some(words)
 }
 
 pub fn build_context(
@@ -129,7 +185,7 @@ pub fn build_context(
     eid: &str,
     vision: &Value,
 ) -> Result<Value> {
-    build_context_inner(store, session, learner, text, eid, vision, None)
+    store.tx(|| build_context_inner(store, session, learner, text, eid, vision, None))
 }
 
 /// Optional local semantic selection. The caller computes the vector before
@@ -147,15 +203,17 @@ pub fn build_context_with_semantic(
     embedding: QueryEmbedding<'_>,
     ranking: CandidateRanking,
 ) -> Result<Value> {
-    build_context_inner(
-        store,
-        session,
-        learner,
-        text,
-        eid,
-        vision,
-        Some((query_text, embedding, ranking)),
-    )
+    store.tx(|| {
+        build_context_inner(
+            store,
+            session,
+            learner,
+            text,
+            eid,
+            vision,
+            Some((query_text, embedding, ranking)),
+        )
+    })
 }
 
 fn build_context_inner(
@@ -167,8 +225,7 @@ fn build_context_inner(
     vision: &Value,
     semantic: Option<(&str, QueryEmbedding<'_>, CandidateRanking)>,
 ) -> Result<Value> {
-    let query = memory_recall_query(text, s(&session["state"], "goal"))
-        .ok_or_else(|| anyhow::anyhow!("请输入内容"))?;
+    let query = session_recall_query(store, session, text)?;
     if let Some((query_text, _, _)) = &semantic {
         ensure!(
             *query_text == query,
@@ -185,8 +242,10 @@ fn build_context_inner(
     let event = current
         .get(eid)
         .ok_or_else(|| anyhow::anyhow!("当前输入缺少有效来源"))?;
+    let kind = store.session_activity_kind(sid)?;
     ensure!(
-        s(event, "session_id") == sid && s(&event["content"], "text") == text,
+        event["activity_id"] == session["activity_id"]
+            && matches_input_source(event, sid, &kind, text),
         "当前输入与来源不一致"
     );
     // Resolve once from live selection receipts. A summary's historical flag
@@ -209,11 +268,20 @@ fn build_context_inner(
             task[key] = value.clone();
         }
     }
-    if let Some(phase) =
-        store.delivered_tutor_stream_phase(lid, s(state, "last_delivered_turn_id"))?
-    {
+    let hint_id = s(state, "last_delivered_turn_id");
+    let hint_available = hint_id.is_empty() || store.one(
+        "SELECT 1 FROM turns WHERE learner_id=? AND session_id=? AND turn_id=?
+         AND role='assistant' AND content=? AND status IN('shown','speech_started','speech_completed','speech_interrupted')",
+        rusqlite::params![lid,sid,hint_id,s(state,"last_delivered_hint")],
+    )?.is_some();
+    if !hint_available {
+        task["last_delivered_hint"] = json!("");
+    } else if let Some(phase) = store.delivered_tutor_stream_phase(lid, hint_id)? {
         task["last_delivered_reply_complete"] = json!(phase == "completed");
         task["last_delivered_stream_phase"] = json!(phase);
+    }
+    if hint_available && !hint_id.is_empty() && !s(&task, "last_delivered_hint").is_empty() {
+        task["last_delivered_turn_id"] = json!(hint_id);
     }
     task["field_evidence"] = json!({});
     if let Some(fields) = state["field_evidence"].as_object() {
@@ -249,14 +317,45 @@ fn build_context_inner(
         task["pending_step_needs_confirmation"] = json!(true);
     }
     task["attempts"] = json!([]);
-    let mut context = json!({"language":learner["language"],"help_style":task["session_preferences"].get("help_style").unwrap_or(&learner["help_style"]),"namespace":store.namespace,"activity":"modular_rover","activity_id":session["activity_id"],"task":task,"user_input":text,"current_user_event_id":eid,"slow_memory":[],"recent_delivered_dialogue":[],"evidence":[source(event,Some(json!({"path":"user_input","verbatim":true})),false,&session_depths)],"vision":{"selected_status":vision["selected_status"],"selected_track_key":vision["selected_track_key"],"frame_age_ms":vision["frame_age_ms"]},"current_hardware_status":if state["modules"].is_null(){"unknown"}else{"reported_only"},"rules":"本轮输入与必要事实完整保留。引用是标注的报告或历史摘要，不是传感器确认。历史配置不是当前；建议不是完成；成功后改进仍为成功。没有情绪、积木视觉或执行能力。持久更正必须同时引用被更正的旧来源ID和当前明确更正来源ID，不确定时先澄清。","evidence_scope":{"activity_recall_scope":"current_and_explicitly_selected_ancestors","cross_session_exception":"separately_authorized_persistent_preferences_only","unprovided_activities":"not_enumerated; do_not_infer_existence_or_absence","existing_required_state":"may_include_preexisting_outside_chain_sources; review_each_session_relation; not_a_claim_that_all_task_facts_belong_to_the_recall_scope","session_relation_basis":"live_source_session_identity_and_valid_explicit_selection_chain; not_summary_historical_flag"},"context_selection":{"max_chars":MAX_CONTEXT_CHARS,"omitted_history":0,"omitted_evidence":0,"omitted_memories":0,"omitted_attempts":0,"omitted_continuation":0,"selection":"whole_records; current_facts_not_truncated"}});
+    let physical_or_untyped = matches!(kind.as_str(), "modular_rover" | "unknown");
+    if !physical_or_untyped {
+        task["requires_inventory_confirmation"] = json!(false);
+    }
+    let hardware_status = if !state["modules"].is_null() {
+        "reported_only"
+    } else if physical_or_untyped {
+        "unknown"
+    } else {
+        "not_applicable"
+    };
+    let mut context = json!({
+        "language": learner["language"],
+        "help_style": task["session_preferences"].get("help_style").unwrap_or(&learner["help_style"]),
+        "namespace": store.namespace,
+        "learner_epoch": learner["epoch"],
+        "activity": kind,
+        "activity_kind": kind,
+        "activity_id": event["activity_id"],
+        "activity_guidance": {"source":"application","text":activity_guidance(&kind)},
+        "task": task,
+        "user_input": text,
+        "current_user_event_id": eid,
+        "evidence": [source(event,Some(json!({"path":"user_input","verbatim":true})),false,&session_depths)],
+        "slow_memory": [],
+        "recent_delivered_dialogue": [],
+        "vision": {"selected_status":vision["selected_status"],"selected_track_key":vision["selected_track_key"],"frame_age_ms":vision["frame_age_ms"]},
+        "current_hardware_status": hardware_status,
+        "rules": "应用引导和角色回复不计入学习证据。生成是候选，显示或播放仅说明交付。报告与摘要不能验证硬件。历史配置不代表当前，建议不代表完成，成功后改进仍为成功。没有情绪、积木视觉或执行能力。持久更正须同时引用旧来源和本次更正来源ID，不确定先澄清。",
+        "evidence_scope": {"activity_recall_scope":"current_and_explicitly_selected_ancestors","cross_session_exception":"separately_authorized_persistent_preferences_only","unprovided_activities":"未列出的活动是否存在均未知","existing_required_state":"可能含 preexisting_outside_chain_sources，逐条核对 session_relation","session_relation_basis":"实际会话与有效续做链决定关系，historical 不表示祖先"},
+        "context_selection": {"max_chars":MAX_CONTEXT_CHARS,"omitted_history":0,"omitted_evidence":0,"omitted_memories":0,"omitted_attempts":0,"omitted_continuation":0,"selection":"whole_records; current_facts_not_truncated"}
+    });
     let mut required = vec![];
     context["reading_level"] = learner
         .get("reading_level")
         .cloned()
         .unwrap_or(json!("standard"));
     context["reading_guidance"] = json!(
-        "reading_level只控制表达复杂度：plain使用短句、少术语；standard常规解释；technical可以使用术语并解释必要概念。不得据此推断年龄、能力、人格或是否已掌握知识。界面语言不决定教学语言。"
+        "plain用短句少术语，standard常规，technical解释必要术语。仅控制表达，不得据此推断年龄、能力、人格或掌握程度。教学语言独立于界面。"
     );
     if let Some(fields) = context["task"]["field_evidence"].as_object() {
         for value in fields.values() {
@@ -306,6 +405,55 @@ fn build_context_inner(
         fits(&context),
         "完整输入与必要事实超过本机上下文上限；未截断事实，请缩短输入或开始新活动"
     );
+    if event["content"]["answer_record_version"] == 1 {
+        // Raw answer words are independent evidence. Conditions such as a
+        // shown hint come only from the currently valid relation graph.
+        let mut trial = context.clone();
+        let answer = match store.learner_answer_evidence(lid, sid, eid) {
+            Ok(mut fact) => {
+                // Reply citation validation reads evidence, including when the original
+                // question or answer has fallen outside both recent-history windows.
+                for (field, path) in [
+                    ("question", "learning_answer.question.text"),
+                    ("previous_answer", "learning_answer.previous_answer.text"),
+                ] {
+                    let Some(id) = fact[field]["event_id"].as_str() else {
+                        continue;
+                    };
+                    let row = store
+                        .source_events(lid, &[id.to_owned()])?
+                        .pop()
+                        .ok_or_else(|| anyhow::anyhow!("作答引用的来源已失效"))?;
+                    ensure!(
+                        row["session_id"] == sid
+                            && row["event_version"] == fact[field]["event_version"],
+                        "作答引用的来源或版本已变化"
+                    );
+                    append_evidence(
+                        &mut trial,
+                        source(
+                            &row,
+                            Some(json!({"path":path,"verbatim":true})),
+                            false,
+                            &session_depths,
+                        ),
+                    );
+                }
+                fact["status"] = json!("verified");
+                fact.as_object_mut().unwrap().remove("answer_text");
+                fact["answer_content_reference"] = json!({"path":"user_input","verbatim":true});
+                fact
+            }
+            Err(_) => json!({"status":"unavailable","event_id":eid,"assessment":"ungraded"}),
+        };
+        trial["learning_answer"] = answer;
+        if fits(&trial) {
+            context = trial;
+        } else {
+            context["learning_answer"] =
+                json!({"status":"omitted_budget","event_id":eid,"assessment":"ungraded"});
+        }
+    }
     // The explicit choice is current; the selected goal and plan remain history.
     // Resolve again from Store rather than trusting a caller-supplied snapshot.
     let continuation = store.session_continuation(sid)?;
@@ -349,7 +497,8 @@ fn build_context_inner(
             let mut compact = context.clone();
             compact["continuation"] = json!({"client_submission_id":continuation["client_submission_id"],
                 "source_session_id":continuation["source_session_id"],"source_activity_id":continuation["source_activity_id"],
-                "historical":true,"requires_inventory_confirmation":true,"summaries_omitted_for_budget":true});
+                "source_activity_kind":continuation["source_activity_kind"],"historical":true,
+                "requires_inventory_confirmation":continuation["requires_inventory_confirmation"],"summaries_omitted_for_budget":true});
             if fits(&compact) {
                 context = compact;
             }
@@ -363,7 +512,7 @@ fn build_context_inner(
             // live-source authorization and the original shared whole-record budget.
             let preferences = store.explicit_help_preferences_for_session(sid)?;
             let dense =
-                store.recall_candidates_for_session_ranked(sid, query, embedding, 5, ranking)?;
+                store.recall_candidates_for_session_ranked(sid, &query, embedding, 5, ranking)?;
             let mut selected = Vec::new();
             let mut seen = HashSet::new();
             let mut remaining = 2400;
@@ -383,7 +532,7 @@ fn build_context_inner(
             }
             selected
         }
-        None => store.recall_for_session(sid, query, 5)?,
+        None => store.recall_for_session(sid, &query, 5)?,
     };
     let mut omitted_memories = 0;
     for memory in recalled {
@@ -517,12 +666,20 @@ fn build_context_inner(
             ]
             .contains(&s(turn, "status"))
                 && s(turn, "learner_id") == lid
+                && s(turn, "session_id") == sid
                 && !(s(turn, "role") == "user"
                     && strings(&turn["evidence"]).contains(&eid.to_owned()))
         })
         .cloned()
         .collect();
     for turn in turns.iter().rev() {
+        if store.one(
+            "SELECT 1 FROM turns WHERE learner_id=? AND session_id=? AND turn_id=?
+             AND role=? AND content=? AND status IN('shown','speech_started','speech_completed','speech_interrupted')",
+            rusqlite::params![lid,sid,s(turn,"turn_id"),s(turn,"role"),s(turn,"content")],
+        )?.is_none() {
+            continue;
+        }
         let mut value =
             json!({"turn_id":turn["turn_id"],"role":turn["role"],"delivery":turn["status"]});
         if turn["delivery_mode"] == "segments" {
@@ -531,7 +688,9 @@ fn build_context_inner(
             value["delivery_scope"] =
                 json!("only_acknowledged_displayed_prefix; not_hardware_or_comprehension_evidence");
         }
-        if s(turn, "role") == "assistant" && turn["content"] == state["last_delivered_hint"] {
+        if s(turn, "role") == "assistant"
+            && turn["content"] == context["task"]["last_delivered_hint"]
+        {
             value["text_reference"] = json!("task.last_delivered_hint")
         } else {
             value["text"] = turn["content"].clone()
@@ -542,7 +701,14 @@ fn build_context_inner(
             .unwrap()
             .insert(0, value);
         if s(turn, "role") == "user" {
-            for row in fetch(store, lid, &strings(&turn["evidence"]))?.values() {
+            let mut rows = fetch(store, lid, &strings(&turn["evidence"]))?;
+            if kind != "unknown" {
+                rows.retain(|_, row| matches_input_source(row, sid, &kind, s(turn, "content")));
+                if rows.is_empty() {
+                    continue;
+                }
+            }
+            for row in rows.values() {
                 append_evidence(
                     &mut trial,
                     source(
@@ -611,6 +777,75 @@ fn build_context_inner(
 mod tests {
     use super::*;
     #[test]
+    fn older_asr_evidence_projects_accepted_words_after_its_turn_leaves_recent_dialogue()
+    -> Result<()> {
+        use crate::store::ConfirmedInputSource;
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(dir.path().join("asr.db"), "simulator")?;
+        let learner = store.create_learner("Synthetic", "zh", "guided")?;
+        let lid = s(&learner, "learner_id");
+        let session = store.create_session_with_kind(lid, "story")?;
+        let sid = s(&session, "session_id");
+        let original = "让小鲸鱼去咬月亮";
+        let accepted = "让小鲸鱼去找月亮";
+        let first = store.record_confirmed_learner_input(
+            lid,
+            sid,
+            0,
+            "whale",
+            accepted,
+            ConfirmedInputSource::AsrConfirmed {
+                transcript: original.to_owned(),
+            },
+        )?;
+        let first_eid = s(&first, "event_id");
+        for i in 0..8 {
+            let rid = format!("reply-{i}");
+            let turn = store.add_turn(
+                sid,
+                &rid,
+                0,
+                "assistant",
+                &format!("故事第{i}段"),
+                "generated",
+                &[],
+            )?;
+            store.acknowledge(sid, &turn, "shown")?;
+        }
+        let next = store.record_confirmed_learner_input(
+            lid,
+            sid,
+            0,
+            "next",
+            "继续",
+            ConfirmedInputSource::Typed,
+        )?;
+        let ctx = build_context(
+            &store,
+            &store.session(sid)?,
+            &learner,
+            "继续",
+            s(&next, "event_id"),
+            &json!({}),
+        )?;
+        let evidence = ctx["evidence"].as_array().unwrap();
+        let earlier = evidence
+            .iter()
+            .find(|row| row["event_id"] == first_eid)
+            .unwrap();
+        assert_eq!(earlier["content"]["text"], accepted);
+        assert_eq!(earlier["input_source"], "asr_confirmed");
+        assert_eq!(earlier["original_content_included"], false);
+        assert!(earlier.get("content_reference").is_none());
+        assert!(!ctx.to_string().contains(original));
+        assert_eq!(
+            store.source_events(lid, &[first_eid.to_owned()])?[0]["content"]["asr_transcript"],
+            original
+        );
+        Ok(())
+    }
+
+    #[test]
     fn preserve_long_unicode_and_exact_provenance() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let store = Store::open(dir.path().join("context.db"), "real")?;
@@ -662,18 +897,47 @@ mod tests {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let policy = std::fs::read_to_string(root.join("prompts/tutor_core.md"))?;
         let schema:Value=serde_json::from_slice(&std::fs::read(root.join("implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"))?)?;
-        for text in ["\"".repeat(4000), "😀".repeat(4000)] {
+        for (kind, ch) in [
+            ("unknown", '"'),
+            ("unknown", '😀'),
+            ("story", '"'),
+            ("story", '😀'),
+        ] {
+            let text = ch.to_string().repeat(4000);
             let dir = tempfile::tempdir()?;
             let store = Store::open(dir.path().join("context.db"), "real")?;
             let learner = store.create_learner("A", "zh", "one_step")?;
-            let session = store.create_session(s(&learner, "learner_id"))?;
-            let event = store.event(
-                s(&learner, "learner_id"),
-                s(&session, "session_id"),
-                "learner_report",
-                &json!({"text":text}),
+            let lid = s(&learner, "learner_id");
+            let session = if kind == "unknown" {
+                store.create_session(lid)?
+            } else {
+                store.create_session_with_kind(lid, kind)?
+            };
+            let sid = s(&session, "session_id");
+            let event = if kind == "unknown" {
+                store.event(lid, sid, "learner_report", &json!({"text":text}))?
+            } else {
+                let saved = store.record_confirmed_learner_input(
+                    lid,
+                    sid,
+                    0,
+                    "budget",
+                    &text,
+                    crate::store::ConfirmedInputSource::AsrConfirmed {
+                        transcript: text.clone(),
+                    },
+                )?;
+                s(&saved, "event_id").to_owned()
+            };
+            let context = build_context(
+                &store,
+                &store.session(sid)?,
+                &learner,
+                &text,
+                &event,
+                &json!({}),
             )?;
-            let context = build_context(&store, &session, &learner, &text, &event, &json!({}))?;
+            assert_eq!(context["user_input"], text);
             let request = json!({"request_id":"request_native_budget","learner_id":learner["learner_id"],"session_id":session["session_id"],"generation":1,"context":context});
             let prompt = crate::kimi::build_prompt(&policy, &schema, &request)?;
             crate::kimi::validate_command_budget(&[

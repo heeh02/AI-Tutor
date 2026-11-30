@@ -3,6 +3,16 @@ use serde_json::{Value, json};
 
 use crate::store::s;
 
+const JS_SAFE_MAX: i64 = (1_i64 << 53) - 1;
+
+fn check_namespace(namespace: &str) -> Result<()> {
+    ensure!(
+        matches!(namespace, "real" | "simulator"),
+        "companion_namespace"
+    );
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompanionIdentity {
     namespace: String,
@@ -13,34 +23,75 @@ pub struct CompanionIdentity {
 }
 
 impl CompanionIdentity {
-    pub fn from_session(namespace: &str, session: &Value, learner: &Value) -> Result<Self> {
+    /// The browser must send every part of the identity it captured when the action began.
+    pub fn from_wire(value: &Value) -> Result<Self> {
+        const FIELDS: [&str; 5] = [
+            "namespace",
+            "learner_id",
+            "learner_epoch",
+            "session_id",
+            "generation",
+        ];
         ensure!(
-            ["real", "simulator"].contains(&namespace),
-            "companion_namespace"
+            value.as_object().is_some_and(|object| {
+                object.len() == FIELDS.len() && FIELDS.iter().all(|key| object.contains_key(*key))
+            }),
+            "companion_identity_fields"
         );
+        let namespace = s(value, "namespace");
+        check_namespace(namespace)?;
+        Self::from_parts(
+            namespace,
+            s(value, "learner_id"),
+            s(value, "session_id"),
+            &value["learner_epoch"],
+            &value["generation"],
+            JS_SAFE_MAX,
+        )
+    }
+
+    pub fn from_session(namespace: &str, session: &Value, learner: &Value) -> Result<Self> {
+        check_namespace(namespace)?;
         ensure!(
             session["namespace"] == namespace && learner["namespace"] == namespace,
             "companion_identity_namespace"
         );
         let learner_id = s(learner, "learner_id");
-        let session_id = s(session, "session_id");
         ensure!(
             s(session, "learner_id") == learner_id,
             "companion_identity_owner"
         );
+        Self::from_parts(
+            namespace,
+            learner_id,
+            s(session, "session_id"),
+            &learner["epoch"],
+            &session["generation"],
+            i64::MAX,
+        )
+    }
+
+    fn from_parts(
+        namespace: &str,
+        learner_id: &str,
+        session_id: &str,
+        epoch: &Value,
+        generation: &Value,
+        max_counter: i64,
+    ) -> Result<Self> {
         for (name, value) in [("learner", learner_id), ("session", session_id)] {
             ensure!(
                 !value.is_empty() && value.len() <= 128 && !value.chars().any(char::is_control),
                 "companion_identity_{name}"
             );
         }
-        let learner_epoch = learner["epoch"]
+        let learner_epoch = epoch
             .as_i64()
-            .filter(|epoch| *epoch >= 0)
+            .filter(|epoch| (0..=max_counter).contains(epoch))
             .ok_or_else(|| anyhow::anyhow!("companion_learner_epoch"))?;
-        let generation = session["generation"]
+        let generation = generation
             .as_i64()
-            .filter(|generation| *generation >= 0)
+            .filter(|generation| (0..=max_counter).contains(generation))
             .ok_or_else(|| anyhow::anyhow!("companion_generation"))?;
         Ok(Self {
             namespace: namespace.into(),
@@ -117,5 +168,45 @@ mod tests {
         wrong = session.clone();
         wrong["generation"] = json!(-1);
         assert!(CompanionIdentity::from_session("real", &wrong, &learner).is_err());
+    }
+
+    #[test]
+    fn wire_identity_requires_exactly_the_full_browser_representable_owner() {
+        let (session, learner) = fixture();
+        let live = CompanionIdentity::from_session("real", &session, &learner).unwrap();
+        let wire = live.as_value();
+        assert_eq!(CompanionIdentity::from_wire(&wire).unwrap(), live);
+        for key in wire.as_object().unwrap().keys() {
+            let mut missing = wire.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(CompanionIdentity::from_wire(&missing).is_err(), "{key}");
+        }
+        for (key, value) in [
+            ("epoch", json!(2)),
+            ("namespace", json!("other")),
+            ("learner_id", Value::Null),
+            ("learner_id", json!("")),
+            ("session_id", json!("x".repeat(129))),
+            ("session_id", json!("s\na")),
+            ("learner_epoch", json!(-1)),
+            ("learner_epoch", json!(1.0)),
+            ("learner_epoch", json!(JS_SAFE_MAX + 1)),
+            ("generation", json!("3")),
+            ("generation", json!(JS_SAFE_MAX + 1)),
+        ] {
+            let mut invalid = wire.clone();
+            invalid[key] = value;
+            assert!(CompanionIdentity::from_wire(&invalid).is_err(), "{key}");
+        }
+        let mut boundary = wire;
+        boundary["learner_epoch"] = json!(JS_SAFE_MAX);
+        boundary["generation"] = json!(0);
+        assert_eq!(
+            CompanionIdentity::from_wire(&boundary).unwrap().as_value(),
+            boundary
+        );
+        let mut db_session = session;
+        db_session["generation"] = json!(i64::MAX);
+        assert!(CompanionIdentity::from_session("real", &db_session, &learner).is_ok());
     }
 }

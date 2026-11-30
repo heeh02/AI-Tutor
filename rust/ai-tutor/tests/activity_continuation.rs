@@ -2,7 +2,7 @@
 use ai_tutor::{
     context::build_context,
     memory_embedding::EmbeddingProfile,
-    store::{QueryEmbedding, Store, empty_state, s},
+    store::{ActivityStartIntent, QueryEmbedding, Store, empty_state, s},
 };
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -42,6 +42,190 @@ fn continue_from(
 }
 fn memory_ids(rows: &[Value]) -> Vec<String> {
     rows.iter().map(|v| s(v, "memory_id").to_owned()).collect()
+}
+
+fn start_story_intent(learner: &Value, current: &Value) -> ActivityStartIntent {
+    ActivityStartIntent {
+        namespace: s(learner, "namespace").to_owned(),
+        learner_id: s(learner, "learner_id").to_owned(),
+        learner_epoch: learner["epoch"].as_i64().unwrap(),
+        expected_current_session_id: s(current, "session_id").to_owned(),
+        expected_generation: current["generation"].as_i64().unwrap(),
+        client_submission_id: "start_story_001".into(),
+        activity_kind: "story".into(),
+    }
+}
+
+#[test]
+fn stale_choices_and_intervening_cancellation_leave_the_original_activity_intact() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open(dir.path().join("selection.db"), "real")?;
+    let learner = store.create_learner("A", "zh", "guided")?;
+    let lid = s(&learner, "learner_id");
+    let abandoned = store.create_session_with_kind(lid, "play")?;
+    let current = store.create_session_with_kind(lid, "curiosity")?;
+    let sid = s(&current, "session_id");
+    let report = "蚕卵出壳时看到了黑点";
+    let original_memory = observe(&store, lid, sid, report)?;
+    let evidence = store.memory_evidence(lid, &original_memory)?;
+    let mut state = current["state"].clone();
+    state["reported_result"] = json!(report);
+    state["field_evidence"]["reported_result"] =
+        json!({"source_event_ids":evidence["memory"]["source_event_ids"]});
+    store.checkpoint(sid, &state)?;
+    let before = store.session(sid)?;
+    let other = store.create_learner("B", "zh", "guided")?;
+    let intent = || start_story_intent(&learner, &before);
+    for bad in [
+        ActivityStartIntent {
+            namespace: "simulator".into(),
+            ..intent()
+        },
+        ActivityStartIntent {
+            learner_id: s(&other, "learner_id").into(),
+            ..intent()
+        },
+        ActivityStartIntent {
+            learner_epoch: 8,
+            ..intent()
+        },
+        ActivityStartIntent {
+            expected_current_session_id: s(&abandoned, "session_id").into(),
+            expected_generation: store.session(s(&abandoned, "session_id"))?["generation"]
+                .as_i64()
+                .unwrap(),
+            ..intent()
+        },
+        ActivityStartIntent {
+            expected_generation: 8,
+            ..intent()
+        },
+        ActivityStartIntent {
+            activity_kind: "互动故事".into(),
+            ..intent()
+        },
+        ActivityStartIntent {
+            activity_kind: "unknown".into(),
+            ..intent()
+        },
+    ] {
+        assert!(store.activity_start_replay(&bad).is_err());
+    }
+    assert_eq!(store.session(sid)?, before);
+    let intent = intent();
+    assert!(store.activity_start_replay(&intent)?.is_none());
+    assert!(
+        store
+            .start_activity(&intent, intent.expected_generation)
+            .is_err()
+    );
+    let cancelled = store.bump(sid, "idle")?;
+    store.bump(sid, "idle")?;
+    assert!(store.start_activity(&intent, cancelled).is_err());
+
+    // Reject the receipt after the previous activity was consolidated and the new one bound.
+    let current = store.session(sid)?;
+    let intent = start_story_intent(&learner, &current);
+    assert!(store.activity_start_replay(&intent)?.is_none());
+    let after_cancel = store.bump(sid, "idle")?;
+    let after_cancel_snapshot = store.session(sid)?;
+    let catalog = store.session_catalog(lid, None, 10)?;
+    let old_memories = store.memories(lid)?;
+    store.db.execute_batch("CREATE TEMP TRIGGER fail_start_receipt BEFORE INSERT ON activity_start_receipts BEGIN SELECT RAISE(ABORT,'synthetic receipt failure'); END;")?;
+    assert!(store.start_activity(&intent, after_cancel).is_err());
+    assert_eq!(store.session(sid)?, after_cancel_snapshot);
+    assert_eq!(store.session_catalog(lid, None, 10)?, catalog);
+    assert_eq!(store.memories(lid)?, old_memories);
+    assert_eq!(
+        store.memory_evidence(lid, &original_memory)?["activity_binding"]["activity_id"],
+        before["activity_id"]
+    );
+    store.db.execute_batch("DROP TRIGGER fail_start_receipt")?;
+    let selected = store.start_activity(&intent, after_cancel)?;
+    assert_eq!(selected["replayed"], false);
+    assert_eq!(selected["activity_kind"], "story");
+    assert_ne!(selected["activity_id"], before["activity_id"]);
+    let archived = store.session(sid)?;
+    assert_eq!(archived["activity_id"], before["activity_id"]);
+    assert_eq!(archived["activity_kind"], "curiosity");
+    assert_eq!(archived["status"], "finished");
+
+    assert!(store.activity_start_replay(&intent)?.is_some());
+    let epoch = store.forget(lid, None)?;
+    assert!(epoch > intent.learner_epoch);
+    let cleared = store.session(s(&selected, "session_id"))?;
+    assert_eq!(cleared["activity_id"], selected["activity_id"]);
+    assert_eq!(cleared["activity_kind"], "story");
+    assert_eq!(cleared["state"]["requires_inventory_confirmation"], false);
+    assert!(
+        store
+            .rows("SELECT event_id FROM events WHERE learner_id=?", [lid])?
+            .is_empty()
+    );
+    assert!(store.activity_start_replay(&intent).is_err());
+    Ok(())
+}
+
+#[test]
+fn duplicate_start_from_two_connections_creates_one_instance_and_never_reselects_it() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("simultaneous-start.db");
+    let left = Store::open(&path, "real")?;
+    let right = Store::open(&path, "real")?;
+    let learner = left.create_learner("A", "zh", "guided")?;
+    let lid = s(&learner, "learner_id");
+    let previous = left.create_session_with_kind(lid, "conversation")?;
+    let intent = start_story_intent(&learner, &previous);
+    let duplicate = start_story_intent(&learner, &previous);
+    assert!(left.activity_start_replay(&intent)?.is_none());
+    assert!(right.activity_start_replay(&duplicate)?.is_none());
+    let after_cancel = left.bump(s(&previous, "session_id"), "idle")?;
+    let barrier = std::sync::Barrier::new(2);
+    let (a, b) = std::thread::scope(|scope| {
+        let barrier = &barrier;
+        let first = scope.spawn(move || {
+            barrier.wait();
+            left.start_activity(&intent, after_cancel)
+        });
+        barrier.wait();
+        let second = right.start_activity(&duplicate, after_cancel);
+        (first.join().unwrap(), second)
+    });
+    let (a, b) = (a?, b?);
+    assert_ne!(
+        a["replayed"].as_bool().unwrap(),
+        b["replayed"].as_bool().unwrap()
+    );
+    assert_eq!(a["session_id"], b["session_id"]);
+    assert_eq!(a["activity_id"], b["activity_id"]);
+    let sid = s(&a, "session_id");
+    assert_eq!(
+        right.session_catalog(lid, None, 10)?["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let intent = start_story_intent(&learner, &previous);
+    right.bump(sid, "generating")?;
+    let before_retry = right.session(sid)?;
+    let replay = right.activity_start_replay(&intent)?.unwrap();
+    assert_eq!(replay["session_id"], sid);
+    assert_eq!(replay["replayed"], true);
+    assert!(
+        right
+            .activity_start_replay(&ActivityStartIntent {
+                activity_kind: "feelings".into(),
+                ..start_story_intent(&learner, &previous)
+            })
+            .is_err()
+    );
+    assert_eq!(right.session(sid)?, before_retry);
+    right.create_session_with_kind(lid, "feelings")?;
+    assert!(right.activity_start_replay(&intent).is_err());
+    assert!(right.start_activity(&intent, after_cancel).is_err());
+    Ok(())
 }
 
 #[test]
@@ -248,32 +432,51 @@ fn explicit_continuation_keeps_sourced_history_separate_from_new_current_state()
 }
 
 #[test]
-fn ancestors_are_allowed_but_siblings_and_mixed_new_summaries_are_not() -> Result<()> {
+fn story_recall_allows_selected_ancestors_and_preferences_but_excludes_siblings() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let store = Store::open(dir.path().join("chain.db"), "real")?;
     let learner = store.create_learner("A", "zh", "guided")?;
     let lid = s(&learner, "learner_id");
-    let a = store.create_session(lid)?;
+    let a = store.create_session_with_kind(lid, "story")?;
     let asid = s(&a, "session_id");
-    let am = observe(&store, lid, asid, "共同实验A观察")?;
+    let am = observe(&store, lid, asid, "我给月亮湾画了一座石桥")?;
+    let preference_text = "以后每次都先让我选角色";
+    let preference_source = store.record_education_event(
+        lid,
+        asid,
+        "learner_report",
+        "learner_statement",
+        &json!({"text":preference_text,"explicit_preference":true,"preference_scope":"persistent"}),
+    )?;
+    let preference = store
+        .add_memory(
+            lid,
+            &json!({"kind":"help_preference","scope":"cross_session_explicit",
+        "content":preference_text,"source_event_ids":[preference_source["event_id"]]}),
+            0,
+        )?
+        .unwrap();
     store.finish_session(asid)?;
     let b = continue_from(&store, lid, asid, asid, "B")?["session"].clone();
     let bsid = s(&b, "session_id");
-    let bm = observe(&store, lid, bsid, "共同实验B观察")?;
+    let bm = observe(&store, lid, bsid, "我画了月亮湾的狐狸走过石桥")?;
     store.finish_session(bsid)?;
     let c = continue_from(&store, lid, asid, bsid, "C")?["session"].clone();
     let csid = s(&c, "session_id");
-    let cm = observe(&store, lid, csid, "共同实验C观察")?;
-    let cids = memory_ids(&store.recall_for_session(csid, "共同实验", 5)?);
+    let cm = observe(&store, lid, csid, "我画了月亮湾的青蛙坐船")?;
+    let cids = memory_ids(&store.recall_for_session(csid, "月亮湾", 5)?);
     ensure!(cids.contains(&am) && cids.contains(&cm) && !cids.contains(&bm));
     let d = continue_from(&store, lid, bsid, csid, "D")?["session"].clone();
     let dsid = s(&d, "session_id");
-    let dm = observe(&store, lid, dsid, "共同实验D观察")?;
-    let dids = memory_ids(&store.recall_for_session(dsid, "共同实验", 5)?);
+    let dm = observe(&store, lid, dsid, "我给月亮湾添了第二只狐狸")?;
+    let dids = memory_ids(&store.recall_for_session(dsid, "月亮湾", 5)?);
     ensure!(dids.contains(&am) && dids.contains(&bm) && dids.contains(&dm) && !dids.contains(&cm));
     ensure!(
         d["continuation"]["ancestor_count"] == 2 && store.session(csid)?["status"] == "finished"
     );
+    assert_eq!(d["activity_kind"], "story");
+    assert_eq!(d["continuation"]["source_activity_kind"], "story");
+    assert_eq!(d["continuation"]["requires_inventory_confirmation"], false);
     let sources_a = store.memory_evidence(lid, &am)?["memory"]["source_event_ids"]
         .as_array()
         .unwrap()
@@ -292,7 +495,7 @@ fn ancestors_are_allowed_but_siblings_and_mixed_new_summaries_are_not() -> Resul
     }
     let dense = store.recall_candidates_for_session(
         dsid,
-        "共同实验",
+        "月亮湾",
         Some(QueryEmbedding {
             model_key: &key,
             values: &vector,
@@ -301,15 +504,88 @@ fn ancestors_are_allowed_but_siblings_and_mixed_new_summaries_are_not() -> Resul
     )?;
     ensure!(dense.iter().all(|r| r.memory["memory_id"] != cm));
     ensure!(
-        dense.iter().any(|r| r.memory["memory_id"] == am)
-            && dense.iter().any(|r| r.memory["memory_id"] == bm)
+        dense
+            .iter()
+            .any(|r| r.memory["memory_id"] == am && r.semantic_rank.is_some())
+            && dense
+                .iter()
+                .any(|r| r.memory["memory_id"] == bm && r.semantic_rank.is_some())
     );
-    let fresh = store.create_session(lid)?;
+    let fresh = store.create_session_with_kind(lid, "story")?;
+    let sid = s(&fresh, "session_id");
+    assert_ne!(fresh["activity_id"], a["activity_id"]);
+    let own = observe(&store, lid, sid, "我写了月亮湾的小海豹")?;
+    let evidence = store.memory_evidence(lid, &own)?;
+    assert_eq!(evidence["memory"]["activity_scope"], "story");
+    assert_eq!(
+        evidence["activity_binding"]["activity_id"],
+        fresh["activity_id"]
+    );
+
+    let other = store.create_learner("B", "zh", "guided")?;
+    let other_lid = s(&other, "learner_id");
+    let other_session = store.create_session_with_kind(other_lid, "story")?;
+    let other_sid = s(&other_session, "session_id");
+    let foreign = observe(&store, other_lid, other_sid, "我写了月亮湾的铜铃")?;
+    assert_eq!(
+        memory_ids(&store.recall_for_session(other_sid, "月亮湾", 5)?),
+        vec![foreign]
+    );
+    let scoped = memory_ids(&store.recall_for_session(sid, "月亮湾", 5)?);
+    ensure!(scoped.len() == 2 && scoped.contains(&own) && scoped.contains(&preference));
+
+    let event = store.record_education_event(
+        lid,
+        sid,
+        "learner_report",
+        "learner_statement",
+        &json!({"text":"继续"}),
+    )?;
+    let context = build_context(
+        &store,
+        &store.session(sid)?,
+        &learner,
+        "继续",
+        s(&event, "event_id"),
+        &json!({}),
+    )?;
+    let model_memories = memory_ids(context["slow_memory"].as_array().unwrap());
     ensure!(
-        store
-            .recall_for_session(s(&fresh, "session_id"), "共同实验", 5)?
-            .is_empty()
+        model_memories.len() == 2
+            && model_memories.contains(&own)
+            && model_memories.contains(&preference)
     );
+    Ok(())
+}
+
+#[test]
+fn real_and_simulator_stories_only_recall_their_own_sourced_record() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut stories = Vec::new();
+    for (namespace, report) in [
+        ("real", "我在月亮湾写下了蓝船"),
+        ("simulator", "我在月亮湾写下了红船"),
+    ] {
+        let store = Store::open(dir.path().join(format!("{namespace}.db")), namespace)?;
+        let learner = store.create_learner("同名合成档案", "zh", "guided")?;
+        let lid = s(&learner, "learner_id");
+        let session = store.create_session_with_kind(lid, "story")?;
+        let memory = observe(&store, lid, s(&session, "session_id"), report)?;
+        stories.push((store, learner, session, memory));
+    }
+    for ((store, learner, session, memory), (_, _, _, foreign)) in
+        [(&stories[0], &stories[1]), (&stories[1], &stories[0])]
+    {
+        let lid = s(learner, "learner_id");
+        assert_eq!(
+            memory_ids(&store.recall_for_session(s(session, "session_id"), "月亮湾", 5)?),
+            vec![memory.clone()]
+        );
+        let evidence = store.memory_evidence(lid, memory)?;
+        assert_eq!(evidence["namespace"], store.namespace);
+        assert_eq!(evidence["sources"][0]["source_type"], origin(store));
+        assert!(store.memory_evidence(lid, foreign).is_err());
+    }
     Ok(())
 }
 
@@ -390,8 +666,7 @@ fn preflight_rejects_invalid_scope_and_payload_without_mutating_and_commit_is_at
 }
 
 #[test]
-fn selective_forget_keeps_selection_until_its_source_is_explicitly_revised()
--> Result<()> {
+fn selective_forget_keeps_selection_until_its_source_is_explicitly_revised() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("forget.db");
     let store = Store::open(&path, "real")?;
@@ -415,12 +690,21 @@ fn selective_forget_keeps_selection_until_its_source_is_explicitly_revised()
     );
     store.forget(&lid, Some(&forgotten))?;
     ensure!(store.session(bsid)?["continuation"]["selection_event_id"] == selection);
-    ensure!(store.recall_for_session(bsid, "共同实验", 5)?.iter()
-        .any(|memory| memory["memory_id"] == retained));
+    ensure!(
+        store
+            .recall_for_session(bsid, "共同实验", 5)?
+            .iter()
+            .any(|memory| memory["memory_id"] == retained)
+    );
     // The independent memory deletion is not a withdrawal of this user's
     // explicit continuation. Revoke that separate source to test a broken link.
-    store.revise_education_event(&lid, bsid, &selection, "operator_confirmed",
-        &json!({"text":"撤销这次续做选择；不再继承旧活动。"}))?;
+    store.revise_education_event(
+        &lid,
+        bsid,
+        &selection,
+        "operator_confirmed",
+        &json!({"text":"撤销这次续做选择；不再继承旧活动。"}),
+    )?;
     drop(store);
     let store = Store::open(&path, "real")?;
     ensure!(store.memory_evidence(&lid, &retained).is_ok());
