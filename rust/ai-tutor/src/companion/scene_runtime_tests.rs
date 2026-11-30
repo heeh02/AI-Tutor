@@ -551,3 +551,199 @@ fn a_late_c1_receipt_cannot_start_or_finish_the_scene_wave_without_any_status_po
         assert_eq!(unknown["completed_prefix"], json!([]));
     }
 }
+
+#[test]
+fn scoped_c1_cancel_immediately_stops_only_its_prepared_scene_wave() {
+    let mut f = Fixture::new(MOTION_CONTRACT_V2, "facing");
+    let owner = f.request.owner.clone();
+    let mut queued = f.request.clone();
+    queued.task_id = "next-wave".into();
+    f.runtime
+        .create(&owner, &queued, &mut f.c1, f.start)
+        .unwrap();
+    let scene = f.scene_claim(0).unwrap();
+    let id = step_id(&scene);
+    f.observe_c1(0.0, 0.0, 1);
+    let c1_grant = f.claim_c1(id, 1).unwrap();
+    f.receipt(&c1_grant, 1, "started", 2).unwrap();
+
+    let when = f.at(3);
+    let unrelated = f.envelope(json!({"request_id":"unrelated","reason":"explicit_cancel"}));
+    let ack = f.c1.cancel(&owner.identity, &unrelated, when).unwrap();
+    assert_eq!(ack["renderer_retired"], false);
+    f.runtime
+        .after_c1_cancel(
+            &owner.identity,
+            &owner.renderer,
+            Some("unrelated"),
+            false,
+            &mut f.c1,
+            when,
+        )
+        .unwrap();
+    assert_eq!(
+        f.runtime
+            .tasks
+            .status(&owner, &f.request.task_id, when)
+            .unwrap()["step"]["step_id"],
+        id
+    );
+    assert!(f.runtime.tasks.status(&owner, "unrelated", when).is_err());
+
+    let when = f.at(4);
+    let message = f.envelope(json!({"request_id":id,"reason":"explicit_cancel"}));
+    let ack = f.c1.cancel(&owner.identity, &message, when).unwrap();
+    assert_eq!(ack["status"], "revoked_unconfirmed");
+    f.runtime
+        .after_c1_cancel(
+            &owner.identity,
+            &owner.renderer,
+            Some(id),
+            false,
+            &mut f.c1,
+            when,
+        )
+        .unwrap();
+    // Inspect the scene kernel before calling any additional public reconcile/status hook.
+    let stopped = f
+        .runtime
+        .tasks
+        .status(&owner, &f.request.task_id, when)
+        .unwrap();
+    assert_eq!(stopped["status"], "cancelled");
+    assert_eq!(stopped["unconfirmed_step"]["step_id"], id);
+    assert_eq!(stopped["unconfirmed_step"]["status"], "unknown");
+    assert_eq!(stopped["completed_prefix"], json!([]));
+    assert_eq!(
+        f.runtime
+            .tasks
+            .status(&owner, &queued.task_id, when)
+            .unwrap()["status"],
+        "queued"
+    );
+
+    f.scene_observe(3300);
+    let when = f.at(3300);
+    let next = f
+        .runtime
+        .claim(
+            &owner,
+            &queued.task_id,
+            &mut f.c1,
+            WORLD,
+            LITE_RIG_VERSION,
+            when,
+        )
+        .unwrap();
+    let next_id = step_id(&next);
+    assert_ne!(next_id, id);
+    f.runtime
+        .after_c1_cancel(
+            &owner.identity,
+            &owner.renderer,
+            Some(id),
+            false,
+            &mut f.c1,
+            when,
+        )
+        .unwrap();
+    assert_eq!(
+        f.runtime
+            .tasks
+            .status(&owner, &queued.task_id, when)
+            .unwrap()["step"]["step_id"],
+        next_id
+    );
+    assert_eq!(f.c1_status(next_id, 3300)["status"], "candidate_ready");
+}
+
+#[test]
+fn c1_renderer_retirement_immediately_preempts_an_active_spatial_step_and_queued_scene_tasks() {
+    let mut f = Fixture::new(MOTION_CONTRACT_V2, "clear");
+    let owner = f.request.owner.clone();
+    let mut queued = f.request.clone();
+    queued.task_id = "waiting".into();
+    f.runtime
+        .create(&owner, &queued, &mut f.c1, f.start)
+        .unwrap();
+    let active = f.scene_claim(0).unwrap();
+    assert_eq!(active["step"]["kind"], "approach_entity");
+    let data = f.envelope(json!({"request_id":"window-lifecycle","reason":"hidden"}));
+    let when = f.at(1);
+    let ack = f.c1.cancel(&owner.identity, &data, when).unwrap();
+    assert_eq!(ack["renderer_retired"], true);
+    f.runtime
+        .after_c1_cancel(
+            &owner.identity,
+            &owner.renderer,
+            Some("window-lifecycle"),
+            true,
+            &mut f.c1,
+            when,
+        )
+        .unwrap();
+    let active_status = f
+        .runtime
+        .tasks
+        .status(&owner, &f.request.task_id, when)
+        .unwrap();
+    assert_eq!(active_status["status"], "cancelled");
+    assert_eq!(
+        active_status["unconfirmed_step"]["step_id"],
+        step_id(&active)
+    );
+    let waiting = f
+        .runtime
+        .tasks
+        .status(&owner, &queued.task_id, when)
+        .unwrap();
+    assert_eq!(waiting["status"], "cancelled");
+    assert_eq!(waiting["steps_issued"], 0);
+    assert!(waiting["unconfirmed_step"].is_null());
+}
+
+#[test]
+fn a_retirement_from_the_predecessor_renderer_cannot_cancel_the_replacement_scene_owner() {
+    let mut f = Fixture::new(MOTION_CONTRACT_V2, "facing");
+    let old = f.request.owner.clone();
+    let prior = f.scene_claim(0).unwrap();
+    let message = f.envelope(json!({"request_id":step_id(&prior),"reason":"unmounted"}));
+    let when = f.at(1);
+    let old_ack = f.c1.cancel(&old.identity, &message, when).unwrap();
+    assert_eq!(old_ack["renderer_retired"], true);
+    let when = f.at(2);
+    let registration=f.c1.register(&old.identity,&json!({"contract_version":MOTION_CONTRACT_V2,
+        "expected_identity":old.identity.as_value(),"renderer_instance_id":"replacement-renderer",
+        "replaces_renderer":old.renderer,"rig":{"rig_id":"xiaoyu_lite","rig_version":"upper_limb_v1",
+        "named_actions":["wave"],"keyframes":{"kind":"single_arm_v1","sides":["left"]}}}),when).unwrap();
+    let mut new = old.clone();
+    new.renderer = RendererBinding::from_wire(&registration["renderer"]).unwrap();
+    new.backend.instance_id = "replacement-room".into();
+    f.runtime.bind(&new, Some(&old), &mut f.c1, when).unwrap();
+    f.request.owner = new.clone();
+    f.scene.scene_instance_id = new.backend.instance_id.clone();
+    f.scene_observe(3300);
+    let when = f.at(3300);
+    f.runtime.create(&new, &f.request, &mut f.c1, when).unwrap();
+    let next = f.scene_claim(3300).unwrap();
+    let live = step_id(&next);
+    let when = f.at(3301);
+    f.runtime
+        .after_c1_cancel(
+            &old.identity,
+            &old.renderer,
+            Some(step_id(&prior)),
+            true,
+            &mut f.c1,
+            when,
+        )
+        .unwrap();
+    assert_eq!(
+        f.runtime
+            .tasks
+            .status(&new, &f.request.task_id, when)
+            .unwrap()["step"]["step_id"],
+        live
+    );
+    assert_eq!(f.c1_status(live, 3301)["status"], "candidate_ready");
+}

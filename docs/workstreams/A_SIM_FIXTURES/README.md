@@ -24,8 +24,8 @@ cargo test --locked -p ai-tutor --lib companion::scene_integration_tests::s1_rus
 
 [验收清单](../A_SIM_ACCEPTANCE_CASES.json) 登记每项的完整名称和证据范围。参考运行输出向量及两份实际导入的 PM 源文件 SHA-256、执行过的名称和最终测量姿态。运行 Cargo 时须取得指定的完整测试名与 `ok` 行。交叉用例把 Rust 输出的命令写入 Node 的标准输入，并校验全部向量名称和摘要。将真实直线路径用于已被窄门封住的路段时，独立 PM 世界必须拒绝该步。独立 Core 回执用例注入浏览器协议消息，读取 C1 内核接纳的真实终态和后续场景观察。
 
-两项 HTTP 用例使用真实 Workstation、独立 SQLite 活动、回环监听和正式鉴权中间件。测试注册的场景路由调用提案中的生产处理函数。场景 wave 不调用模型，只有 C1 收到匹配的完成回执、场景收到后测之后才写入已证实前缀。另一起 wave 在中途报告根偏离，再返回原位置，结果保留为未知。取消用例让正常 claim 先进入监听器并等待真实控制锁，再验证取消能在持锁期间成功。渲染消息由 HTTP 测试端发送。
+三项 HTTP 用例使用真实 Workstation、独立 SQLite 活动、回环监听和正式鉴权中间件。测试注册的场景路由调用提案中的生产处理函数。场景 wave 不调用模型，只有 C1 收到匹配的完成回执、场景收到后测之后才写入已证实前缀。另一起 wave 在中途报告根偏离，再返回原位置，结果保留为未知。取消用例让正常 claim 先进入监听器并等待真实控制锁，再验证取消能在持锁期间成功。第三项使用现有 C1 取消接口，验证指定请求只停止对应的场景 wave，页面隐藏或卸载会停止排队任务，来自旧 renderer 的迟到取消无法改变新 renderer 上已准备的候选。渲染消息由 HTTP 测试端发送。
 
-要验证 PM 正式路由，请在独立工作区依次应用 `docs/workstreams/A_V12_PM_SEQUENCE_WIRING.patch`、`docs/workstreams/A_SIM_PM_WIRING.patch`，然后运行 `python3 docs/workstreams/A_SIM_FIXTURES/run_acceptance.py --case A-SIM-PM-ROUTER --output /tmp/scene-pm-routes.json`。这项具名的 ignored 用例从真实 `router(app)` 发起同一组挥手、取消与根偏离检查。补丁造成的工作树差异写入该次证据的指纹。
+要验证 PM 正式路由，请在独立工作区依次应用 `docs/workstreams/A_V12_PM_SEQUENCE_WIRING.patch`、`docs/workstreams/A_SIM_PM_WIRING.patch`，然后运行 `python3 docs/workstreams/A_SIM_FIXTURES/run_acceptance.py --case A-SIM-PM-ROUTER --output /tmp/scene-pm-routes.json`。这项具名的 ignored 用例从真实 `router(app)` 发起同一组挥手、根偏离、C1 取消与更换 renderer 检查。补丁造成的工作树差异写入该次证据的指纹。
 
 `run_acceptance.py` 复用 A12 的工作树指纹与具名 libtest 判定，记录执行前后的提交和工作树摘要、子进程退出码、原始日志和数据文件校验值。可多次使用 `--case` 定向重跑，`--software` 执行未应用 PM 补丁的候选可运行项，PM 路由用例须通过 `--case A-SIM-PM-ROUTER` 单独运行。省略两个选项时同时列出独立 PM 工作区、正式页面、实际模型和设备等未执行项目。退出码 0 表示全部通过，1 表示有失败，2 表示未执行项或运行中候选已变化。`--output` 接受仓库外路径。

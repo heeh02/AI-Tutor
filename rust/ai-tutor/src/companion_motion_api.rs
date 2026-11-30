@@ -91,6 +91,26 @@ impl Workstation {
         runtime: &Mutex<MotionExecutionKernel>,
         data: &Value,
     ) -> Result<Value> {
+        self.cancel_companion_execution_inner(runtime, None, data)
+            .await
+    }
+
+    pub(in crate::server) async fn cancel_companion_execution_with_scene(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        scenes: &Mutex<crate::companion::SceneRuntime>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.cancel_companion_execution_inner(runtime, Some(scenes), data)
+            .await
+    }
+
+    async fn cancel_companion_execution_inner(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        scenes: Option<&Mutex<crate::companion::SceneRuntime>>,
+        data: &Value,
+    ) -> Result<Value> {
         let identity = self.companion_motion_identity()?;
         // Validate the full identity/mount envelope before touching the provider.
         // Cancellation cannot wait behind asynchronous control cleanup: a local
@@ -99,8 +119,10 @@ impl Workstation {
         // Admission also checks this guard, preventing a reused legacy request ID
         // from entering the gap between revocation and provider cancellation.
         let mut kernel = runtime.lock().unwrap();
+        let mut scenes = scenes.map(|runtime| runtime.lock().unwrap());
+        let now = Instant::now();
         let pending = kernel.pending_plans();
-        let mut result = kernel.cancel(&identity, data, Instant::now())?;
+        let mut result = kernel.cancel(&identity, data, now)?;
         // A legacy planner can reuse a retired provider request ID. Only the
         // transition of this bound planning reservation may cancel that slot.
         let cancel_provider = result
@@ -120,6 +142,16 @@ impl Workstation {
                     .cancel_motion(s(data, "request_id"), &identity)
         };
         result["planning_cancelled"] = json!(cancelled);
+        if let Some(scenes) = &mut scenes {
+            scenes.after_c1_cancel(
+                &identity,
+                &RendererBinding::from_wire(&data["renderer"])?,
+                data["request_id"].as_str(),
+                result["renderer_retired"] == true,
+                &mut kernel,
+                now,
+            )?;
+        }
         Ok(result)
     }
 

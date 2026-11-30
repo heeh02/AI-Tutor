@@ -49,7 +49,7 @@
 
 Workstation 提案分派 `bind`、`observe`、`create`、`claim`、`status`、`finish`、`cancel` 和 `recover`。首次 bind 提交 owner，更换时另带完整 `replaces_backend` owner。observe 带 `snapshot`，create 带 `task_id` 和 `goal`，finish 带该任务及获准的 `step_id`。recover 带当前 owner、`task_id` 与 `previous_owner`，并限定同学习身份、同活动的前一运行。场景目标需要宿主已接纳的当前活动，Store 的活动绑定在控制锁下核对。[Workstation 分派实现](../../rust/ai-tutor/src/companion_scene_api.rs)
 
-PM 先应用序列接线，再应用场景接线。后者在同一 Workstation 增加场景注册表及上述 8 项路由，将既有 C1 register、observe、claim、status、receipt 和序列 claim 接入共享资源/证据检查，并把生命周期失效传给两个内核。C 组随后在其 `recording.rs` 的录音失效入口接入同一抢占。三份补丁按共享文件所有者交接，公开路由生效仍需 PM 合入。[PM 序列补丁](A_V12_PM_SEQUENCE_WIRING.patch) · [PM 场景补丁](A_SIM_PM_WIRING.patch) · [C 录音补丁](A_SIM_C_RECORDING_WIRING.patch)
+PM 先应用序列接线，再应用场景接线。后者在同一 Workstation 增加场景注册表及上述 8 项路由，将既有 C1 register、observe、claim、status、receipt、execution/cancel 和序列 claim 接入共享资源/证据检查，并把生命周期失效传给两个内核。C1 的已验证整挂载取消立即停止相同 owner 的活跃和排队场景任务；请求级取消只影响匹配的专属 wave。旧挂载的迟到取消不能抢占新的场景 owner。C 组随后在其 `recording.rs` 的录音失效入口接入同一抢占。三份补丁按共享文件所有者交接，公开路由生效仍需 PM 合入。[PM 序列补丁](A_V12_PM_SEQUENCE_WIRING.patch) · [PM 场景补丁](A_SIM_PM_WIRING.patch) · [C 录音补丁](A_SIM_C_RECORDING_WIRING.patch)
 
 A 提供 Core 测试、共享向量和 Rust→Node 路线回放。共享用例将 Rust 每次实际生成的命令逐步交给 PM 的 `KinematicWorld`，核对当前位置、扫掠避障和同一目标的空间效果。C1 用例通过标准内核接纳注入的 started/completed 协议消息。两类测试的证据来源可从验收清单分别追踪。[S1 验收清单](A_SIM_ACCEPTANCE_CASES.json) · [PM 运动学参考](../../scripts/simulation-lab/README.md)
 

@@ -752,6 +752,25 @@ impl SceneTaskKernel {
         Ok(task.view(id, now))
     }
 
+    /// A C1 request-scoped stop may retire only its already prepared scene wave.
+    pub(crate) fn cancel_c1_request(
+        &mut self,
+        current: &SceneOwner,
+        request_id: &str,
+        now: Instant,
+    ) -> Result<()> {
+        self.current(current)?;
+        self.advance(now)?;
+        let task_id = self.current(current)?.active().and_then(|(id, step)| {
+            (step.c1_prepared && step.skill.kind() == SceneSkillKind::Wave && step.id == request_id)
+                .then(|| id.to_owned())
+        });
+        if let Some(id) = task_id {
+            self.cancel(current, &id, now)?;
+        }
+        Ok(())
+    }
+
     pub fn current_owner(&self) -> Option<&SceneOwner> {
         self.run.as_ref().map(|run| &run.owner)
     }

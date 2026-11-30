@@ -120,6 +120,38 @@ impl SceneRuntime {
         Ok(result)
     }
 
+    /// The C1 cancel was validated and applied while the caller holds both locks.
+    /// Never use a stale session read to preempt a newer scene owner.
+    pub fn after_c1_cancel(
+        &mut self,
+        identity: &CompanionIdentity,
+        renderer: &RendererBinding,
+        request_id: Option<&str>,
+        renderer_retired: bool,
+        c1: &mut MotionExecutionKernel,
+        now: Instant,
+    ) -> Result<()> {
+        let Some(owner) = self
+            .tasks
+            .current_owner()
+            .filter(|owner| owner.identity.matches(identity) && owner.renderer == *renderer)
+            .cloned()
+        else {
+            return Ok(());
+        };
+        if renderer_retired {
+            self.preempt(c1, now)?;
+        } else if let Some(id) = request_id {
+            self.tasks.cancel_c1_request(&owner, id, now)?;
+        }
+        if self.prepared_wave.as_ref().is_some_and(|(prepared, id)| {
+            *prepared == owner && (renderer_retired || Some(id.as_str()) == request_id)
+        }) {
+            self.prepared_wave = None;
+        }
+        Ok(())
+    }
+
     fn check_wave_root(
         &self,
         owner: &SceneOwner,
