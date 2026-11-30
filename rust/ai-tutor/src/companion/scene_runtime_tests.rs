@@ -21,6 +21,9 @@ struct Fixture {
 
 impl Fixture {
     fn new(contract: &str, scene_name: &str) -> Self {
+        Self::setup(contract, scene_name, None)
+    }
+    fn setup(contract: &str, scene_name: &str, journal: Option<&std::path::Path>) -> Self {
         let suite: Value = serde_json::from_str(VECTORS).unwrap();
         let mut input = suite["task"].clone();
         let identity = CompanionIdentity::from_wire(&input["expected_identity"]).unwrap();
@@ -44,6 +47,9 @@ impl Fixture {
         let request = SceneTaskIntent::from_wire(&input).unwrap();
         let scene = SceneSnapshot::from_wire(&suite["scenes"][scene_name]).unwrap();
         let mut runtime = SceneRuntime::default();
+        if let Some(path) = journal {
+            runtime.tasks.attach_recovery(path, start).unwrap();
+        }
         runtime.bind(&request.owner, None, &mut c1, start).unwrap();
         runtime
             .observe(&request.owner, scene.clone(), &mut c1, start)
@@ -904,4 +910,321 @@ fn a_failed_durable_claim_is_revoked_before_a_reply_can_escape() {
     );
     assert_eq!(f.c1_status(id, 3)["status"], "revoked_unconfirmed");
     assert!(f.claim_c1(id, 3).is_err());
+}
+
+#[test]
+fn journal_failure_during_stop_retires_the_waving_owner_and_all_preempted_tasks() {
+    for explicit_stop in [false, true] {
+        let mut f = Fixture::new(MOTION_CONTRACT_V2, "facing");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.sqlite3");
+        let o = f.request.owner.clone();
+        let mut runtime = SceneRuntime::default();
+        runtime.tasks.attach_recovery(&path, f.start).unwrap();
+        runtime.bind(&o, None, &mut f.c1, f.start).unwrap();
+        runtime
+            .observe(&o, f.scene.clone(), &mut f.c1, f.start)
+            .unwrap();
+        runtime.create(&o, &f.request, &mut f.c1, f.start).unwrap();
+        let mut queued = f.request.clone();
+        queued.task_id = "waiting-task".into();
+        runtime.create(&o, &queued, &mut f.c1, f.start).unwrap();
+        let scene = runtime
+            .claim(
+                &o,
+                &f.request.task_id,
+                &mut f.c1,
+                WORLD,
+                LITE_RIG_VERSION,
+                f.start,
+            )
+            .unwrap();
+        let id = step_id(&scene);
+        f.observe_c1(0.0, 0.0, 1);
+        let start = f.at(2);
+        runtime
+            .check_c1_admission(
+                &o.identity,
+                &o.activity_id,
+                &o.renderer,
+                id,
+                &mut f.c1,
+                start,
+            )
+            .unwrap();
+        let data = f.envelope(json!({"request_id":id}));
+        let grant =
+            f.c1.claim(&o.identity, &data, WORLD, LITE_RIG_VERSION, start)
+                .unwrap();
+        assert_eq!(grant["status"], "authorized");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER write_unavailable BEFORE UPDATE ON scene_recovery_v1
+            BEGIN SELECT RAISE(ABORT,'test unavailable'); END;",
+        )
+        .unwrap();
+        let stop_time = f.at(3);
+        if explicit_stop {
+            assert!(
+                runtime
+                    .cancel(&o, &f.request.task_id, &mut f.c1, stop_time)
+                    .is_err()
+            );
+        } else {
+            assert!(runtime.preempt(&mut f.c1, stop_time).is_err());
+        }
+        assert_eq!(f.c1_status(id, 3)["status"], "revoked_unconfirmed");
+        assert!(f.receipt(&grant, 1, "started", 4).is_err());
+        db.execute_batch("DROP TRIGGER write_unavailable").unwrap();
+        let read = f.at(5);
+        let stopped = runtime
+            .status(&o, &f.request.task_id, &mut f.c1, read)
+            .unwrap();
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(stopped["unconfirmed_step"]["step_id"], id);
+        assert_eq!(stopped["completed_prefix"], json!([]));
+        assert_eq!(
+            runtime
+                .status(&o, &queued.task_id, &mut f.c1, read)
+                .unwrap()["status"],
+            if explicit_stop { "queued" } else { "cancelled" }
+        );
+    }
+}
+
+#[test]
+fn invalid_archived_scene_and_c1_payloads_fail_closed_and_later_valid_reads_still_work() {
+    let mut f = Fixture::new(MOTION_CONTRACT_V2, "clear");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let owner = f.request.owner.clone();
+    let mut runtime = SceneRuntime::default();
+    runtime.tasks.attach_recovery(&path, f.start).unwrap();
+    runtime.bind(&owner, None, &mut f.c1, f.start).unwrap();
+    runtime
+        .create(&owner, &f.request, &mut f.c1, f.start)
+        .unwrap();
+    f.canonical_wave_candidate("recorded", 0);
+    f.observe_c1(0.0, 0.0, 1);
+    let mut grant = f.claim_c1("recorded", 2).unwrap();
+    let orig = f.at(2);
+    runtime
+        .record_c1_grant(
+            &owner.identity,
+            &owner.renderer,
+            &mut grant,
+            &mut f.c1,
+            orig,
+        )
+        .unwrap();
+    drop(runtime);
+    let mut new = SceneRuntime::default();
+    new.tasks.attach_recovery(&path, f.at(10)).unwrap();
+    let mut current = owner.clone();
+    current.backend.instance_id = "new-classroom".into();
+    let boot = f.at(10);
+    new.bind(&current, None, &mut f.c1, boot).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    for (table, is_c1) in [("motion_recovery_v1", true), ("scene_recovery_v1", false)] {
+        let good: String = db
+            .query_row(&format!("SELECT facts FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        let mut extra: Value = serde_json::from_str(&good).unwrap();
+        extra["plan"] = json!({"unexpected":true});
+        let mut nested: Value = serde_json::from_str(&good).unwrap();
+        if is_c1 {
+            nested["can_execute"] = json!(true);
+        } else {
+            nested["completed_prefix"] = json!([{"step_id":"invented","plan":"unexpected"}]);
+        }
+        let mut completed_without_proof: Value = serde_json::from_str(&good).unwrap();
+        completed_without_proof["status"] = json!("completed");
+        let update = format!("UPDATE {table} SET facts=?1");
+        for damaged in [
+            String::from("1"),
+            String::from("[]"),
+            extra.to_string(),
+            nested.to_string(),
+            completed_without_proof.to_string(),
+        ] {
+            db.execute(&update, [damaged]).unwrap();
+            let read = if is_c1 {
+                new.recover_c1(&owner.identity, &owner.renderer, "recorded")
+                    .map(|r| r.unwrap())
+            } else {
+                new.recover(&current, &owner, &f.request.task_id, f.at(11))
+            };
+            code(read, "scene_recovery_record_invalid");
+        }
+        db.execute(&update, [good]).unwrap();
+        let restored = if is_c1 {
+            new.recover_c1(&owner.identity, &owner.renderer, "recorded")
+                .unwrap()
+                .unwrap()
+        } else {
+            new.recover(&current, &owner, &f.request.task_id, f.at(12))
+                .unwrap()
+        };
+        assert_eq!(restored["read_only"], true);
+        assert!(restored.get("plan").is_none());
+    }
+}
+
+#[test]
+fn a_replayed_live_grant_survives_a_failed_journal_refresh() {
+    let mut f = Fixture::new(MOTION_CONTRACT_V2, "clear");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let mut runtime = SceneRuntime::default();
+    runtime.tasks.attach_recovery(&path, f.start).unwrap();
+    let owner = f.request.owner.clone();
+    f.canonical_wave_candidate("active", 0);
+    f.observe_c1(0.0, 0.0, 1);
+    let mut grant = f.claim_c1("active", 2).unwrap();
+    let original = f.at(2);
+    runtime
+        .record_c1_grant(
+            &owner.identity,
+            &owner.renderer,
+            &mut grant,
+            &mut f.c1,
+            original,
+        )
+        .unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TRIGGER unavailable BEFORE UPDATE ON motion_recovery_v1 BEGIN SELECT RAISE(ABORT,'test unavailable'); END;").unwrap();
+    let started = f
+        .envelope(json!({"execution_id":grant["execution_id"],"receipt_seq":1,"status":"started"}));
+    let receipt_time = f.at(3);
+    assert!(
+        runtime
+            .accept_c1_receipt(
+                &owner.identity,
+                &owner.activity_id,
+                &mut f.c1,
+                &started,
+                receipt_time
+            )
+            .is_err()
+    );
+    let mut replay = f.claim_c1("active", 4).unwrap();
+    assert_eq!(replay["replay"], true);
+    let retry = f.at(4);
+    assert!(
+        runtime
+            .record_c1_grant(
+                &owner.identity,
+                &owner.renderer,
+                &mut replay,
+                &mut f.c1,
+                retry
+            )
+            .is_err()
+    );
+    assert_eq!(f.c1_status("active", 5)["status"], "started");
+    db.execute_batch("DROP TRIGGER unavailable").unwrap();
+    let received = f.at(6);
+    assert_eq!(
+        runtime
+            .accept_c1_receipt(
+                &owner.identity,
+                &owner.activity_id,
+                &mut f.c1,
+                &started,
+                received
+            )
+            .unwrap()["replay"],
+        true
+    );
+}
+
+#[test]
+fn a_root_departure_retires_the_wave_before_its_own_or_an_unrelated_journal_write() {
+    for pending_other_stop in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.sqlite3");
+        let mut f = Fixture::setup(MOTION_CONTRACT_V2, "facing", Some(&path));
+        let owner = f.request.owner.clone();
+        let scene = f.scene_claim(0).unwrap();
+        let id = step_id(&scene);
+        f.observe_c1(0.0, 0.0, 1);
+        let grant = f.claim_c1(id, 2).unwrap();
+        f.receipt(&grant, 1, "started", 3).unwrap();
+        let db = rusqlite::Connection::open(&path).unwrap();
+        if pending_other_stop {
+            db.execute_batch("CREATE TRIGGER unavailable BEFORE INSERT ON scene_recovery_v1 BEGIN SELECT RAISE(ABORT,'test unavailable'); END;").unwrap();
+            let now = f.at(4);
+            assert!(
+                f.runtime
+                    .cancel(&owner, "other-task", &mut f.c1, now)
+                    .is_err()
+            );
+        } else {
+            db.execute_batch("CREATE TRIGGER unavailable BEFORE UPDATE ON scene_recovery_v1 BEGIN SELECT RAISE(ABORT,'test unavailable'); END;").unwrap();
+        }
+        f.observe_c1(0.001, 0.0, 5);
+        let when = f.at(5);
+        assert!(
+            f.runtime
+                .observe_c1_witness(&owner.identity, &mut f.c1, when)
+                .is_err()
+        );
+        assert_eq!(f.c1_status(id, 5)["status"], "revoked_unconfirmed");
+        assert!(f.runtime.prepared_wave.is_none());
+        db.execute_batch("DROP TRIGGER unavailable").unwrap();
+        f.observe_c1(0.0, 0.0, 6);
+        let when = f.at(6);
+        assert!(
+            !f.runtime
+                .observe_c1_witness(&owner.identity, &mut f.c1, when)
+                .unwrap()
+        );
+        let facts = f.scene_status(7);
+        assert_eq!(facts["status"], "unknown");
+        assert_eq!(facts["reason"], "scene_c1_root_mismatch");
+        assert_eq!(facts["unconfirmed_step"]["step_id"], id);
+        assert_eq!(facts["completed_prefix"], json!([]));
+        assert!(f.receipt(&grant, 2, "completed", 1205).is_err());
+    }
+}
+
+#[test]
+fn an_accepted_backend_replacement_stops_its_wave_even_if_the_archive_write_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let mut f = Fixture::setup(MOTION_CONTRACT_V2, "facing", Some(&path));
+    let old = f.request.owner.clone();
+    let scene = f.scene_claim(0).unwrap();
+    let id = step_id(&scene);
+    f.observe_c1(0.0, 0.0, 1);
+    let grant = f.claim_c1(id, 2).unwrap();
+    let mut next = old.clone();
+    next.backend.instance_id = "new-verified-room".into();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TRIGGER unavailable BEFORE UPDATE ON scene_recovery_v1 BEGIN SELECT RAISE(ABORT,'test unavailable'); END;").unwrap();
+    let when = f.at(3);
+    code(
+        f.runtime.bind(&next, None, &mut f.c1, when),
+        "scene_predecessor_mismatch",
+    );
+    assert_eq!(f.c1_status(id, 3)["status"], "authorized");
+    assert!(f.runtime.bind(&next, Some(&old), &mut f.c1, when).is_err());
+    assert_eq!(f.runtime.current_owner(), Some(&next));
+    assert_eq!(f.c1_status(id, 3)["status"], "revoked_unconfirmed");
+    assert!(f.runtime.prepared_wave.is_none());
+    assert!(f.receipt(&grant, 1, "started", 4).is_err());
+    db.execute_batch("DROP TRIGGER unavailable").unwrap();
+    let when = f.at(5);
+    assert_eq!(
+        f.runtime.bind(&next, Some(&old), &mut f.c1, when).unwrap()["replay"],
+        true
+    );
+    let archive = f
+        .runtime
+        .recover(&next, &old, &f.request.task_id, when)
+        .unwrap();
+    assert_eq!(archive["status"], "unknown");
+    assert_eq!(archive["reason"], "scene_owner_replaced");
+    assert_eq!(archive["unconfirmed_step"]["step_id"], id);
+    assert_eq!(archive["completed_prefix"], json!([]));
 }

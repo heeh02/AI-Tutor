@@ -17,6 +17,7 @@ PREFIX = "server::companion_motion::tests::"
 CASES = [
     ("clock", "v12_tests::a13_pose_and_scene_deadlines_use_independent_nanosecond_boundaries", False),
     ("http-faults", "scene_api_tests::v13::a13_http_faults_recover_one_create_grant_receipt_and_finish", False),
+    ("http-journal-witness", "scene_api_tests::v13::a13_http_journal_failure_cannot_hide_a_wave_root_departure", False),
     ("http-stop-recover", "scene_api_tests::v13::a13_http_late_scene_reply_cancel_recovery_and_successor_owner", False),
     ("http-capacity", "scene_api_tests::v13::a13_http_capacity_and_poll_races_preserve_tombstones_and_one_grant", False),
     ("http-missing-target", "scene_api_tests::v13::a13_http_missing_target_and_untrusted_source_issue_zero_steps", False),

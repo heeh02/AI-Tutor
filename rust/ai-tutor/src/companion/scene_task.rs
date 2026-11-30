@@ -301,6 +301,14 @@ impl Task {
                 "compile_calls":self.compile_calls,"step_grants":self.issued}})
     }
 
+    fn read_only_view(&self, id: &str) -> Value {
+        let mut facts = self.recovery_facts();
+        let (status, reason) = self.state.label();
+        facts["status"] = json!(status);
+        facts["reason"] = json!(reason);
+        SceneRecovery::read_only_view(facts, id)
+    }
+
     fn replan(&mut self, digest: Option<String>) {
         self.dependencies = digest;
         if self.replans >= self.budget.max_replans {
@@ -331,6 +339,17 @@ impl Task {
             .filter(|step| step.skill.kind() == SceneSkillKind::Wave)
             .map(|step| step.id.as_str())
             .or(self.interrupted_wave.as_deref())
+    }
+
+    fn stop(&mut self) {
+        self.stopping = None;
+        if self.state.active().is_some() || self.unconfirmed_step.is_some() {
+            self.remember_unconfirmed();
+            self.state = TaskState::Cancelled("scene_stopped_without_receipt");
+        } else {
+            self.state = TaskState::Cancelled("scene_stopped");
+        }
+        self.dirty = true;
     }
 
     fn record_interruption(&mut self, proof: VerifiedInterruption) {
@@ -474,6 +493,7 @@ struct Run {
     owner: SceneOwner,
     history: SceneHistory,
     tasks: BTreeMap<String, Task>,
+    pending_stops: BTreeSet<String>,
 }
 
 impl Run {
@@ -578,6 +598,35 @@ impl SceneTaskKernel {
     }
 
     fn checkpoint(&mut self) -> Result<()> {
+        if let Some(run) = &mut self.run {
+            while let Some(id) = run.pending_stops.first().cloned() {
+                if self.recovery.previous(&run.owner, &id)?.is_none() {
+                    let mut task = Task::new(None, self.last_time.expect("cancel has a clock"));
+                    task.stop();
+                    if let Err(error) = self.recovery.insert(
+                        &run.owner,
+                        &id,
+                        None,
+                        &task.recovery_facts(),
+                        task.tracks_opportunity(&id),
+                    ) {
+                        // A prior opportunity or a full journal already prevents
+                        // this key being admitted. A transient write failure must
+                        // retain the cancel-before-create fence for the next retry.
+                        if matches!(
+                            error.to_string().as_str(),
+                            "scene_task_conflict" | "scene_recovery_history_limit"
+                        ) {
+                            run.pending_stops.remove(&id);
+                        }
+                        return Err(error);
+                    }
+                    task.dirty = false;
+                    run.tasks.insert(id.clone(), task);
+                }
+                run.pending_stops.remove(&id);
+            }
+        }
         let runs = self
             .run
             .iter_mut()
@@ -602,23 +651,24 @@ impl SceneTaskKernel {
 
     fn changed_view(&mut self, owner: &SceneOwner, id: &str, now: Instant) -> Result<Value> {
         self.checkpoint()?;
-        Ok(self.current(owner)?.task(id)?.view(id, now))
+        self.read_task(owner, id, now)
     }
 
-    fn advance(&mut self, now: Instant) -> Result<()> {
+    fn read_task(&self, owner: &SceneOwner, id: &str, now: Instant) -> Result<Value> {
+        if let Some(task) = self.current(owner)?.tasks.get(id) {
+            return Ok(task.view(id, now));
+        }
+        self.recovery
+            .previous(owner, id)?
+            .ok_or_else(|| anyhow!("scene_task_unknown"))
+    }
+
+    pub(super) fn advance_clock(&mut self, now: Instant) -> Result<()> {
         ensure!(
             self.last_time.is_none_or(|last| now >= last),
             "scene_clock_regressed"
         );
         let last = self.last_time.replace(now);
-        if self.restart_holds_pending
-            && let Some(release) = self.restart_release
-            && now >= release
-        {
-            self.recovery.release_previous_holds()?;
-            self.restart_holds_pending = false;
-            self.released_at = Some(release);
-        }
         if self.hold.as_ref().is_some_and(|hold| now >= hold.expires) {
             self.released_at = self.hold.take().map(|hold| hold.expires);
         }
@@ -641,7 +691,35 @@ impl SceneTaskKernel {
                 task.expire(now);
             }
         }
+        Ok(())
+    }
+
+    fn advance(&mut self, now: Instant) -> Result<()> {
+        self.advance_clock(now)?;
+        if self.restart_holds_pending
+            && let Some(release) = self.restart_release
+            && now >= release
+        {
+            self.recovery.release_previous_holds()?;
+            self.restart_holds_pending = false;
+            self.released_at = Some(release);
+        }
         self.checkpoint()
+    }
+
+    pub(super) fn stop_wave_id(&self, owner: &SceneOwner, id: &str) -> Result<Option<&str>> {
+        Ok(self
+            .current(owner)?
+            .tasks
+            .get(id)
+            .and_then(|t| t.wave_to_reconcile()))
+    }
+
+    pub(super) fn active_wave_id(&self, owner: &SceneOwner) -> Result<Option<&str>> {
+        Ok(self
+            .current(owner)?
+            .active()
+            .and_then(|(_, s)| (s.skill.kind() == SceneSkillKind::Wave).then_some(s.id.as_str())))
     }
 
     fn current(&self, owner: &SceneOwner) -> Result<&Run> {
@@ -677,6 +755,16 @@ impl SceneTaskKernel {
         predecessor: Option<&SceneOwner>,
         now: Instant,
     ) -> Result<Value> {
+        self.bind_retiring(owner, predecessor, now, |_, _| {})
+    }
+
+    pub(super) fn bind_retiring(
+        &mut self,
+        owner: &SceneOwner,
+        predecessor: Option<&SceneOwner>,
+        now: Instant,
+        retire: impl FnOnce(&SceneOwner, Option<&str>),
+    ) -> Result<Value> {
         owner.validate()?;
         self.advance(now)?;
         let mut history = SceneHistory::default();
@@ -705,6 +793,7 @@ impl SceneTaskKernel {
                     && !self.retired_backends.contains(&owner.backend.instance_id),
                 "scene_owner_retired"
             );
+            retire(&current.owner, self.active_wave_id(&current.owner)?);
             let old = self.run.take().expect("checked current run");
             if old.owner.backend == owner.backend {
                 history = old.history;
@@ -745,6 +834,7 @@ impl SceneTaskKernel {
             owner: owner.clone(),
             history,
             tasks: BTreeMap::new(),
+            pending_stops: BTreeSet::new(),
         });
         self.checkpoint()?;
         Ok(json!({"owner":owner.as_value(),"replay":false}))
@@ -823,20 +913,14 @@ impl SceneTaskKernel {
         if current == previous
             && let Some(task) = self.current(current)?.tasks.get(task_id)
         {
-            let mut view = task.view(task_id, now);
-            view["read_only"] = json!(true);
-            view["automatic_replay"] = json!(false);
-            return Ok(view);
+            return Ok(task.read_only_view(task_id));
         }
         if let Some(archive) = self.previous.as_ref().filter(|a| &a.owner == previous) {
             let task = archive
                 .tasks
                 .get(task_id)
                 .ok_or_else(|| anyhow!("scene_task_unknown"))?;
-            let mut view = task.view(task_id, now);
-            view["read_only"] = json!(true);
-            view["automatic_replay"] = json!(false);
-            return Ok(view);
+            return Ok(task.read_only_view(task_id));
         }
         self.recovery
             .previous(previous, task_id)?
@@ -1145,35 +1229,30 @@ impl SceneTaskKernel {
         self.current(current)?;
         scene_id(id)?;
         self.advance(now)?;
-        Ok(self.current(current)?.task(id)?.view(id, now))
+        self.read_task(current, id, now)
     }
 
     pub fn cancel(&mut self, current: &SceneOwner, id: &str, now: Instant) -> Result<Value> {
         self.current(current)?;
         scene_id(id)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let run = self.current(current)?;
         if let Some(task) = run.tasks.get(id) {
             if task.state.is_terminal() && task.stopping.is_none() {
-                return Ok(task.view(id, now));
+                return self.changed_view(current, id, now);
             }
             self.hold_step(current, id)?;
         } else {
-            if let Some(view) = self.recovery.previous(current, id)? {
-                return Ok(view);
-            }
-            let mut task = Task::new(None, now);
-            task.state = TaskState::Cancelled("scene_stopped");
-            return self.insert_task(current, id, task, now);
+            let run = self.current_mut(current)?;
+            ensure!(
+                run.pending_stops.contains(id)
+                    || run.tasks.len() + run.pending_stops.len() < MAX_SCENE_TASKS,
+                "scene_task_history_limit"
+            );
+            run.pending_stops.insert(id.to_owned());
+            return self.changed_view(current, id, now);
         }
-        let task = self.current_mut(current)?.task_mut(id)?;
-        task.stopping = None;
-        if task.state.active().is_some() || task.unconfirmed_step.is_some() {
-            task.remember_unconfirmed();
-            task.state = TaskState::Cancelled("scene_stopped_without_receipt");
-        } else {
-            task.state = TaskState::Cancelled("scene_stopped");
-        }
+        self.current_mut(current)?.task_mut(id)?.stop();
         self.changed_view(current, id, now)
     }
 
@@ -1185,7 +1264,7 @@ impl SceneTaskKernel {
         now: Instant,
     ) -> Result<()> {
         self.current(current)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let task_id = self.current(current)?.active().and_then(|(id, step)| {
             (step.c1_prepared && step.skill.kind() == SceneSkillKind::Wave && step.id == request_id)
                 .then(|| id.to_owned())
@@ -1280,7 +1359,7 @@ impl SceneTaskKernel {
 
     pub fn preempt(&mut self, current: &SceneOwner, now: Instant) -> Result<Vec<Value>> {
         self.current(current)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let ids: Vec<_> = self
             .current(current)?
             .tasks
@@ -1288,7 +1367,16 @@ impl SceneTaskKernel {
             .filter(|(_, t)| !t.state.is_terminal() || t.stopping.is_some())
             .map(|(id, _)| id.clone())
             .collect();
-        ids.iter().map(|id| self.cancel(current, id, now)).collect()
+        let mut stopped = Vec::with_capacity(ids.len());
+        for id in ids {
+            self.hold_step(current, &id)?;
+            let task = self.current_mut(current)?.task_mut(&id)?;
+            task.stop();
+            stopped.push(task.view(&id, now));
+        }
+        // Every in-memory authority is retired before the first fallible write.
+        self.checkpoint()?;
+        Ok(stopped)
     }
 
     /// The adapter records the C1 candidate creation under both locks, before exposing a
@@ -1355,7 +1443,7 @@ impl SceneTaskKernel {
         now: Instant,
     ) -> Result<Value> {
         self.current(current)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let (id, step) = self
             .current(current)?
             .active()

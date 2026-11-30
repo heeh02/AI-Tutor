@@ -1,0 +1,107 @@
+{
+  "schema_version": "a13_native_cpu_scene_peer_v1",
+  "candidate": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
+  "mode": "faults",
+  "expected_core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "clean_shutdowns": 1,
+  "verified_cases": [
+    "faults"
+  ],
+  "driver_sha256": "6006fb5da9149db93f8bb5fb5b6aa26b33865e794c684471a0d4ad7137880897",
+  "fixture_sha256": "84919cdaf818083ab905c37b7e56d7aef0ebfee85f43730f01c5cb3fc6fe0fb3",
+  "node_peer_sha256": "826b55794618cbe26a15655d4749dcd1055a161f6da519ea95dd93636e2d0126",
+  "core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "stage": "verified",
+  "live_core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "fault_stages": [
+    {
+      "operation": "scene/create",
+      "delivery": "before",
+      "elapsed_us": 3780
+    },
+    {
+      "operation": "scene/create",
+      "delivery": "after",
+      "elapsed_us": 10746
+    },
+    {
+      "operation": "scene/claim",
+      "delivery": "before",
+      "elapsed_us": 19195
+    },
+    {
+      "operation": "scene/claim",
+      "delivery": "after",
+      "elapsed_us": 27853
+    },
+    {
+      "operation": "motion/claim",
+      "delivery": "before",
+      "elapsed_us": 38790
+    },
+    {
+      "operation": "motion/claim",
+      "delivery": "after",
+      "elapsed_us": 48419
+    },
+    {
+      "operation": "motion/receipt",
+      "delivery": "before",
+      "elapsed_us": 59503
+    },
+    {
+      "operation": "motion/receipt",
+      "delivery": "after",
+      "elapsed_us": 67998
+    },
+    {
+      "operation": "motion/receipt",
+      "delivery": "before",
+      "elapsed_us": 79387
+    },
+    {
+      "operation": "motion/receipt",
+      "delivery": "after",
+      "elapsed_us": 86908
+    },
+    {
+      "operation": "scene/finish",
+      "delivery": "before",
+      "elapsed_us": 107084
+    },
+    {
+      "operation": "scene/finish",
+      "delivery": "after",
+      "elapsed_us": 114410
+    },
+    {
+      "operation": "scene/cancel",
+      "delivery": "before",
+      "elapsed_us": 128494
+    },
+    {
+      "operation": "scene/cancel",
+      "delivery": "after",
+      "elapsed_us": 136925
+    },
+    {
+      "operation": "scene/recover",
+      "delivery": "before",
+      "elapsed_us": 160685
+    },
+    {
+      "operation": "scene/recover",
+      "delivery": "after",
+      "elapsed_us": 165255
+    }
+  ],
+  "verified_spatial_or_wave_prefix_length": 1,
+  "c1_receipt_order": [
+    1,
+    2
+  ],
+  "c1_grants": 1,
+  "status_reads": 32,
+  "task_slots_checked": 64,
+  "result": "PASS"
+}

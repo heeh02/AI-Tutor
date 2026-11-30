@@ -160,11 +160,10 @@ impl SceneRuntime {
 
     pub fn preempt(&mut self, c1: &mut MotionExecutionKernel, now: Instant) -> Result<()> {
         if let Some(owner) = self.tasks.current_owner().cloned() {
-            for result in self.tasks.preempt(&owner, now)? {
-                if let Some(id) = result["c1_request_id"].as_str() {
-                    Self::stop_wave(c1, &owner, id, now);
-                }
+            if let Some(id) = self.tasks.active_wave_id(&owner)? {
+                Self::stop_wave(c1, &owner, id, now);
             }
+            self.tasks.preempt(&owner, now)?;
         }
         Ok(())
     }
@@ -344,25 +343,23 @@ impl SceneRuntime {
         c1: &mut MotionExecutionKernel,
         now: Instant,
     ) -> Result<bool> {
-        self.reconcile(c1, now)?;
         let Some((owner, id)) = self.prepared_wave.clone().filter(|(owner, _)| {
-            owner.identity.matches(identity) && self.tasks.current_owner() == Some(owner)
+            owner.identity.matches(identity)
+                && self.tasks.current_owner() == Some(owner)
+                && c1.registered_rig(identity, &owner.renderer).is_ok()
         }) else {
             return Ok(false);
         };
-        if self
-            .tasks
-            .active_step(&owner, now)?
-            .as_ref()
-            .and_then(|step| step["c1_request_id"].as_str())
-            != Some(id.as_str())
-        {
+        // The caller has just accepted this exact renderer's sample. Compare it
+        // before any unrelated journal write can interrupt or mask the evidence.
+        self.tasks.advance_clock(now)?;
+        if self.tasks.active_wave_id(&owner)? != Some(id.as_str()) {
             return Ok(false);
         }
         if self.check_wave_root_values(&owner, c1, now, false).is_err() {
-            self.tasks.reject_wave_root(&owner, &id, now)?;
             Self::stop_wave(c1, &owner, &id, now);
             self.prepared_wave = None;
+            self.tasks.reject_wave_root(&owner, &id, now)?;
             return Ok(true);
         }
         Ok(false)
@@ -376,23 +373,20 @@ impl SceneRuntime {
         now: Instant,
     ) -> Result<Value> {
         c1.registered_rig(&owner.identity, &owner.renderer)?;
-        let old = self.tasks.current_owner().cloned();
-        let old_step = old
-            .as_ref()
-            .map(|previous| self.tasks.active_step(previous, now))
-            .transpose()?
-            .flatten();
-        let view = self.tasks.bind(owner, predecessor, now)?;
-        if view["replay"] == false
-            && let (Some(old), Some(id)) = (
-                old,
-                old_step
-                    .as_ref()
-                    .and_then(|step| step["c1_request_id"].as_str()),
-            )
-        {
-            Self::stop_wave(c1, &old, id, now);
-        }
+        // The kernel validates the full predecessor before exchanging owners. A
+        // final archive write can fail after that exchange. Retire the old C1
+        // at the exchange itself, independently of that write's outcome.
+        let prepared = &mut self.prepared_wave;
+        let view = self
+            .tasks
+            .bind_retiring(owner, predecessor, now, |old, wave| {
+                if let Some(id) = wave {
+                    Self::stop_wave(c1, old, id, now);
+                }
+                if prepared.as_ref().is_some_and(|(source, _)| source == old) {
+                    *prepared = None;
+                }
+            })?;
         Ok(Self::envelope(owner, view))
     }
 
@@ -412,10 +406,7 @@ impl SceneRuntime {
         let result = self.tasks.observe(owner, snapshot, now);
         // A valid scene edit or rejected motion sample can revoke the current
         // step. Its C1 candidate/grant must lose authority in the same lock scope.
-        let still_live = self
-            .tasks
-            .active_step(owner, now)?
-            .and_then(|step| step["c1_request_id"].as_str().map(str::to_owned));
+        let still_live = self.tasks.active_wave_id(owner)?.map(str::to_owned);
         if let Some(id) = wave
             && still_live.as_deref() != Some(id.as_str())
         {
@@ -602,10 +593,10 @@ impl SceneRuntime {
         c1: &mut MotionExecutionKernel,
         now: Instant,
     ) -> Result<Value> {
-        let view = self.tasks.cancel(owner, id, now)?;
-        if let Some(id) = view["c1_request_id"].as_str() {
-            Self::stop_wave(c1, owner, id, now);
+        if let Some(wave_id) = self.tasks.stop_wave_id(owner, id)? {
+            Self::stop_wave(c1, owner, wave_id, now);
         }
+        let view = self.tasks.cancel(owner, id, now)?;
         Ok(Self::envelope(owner, view))
     }
 

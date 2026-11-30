@@ -248,12 +248,24 @@ fn exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance
     let now = Instant::now();
     let mut k = ready(&req, &room(), now);
     let granted = k.claim(old, "same", now).unwrap();
+    assert!(granted["step"]["skill"].is_object());
+    let live_read = k.recover(old, old, "same", now).unwrap();
+    assert_eq!(live_read["status"], "awaiting_result");
+    assert_eq!(live_read["unconfirmed_step"]["step_id"], task_id(&granted));
+    assert_eq!(live_read["unconfirmed_step"]["lease_remaining_ms"], 0);
+    assert_eq!(live_read["task_remaining_ms"], 0);
+    assert_eq!(live_read["read_only"], true);
+    assert_eq!(live_read["can_execute"], false);
+    assert!(live_read["step"].is_null());
+    assert_eq!(k.status(old, "same", now).unwrap()["step"], granted["step"]);
     let mut next = old.clone();
     next.backend.instance_id = "new-room".into();
     assert!(k.bind(&next, None, now).is_err());
     k.bind(&next, Some(old), now).unwrap();
     let archive = k.recover(&next, old, "same", now).unwrap();
     assert_eq!(archive["status"], "unknown");
+    assert!(archive["step"].is_null());
+    assert_eq!(archive["unconfirmed_step"]["lease_remaining_ms"], 0);
     assert_eq!(archive["unconfirmed_step"]["step_id"], task_id(&granted));
     assert!(k.bind(old, Some(&next), now).is_err());
     assert!(k.cancel(old, "same", at(now, 1)).is_err());
@@ -614,4 +626,115 @@ fn a_legacy_manual_identifier_that_looks_like_an_opportunity_remains_a_manual_ta
         "queued"
     );
     assert!(kernel.claim(&manual.owner, &id, now).unwrap()["step"].is_object());
+}
+
+#[test]
+fn a_transient_insert_failure_keeps_cancel_before_create_in_memory_until_it_is_durable() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let request = intent("late-create", false);
+    let owner = &request.owner;
+    let mut kernel = SceneTaskKernel::default();
+    kernel.attach_recovery(&path, start).unwrap();
+    kernel.bind(owner, None, start).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TRIGGER unavailable BEFORE INSERT ON scene_recovery_v1 BEGIN SELECT RAISE(ABORT,'test unavailable'); END;").unwrap();
+    assert!(kernel.cancel(owner, &request.task_id, start).is_err());
+    assert!(kernel.create(owner, &request, at(start, 1)).is_err());
+    db.execute_batch("DROP TRIGGER unavailable").unwrap();
+    let late = kernel.create(owner, &request, at(start, 2)).unwrap();
+    assert_eq!(late["status"], "cancelled");
+    assert_eq!(late["steps_issued"], 0);
+    assert!(kernel.claim(owner, &request.task_id, at(start, 2)).is_err());
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM scene_recovery_v1", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn a_manual_replay_cannot_erase_an_opportunity_cancel_when_a_renderer_is_replaced() {
+    let mut request = intent("manual", false);
+    let owner = request.owner.clone();
+    let mut wire = owner.as_value();
+    wire["activity_intent"] = json!({"schema_version":"companion_activity_scene_intent_v1",
+        "opportunity_id":"teaching-key","source":{"client_submission_id":"input-1","original_generation":2},
+        "expected_target":{"entity_id":"red","revision":1},"proposal":{"schema_version":"companion_scene_proposal_v1",
+        "skill":"approach_face","target":{"entity_id":"red"},"budget":{"max_steps":4,"max_replans":1,"timeout_ms":10000}}});
+    let proposed = ActivitySceneCreate::from_wire(&wire).unwrap();
+    request.task_id = proposed.task_id();
+    let rig = ExecutionRig::from_wire("companion_motion_c1_v2",&json!({"rig_id":"xiaoyu_lite",
+        "rig_version":"upper_limb_v1","named_actions":["wave"],"keyframes":{"kind":"single_arm_v1","sides":["left"]}})).unwrap();
+    let now = Instant::now();
+    let mut kernel = SceneTaskKernel::default();
+    kernel.bind(&owner, None, now).unwrap();
+    kernel.cancel(&owner, &request.task_id, now).unwrap();
+    let manual = kernel.create(&owner, &request, now).unwrap();
+    assert_eq!(manual["status"], "cancelled");
+    let mut next = owner.clone();
+    next.renderer.renderer_instance_id = "next-mount".into();
+    next.renderer.execution_epoch += 1;
+    kernel.bind(&next, Some(&owner), now).unwrap();
+    let mut fresh_wire = next.as_value();
+    fresh_wire["activity_intent"] = wire["activity_intent"].clone();
+    let late = ActivitySceneCreate::from_wire(&fresh_wire).unwrap();
+    assert_eq!(
+        kernel
+            .create_activity(&late, &rig, now)
+            .unwrap_err()
+            .to_string(),
+        "scene_task_conflict"
+    );
+    assert!(kernel.claim(&next, &request.task_id, now).is_err());
+    assert_eq!(
+        kernel
+            .recover(&next, &owner, &request.task_id, now)
+            .unwrap()["steps_issued"],
+        0
+    );
+}
+
+#[test]
+fn recovery_capacity_preserves_the_last_existing_request_and_rejects_an_additional_key() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let first = intent("first", false);
+    let owner = &first.owner;
+    let mut kernel = SceneTaskKernel::default();
+    kernel.attach_recovery(&path, start).unwrap();
+    kernel.bind(owner, None, start).unwrap();
+    kernel.create(owner, &first, start).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let limit = (MAX_OWNER_TRANSITIONS + 1) * MAX_SCENE_TASKS;
+    // Fill only unrelated historical rows. The task under test went through the real create path.
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i+1<?1)
+         INSERT INTO scene_recovery_v1(owner_hash,task_hash,scope_hash,content_hash,facts,may_hold)
+         SELECT 'historical',printf('%08d',i),'scope',NULL,'{}',0 FROM n",
+        [limit],
+    )
+    .unwrap();
+    let later = intent("over", false);
+    assert_eq!(
+        kernel.create(owner, &later, start).unwrap_err().to_string(),
+        "scene_recovery_history_limit"
+    );
+    assert_eq!(
+        kernel.cancel(owner, &first.task_id, start).unwrap()["status"],
+        "cancelled"
+    );
+    assert_eq!(
+        kernel.create(owner, &first, start).unwrap()["status"],
+        "cancelled"
+    );
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM scene_recovery_v1", [], |r| r
+            .get::<_, usize>(0))
+            .unwrap(),
+        limit
+    );
 }

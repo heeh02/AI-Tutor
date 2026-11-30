@@ -100,6 +100,92 @@ fn scene(name: &str) -> Result<Value> {
 }
 
 #[tokio::test]
+async fn a13_http_journal_failure_cannot_hide_a_wave_root_departure() -> Result<()> {
+    let (dir, app, _, sid) = fixture()?;
+    let activity = app.stores.lock().unwrap()["simulator"].session(&sid)?["activity_id"].clone();
+    let server = Loopback::serve(router(app.clone())).await?;
+    let tab = &server.tab;
+    let page = ScenePage::register(tab, &activity, "journal-witness-page", None).await?;
+    tab.post(BIND, &page.owner).await?;
+    page.observe_scene(tab, 1).await?;
+    let key = page.key("wave-under-journal-fault");
+    page.create(tab, "wave-under-journal-fault").await?;
+    let issued = tab.post(SCENE_CLAIM, &key).await?;
+    assert_eq!(issued["step"]["kind"], "wave");
+    let step = &issued["step"]["step_id"];
+    let request = fields(&page.c1, json!({"request_id":step}));
+    page.observe_c1(tab, 1, 0.0).await?;
+    let grant = tab.post(CLAIM, &request).await?;
+    assert_eq!(grant["status"], "authorized");
+    tab.post(RECEIPT, &page.receipt(&grant, 1, "started"))
+        .await?;
+
+    let journal =
+        rusqlite::Connection::open(dir.path().join("runtime/data/companion-scene.sqlite3"))?;
+    journal.execute_batch(
+        "CREATE TRIGGER block_tombstone BEFORE INSERT ON scene_recovery_v1
+         BEGIN SELECT RAISE(ABORT, 'a13_scene_journal_insert_blocked'); END;",
+    )?;
+    let pending_stop = page.key("unrelated-cancel-before-create");
+    tab.reject(
+        SCENE_CANCEL,
+        &pending_stop,
+        "a13_scene_journal_insert_blocked",
+    )
+    .await?;
+    let pose = &page.snapshot["robot"];
+    let departure = fields(
+        &page.c1,
+        json!({
+            "observation_seq":2, "position":[pose["x"].as_f64().unwrap() + 0.04, 0.0, pose["z"]],
+            "yaw_deg":pose["yaw_rad"].as_f64().unwrap().to_degrees()
+        }),
+    );
+    tab.reject(OBSERVE, &departure, "a13_scene_journal_insert_blocked")
+        .await?;
+    // The compound endpoint reports its journal failure. The independent world
+    // view can already read the C1 observation and the revocation it witnessed.
+    let world = tab.get(WORLD).await?;
+    let observed = &world["virtual"]["observation"];
+    assert_eq!(observed["observation_seq"], 2);
+    assert_eq!(observed["position"], departure["position"]);
+    let outcomes = &world["execution_runtime"]["diagnostics"]["outcomes"];
+    assert_eq!(outcomes["issued"], 1);
+    assert_eq!(outcomes["revoked_unconfirmed"], 1);
+    assert_eq!(outcomes["completed"], 0);
+
+    journal.execute_batch("DROP TRIGGER block_tombstone")?;
+    page.observe_c1(tab, 3, 0.0).await?;
+    tab.reject(
+        RECEIPT,
+        &page.receipt(&grant, 2, "completed"),
+        "motion_execution_revoked",
+    )
+    .await?;
+    tab.reject(
+        FINISH,
+        &fields(&key, json!({"step_id":step})),
+        "scene_task_terminal",
+    )
+    .await?;
+    let status = tab.post(SCENE_STATUS, &key).await?;
+    assert_eq!(status["status"], "unknown");
+    assert_eq!(status["reason"], "scene_c1_root_mismatch");
+    assert_eq!(status["unconfirmed_step"]["step_id"], *step);
+    assert_eq!(status["completed_prefix"], json!([]));
+    assert_eq!(
+        tab.post(STATUS, &request).await?["last_receipt"]["receipt_seq"],
+        1
+    );
+    assert_eq!(
+        tab.post(SCENE_STATUS, &pending_stop).await?["status"],
+        "cancelled"
+    );
+    app.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn a13_http_faults_recover_one_create_grant_receipt_and_finish() -> Result<()> {
     let (_dir, mut app, _, sid) = fixture()?;
     let mut models = transport!(app);

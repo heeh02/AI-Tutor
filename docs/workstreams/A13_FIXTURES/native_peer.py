@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 from importlib import import_module
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import sys
 import tempfile
 
 import wire_faults
+import withdrawal_probe
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -20,6 +22,8 @@ sys.path.insert(0, str(ROOT / "scripts/workstreams"))
 vehicle = import_module("pm-v12-teaching-http")
 http = vehicle.http
 SHA = http.digest
+TEACHING_MODES = ("activity", "missing", "withdrawn")
+NODE_MODES = ("activity", "missing", "stop")
 
 # In the fixture's private copy only, replace the synthetic model output. The
 # subprocess manager, TLS ownership verification, real teaching POST and Core stay unchanged.
@@ -27,15 +31,26 @@ SCRIPTED_REPLY = '''                        if mode == "wire":
                             assert authorized and headers[0].startswith("POST /v1/chat/completions ")
                             prompts = [m["content"] for m in json.loads(body)["messages"] if m["role"] == "user"]
                             assert len(prompts) == 1
-                            request = json.loads(prompts[0].rsplit("\\n\\nREQUEST_DATA:\\n", 1)[1])
-                            rid = request["request_id"]
-                            eid = request["context"]["current_user_event_id"]
-                            assert rid and eid
+                            marker = "\\n\\nREQUEST_DATA:\\n"
+                            if marker in prompts[0]:
+                                request = json.loads(prompts[0].rsplit(marker, 1)[1])
+                                rid = request["request_id"]
+                                eid = request["context"]["current_user_event_id"]
+                                assert rid and eid
+                                proof = b"POST\\n"
+                                reply = {"schema_version":"1.0", "request_id":rid, "reply_text":"请观察积木。",
+                                         "teaching_move":"give_hint", "used_evidence_ids":[eid], "needs_clarification":False,
+                                         "task_update_candidates":[], "memory_candidates":[]}
+                            else:
+                                # Only the separately requested standalone plan after the withdrawn activity.
+                                request = json.loads(prompts[0])
+                                rid = request["request_id"]
+                                assert request["task"] == "motion_plan" and rid == "a13-unrelated-standalone"
+                                proof = b"PLAN\\n"
+                                reply = {"protocol_version":1, "plan_id":rid, "duration_ms":800,
+                                         "action":"wave", "root_motion":{"kind":"stay"}, "keyframes":[]}
                             with Path(proof_path).open("ab") as counter:
-                                counter.write(b"POST\\n")
-                            reply = {"schema_version":"1.0", "request_id":rid, "reply_text":"请观察积木。",
-                                     "teaching_move":"give_hint", "used_evidence_ids":[eid], "needs_clarification":False,
-                                     "task_update_candidates":[], "memory_candidates":[]}
+                                counter.write(proof)
                             result["choices"][0]["message"]["content"] = json.dumps(reply,ensure_ascii=False)
 '''
 
@@ -64,6 +79,8 @@ def teach(app, activity, root, report):
     saved = http.wait_for(settled, "a13_teaching_settled", timeout=25)
     check(saved["teaching"]["state"] == "completed", "teaching_not_completed")
     check((root / "received").read_bytes() == b"POST\n", "teaching_dispatch_count")
+    with http.database(root) as db:
+        check(http.scalar(db, "SELECT count(*) FROM provider_runs") == 1, "teaching_provider_run_count")
     report["teaching_transport_calls_before_motion"] = 1
     source_event = {key:saved[key] for key in ("event_id", "event_version", "request_id")}
     return {"opportunity_id":saved["request_id"], "source_event":source_event,
@@ -80,7 +97,7 @@ def renderer_source_hash():
 def run(a, report, log):
     with tempfile.TemporaryDirectory(prefix="a13-local-peer-") as directory:
         root = Path(directory)
-        if a.mode in ("activity", "missing"):
+        if a.mode in TEACHING_MODES:
             report["stage"] = "prepare_local_teaching_peer"
             vehicle.install_fixture(ROOT, root, "segments", "wire")
             script = root / "synthetic-omni/test_managed_owner.py"
@@ -97,7 +114,7 @@ def run(a, report, log):
             if live.exists():
                 check(SHA(live) == report["core_sha256"], "running_core_digest_mismatch")
                 report["live_core_sha256"] = SHA(live)
-            if a.mode in ("activity", "missing"):
+            if a.mode in TEACHING_MODES:
                 report["stage"] = "local_teaching_ready"
                 http.wait_for(lambda: vehicle.ready(app), "a13_managed_provider", timeout=30)
             identity = http.new_session(app)
@@ -107,9 +124,19 @@ def run(a, report, log):
                 report["stage"] = "verified"
                 return
             config = {}
-            if a.mode in ("activity", "missing"):
+            if a.mode in TEACHING_MODES:
                 report["stage"] = "submit_authenticated_turn"
                 config = teach(app, identity, root, report)
+                if a.mode == "withdrawn":
+                    report["stage"] = "prepare_accepted_activity"
+                    withdrawal_probe.run(app, root, identity["activity_id"], config, report)
+                    check((root / "received").read_bytes() == b"POST\nPLAN\n", "independent_motion_plan_dispatch_count")
+                    with http.database(root) as db:
+                        revoked = http.scalar(db, "SELECT count(*) FROM submission_receipts_v2 WHERE kind='turn' AND status='revoked'")
+                    check(revoked == 1, "withdrawal_receipt_not_revoked")
+                    report.update(execution_model_calls=0, model_weights_loaded=False, revoked_turn_receipts=revoked,
+                                  selection="one_fixed_activity_policy", stage="verified")
+                    return
             world = app.read(app.request("GET", "/api/companion/world"), "/api/companion/world")
             config.update(mode=a.mode, identity=world["identity"], activity_id=identity["activity_id"],
                           base=f"http://127.0.0.1:{app.port}/api", cookie="ai_tutor_local=" + app.token)
@@ -134,7 +161,7 @@ def run(a, report, log):
             check(peer["version"] == "pro_a13_renderer_peer_v1" and peer["mode"] == a.mode
                   and peer["renderer"] == "three_cpu_objects_controlled_render_fence", "renderer_case_disagreement")
             report["peer"] = peer
-            if a.mode in ("activity", "missing"):
+            if a.mode in TEACHING_MODES:
                 check((root / "received").read_bytes() == b"POST\n", "model_called_during_execution")
                 with http.database(root) as db:
                     calls = http.scalar(db, "SELECT COUNT(*) FROM provider_runs")
@@ -152,7 +179,7 @@ def main():
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--expected-core-sha256", required=True)
     parser.add_argument("--candidate", required=True)
-    parser.add_argument("--mode", choices=["stop", "activity", "missing", "faults"], required=True)
+    parser.add_argument("--mode", choices=["stop", "activity", "missing", "faults", "withdrawn"], required=True)
     parser.add_argument("--output", type=Path, required=True)
     a = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{64}", a.expected_core_sha256) or not re.fullmatch(r"[0-9a-f]{40}", a.candidate):
@@ -166,10 +193,13 @@ def main():
              "driver_sha256":SHA(Path(__file__)), "fixture_sha256":SHA(HERE / "activity_wire.json"),
              "node_peer_sha256":SHA(HERE / "scene_peer.test.mjs"),
              "fault_peer_sha256":SHA(HERE / "wire_faults.py"),
+             "withdrawal_peer_sha256":SHA(HERE / "withdrawal_probe.py"),
              "renderer_sources_sha256":renderer_source_hash()}
         try:
-            if not a.core.is_file() or (a.mode != "faults" and not shutil.which("node")):
+            if not a.core.is_file() or (a.mode in NODE_MODES and not shutil.which("node")):
                 r.update(result="WAIT_ENV", reason="missing_core_or_node")
+            elif a.mode in TEACHING_MODES and not find_spec("cryptography"):
+                r.update(result="WAIT_ENV", reason="missing_loopback_tls_dependency")
             else:
                 r["core_sha256"] = SHA(a.core)
                 check(r["core_sha256"] == a.expected_core_sha256, "core_digest_mismatch")

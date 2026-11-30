@@ -74,6 +74,283 @@ fn c1_owner_key(identity: &CompanionIdentity, renderer: &RendererBinding) -> Str
     digest(&serde_json::to_vec(&(identity.as_value(), renderer)).expect("bounded C1 owner"))
 }
 
+const INVALID: &str = "scene_recovery_record_invalid";
+const MAX_FACT_BYTES: usize = 128 * 1024;
+const JS_MAX: u64 = (1 << 53) - 1;
+
+fn fields(value: &Value, required: &[&str], optional: &[&str]) -> bool {
+    value.as_object().is_some_and(|object| {
+        required.iter().all(|k| object.contains_key(*k))
+            && object
+                .keys()
+                .all(|k| required.contains(&k.as_str()) || optional.contains(&k.as_str()))
+    })
+}
+
+fn code(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| {
+        (1..=192).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+    })
+}
+
+fn counter(value: &Value, min: u64) -> bool {
+    value.as_u64().is_some_and(|v| (min..=JS_MAX).contains(&v))
+}
+
+fn kind(value: &Value) -> bool {
+    matches!(
+        value.as_str(),
+        Some("approach_entity" | "face_entity" | "wave")
+    )
+}
+
+fn read_facts(text: &str) -> Result<Value> {
+    ensure!(text.len() <= MAX_FACT_BYTES, INVALID);
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .filter(Value::is_object)
+        .ok_or_else(|| anyhow!(INVALID))
+}
+
+fn step_fact(step: &Value) -> bool {
+    fields(
+        step,
+        &[
+            "step_id",
+            "kind",
+            "source",
+            "observation_seq",
+            "tick",
+            "layout_revision",
+        ],
+        &[
+            "target_entity_id",
+            "target_revision",
+            "c1_execution_id",
+            "c1_receipt_seq",
+        ],
+    ) && code(&step["step_id"])
+        && kind(&step["kind"])
+        && counter(&step["observation_seq"], 1)
+        && counter(&step["tick"], 0)
+        && counter(&step["layout_revision"], 1)
+        && target_binding(step)
+        && if step["kind"] == "wave" {
+            step["source"] == "c1_renderer_completed"
+                && code(&step["c1_execution_id"])
+                && counter(&step["c1_receipt_seq"], 1)
+        } else {
+            step["source"] == "accepted_scene_observation"
+                && step.get("c1_execution_id").is_none()
+                && step.get("c1_receipt_seq").is_none()
+        }
+}
+
+fn target_binding(value: &Value) -> bool {
+    match (value.get("target_entity_id"), value.get("target_revision")) {
+        (None, None) => true,
+        (Some(id), Some(revision)) => code(id) && counter(revision, 1),
+        _ => false,
+    }
+}
+
+fn scene_facts(v: &Value) -> bool {
+    if !fields(
+        v,
+        &[
+            "status",
+            "reason",
+            "steps_issued",
+            "replans",
+            "completed_prefix",
+            "verified_effects",
+            "verified_interruption",
+            "invalidated_steps",
+            "last_c1_receipt",
+            "unconfirmed_step",
+            "stage_counts",
+        ],
+        &[],
+    ) || !matches!(
+        v["status"].as_str(),
+        Some("completed" | "unknown" | "cancelled" | "blocked")
+    ) || !(v["reason"].is_null() || code(&v["reason"]))
+        || !v["steps_issued"]
+            .as_u64()
+            .is_some_and(|n| n <= super::scene_task::MAX_SCENE_STEPS as u64)
+        || !v["replans"]
+            .as_u64()
+            .is_some_and(|n| n <= super::scene_task::MAX_SCENE_REPLANS as u64)
+        || !v["completed_prefix"].as_array().is_some_and(|a| {
+            a.len() <= v["steps_issued"].as_u64().unwrap_or(0) as usize && a.iter().all(step_fact)
+        })
+        || !v["invalidated_steps"].as_array().is_some_and(|a| {
+            a.len() <= super::scene_task::MAX_SCENE_REPLANS + 1
+                && a.iter().all(|s| {
+                    fields(
+                        s,
+                        &["step_id", "kind", "status"],
+                        &["stopped_observation_seq"],
+                    ) && code(&s["step_id"])
+                        && kind(&s["kind"])
+                        && matches!(
+                            s["status"].as_str(),
+                            Some("unknown" | "interrupted" | "not_executed")
+                        )
+                        && s.get("stopped_observation_seq")
+                            .is_none_or(|n| counter(n, 1))
+                })
+        })
+    {
+        return false;
+    }
+    let e = &v["verified_effects"];
+    let u = &v["unconfirmed_step"];
+    let i = &v["verified_interruption"];
+    let r = &v["last_c1_receipt"];
+    let c = &v["stage_counts"];
+    if v["status"] == "completed"
+        && (!v["reason"].is_null() || e["arrived"] != true || e["facing"] != true || !u.is_null())
+    {
+        return false;
+    }
+    (e.is_null()
+        || (fields(
+            e,
+            &[
+                "arrived",
+                "facing",
+                "observation_seq",
+                "tick",
+                "layout_revision",
+                "source",
+            ],
+            &["target_entity_id", "target_revision"],
+        ) && target_binding(e)
+            && e["arrived"].is_boolean()
+            && e["facing"].is_boolean()
+            && counter(&e["observation_seq"], 1)
+            && counter(&e["tick"], 0)
+            && counter(&e["layout_revision"], 1)
+            && e["source"] == "accepted_scene_observation"))
+        && (u.is_null()
+            || (fields(u, &["step_id", "kind", "status", "lease_remaining_ms"], &[])
+                && code(&u["step_id"])
+                && kind(&u["kind"])
+                && u["status"] == "unknown"
+                && u["lease_remaining_ms"] == 0))
+        && (i.is_null()
+            || (fields(
+                i,
+                &[
+                    "step_id",
+                    "source",
+                    "reason",
+                    "c1_execution_id",
+                    "c1_receipt_seq",
+                ],
+                &[],
+            ) && code(&i["step_id"])
+                && i["source"] == "c1_renderer_interrupted"
+                && code(&i["reason"])
+                && code(&i["c1_execution_id"])
+                && counter(&i["c1_receipt_seq"], 1)))
+        && (r.is_null()
+            || (fields(
+                r,
+                &["step_id", "execution_id", "receipt_seq", "status", "source"],
+                &[],
+            ) && code(&r["step_id"])
+                && code(&r["execution_id"])
+                && counter(&r["receipt_seq"], 1)
+                && matches!(
+                    r["status"].as_str(),
+                    Some("started" | "completed" | "interrupted")
+                )
+                && r["source"] == "browser_renderer_report"))
+        && fields(
+            c,
+            &["target_selections", "compile_calls", "step_grants"],
+            &[],
+        )
+        && c["target_selections"].as_u64().is_some_and(|n| n <= 1)
+        && counter(&c["compile_calls"], 0)
+        && c["step_grants"] == v["steps_issued"]
+}
+
+fn c1_facts(v: &Value, renderer: &RendererBinding) -> bool {
+    if !fields(
+        v,
+        &[
+            "status",
+            "reason",
+            "source",
+            "contract_version",
+            "action",
+            "receipt_seq",
+            "last_receipt",
+            "read_only",
+            "can_execute",
+            "automatic_replay",
+            "lease_remaining_ms",
+            "virtual_only",
+            "actuator_execution",
+        ],
+        &[],
+    ) || v["contract_version"].as_str()
+        != super::ExecutionRig::contract_for_rig_version(&renderer.rig_version)
+        || !(v["action"].is_null()
+            || v["action"]
+                .as_str()
+                .is_some_and(|a| super::motion::NAMED_ACTIONS.contains(&a)))
+        || v["read_only"] != true
+        || v["can_execute"] != false
+        || v["automatic_replay"] != false
+        || v["lease_remaining_ms"] != 0
+        || v["virtual_only"] != true
+        || v["actuator_execution"] != false
+    {
+        return false;
+    }
+    let receipt = &v["last_receipt"];
+    if receipt.is_null() {
+        return v["status"] == "unknown"
+            && v["reason"] == "motion_core_restarted"
+            && v["source"] == "core_recovery"
+            && v["receipt_seq"] == 0;
+    }
+    if !fields(receipt, &["receipt_seq", "status", "reason", "source"], &[])
+        || !counter(&receipt["receipt_seq"], 1)
+        || v["receipt_seq"] != receipt["receipt_seq"]
+        || receipt["source"] != "browser_renderer_report"
+    {
+        return false;
+    }
+    match v["status"].as_str() {
+        Some("unknown") => {
+            v["reason"] == "motion_core_restarted"
+                && v["source"] == "core_recovery"
+                && receipt["status"] == "started"
+                && receipt["reason"].is_null()
+        }
+        Some("completed") => {
+            v["source"] == "browser_renderer_report"
+                && receipt["status"] == "completed"
+                && receipt["reason"].is_null()
+                && v["reason"].is_null()
+        }
+        Some("interrupted") => {
+            v["source"] == "browser_renderer_report"
+                && receipt["status"] == "interrupted"
+                && code(&receipt["reason"])
+                && v["reason"] == receipt["reason"]
+        }
+        _ => false,
+    }
+}
+
 fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS scene_recovery_v1 (
         owner_hash TEXT NOT NULL, task_hash TEXT NOT NULL, scope_hash TEXT NOT NULL,
@@ -110,6 +387,16 @@ impl SceneRecovery {
             [],
             |r| r.get(0),
         )?;
+        let max_c1 = u64::from(super::motion::MAX_DURATION_MS)
+            + super::execution_capabilities::V2_LEASE_MARGIN_MS;
+        ensure!(c1 <= max_c1, INVALID);
+        let malformed: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scene_recovery_v1 WHERE may_hold NOT IN (0,1))
+            OR EXISTS(SELECT 1 FROM motion_recovery_v1 WHERE may_hold_ms<0)",
+            [],
+            |r| r.get(0),
+        )?;
+        ensure!(!malformed, INVALID);
         let scene = if may_hold {
             MAX_SCENE_STEP_LEASE.as_millis() as u64
         } else {
@@ -176,13 +463,13 @@ impl SceneRecovery {
         ];
         // Existing claims can change facts. They can never upsert a missing key.
         let changed = db.execute(
-            "UPDATE scene_recovery_v1 SET content_hash=?3,facts=?4,may_hold=?5,opportunity_hash=?6
+            "UPDATE scene_recovery_v1 SET content_hash=?3,facts=?4,may_hold=?5,opportunity_hash=COALESCE(opportunity_hash,?6)
             WHERE owner_hash=?1 AND task_hash=?2 AND (content_hash IS NULL OR content_hash IS ?3)
-            AND (facts<>?4 OR content_hash IS NOT ?3 OR may_hold<>?5 OR opportunity_hash IS NOT ?6)",
+            AND (facts<>?4 OR content_hash IS NOT ?3 OR may_hold<>?5 OR (opportunity_hash IS NULL AND ?6 IS NOT NULL))",
             params,
         )?;
         if changed == 0 {
-            let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM scene_recovery_v1 WHERE owner_hash=?1 AND task_hash=?2 AND content_hash IS ?3 AND facts=?4 AND may_hold=?5 AND opportunity_hash IS ?6)",
+            let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM scene_recovery_v1 WHERE owner_hash=?1 AND task_hash=?2 AND content_hash IS ?3 AND facts=?4 AND may_hold=?5 AND (?6 IS NULL OR opportunity_hash IS ?6))",
                 params, |r| r.get(0))?;
             ensure!(exists, "scene_recovery_record_conflict");
         }
@@ -210,7 +497,7 @@ impl SceneRecovery {
             "scene_task_conflict"
         );
         if original.is_none() {
-            let sealed = db.execute("UPDATE scene_recovery_v1 SET content_hash=?3,opportunity_hash=NULL WHERE owner_hash=?1 AND task_hash=?2 AND (content_hash IS NULL OR content_hash=?3)",
+            let sealed = db.execute("UPDATE scene_recovery_v1 SET content_hash=?3 WHERE owner_hash=?1 AND task_hash=?2 AND (content_hash IS NULL OR content_hash=?3)",
                 params![owner_hash,task_hash,content])?;
             ensure!(sealed == 1, "scene_task_conflict");
         }
@@ -297,7 +584,13 @@ impl SceneRecovery {
         let Some((execution, facts, prior_boot)) = entry else {
             return Ok(None);
         };
-        let mut view: Value = serde_json::from_str(&facts)?;
+        let mut view = read_facts(&facts)?;
+        ensure!(
+            c1_facts(&view, renderer)
+                && execution.len() == 64
+                && execution.bytes().all(|b| b.is_ascii_hexdigit()),
+            INVALID
+        );
         if view["status"] == "unknown" && prior_boot == self.boot {
             view["reason"] = json!("motion_owner_lost");
         }
@@ -366,14 +659,18 @@ impl SceneRecovery {
     }
 
     fn read_view(facts: &str, id: &str) -> Result<Value> {
-        let mut value: Value =
-            serde_json::from_str(facts).map_err(|_| anyhow!("scene_recovery_record_invalid"))?;
-        ensure!(value.is_object(), "scene_recovery_record_invalid");
+        let value = read_facts(facts)?;
+        ensure!(scene_facts(&value), INVALID);
+        Ok(Self::read_only_view(value, id))
+    }
+
+    pub(super) fn read_only_view(mut value: Value, id: &str) -> Value {
         value["task_id"] = json!(id);
         value["step"] = Value::Null;
         value["task_remaining_ms"] = json!(0);
         value["read_only"] = json!(true);
+        value["can_execute"] = json!(false);
         value["automatic_replay"] = json!(false);
-        Ok(value)
+        value
     }
 }

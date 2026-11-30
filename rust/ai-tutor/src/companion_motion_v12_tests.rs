@@ -625,6 +625,14 @@ async fn v12_http_one_owner_after_simultaneous_claims_and_lost_receipts() -> Res
 #[tokio::test]
 async fn v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new_intent()
 -> Result<()> {
+    // The CI summary records the panic location. Attribute each HTTP refusal to
+    // its own stage, including when the status is correct but the wire code differs.
+    #[track_caller]
+    fn rejected(stage: &str, (status, value): (StatusCode, Value), expected: &str) {
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{stage}");
+        assert_eq!(value["detail"].as_str(), Some(expected), "{stage}");
+    }
+
     let (dir, mut first, lid, sid) = fixture()?;
     let mut first_calls = transport!(first);
     let f = golden();
@@ -676,12 +684,16 @@ async fn v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new
     assert_eq!(recovery["last_outcome"], "unknown");
     assert_eq!(recovery["next_action"], "register_fresh");
     assert_eq!(recovery["automatic_replay"], false);
-    client
-        .reject(CLAIM, &prior_request, "motion_renderer_unregistered")
-        .await?;
-    client
-        .reject(RECEIPT, &old_end, "motion_renderer_unregistered")
-        .await?;
+    rejected(
+        "old claim before fresh registration",
+        client.result(CLAIM, &prior_request).await?,
+        "motion_renderer_unregistered",
+    );
+    rejected(
+        "old receipt before fresh registration",
+        client.result(RECEIPT, &old_end).await?,
+        "motion_renderer_unregistered",
+    );
     let archived = client.post(STATUS, &prior_request).await?;
     assert_eq!(archived["read_only"], true);
     assert_eq!(archived["can_execute"], false);
@@ -702,27 +714,26 @@ async fn v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new
     );
     assert!(archived.get("execution_id").is_none() && archived.get("plan").is_none());
     let stale_predecessor = registration(&owner, profile, "after-boot", Some(&old));
-    client
-        .reject(
-            REGISTER,
-            &stale_predecessor,
-            "motion_renderer_replace_mismatch",
-        )
-        .await?;
+    rejected(
+        "register using the previous Core's predecessor",
+        client.result(REGISTER, &stale_predecessor).await?,
+        "motion_renderer_replace_mismatch",
+    );
 
     let active = client.mount(&owner, profile, "after-boot", None).await?;
     // The restarted Core has only the previous execution fact and a conservative
     // resource wait. A fresh mount has no authority over the old credential.
-    client
-        .reject(
-            STATUS,
-            &claim(&active, "old-intent"),
-            "motion_candidate_unknown",
-        )
-        .await?;
-    client
-        .reject(RECEIPT, &old_end, "motion_renderer_mismatch")
-        .await?;
+    let prior_id_on_new_renderer = claim(&active, "old-intent");
+    rejected(
+        "fresh renderer cannot read previous renderer's execution",
+        client.result(STATUS, &prior_id_on_new_renderer).await?,
+        "motion_candidate_unknown",
+    );
+    rejected(
+        "old receipt after fresh registration",
+        client.result(RECEIPT, &old_end).await?,
+        "motion_renderer_mismatch",
+    );
     ready!(
         client,
         calls,
@@ -731,25 +742,25 @@ async fn v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new
     );
     client.post(OBSERVE, &observe(&active, 1, None)).await?;
     let new_claim = claim(&active, "new-intent");
-    client
-        .reject(CLAIM, &new_claim, "scene_resources_busy")
-        .await?;
+    rejected(
+        "new intent while prior execution may still hold the resource",
+        client.result(CLAIM, &new_claim).await?,
+        "scene_resources_busy",
+    );
     tokio::time::sleep(Duration::from_secs(5)).await;
-    client
-        .reject(
-            CLAIM,
-            &new_claim,
-            "scene_observation_after_release_required",
-        )
-        .await?;
+    rejected(
+        "new intent with only the observation taken before release",
+        client.result(CLAIM, &new_claim).await?,
+        "scene_observation_after_release_required",
+    );
     client.post(OBSERVE, &observe(&active, 2, None)).await?;
-    client
-        .reject(
-            CLAIM,
-            &claim(&active, "old-intent"),
-            "motion_candidate_unknown",
-        )
-        .await?;
+    // Status looks up the exact original renderer. Admission also checks whether
+    // this learning identity already used the request ID in an earlier Core.
+    rejected(
+        "fresh renderer cannot claim the previous Core's request ID",
+        client.result(CLAIM, &prior_id_on_new_renderer).await?,
+        "motion_request_id_used",
+    );
     let grant = client.post(CLAIM, &new_claim).await?;
     assert_ne!(grant["execution_id"], prior["execution_id"]);
     client

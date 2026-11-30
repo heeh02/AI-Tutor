@@ -362,10 +362,13 @@ impl Workstation {
         let now = Instant::now();
         // Reject an invalid old identity before touching the current scene task.
         let mut result = c1.observe(&current, data, now)?;
-        scenes.reconcile_context(&current, &activity, &mut c1, now)?;
+        // Every accepted root sample must reach its matching wave before any
+        // fallible recovery checkpoint. A failed, unrelated journal write must
+        // not let a later sample overwrite evidence that revoked this wave.
         if scenes.observe_c1_witness(&current, &mut c1, now)? {
             result["scene_wave_revoked"] = json!(true);
         }
+        scenes.reconcile_context(&current, &activity, &mut c1, now)?;
         Ok(result)
     }
 
