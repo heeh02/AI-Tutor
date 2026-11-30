@@ -450,7 +450,16 @@ function Restore-InstallTransaction([string]$Root, $Transaction) {
     # Restore parents absent before this transaction, deepest first, only if empty.
     foreach ($parent in @($missing | Sort-Object { $_.Length } -Descending)) {
         $path = Get-ProjectPath $Root $parent
-        if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path, $false) }
+        if ([IO.Directory]::Exists($path)) {
+            try { [IO.Directory]::Delete($path, $false) }
+            catch [IO.IOException] {
+                # An independent file can arrive after the installer created
+                # this parent. Keep it in place; an empty, undeletable directory
+                # still indicates a real cleanup failure.
+                $path = Get-ProjectPath $Root $parent
+                if ([IO.Directory]::Exists($path) -and [IO.Directory]::GetFileSystemEntries($path).Length -eq 0) { throw }
+            }
+        }
     }
     Set-InstallPhase $Transaction 'rolled_back'
     return $changed

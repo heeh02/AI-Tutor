@@ -1,4 +1,5 @@
 import contextlib
+import copy
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -659,6 +660,7 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         smoke.exercise_uninstall(self.current, report, POWERSHELL, control=ROOT, launch_installed=False)
         observed = report["uninstall"]
         self.assertEqual(observed["precommit"]["restored"], self.current.expected)
+        self.assertEqual(observed["precommit"]["backup"], {})
         self.assertEqual(observed["committed"]["backup"], self.current.expected)
         self.assertEqual(observed["committed"]["remaining"], {})
         self.assertEqual(observed["protected_before"], observed["protected_after"])
@@ -666,6 +668,31 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         self.assertEqual(observed["repeated"]["uninstallation"]["status"], "already_absent")
         self.assertEqual(report["cleanup"]["confirmed"], True)
         self.assertNotIn("live", observed)
+
+        coverage = smoke.verify_inventory_refusals(observed, self.current)
+        self.assertEqual(coverage, {"inventory_refusals_verified": 2, "interruption_backups_verified": 2,
+                                   "protected_files_per_checkpoint": 8, "protected_checkpoints_verified": 6})
+        for section, key in (("missing", "before"), ("modified", "protected"), ("modified", "active_journals"),
+                             ("precommit", "backup_at_interruption"), ("committed", "transaction_id"),
+                             ("committed", "protected_after_recovery")):
+            damaged = copy.deepcopy(observed)
+            row = damaged["inventory_refusals"][section] if section in ("missing", "modified") else damaged[section]
+            del row[key]
+            with self.subTest(section=section, key=key), self.assertRaises(artifacts.ArtifactError):
+                smoke.verify_inventory_refusals(damaged, self.current)
+        for mutate in (lambda d: d["inventory_refusals"]["modified"]["before"].update(self.current.expected),
+                       lambda d: d["inventory_refusals"]["missing"]["receipt"].update(exit_code=0),
+                       lambda d: d["inventory_refusals"]["missing"].update(backup_names_after=["added"]),
+                       lambda d: d["precommit"].update(transaction_id=d["committed"]["transaction_id"]),
+                       lambda d: d["precommit"].update(backup=d["precommit"]["backup_at_interruption"]),
+                       lambda d: d["inventory_refusals"]["missing"]["protected"].update(synthetic_rows=True),
+                       lambda d: d["precommit"]["protected_at_interruption"].update(synthetic_rows=True),
+                       lambda d: d["protected_after"].update(synthetic_rows=True),
+                       lambda d: d["committed"]["protected_at_interruption"]["sha256"].update(unknown_ui="0"*64)):
+            damaged = copy.deepcopy(observed)
+            mutate(damaged)
+            with self.assertRaises(artifacts.ArtifactError):
+                smoke.verify_inventory_refusals(damaged, self.current)
 
     @unittest.skipUnless(POWERSHELL, "PowerShell required for frozen uninstall")
     def test_public_uninstall_is_bound_to_all_pins_and_refuses_partial_or_modified_program(self):
@@ -783,6 +810,32 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         self.assertEqual(report["protected_before"], report["protected_after"])
         self.assertNotIn("post_install_smokes", report)  # synthetic EXEs never execute
         self.assertTrue(report["cleanup"]["confirmed"])
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell needed for interrupted publication")
+    def test_rollback_preserves_an_unregistered_file_added_to_a_new_program_directory(self):
+        temp = Path(tempfile.gettempdir()).resolve(strict=True)
+        with tempfile.TemporaryDirectory(dir=temp, prefix="ai-tutor-release-install-") as directory:
+            fixture = Path(directory)
+            nonce = uuid.uuid4().hex
+            (fixture/"owner.txt").write_text(nonce, encoding="ascii")
+            project = fixture/smoke.PROJECT_NAME
+            protected = smoke.seed_protected(project, fixture/"synthetic local profile")
+            for role, bundle in (("previous", self.previous), ("current", self.current)):
+                smoke.stage_bundle(fixture, role, bundle)
+            def run(role, fault=False):
+                return smoke.invoke_driver(POWERSHELL, self.current.root, fixture, nonce, role, fault)
+            self.assertEqual(run("previous")["install"]["exit_code"], 0)
+            self.assertFalse((project/"bin/omni-service").exists())
+            run("current", "crash_omni")
+            extra = "bin/omni-service/operator-extension.py"
+            (project/extra).write_bytes(b"synthetic independent extension")
+            protected["extension"] = project/extra
+            before = smoke.retained_snapshot(protected)
+            result = run("current", "recover")["install"]
+            self.assertEqual((result["exit_code"], result["recovery"]["status"]), (0, "rolled_back"), result["installation"])
+            self.assertEqual(smoke.installed_files(project), {**self.previous.expected, extra: before["sha256"]["extension"]})
+            self.assertEqual(smoke.retained_snapshot(protected), before)
+            self.assertEqual(run("current", "recover")["install"]["recovery"]["status"], "none")
 
     @unittest.skipUnless(os.name == "nt" and POWERSHELL, "Actual Windows file-sharing semantics required")
     def test_real_second_target_lock_restores_every_byte(self):
