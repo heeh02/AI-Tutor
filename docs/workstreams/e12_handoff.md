@@ -5,6 +5,8 @@
 目标分支：`integration/companion-next`。
 本组保持现有 v1 路由与响应。下面的 v2 是先提交具体样例的增量提案，生产启用仍由 PM 冻结版本并接入。
 
+固定代码候选 `ceae791a61ac87eed9eb6ef779e4c8e6c378b85b` 的最终结果、原始日志和指纹见 [交付报告](e12_delivery_report.md) 与 [机器可读验证记录](e12_validation.json)。随后合入目标分支 `12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7`，合并提交为 `2346680e1ead45c22ae211d96bc3e691abb6245d`；392 个已测输入逐一保持一致。新引入的仿真实验台和 SIM-E 计划不计入本轮 E01–E08 的完成或通过范围。
+
 ## 完成的实现
 
 | 工作包 | 实际代码与行为 | 接口与验证入口 |
@@ -73,9 +75,11 @@ python3 scripts/workstreams/run-e12-handoff.py --revision <代码候选SHA> --ou
 
 # 数千行规模与人工可核对的模拟档案。
 python3 rust/ai-tutor/tests/run_activity_domain_tests.py --test-threads 1 --ignored --nocapture e12_scale
-AI_TUTOR_E12_FIXTURE_DIR=<不存在的导出目录> \
+# 先创建父目录，下面两个导出目标本身必须尚不存在。
+e12_export_parent=$(mktemp -d)
+AI_TUTOR_E12_FIXTURE_DIR="$e12_export_parent/restore" \
   python3 rust/ai-tutor/tests/run_activity_domain_tests.py --test-threads 1 --ignored e12_migration
-AI_TUTOR_E12_PARENT_FIXTURE_DIR=<另一个不存在的目录> \
+AI_TUTOR_E12_PARENT_FIXTURE_DIR="$e12_export_parent/parent" \
   python3 rust/ai-tutor/tests/run_activity_domain_tests.py --test-threads 1 --ignored learning_projection_v2
 ```
 
