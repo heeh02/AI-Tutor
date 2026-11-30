@@ -50,7 +50,7 @@ pub enum ForgetRoot {
     },
 }
 impl ForgetRoot {
-    fn operation(&self) -> &'static str {
+    pub(crate) fn operation(&self) -> &'static str {
         match self {
             Self::Summary { .. } => "forget_summary",
             Self::Source { .. } => "withdraw_source",
@@ -467,6 +467,7 @@ impl ImpactProblem {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Phase {
+    OtherConfirmation,
     Inactive,
     Idle,
     Loading,
@@ -569,7 +570,8 @@ impl ForgetState {
         if same_intent
             && matches!(
                 self.phase,
-                Phase::Confirming(_)
+                Phase::OtherConfirmation
+                    | Phase::Confirming(_)
                     | Phase::Applied(_)
                     | Phase::Recovered
                     | Phase::ChangedElsewhere

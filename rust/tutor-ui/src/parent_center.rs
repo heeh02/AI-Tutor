@@ -3,6 +3,7 @@ use crate::{
     forget_preview_state::ForgetOwner,
     learning_question::{parent_evidence_history, LearningQuestion},
     submission_recovery::{self, Attempt, Operation, Recovery, RecoveryError, SavedIntent, Status},
+    teaching_request_evidence::{TeachingRequest, Transport},
     view::{icon, SelectControl},
 };
 use serde_json::Value;
@@ -13,6 +14,8 @@ pub struct ParentCenterProps {
     pub parent_digest: Value,
     #[prop_or_default]
     pub answer_owner: Option<ForgetOwner>,
+    #[prop_or_default]
+    pub privacy_owner: Option<ForgetOwner>,
     #[prop_or(true)]
     pub online: bool,
     #[prop_or_default]
@@ -28,6 +31,14 @@ pub struct ParentCenterProps {
     pub settings_disabled: bool,
     pub clear_disabled: bool,
     pub privacy_notice: String,
+    #[prop_or_default]
+    pub(crate) teaching_fallback: Value,
+    #[prop_or_default]
+    pub(crate) teaching_provider_request: Value,
+    #[prop_or_default]
+    pub(crate) teaching_request: Option<TeachingRequest>,
+    #[prop_or_default]
+    pub(crate) memory_schedule: Value,
     pub on_close: Callback<MouseEvent>,
     pub on_help_style: Callback<Event>,
     pub on_reading_level: Callback<Event>,
@@ -230,10 +241,42 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
         </section>
         <section class="parent-privacy" aria-labelledby="parent-privacy-title">
             <span class="parent-privacy-icon">{icon("shield")}</span>
-            <div><h3 id="parent-privacy-title">{if language == "en" { "Privacy and your child's data" } else { "隐私与孩子的数据" }}</h3><p>{&props.privacy_notice}</p></div>
+            <div><h3 id="parent-privacy-title">{if language == "en" { "Privacy and your child's data" } else { "隐私与孩子的数据" }}</h3><p>{&props.privacy_notice}</p>
+                {data_flows(props)}
+            </div>
             <button class="danger-link" disabled={props.clear_disabled} onclick={props.on_clear_data.clone()}>{icon("trash")}{if language == "en" { "Clear this child's learning data" } else { "清除当前孩子的学习数据" }}</button>
         </section>
     </section>}
+}
+
+fn data_flows(props: &ParentCenterProps) -> Html {
+    let en = props.ui_language == "en";
+    let t = |zh, english| if en { english } else { zh };
+    let owner = props.privacy_owner.as_ref().filter(|owner| props.online && owner.valid());
+    let permission = if owner.is_some() { &props.teaching_fallback } else { &Value::Null };
+    let transport = props.teaching_request.as_ref().map_or(Transport::Unverified, |request|
+        request.transport(owner, permission, &props.teaching_provider_request));
+    let shadow = crate::memory_review::shadow_notice(&props.memory_schedule,
+        owner.map(|o| o.namespace.as_str()), &props.ui_language);
+    html! {<details class="parent-data-flows">
+        <summary>{t("查看教学请求与记忆的使用情况","Teaching requests and memory use")}</summary>
+        <dl>
+            <dt>{t("本会话的远端教学许可","Remote teaching permission for this session")}</dt>
+            <dd>{crate::provider_evidence::teaching_fallback_notice(permission, en)}</dd>
+            <dt>{t("本次教学请求的远端回退","Remote fallback for this teaching request")}</dt>
+            <dd data-parent-fallback-transport="true">{transport.label(en)}</dd>
+            <dt>{t("可能交给远端的教学内容","Teaching content that may be sent remotely")}</dt>
+            <dd>{t("使用 DeepSeek Flash 回退时，教学文字、选取的近期对话、记忆、相关依据与状态信息可能传到该服务。原始图片、录音及编辑前的转写留在本机。","Fallback to DeepSeek Flash may send teaching text, selected recent dialogue, memory, related evidence and status information. Original images, recordings and pre-edit transcripts stay on this workstation for this route.")}</dd>
+            <dt>{t("Kimi 自动候选整理","Automatic Kimi review")}</dt>
+            <dd>{t("操作者可分别为真实和模拟数据空间设置空闲时自动整理所选来源文本。","The workstation operator can schedule Kimi to review selected source text when idle, separately for real and simulated data. ")}{" "}{shadow}</dd>
+            <dt>{t("主动整理当前会话","On-demand review of this session")}</dt>
+            <dd>{t("即使未开启自动整理，家长或教师也可以在教师工具中主动让 Kimi 整理当前会话的来源文本。","A parent or teacher can ask Kimi to review this session’s source text in Teacher tools, including when automatic review is off.")}</dd>
+            <dt>{t("保留候选摘要","Keeping suggested summaries")}</dt>
+            <dd>{t("两种整理都会先产生候选摘要。每条摘要都可单独核对，选择保留后才会写入学习记忆。","Both types of review produce suggestions. Each summary enters learning memory only when a parent or teacher chooses to keep it.")}</dd>
+            <dt>{t("本机记忆检索","Local memory search")}</dt>
+            <dd>{t("工作台按独立的本机检索设置查找已有学习记忆。检索与 Kimi 整理、远端教学回退分别配置。","The workstation uses its own search policy to find existing learning memories. Local search, Kimi review and remote teaching fallback have separate settings.")}</dd>
+        </dl>
+    </details>}
 }
 
 fn parent_answers(
@@ -253,7 +296,7 @@ fn parent_answers(
             refresh={refresh} capabilities={capabilities.clone()} on_saved={Callback::noop()}/>
         {if online {parent_evidence_history(owner,english,refresh,capabilities)}else{Html::default()}}
         <RecoveryRecords owner={owner.clone()} operation={Operation::Forget} on_applied={on_applied} english={english} online={online} available={submission_recovery::forget_available(&capabilities["forget_confirmation"])}/>
-        <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
+        <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} refresh={refresh} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
     </>}
 }
 
@@ -261,6 +304,8 @@ fn parent_answers(
 pub(crate) struct RecoveryRecordProps {
     pub owner: ForgetOwner,
     pub operation: Operation,
+    #[prop_or_default]
+    pub refresh: u64,
     #[prop_or_default]
     pub on_applied: Callback<(ForgetOwner, Value)>,
     pub available: bool,
@@ -294,12 +339,20 @@ impl RecoveryRecords {
             error,
         }
     }
-    fn check(&mut self, ctx: &Context<Self>) -> bool {
+    fn check(&mut self, ctx: &Context<Self>, accepted_only: bool) -> bool {
         let p = ctx.props();
         if !p.online || self.reading.is_some() {
             return false;
         }
-        let Some(a) = self.recovery.begin_read(&p.owner, p.available) else {
+        let attempt = if accepted_only {
+            if !self.open || p.operation != Operation::Answer {
+                return false;
+            }
+            self.recovery.begin_accepted_read(&p.owner, p.available)
+        } else {
+            self.recovery.begin_read(&p.owner, p.available)
+        };
+        let Some(a) = attempt else {
             return false;
         };
         self.reading = Some(a.clone());
@@ -321,6 +374,8 @@ impl Component for RecoveryRecords {
         let p = ctx.props();
         if old.owner != p.owner || old.operation != p.operation {
             *self = Self::new(p);
+        } else if old.refresh != p.refresh || (!old.online && p.online) {
+            self.check(ctx, true);
         }
         true
     }
@@ -332,6 +387,7 @@ impl Component for RecoveryRecords {
                 if self.open {
                     self.error = self.recovery.restore(&p.owner).err();
                     self.entries = self.recovery.saved_intents(&p.owner).unwrap_or_default();
+                    self.check(ctx, true);
                 }
             }
             RecordMsg::Select(item)
@@ -339,10 +395,10 @@ impl Component for RecoveryRecords {
             {
                 self.error = self.recovery.select_saved(&p.owner, &item).err();
                 if self.error.is_none() {
-                    self.check(ctx);
+                    self.check(ctx, false);
                 }
             }
-            RecordMsg::Check => return self.check(ctx),
+            RecordMsg::Check => return self.check(ctx, false),
             RecordMsg::Dismiss if self.reading.is_none() => {
                 self.error = self.recovery.dismiss().err();
                 self.entries = self.recovery.saved_intents(&p.owner).unwrap_or_default();
@@ -421,6 +477,29 @@ fn local_time(ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn teaching_permission_is_reported_without_an_answer_api_and_clears_offline() {
+        let mut props = yew::props!(ParentCenterProps {
+            parent_digest: Value::Null, ui_language: "en".to_owned(), help_style: String::new(),
+            reading_level: String::new(), speech_speed: String::new(), privacy_notice: String::new(),
+            settings_disabled: false, clear_disabled: false, on_close: Callback::noop(),
+            on_help_style: Callback::noop(), on_reading_level: Callback::noop(), on_speech_speed: Callback::noop(),
+            on_clear_data: Callback::noop(), on_records: Callback::noop(),
+            privacy_owner: Some(ForgetOwner { namespace:"simulator".into(), learner_id:"learner".into(),
+                session_id:"session".into(), activity_id:"story".into(), generation:2, learner_epoch:0 }),
+            teaching_fallback: serde_json::json!({"version":"teaching_fallback_permission_v1",
+                "purpose":"ordinary_teaching_omni_to_deepseek","configuration_checked":true,
+                "current_session":{"all_future_requests_in_session":false,"unexpired_request_grants":1}}),
+        });
+        assert!(props.answer_owner.is_none() && props.capabilities.is_null());
+        let render = |props: &ParentCenterProps| format!("{:?}", data_flows(props));
+        assert!(render(&props).contains("individually authorized"));
+        assert!(render(&props).contains(Transport::Unverified.label(true)));
+        props.online = false;
+        assert!(render(&props).contains("could not confirm whether this session permits"));
+        assert!(!render(&props).contains("individually authorized"));
+    }
 
     #[test]
     fn activity_title_uses_the_digest_without_guessing_from_child_words() {

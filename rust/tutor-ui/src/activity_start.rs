@@ -8,6 +8,26 @@ use crate::submission_recovery::{tab_get, tab_remove, tab_set, RecoveryError};
 use serde_json::{json, Value};
 use std::{cell::Cell, rc::Rc};
 
+pub(crate) const CHECKPOINT_PREFIX: &str = "tutor.activity-start.tab.v1/";
+
+/// A new browsing context may receive a copy of its opener's sessionStorage.
+/// Keep the independent typed draft as a read-only backup, without its POST intent.
+pub(crate) fn detached_checkpoint(raw: &str) -> Option<String> {
+    let Ok(value) = serde_json::from_str::<Value>(raw) else {
+        return Some(raw.to_owned());
+    };
+    if value["schema"] != 1 || value["mode"] != "pending" {
+        return Some(raw.to_owned());
+    }
+    if value["typed"] == "" {
+        return None;
+    }
+    Some(
+        json!({"schema":1,"mode":"held","namespace":value["namespace"],
+        "learner_id":value["learner_id"],"epoch":value["epoch"],"typed":value["typed"]})
+        .to_string(),
+    )
+}
 const START_PATH: &str = "/api/activities/start";
 const CONTRACT: &str = "c2_activity_start_v1";
 
@@ -33,7 +53,7 @@ struct Profile {
 impl Profile {
     fn checkpoint_key(&self, epoch: i64) -> String {
         format!(
-            "tutor.activity-start.tab.v1/{}",
+            "{CHECKPOINT_PREFIX}{}",
             json!([self.namespace, self.learner, epoch])
         )
     }
@@ -1457,6 +1477,26 @@ mod tests {
         let mut typed = String::new();
         assert!(reload.restore(&started, &dest, &mut typed, &mut recording));
         assert_eq!(typed, drafts().typed);
+    }
+
+    #[test]
+    fn a_copied_activity_checkpoint_keeps_independent_words_without_a_retry_permit() {
+        let source = origin();
+        let (profile, epoch) = Profile::read(&source).unwrap();
+        let mut original = ActivityStart::default();
+        let original_attempt = begin(&mut original, &source, drafts(), "start-in-original");
+        let record = original.checkpoint(&profile, epoch).unwrap();
+        let raw = detached_checkpoint(&record.to_string()).unwrap();
+        let saved = serde_json::from_str(&raw).unwrap();
+        assert!(!raw.contains(&original_attempt.intent.nonce));
+        let mut copy = ActivityStart::default();
+        assert!(copy.reopen(&profile, epoch, &saved));
+        assert_eq!(copy.held_drafts(&source).unwrap().typed, drafts().typed);
+        assert!(!copy.pending());
+        assert!(copy.retry(&source).is_none());
+        let mut empty = record;
+        empty["typed"] = json!("");
+        assert!(detached_checkpoint(&empty.to_string()).is_none());
     }
 
     #[test]

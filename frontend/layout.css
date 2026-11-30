@@ -656,7 +656,7 @@ main.home-view {
     inset: auto max(8px, var(--layout-safe-right)) 0 max(8px, var(--layout-safe-left));
     z-index: var(--layout-z-nav);
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-self: auto;
     gap: 6px;
     width: auto;
@@ -979,10 +979,10 @@ main.home-view {
   inset: auto auto calc(16px + var(--layout-safe-bottom)) 50%;
   z-index: var(--layout-z-nav);
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-self: auto;
   gap: 6px;
-  width: min(calc(100% - 32px), 420px);
+  width: min(calc(100% - 32px), 480px);
   max-width: none;
   height: auto;
   min-height: 68px;
@@ -1193,7 +1193,7 @@ main.home-view {
 .parent-child-words p,
 .forget-root { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-:is(.activity-start-status, .submission-recovery, .recording-review, .learning-question, #forget-dialog)
+:is(.scene-entry, .companion-scene-activity, .activity-start-status, .submission-recovery, .recording-review, .learning-question, #forget-dialog)
   :is(button, textarea, select, summary):focus-visible {
   outline: 2px solid #245676;
   outline-offset: 3px;

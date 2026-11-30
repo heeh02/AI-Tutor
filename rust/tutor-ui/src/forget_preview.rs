@@ -28,7 +28,8 @@ pub(crate) struct ForgetPreviewProps {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Action {
-    Read,
+    Preview,
+    CheckReceipt,
     Confirm,
     Close,
 }
@@ -71,12 +72,19 @@ impl ForgetPreview {
         if self.recovery.status().is_some_and(Status::unresolved)
             && matches!(self.state.phase, Phase::Idle | Phase::Ready(_))
         {
-            self.state.unresolved();
+            if self.recovery.negotiated() && !self.recovery.matches_forget_selection(&p.selection) {
+                self.state.phase = Phase::OtherConfirmation;
+            } else {
+                self.state.unresolved();
+            }
         }
     }
     fn read_receipt(&mut self, ctx: &Context<Self>) -> bool {
         let p = ctx.props();
-        if !p.enabled || self.reading.is_some() {
+        if !p.enabled
+            || self.reading.is_some()
+            || !self.recovery.matches_forget_selection(&p.selection)
+        {
             return false;
         }
         let Some(a) = self.recovery.begin_read(
@@ -129,6 +137,9 @@ impl Component for ForgetPreview {
             .bind(&props.selection, &props.current_owner, props.enabled);
         if !old.current_owner.same_scope(&props.current_owner) || old.selection != props.selection {
             self.approved_impact = None;
+            if let Some(a) = self.reading.take() {
+                self.recovery.finish_read(&a, 0, &Value::Null);
+            }
         }
         self.restore(props);
         if self.reading.as_ref().is_some_and(|r| !r.live()) {
@@ -144,20 +155,17 @@ impl Component for ForgetPreview {
                 if revision != self.state.revision() {
                     return false;
                 }
-                if matches!(action, Action::Read)
-                    && matches!(
-                        self.state.phase,
-                        Phase::Unknown
-                            | Phase::MissingAfterUnknown
-                            | Phase::ReviewedAfterUnknown(_)
-                    )
-                    && self.read_receipt(ctx)
-                {
-                    return true;
-                }
                 let prior = self.state.phase.clone();
                 let ticket = match action {
-                    Action::Read => self.state.preview(),
+                    Action::CheckReceipt => return self.read_receipt(ctx),
+                    Action::Preview => {
+                        if self.recovery.negotiated()
+                            && self.recovery.status().is_some_and(Status::unresolved)
+                        {
+                            return false;
+                        }
+                        self.state.preview()
+                    }
                     Action::Confirm => self.state.confirm(revision),
                     Action::Close => {
                         if self.state.cancel() {
@@ -267,7 +275,11 @@ impl Component for ForgetPreview {
                 true
             }
             Msg::Status(a, result) => {
-                if self.reading.as_ref() != Some(&a) {
+                if self.reading.as_ref() != Some(&a)
+                    || !self
+                        .recovery
+                        .matches_forget_selection(&ctx.props().selection)
+                {
                     return false;
                 }
                 self.reading = None;
@@ -319,21 +331,25 @@ impl Component for ForgetPreview {
                 tr("确认撤回来源", "Confirm source withdrawal"),
             ),
         };
+        let has_receipt = self.recovery.negotiated();
         let can_read_receipt = ctx.props().enabled
-            && self.recovery.can_read()
+            && self
+                .recovery
+                .matches_forget_selection(&ctx.props().selection)
             && submission_recovery::forget_available(&ctx.props().recovery_capability);
         let outcome_action = Some((
             tr("只读核对本次确认", "Check this confirmation"),
-            Action::Read,
+            Action::CheckReceipt,
         ));
         let (message, primary) = match &self.state.phase {
             Phase::Inactive => (tr("记录或档案已变化，请关闭并重新选择。","The record or profile changed. Close this window and select the record again."), None),
+            Phase::OtherConfirmation => (tr("此标签页还有另一条记录的遗忘确认待核对。请关闭窗口，在学习记录中核对之前的确认，再选择这条记录。","A forget confirmation for a different record is pending. Close this window and check that confirmation in Learning records before selecting this record again."), None),
             Phase::Idle | Phase::Loading => (tr("正在读取这次操作的影响范围。","Loading the records affected by this action."), None),
             Phase::Ready(_) => (tr("核对以下记录和数量后，再决定是否确认。","Review the selected record and these counts before confirming."), Some((confirm, Action::Confirm))),
             Phase::Confirming(_) => (tr("正在等待服务确认。","Waiting for confirmation from the service."), None),
             Phase::Applied(_) => (tr("服务已确认完成本次操作。","The service confirmed this action was completed."), None),
-            Phase::Stale => (tr("影响范围已变化。请重新读取预览后再决定。","The impact changed. Load a fresh preview before deciding."), Some((tr("重新预览","Refresh preview"), Action::Read))),
-            Phase::Unavailable => (tr("暂时无法读取或核对影响范围。","The impact could not be loaded or verified."), Some((tr("重新读取预览","Load preview again"), Action::Read))),
+            Phase::Stale => (tr("影响范围已变化。请重新读取预览后再决定。","The impact changed. Load a fresh preview before deciding."), Some((tr("重新预览","Refresh preview"), Action::Preview))),
+            Phase::Unavailable => (tr("暂时无法读取或核对影响范围。","The impact could not be loaded or verified."), Some((tr("重新读取预览","Load preview again"), Action::Preview))),
             Phase::Incomplete(ImpactProblem::Limit{..}) => (tr("影响范围超过服务能完整预览的上限。请关闭窗口，选择范围更小的记录。","This impact exceeds the service’s complete-preview limit. Close this window and choose a narrower record."), None),
             Phase::Incomplete(ImpactProblem::InconsistentSources) => (tr("这条记录的来源关系相互矛盾。请关闭窗口并核对摘要的原始来源。","The source links on this record disagree. Close this window and inspect the summary’s original sources."), None),
             Phase::TargetUnavailable => (tr("所选记录已变化，请关闭后重新选择。","The selected record changed. Close and select it again."), None),
@@ -342,7 +358,8 @@ impl Component for ForgetPreview {
             Phase::Revoked=>(tr("这次确认的依据已撤回，核对结果不含原文。","The source for this confirmation was withdrawn."),None),
             Phase::MissingAfterUnknown=>(tr("目标目前不可用。本次确认的结果仍待核对。","The target is unavailable. The outcome of this confirmation is still unknown."),if can_read_receipt{outcome_action}else{None}),
             Phase::Unknown if can_read_receipt=>(tr("确认结果待核对。可以只读查询原确认，不会重复提交。","The result is unknown. Check the original confirmation without submitting again."),outcome_action),
-            Phase::Unknown => (tr("确认结果待核对。可重新查看当前影响，或关闭并检查记录。","The outcome is unknown. Inspect the current impact or close this window and check the records."), Some((tr("只读核对当前影响","Inspect current impact"),Action::Read))),
+            Phase::Unknown if has_receipt=>(tr("原确认仍待核对。请在服务恢复后，到学习记录中查询原确认。","The original confirmation is still pending. Check it in Learning records when the service is available."),None),
+            Phase::Unknown => (tr("确认结果待核对。可重新查看当前影响，或关闭并检查记录。","The outcome is unknown. Inspect the current impact or close this window and check the records."), Some((tr("只读核对当前影响","Inspect current impact"),Action::Preview))),
             Phase::ReviewedAfterUnknown(_) => (tr("这里显示当前影响。上次确认的结果仍待核对。","These are the current counts. The previous confirmation is still unverified."), if can_read_receipt{outcome_action}else{None}),
         };
         let revision = self.state.revision();
@@ -358,7 +375,8 @@ impl Component for ForgetPreview {
         };
         html! {<ForgetDialog title={operation.to_owned()} cancel_label={close_label.to_owned()}
             primary_label={primary.map(|(label,_)|label.to_owned())} danger={matches!(action,Some(Action::Confirm))}
-            primary_disabled={self.reading.is_some() || !ctx.props().enabled} cancel_disabled={pending}
+            primary_disabled={self.reading.is_some() || !ctx.props().enabled
+                || (matches!(action, Some(Action::CheckReceipt)) && !self.recovery.can_read())} cancel_disabled={pending}
             on_cancel={ctx.link().callback(move |_| Msg::Act(revision, Action::Close))}
             on_primary={ctx.link().batch_callback(move |_| action.map(|a|Msg::Act(revision,a)))}>
             <p id="forget-warning" role="status" data-forget-phase={phase_name(&self.state.phase)}>{if self.reading.is_some(){tr("正在核对本次确认。","Checking this confirmation.")}else{message}}</p>
@@ -375,6 +393,7 @@ impl Component for ForgetPreview {
 
 fn phase_name(phase: &Phase) -> &'static str {
     match phase {
+        Phase::OtherConfirmation => "other_confirmation",
         Phase::Inactive => "inactive",
         Phase::Idle => "idle",
         Phase::Loading => "loading",

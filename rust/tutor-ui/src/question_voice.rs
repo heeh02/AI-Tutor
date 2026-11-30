@@ -142,7 +142,7 @@ impl QuestionRecording {
         report: &Value,
         body: &Value,
     ) -> bool {
-        body["contract_version"] == "voice_answer_v1"
+        (body.get("contract_version").is_none() || body["contract_version"] == "voice_answer_v1")
             && body["identity"] == owner.wire()
             && body["question"] == self.capture.question
             && reference(&body["revision"]["previous"]) == self.capture.previous

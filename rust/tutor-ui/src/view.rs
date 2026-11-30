@@ -193,30 +193,53 @@ impl App {
         }
     }
     fn teaching_privacy_notice(&self) -> String {
-        if self.data["teaching"]["provider"].as_str() == Some("qwen_omni") {
-            let en = self.ui_language == "en";
-            let local = if en {
-                "Raw video, face crops and recordings are not saved by default. Omni processes teaching inputs locally first. An authorized fallback sends teaching text and selected conversation and memory context to DeepSeek Flash."
-            } else {
-                "默认不保存原始视频、脸部裁剪或录音。教学输入优先由本机 Omni 处理；若使用已获授权的远端回退，教学文字和选取的对话、记忆等上下文会发送到 DeepSeek Flash。"
-            };
-            let memory = if en {
-                "When background memory is enabled, its source text is processed by Kimi. Teachers can correct memories or clear this profile's data."
-            } else {
-                "启用后台记忆时，其来源文本通过 Kimi 处理。教师可纠正记忆或清除此档案的数据。"
-            };
-            format!("{} {} {}", local, crate::provider_evidence::teaching_fallback_notice(&self.data["teaching_remote_fallback"], en), memory)
-        } else if matches!(
-            self.data["teaching"]["provider"].as_str(),
-            Some("deepseek_flash" | "invalid")
-        ) {
-            if self.ui_language == "en" {
-                "Raw video, face crops and recordings are not saved by default. Teaching text uses the selected remote teaching service. When background memory is enabled, its source text is processed by Kimi. Teachers can correct memories or clear this profile's data."
-            } else { "默认不保存原始视频、脸部裁剪或录音。教学文本使用当前选择的远程教学服务；启用后台记忆时，其来源文本通过 Kimi 处理。教师可纠正记忆或清除此档案的数据。" }.into()
+        let en = self.ui_language == "en";
+        let media = if en {
+            "Raw video, face crops and recordings are not saved by default."
         } else {
-            t(&self.ui_language, "默认不保存原始视频、脸部裁剪或录音。教学文本通过 Kimi 远程处理。教师可纠正记忆或清除此档案的数据。").into()
-        }
+            "默认不保存原始视频、脸部裁剪或录音。"
+        };
+        let teaching = if !self.online {
+            if en {
+                "Reconnect to check the selected teaching service and this request's data flow."
+            } else {
+                "重新连接后可核对当前教学服务及本次请求的数据流向。"
+            }
+        } else {
+            match self.data["teaching"]["provider"].as_str() {
+                Some("qwen_omni") => {
+                    if en {
+                        "Omni processes teaching inputs locally first. An authorized fallback can send teaching text and selected conversation, memory and evidence context to DeepSeek Flash."
+                    } else {
+                        "教学输入优先由本机 Omni 处理；获准的远端回退可将教学文字及选取的对话、记忆和证据上下文发送到 DeepSeek Flash。"
+                    }
+                }
+                Some("deepseek_flash") => {
+                    if en {
+                        "The selected remote teaching service is DeepSeek Flash. Its teaching request can include text and selected conversation, memory and evidence context."
+                    } else {
+                        "当前选择的远端教学服务为 DeepSeek Flash，教学请求可包含文字及选取的对话、记忆和证据上下文。"
+                    }
+                }
+                Some("kimi") => {
+                    if en {
+                        "The selected remote teaching service is Kimi. Its teaching request can include text and selected conversation, memory and evidence context."
+                    } else {
+                        "当前选择的远端教学服务为 Kimi，教学请求可包含文字及选取的对话、记忆和证据上下文。"
+                    }
+                }
+                _ => {
+                    if en {
+                        "The teaching service is not confirmed. You can review your draft while its configuration is checked."
+                    } else {
+                        "当前教学服务尚未确认，核对配置期间仍可审阅草稿。"
+                    }
+                }
+            }
+        };
+        format!("{media} {teaching}")
     }
+
     pub fn render_app(&self, ctx: &Context<Self>) -> Html {
         let learner = self.learner();
         let has_learner = !learner.is_null();
@@ -269,7 +292,7 @@ impl App {
                     <span class="brand-mark"><svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 6v4" stroke="#ADC5D6" stroke-width="1.8" stroke-linecap="round"/><circle cx="20" cy="5" r="2.1" fill="#D9AE5F"/><rect x="6.5" y="10.5" width="27" height="23" rx="9" fill="#FFFCF3"/><rect x="9.5" y="14.5" width="21" height="14" rx="6" fill="#8FB2C9"/><rect x="10.5" y="15.5" width="19" height="12" rx="5" fill="#17384F"/><path d="M15.5 19.5v3m9-3v3" stroke="#A9F1ED" stroke-width="2.6" stroke-linecap="round"/><path d="M18 30.5q2 1.5 4 0" stroke="#7398B2" stroke-width="1.5" stroke-linecap="round"/></svg></span>
                     <span><strong>{"AI Tutor"}<span class="brand-dot"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.7 6.3 14.5 8 9.7 9.7 8 14.5 6.3 9.7 1.5 8 6.3 6.3Z" fill="currentColor"/></svg></span></strong><small>{if en{"LEARNING AND EVERYDAY COMPANIONSHIP"}else{"儿童学习与日常陪伴"}}</small></span>
                 </a>
-                <div class="top-actions"><span class={classes!("connection",self.online.then_some("connected"))}><i/>{if self.online{if en{"Connected locally"}else{"本机已连接"}}else{if en{"Connecting…"}else{"正在连接…"}}}</span><label class="ui-language-picker"><span class="visually-hidden">{"界面 / Interface"}</span><SelectControl label="Interface language / 界面语言" value={self.ui_language.clone()} disabled={!self.busy.is_empty()} onchange={select(ctx,Field::UiLanguage)}><option value="zh">{"中文"}</option><option value="en">{"English"}</option></SelectControl></label><button ref={self.teacher_toggle.clone()} class={classes!("teacher-toggle",self.teacher.then_some("active"))} aria-label={if en{"Parent center"}else{"家长中心"}} aria-expanded={self.teacher.to_string()} aria-controls="teacher-settings" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{icon("heart")}<span>{if en{"Parents"}else{"家长"}}</span>{icon("chevron")}</button></div>
+                <div class="top-actions"><span class={classes!("connection",self.online.then_some("connected"))}><i/>{if self.online{if en{"Connected locally"}else{"本机已连接"}}else if self.connecting_first_time(){if en{"Connecting…"}else{"正在连接…"}}else{if en{"Local connection lost"}else{"本机连接已断开"}}}</span><label class="ui-language-picker"><span class="visually-hidden">{"界面 / Interface"}</span><SelectControl label="Interface language / 界面语言" value={self.ui_language.clone()} disabled={!self.busy.is_empty()} onchange={select(ctx,Field::UiLanguage)}><option value="zh">{"中文"}</option><option value="en">{"English"}</option></SelectControl></label><button ref={self.teacher_toggle.clone()} class={classes!("teacher-toggle",self.teacher.then_some("active"))} aria-label={if en{"Parent center"}else{"家长中心"}} aria-expanded={self.teacher.to_string()} aria-controls="teacher-settings" onclick={ctx.link().callback(|_|Msg::ToggleTeacher)}>{icon("heart")}<span>{if en{"Parents"}else{"家长"}}</span>{icon("chevron")}</button></div>
             </header>
             <nav class="learning-nav" aria-label={if en{"Main navigation"}else{"主要导航"}}>
                 <a href="#/home" class={classes!(matches!(self.view,AppView::Home|AppView::Voice|AppView::Conversation).then_some("current"))} aria-current={matches!(self.view,AppView::Home|AppView::Voice|AppView::Conversation).then_some("page")} onclick={navigate_click(ctx,AppView::Home)}>{icon("home")}<span>{if en{"Home"}else{"首页"}}</span></a>
@@ -283,6 +306,11 @@ impl App {
             {if self.teacher{html!{<div id="teacher-settings" class="settings-anchor parent-center-anchor">
                 <ParentCenter parent_digest={parent_digest.clone()} ui_language={self.ui_language.clone()}
                     answer_owner={self.answer_owner()} online={self.online} refresh={self.learning_refresh} capabilities={self.data["capabilities"].clone()}
+                    privacy_owner={Some(self.forget_owner())}
+                    teaching_request={self.turn_recovery.teaching_request().cloned()}
+                    teaching_fallback={self.data["teaching_remote_fallback"].clone()}
+                    teaching_provider_request={self.data["kimi"]["metrics"]["last_foreground_segments"].clone()}
+                    memory_schedule={self.data["metrics"]["memory_schedule"].clone()}
                     on_recovery_applied={ctx.link().callback(Msg::ForgetApplied)}
                     help_style={self.help_style.clone()} reading_level={self.reading_level.clone()} speech_speed={self.speech_speed.clone()}
                     settings_disabled={!self.has_session()||!self.busy.is_empty()} clear_disabled={!self.has_session()}
@@ -582,38 +610,84 @@ impl App {
 
     fn render_scene_entry(&self, ctx: &Context<Self>) -> Html {
         let en = self.ui_language == "en";
+        let saved = self.scene_scope().is_some_and(|scope| {
+            crate::scene_workflow::has_saved_task(&scope.identity.value(), &scope.activity_id)
+        });
         html! {<div class="scene-entry">
             <button type="button" class="secondary" data-scene-open="true"
                 disabled={self.scene_scope().is_none()}
                 onclick={ctx.link().callback(|_| Msg::Navigate(AppView::Scene))}>
-                {if en {"Explore with Xiao Yu"} else {"和小宇一起探索"}}
+                {if saved {
+                    if en {"Return to check the scene"} else {"返回核对场景任务"}
+                } else if en {"Explore with Xiao Yu"} else {"和小宇一起探索"}}
             </button>
+            {self.scene_block_reason().filter(|_|self.scene_scope().is_some()).map(|reason|html!{
+                <p class="fine-print" role="status" data-scene-entry-block={reason.id()}>{reason.message(en)}</p>
+            }).unwrap_or_default()}
         </div>}
     }
 
     fn render_scene_page(&self, ctx: &Context<Self>) -> Html {
         let en = self.ui_language == "en";
         let Some(scope) = self.scene_scope() else {
-            let supported = self.data["capabilities"]["companion_scene"]["available"] == true;
+            let supported =
+                crate::scene_workflow::scene_capable(&self.data["capabilities"]["companion_scene"]);
+            let profile_needed = !self.has_session();
+            let availability = if self.connecting_first_time() {
+                "loading"
+            } else if !self.online {
+                "offline"
+            } else if supported
+                && self.has_session()
+                && self.data["session"]["activity_id"].is_string()
+            {
+                "activity_unavailable"
+            } else if supported {
+                "activity_required"
+            } else {
+                "unsupported"
+            };
             return html! {<section class="scene-empty" aria-labelledby="scene-title">
                 <h1 id="scene-title">{if en {"Explore with Xiao Yu"} else {"和小宇一起探索"}}</h1>
-                <p role="status">{if supported {
+                <p role="status" data-scene-availability={availability}>{if availability == "loading" {
+                    if en {"Connecting to your local activity. Scene availability will appear here."} else {"正在连接本机活动，连接后会显示场景是否可用。"}
+                } else if availability == "offline" {
+                    if en {"The local connection was lost. Reconnect to check your activity and any scene task."} else {"本机连接已断开。重新连接后，可以核对当前活动和场景任务。"}
+                } else if availability == "activity_unavailable" {
+                    if en {"This activity is not ready for the scene. Continue your voice or text activity, or choose a new activity."} else {"当前活动暂不支持场景。可以继续语音或文字交流，也可以选择新的活动。"}
+                } else if supported {
                     if en {"Start an activity first, then explore the objects together."} else {"先开始一个活动，再与小宇一起探索教具。"}
                 } else if en {"Scene activities are not ready in this version. You can continue a voice or text activity."}
                 else {"当前版本尚未准备好场景活动，可以继续语音或文字活动。"}}</p>
-                <button type="button" class="primary" onclick={ctx.link().callback(|_|Msg::Navigate(AppView::Activities))}>
-                    {if en {"Choose an activity"} else {"选择活动"}}
+                {if availability == "offline" {html!{
+                    <button type="button" class="primary" onclick={ctx.link().callback(|_|Msg::FetchState(true))}>
+                        {if en {"Reconnect and check"} else {"重新连接并核对"}}
+                    </button>
+                }} else {Html::default()}}
+                <button type="button" class="primary" disabled={!self.online}
+                    onclick={ctx.link().callback(move |_| if profile_needed {Msg::ToggleTeacher} else {Msg::Navigate(AppView::Activities)})}>
+                    {if profile_needed {if en {"Choose a learning profile"} else {"选择学习档案"}}
+                    else if en {"Choose an activity"} else {"选择活动"}}
                 </button>
             </section>};
         };
         let identity = scope.identity.value();
         let key = json!([identity, scope.activity_id]).to_string();
+        let origin = self
+            .turn_recovery
+            .teaching_scene_origin(&self.forget_owner());
         html! {<section class="scene-page" aria-labelledby="scene-title">
             <h1 id="scene-title">{if en {"Explore with Xiao Yu"} else {"和小宇一起探索"}}</h1>
             <p>{if en {"Choose a layout for the red block. Xiao Yu can approach it, turn and wave. You can stop at any time."} else {"选一种积木布局，让小宇走近、转身或挥手。你可以随时让它停下。"}}</p>
             <crate::robot_companion::scene::CompanionScene key={key}
                 identity={identity} activity_id={scope.activity_id}
                 ui_language={self.ui_language.clone()} blocked={self.scene_blocked()}
+                block_reason={self.scene_block_reason()}
+                scene_capability={self.data["capabilities"]["companion_scene"].clone()}
+                teaching_proposal={self.data["scene_teaching_proposal"].clone()}
+                teaching_request_id={origin.as_ref().map(|(id,_)|id.clone())}
+                teaching_input_source={origin.map(|(_,source)|source).unwrap_or(Value::Null)}
+                on_voice={Some(ctx.link().callback(|_|Msg::Navigate(AppView::Voice)))}
                 on_close={ctx.link().callback(|_|Msg::Navigate(AppView::Home))}/>
         </section>}
     }
@@ -666,6 +740,7 @@ impl App {
                 (Status::Changed,false)=>"相关记录已经更改，请核对当前活动。",
                 (Status::Changed,true)=>"The related records changed. Check the current activity.",
             }}</p>
+            {self.turn_recovery.read_checkpoint_warning(en).map(|warning|html!{<p role="status">{warning}</p>}).unwrap_or_default()}
             {if status.unresolved() && !supported {html!{<p>{if en {"This submission cannot be looked up with the current service. Review the activity records before closing this check."} else {"当前服务无法回读这份提交的结果。请先查看活动记录，再关闭这份核对记录。"}}</p>}} else {Html::default()}}
             <div class="submission-recovery-actions">
                 {if status.unresolved() && supported {html!{<button type="button" class="secondary" data-recovery-action="check" disabled={!self.online || !self.turn_recovery.can_read()} onclick={ctx.link().callback(|_|Msg::CheckSubmission)}>{if en {"Check saved result"} else {"核对已保存结果"}}</button>}} else {Html::default()}}

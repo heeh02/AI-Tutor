@@ -18,6 +18,20 @@ fn tr<'a>(language: &str, zh: &'a str, en: &'a str) -> &'a str {
     }
 }
 
+/// A missing metric also occurs before the first tick. It cannot prove that a policy is off.
+pub(crate) fn shadow_notice(status: &Value, namespace: Option<&str>, language: &str) -> &'static str {
+    let scoped = matches!(namespace, Some("real" | "simulator"))
+        && status["namespace"].as_str() == namespace && status["mode"] == "shadow";
+    if scoped && status["state"] == "stopped" {
+        tr(language, "此数据空间的自动整理已停止。", "Automatic review has stopped for this data space.")
+    } else if scoped && (status["state"] == "waiting_for_idle"
+        || status["last_tick"]["status"] == "waiting_for_idle" || status["last_tick"]["worker"].is_object()) {
+        tr(language, "工作台已为此数据空间启动自动候选整理。", "The workstation has started automatic candidate review for this data space.")
+    } else {
+        tr(language, "尚无法核实此数据空间的自动整理是否运行。", "The workstation has not verified whether automatic review is running for this data space.")
+    }
+}
+
 #[derive(Properties, PartialEq)]
 pub struct Props {
     pub learner_id: String,
@@ -421,7 +435,7 @@ impl Component for MemoryReview {
                 ontoggle={ctx.link().batch_callback(|event:Event|{let element=event.target_unchecked_into::<HtmlElement>();(element.get_attribute("class").as_deref()==Some("memory-review")).then(||Msg::Toggle(element.has_attribute("open")))})}>
                 <summary><span>{icon("memory")}{tr(language,"从本次学习中，挑选值得留下的线索","Choose what to remember from this activity")}</span>{icon("chevron")}</summary>
                 {if self.state.open {html!{<div class="memory-review-content">
-                    <p class="memory-review-intro">{tr(language,"本次来源文本由 Kimi 在后台整理。每条摘要只有经你确认保留后，才会进入学习记忆。","Kimi organizes this activity's source text in the background. A summary becomes a learning memory only when you choose to keep it.")}</p>
+                    <p class="memory-review-intro">{tr(language,"家长或教师可以主动让 Kimi 整理当前会话选中的来源文本。每条候选摘要都可单独保留或略过，只有保留的摘要才会进入学习记忆。","A parent or teacher can ask Kimi to organize selected source text from this session. Review each suggested summary and choose which ones to keep in learning memory.")}</p>
                     <div class="memory-review-actions"><button class="secondary" disabled={!self.state.can_act(&Action::Start)} onclick={ctx.link().callback(|_|Msg::Act(Action::Start))}>{icon("sparkle")}{if pending{tr(language,"继续整理本次线索","Continue organizing this activity")}else{tr(language,"整理本次学习线索","Organize this activity's learning notes")}}</button>
                     {if self.state.manual_cancellable {html!{<button class="text-button" disabled={!self.state.can_act(&Action::Cancel)} onclick={ctx.link().callback(|_|Msg::Act(Action::Cancel))}>{tr(language,"取消这次整理","Cancel this review")}</button>}}else{Html::default()}}
                     <button class="text-button" disabled={!self.state.visible()||busy||self.state.read_pending.is_some()} onclick={ctx.link().callback(|_|Msg::Refresh)}>{tr(language,"刷新","Refresh")}</button></div>
@@ -591,6 +605,21 @@ fn render_candidate(ctx: &Context<MemoryReview>, state: &ReviewState, candidate:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shadow_status_uses_only_the_current_data_space_and_known_scheduler_observations() {
+        let active = json!({"mode":"shadow","namespace":"simulator","last_tick":{"status":"waiting_for_idle"}});
+        assert!(shadow_notice(&active, Some("simulator"), "en").contains("has started"));
+        for status in [Value::Null, json!({"mode":"shadow","state":"waiting_for_verified_provider"}),
+            json!({"mode":"shadow","namespace":"real","state":"waiting_for_idle"}),
+            json!({"mode":"shadow","namespace":"simulator","state":"unknown_version"}),
+            json!({"mode":"other","namespace":"simulator","last_tick":{"worker":{}}})] {
+            assert!(shadow_notice(&status, Some("simulator"), "en").contains("has not verified"));
+        }
+        assert!(shadow_notice(&active, None, "en").contains("has not verified"));
+        let stopped = json!({"mode":"shadow","namespace":"simulator","state":"stopped"});
+        assert!(shadow_notice(&stopped, Some("simulator"), "en").contains("has stopped"));
+    }
     fn binding() -> Binding {
         Binding {
             learner: "l".into(),

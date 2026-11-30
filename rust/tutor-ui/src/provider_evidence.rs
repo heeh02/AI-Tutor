@@ -37,6 +37,14 @@ fn label(value: Option<Label>, en: bool) -> &'static str {
     }
 }
 
+pub(crate) fn verified_teaching_permission(permission: &Value) -> bool {
+    permission["version"] == "teaching_fallback_permission_v1"
+        && permission["purpose"] == "ordinary_teaching_omni_to_deepseek"
+        && permission["configuration_checked"] == true
+        && permission["current_session"]["all_future_requests_in_session"].is_boolean()
+        && permission["current_session"]["unexpired_request_grants"].is_u64()
+}
+
 /// Read the current-session permission. Transport evidence belongs to each request.
 pub(crate) fn teaching_fallback_notice(permission: &Value, en: bool) -> String {
     let unknown = (
@@ -44,10 +52,7 @@ pub(crate) fn teaching_fallback_notice(permission: &Value, en: bool) -> String {
         "工作台暂时无法确认此会话是否允许将教学请求转交远端 DeepSeek Flash。",
     );
     let scope = &permission["current_session"];
-    let notice = if permission["version"] == "teaching_fallback_permission_v1"
-        && permission["purpose"] == "ordinary_teaching_omni_to_deepseek"
-        && permission["configuration_checked"] == true
-    {
+    let notice = if verified_teaching_permission(permission) {
         match (
             scope["all_future_requests_in_session"].as_bool(),
             scope["unexpired_request_grants"].as_u64(),
