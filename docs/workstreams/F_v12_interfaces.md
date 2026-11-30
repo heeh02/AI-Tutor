@@ -183,3 +183,21 @@ The four existing C acceptance rows retain F's independent producer-evidence rec
 Byte-pinned research fixtures and model indexes must preserve their original LF bytes on Windows checkout. Scoped Git attributes may enforce those bytes without changing the historical expected hashes. A model manifest absent from Git remains an explicit, named prerequisite: absence may exclude only its exact dependent test; a present file with the wrong SHA is an input error, and a correct file restores execution. Existing observed failures remain recorded as failures.
 
 The Kimi process tests require the ordinary `io-fixture` executable adjacent to the Cargo test output. The portable runner must build and hash that dependency through the same owned compiler lifecycle before running those tests; a test harness with the same target name is not the ordinary executable. Its compile exit and resulting executable hash are retained separately. No production test assertion is weakened by this preparation.
+
+If Cargo's actual libtest layout does not match the existing helper lookup, only that backend library harness and its verified helper may be copied into a private temporary layout that satisfies the lookup. Both copies must match the original Cargo artifacts before and after execution, retain the same working directory and test arguments, and be removed after the run. Other harnesses stay at their original locations. Private reports retain original Cargo paths; the optional public `results.backend.windows_io_fixture` object exposes only fixed labels, hashes and observed cleanup:
+
+```json
+{
+  "source": "rust/ai-tutor/src/bin/io-fixture.rs",
+  "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "bytes": 1234,
+  "harness_source": "rust/ai-tutor/src/lib.rs",
+  "harness_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "compile_receipt_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "execution_layout": "private_copy",
+  "verified_after_execution": true,
+  "private_copy_removed": true
+}
+```
+
+This is a synthetic format example. `execution_layout` is `cargo` when the actual original layout already matches; `private_copy_removed` is then null. A failed compile, changed artifact or unconfirmed cleanup cannot yield this successful proof. Older summaries without this optional object do not claim preparation of the helper.
