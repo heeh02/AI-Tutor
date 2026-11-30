@@ -294,16 +294,27 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
         await self.send("stop", instance=uuid.uuid4().hex)
         async def request_models():
             while True:
-                reader, writer = await asyncio.open_connection("127.0.0.1", self.port, ssl=tls)
-                self.assertEqual(writer.get_extra_info("ssl_object").version(), "TLSv1.3")
-                writer.write((f"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
-                              f"Authorization: Bearer {TEST_TOKEN}\r\n\r\n").encode())
-                await writer.drain()
-                reply = await reader.read()
-                writer.close()
-                await writer.wait_closed()
-                if reply.startswith(b"HTTP/1.1 200"):
+                if self.child.returncode is not None:
+                    self.fail(f"Managed interpreter exited before HTTP readiness (exit {self.child.returncode})")
+                try:
+                    reader, writer = await asyncio.open_connection("127.0.0.1", self.port, ssl=tls)
+                except ConnectionRefusedError:
+                    await asyncio.sleep(0.01)
+                    continue
+                try:
+                    self.assertEqual(writer.get_extra_info("ssl_object").version(), "TLSv1.3")
+                    writer.write((f"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                                  f"Authorization: Bearer {TEST_TOKEN}\r\n\r\n").encode())
+                    await writer.drain()
+                    reply = await reader.read()
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+                if reply.startswith(b"HTTP/1.1 200 "):
                     return reply
+                self.assertTrue(reply.startswith(b"HTTP/1.1 503 "), "Unexpected status during ASGI readiness")
+                self.assertIn(b"x-ai-tutor-omni-instance: " + self.instance.encode(),
+                              reply.split(b"\r\n\r\n", 1)[0].lower())
                 await asyncio.sleep(0.01)
         reply = await asyncio.wait_for(request_models(), 5)
         headers, body = reply.split(b"\r\n\r\n", 1)

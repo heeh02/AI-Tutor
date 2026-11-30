@@ -36,6 +36,7 @@ DISTRIBUTED_ADAPTERS = {"assets/companion-execution-bridge.js": "distributed_exe
                          "assets/companion-c1-transport.js": "distributed_c1_transport"}
 REGISTER_RENDERER = "/api/companion/renderer/register"
 RETIRE_RENDERER = "/api/companion/motion/execution/cancel"
+PLAYBACK_STOP = "/api/audio/playback/stop"
 RETIRE_REASONS = ("hidden", "unmounted", "reduced_motion", "context_lost", "character_changed")
 
 class ProbeIssue(Exception):
@@ -417,6 +418,17 @@ class BrowserResponses:
             if route.request.method in ("GET", "HEAD"):
                 route.continue_()
                 return
+            if (self.expected_identity is not None and route.request.method == "POST"
+                    and route.request.url == self.origin + PLAYBACK_STOP):
+                try:
+                    body = route.request.post_data_json
+                except Exception:
+                    body = None
+                if isinstance(body, dict) and not body:
+                    # The Yew navigation handler stops any playback when leaving a page.
+                    self.report["playback_stops_forwarded"] += 1
+                    route.continue_()
+                    return
             if self.passive_renderer_request(route.request, url.path):
                 counts = self.report["renderer_lifecycle_forwarded"]
                 counts[url.path] = counts.get(url.path, 0) + 1
@@ -428,6 +440,16 @@ class BrowserResponses:
 
     def finished(self, request):
         url = urlsplit(request.url)
+        if request.method == "POST" and request.url == self.origin + PLAYBACK_STOP:
+            try:
+                response = request.response()
+                if response is None or response.status != 200:
+                    self.record_issue(ProbeIssue("PRODUCT_ASSERTION", "navigation_playback_stop_failed"))
+                else:
+                    self.report["playback_stops_accepted"] += 1
+            except Exception:
+                self.record_issue(ProbeIssue("EXECUTOR_ERROR", "navigation_playback_stop_receipt_unavailable"))
+            return
         if url.scheme + "://" + url.netloc != self.origin or not (url.path == "/" or url.path.startswith("/assets/")):
             return
         name = "index.html" if url.path == "/" else url.path.lstrip("/")
@@ -449,6 +471,8 @@ class BrowserResponses:
             # Never lose a digest mismatch to another page assertion.
             raise next((i for i in self.issues if i.reason == "EXECUTOR_ERROR"), self.issues[0])
         if complete:
+            require(self.report.get("playback_stops_forwarded", 0) == self.report.get("playback_stops_accepted", 0),
+                    "navigation_playback_stop_receipt_missing")
             absent = sorted(loaded_files(self.files) - set(self.report["observed_assets"]))
             self.report["missing_browser_assets"] = absent
             require(not absent, "required_browser_assets_not_loaded")
@@ -746,6 +770,7 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
               "checks": {k: {"status": "NOT_RUN", "reason": "PRIOR_STEP"} for k in CHECKS},
               "transport_modified": False, "device_enumeration_blocked": {}, "device_enumeration_allowed": {},
               "renderer_lifecycle_forwarded": {},
+              "playback_stops_forwarded": 0, "playback_stops_accepted": 0,
               "status": "FAIL", "passed": False, "reason": "EXECUTOR_ERROR", "error_code": "probe_incomplete",
               "physical_touch": "NOT_RUN", "acoustic_observation": "NOT_RUN", "operator_visual_approval": "NOT_RUN",
               "served_ui": "verified_private_copy", "full_native_http_acceptance": False,

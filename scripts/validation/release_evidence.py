@@ -26,6 +26,7 @@ WEBGL_FAILURE_CODES = {
         alternating_footsteps_or_contact_shadow_missing background_frames_or_route_advanced browser_assertion_failed
         companion_component_error hidden_motion_caught_up_on_frame hidden_motion_caught_up_on_show motion_did_not_resume
         narrow_canvas_or_layout_clipped narrow_webgl_unavailable owned_server_descriptor_timeout
+        navigation_playback_stop_failed navigation_playback_stop_receipt_missing
         owned_server_exited_before_ready owned_server_unreachable pinned_whale_textures_not_displayed
         reduced_motion_did_not_pause reduced_motion_route_advanced remounted_whale_not_ready
         rendered_footsteps_visually_identical required_browser_assets_not_loaded restore_frame_not_observed
@@ -36,6 +37,7 @@ WEBGL_FAILURE_CODES = {
         candidate_or_evidence_integrity chromium_launch_failed http_evidence_from_another_run http_evidence_incomplete
         http_evidence_mismatch incomplete_network_receipts incomplete_scenario_receipts missing_screenshot_receipts
         normal_server_shutdown_not_confirmed output_inside_candidate owned_cleanup_unconfirmed owned_server_descriptor_mismatch
+        navigation_playback_stop_receipt_unavailable
         probe_incomplete screenshot_digest_mismatch unsafe_report_path'''.split()),
     'ENV_REQUIRED': frozenset('''
         python_playwright_unavailable chromium_executable_unavailable chromium_could_not_launch_on_this_host

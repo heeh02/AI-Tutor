@@ -466,6 +466,54 @@ class BrowserEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(probe.ProbeIssue,"unexpected_network_operation"):
                     watch.check()
 
+    def test_navigation_may_only_stop_playback_on_the_owned_core_and_must_receive_200(self):
+        origin = "http://127.0.0.1:123"
+        url = origin + probe.PLAYBACK_STOP
+        identity = {"namespace": "simulator"}
+        for case_url, method, body, owner, accepted in (
+            (url, "POST", {}, identity, True),
+            (url, "POST", {}, None, False),
+            (url + "?other=1", "POST", {}, identity, False),
+            ("https://example.invalid" + probe.PLAYBACK_STOP, "POST", {}, identity, False),
+            (url + "/", "POST", {}, identity, False),
+            (url.replace("/stop", "/start"), "POST", {}, identity, False),
+            (url, "PUT", {}, identity, False),
+            (url, "POST", {"source": "synthetic"}, identity, False),
+            (url, "POST", [], identity, False),
+            (url, "POST", None, identity, False),
+            (url, "POST", ValueError(), identity, False),
+        ):
+            with self.subTest(url=case_url, method=method, body=body, owner=owner):
+                report = {"playback_stops_forwarded": 0, "playback_stops_accepted": 0, "observed_assets": {}}
+                watch = probe.BrowserResponses(origin, {}, report, owner)
+                route = Mock()
+                route.request.url, route.request.method = case_url, method
+                if isinstance(body, Exception):
+                    type(route.request).post_data_json = PropertyMock(side_effect=body)
+                else:
+                    route.request.post_data_json = body
+                watch.route(route)
+                if accepted:
+                    route.continue_.assert_called_once()
+                    route.fulfill.assert_not_called()
+                    self.assertEqual(report["playback_stops_forwarded"], 1)
+                    with self.assertRaisesRegex(probe.ProbeIssue, "navigation_playback_stop_receipt_missing"):
+                        watch.check(complete=True)
+                    route.request.response.return_value.status = 200
+                    watch.finished(route.request)
+                    self.assertEqual(report["playback_stops_accepted"], 1)
+                    watch.check(complete=True)
+                    route.request.response.return_value.status = 403
+                    watch.finished(route.request)
+                    with self.assertRaisesRegex(probe.ProbeIssue, "navigation_playback_stop_failed"):
+                        watch.check()
+                else:
+                    route.abort.assert_called_once()
+                    route.continue_.assert_not_called()
+                    self.assertEqual(report["playback_stops_forwarded"], 0)
+                    with self.assertRaisesRegex(probe.ProbeIssue, "unexpected_network_operation"):
+                        watch.check()
+
     def test_enumeration_modes_have_different_input_digests(self):
         _, blocked = self.run_probe()
         self.args.output = self.args.output.with_name("authorized-probe")

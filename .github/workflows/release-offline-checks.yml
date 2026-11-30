@@ -87,14 +87,23 @@ jobs:
         with:
           node-version: '22'
       - name: Prepare native audio development packages and pinned compiler
+        id: native_tools
         shell: bash
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config
           rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
           rustup default 1.100.1
-          python3 -m pip install cmake==4.4.5 libclang==18.1.1 playwright==1.62.0 cryptography==50.0.2
-          python3 -B -m unittest discover -s scripts/omni-service -p test_managed_owner.py
+          python3 - <<'PYCODE'
+          import os
+          from pathlib import Path
+          managed = Path("scripts/omni-service/requirements-win32.txt").read_text().splitlines()
+          pins = {line.partition("==")[0]: line for line in managed if "==" in line}
+          names = ("cryptography", "fastapi", "uvicorn")
+          target = Path(os.environ["RUNNER_TEMP"]) / "managed-omni-test-requirements.txt"
+          target.write_text("\n".join(pins[name] for name in names) + "\n", encoding="utf-8")
+          PYCODE
+          python3 -m pip install cmake==4.4.5 libclang==18.1.1 playwright==1.62.0 -r "$RUNNER_TEMP/managed-omni-test-requirements.txt"
           python -c 'import clang, pathlib, os; p=pathlib.Path(clang.__file__).parent/"native"; pathlib.Path(os.environ["GITHUB_ENV"]).open("a").write("LIBCLANG_PATH="+str(p)+"\n")'
       - uses: actions/cache@v4
         with:
@@ -104,26 +113,33 @@ jobs:
             target/debug
           key: portable-${{ runner.os }}-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust/**/Cargo.toml', 'vendor/**') }}
       - name: Fetch locked dependencies before offline tests
+        id: locked_dependencies
         run: |
           mkdir -p target
           cargo fetch --locked
       - name: Library, all Store and normal binary tests plus UI and Node
         run: python -B scripts/validation/release_portable.py --output target/portable-native --mode backend --mode ui --mode node --mode python --mode simulation
+      - name: Verify the managed Omni TLS bootstrap and real ASGI readiness
+        if: ${{ !cancelled() && steps.native_tools.outcome == 'success' }}
+        run: python3 -B -m unittest discover -s scripts/omni-service -p test_managed_owner.py -v
       - name: Build actual WASM target independently of native UI tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.locked_dependencies.outcome == 'success' }}
         run: python -B scripts/validation/release_portable.py --output target/portable-wasm --mode wasm
       - name: Prepare pinned UI assets and bindgen executable
-        if: ${{ !cancelled() }}
+        id: ui_assets
+        if: ${{ !cancelled() && steps.native_tools.outcome == 'success' && steps.locked_dependencies.outcome == 'success' }}
         shell: bash
         run: |
           python -B scripts/validation/release_download_assets.py --download
           python -B scripts/validation/release_prepare_tools.py --directory target/pinned-tools > target/tool-setup.json
           python -c 'import json,os,pathlib; d=json.load(open("target/tool-setup.json")); pathlib.Path(os.environ["GITHUB_PATH"]).open("a").write(d["bin_dir"]+"\n")'
       - name: Build content-identified release UI
-        if: ${{ !cancelled() }}
+        id: release_ui
+        if: ${{ !cancelled() && steps.ui_assets.outcome == 'success' }}
         run: python -B frontend/build.py --release --output target/release-ui
       - name: Prepare isolated Chromium
-        if: ${{ !cancelled() }}
+        id: chromium
+        if: ${{ !cancelled() && steps.native_tools.outcome == 'success' }}
         shell: bash
         run: |
           python -m playwright install --with-deps chromium
@@ -136,7 +152,7 @@ jobs:
               pathlib.Path(os.environ['GITHUB_ENV']).open('a').write('F_CHROMIUM='+p.chromium.executable_path+'\nPLAYWRIGHT_MODULE_PATH='+str(module)+'\n')
           PY
       - name: Real Core, Yew, SQLite and WebGL product paths with scripted model transport
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.release_ui.outcome == 'success' && steps.chromium.outcome == 'success' }}
         run: python -B scripts/validation/release_portable.py --output target/portable-browser --mode browser --ui target/release-ui --chromium "$F_CHROMIUM"
       - name: Upload only bounded count and hash summaries
         if: ${{ !cancelled() }}
