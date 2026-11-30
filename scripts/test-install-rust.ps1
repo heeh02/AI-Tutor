@@ -1,5 +1,49 @@
+param(
+    [ValidateSet('uninstall_replacing','uninstall_committed')][string]$PauseUninstall,
+    [string]$Fixture,
+    [ValidatePattern('^[a-f0-9]{32}$')][string]$Nonce
+)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'install-rust.ps1') -FunctionsOnly
+
+if ($PauseUninstall) {
+    # This test-host hook pauses a real rename or commit inside its own
+    # nonce-owned temp fixture. The production entry has no such switch.
+    $base = [IO.Path]::GetFullPath($Fixture)
+    $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar)
+    if ([IO.Path]::GetDirectoryName($base) -ne $temp -or [IO.Path]::GetFileName($base) -notmatch '^ai-tutor-release-uninstall-[A-Za-z0-9_-]+$' -or
+        [IO.File]::ReadAllText((Get-ProjectPath $base 'owner.txt')) -cne $Nonce) { throw 'Unowned uninstall interruption fixture.' }
+    $inputPlan = [IO.File]::ReadAllText((Get-ProjectPath $base 'uninstall-input.json')) | ConvertFrom-Json
+    $project = Get-ProjectPath $base 'cold project'
+    $activity = [PSCustomObject]@{attempts=0}
+    function Start-Process { $activity.attempts++; throw 'Unexpected activation during removal.' }
+    function Suspend-UninstallTest([string]$Point) {
+        $marker = Get-ProjectPath $base ('paused-'+$PauseUninstall+'.json')
+        $record = @{schema_version=1;nonce=$Nonce;pid=$PID;point=$Point;process_start_attempts=$activity.attempts}
+        [IO.File]::WriteAllText($marker+'.tmp', ($record | ConvertTo-Json -Compress))
+        [IO.File]::Move($marker+'.tmp', $marker)
+        [Threading.Thread]::Sleep(150000)
+        throw 'Uninstall interruption controller did not reap its own child.'
+    }
+    if ($PauseUninstall -eq 'uninstall_replacing') {
+        $originalMove = (Get-Item Function:\Move-InstallPath).ScriptBlock
+        function Move-InstallPath([string]$Source,[string]$Destination,[bool]$UiTree) {
+            & $originalMove $Source $Destination $UiTree
+            if ($Destination.Replace('\','/') -like '*/program-backups/*/bin/ai-tutor.exe') {
+                Suspend-UninstallTest 'first_uninstall_file_backed_up'
+            }
+        }
+    } else {
+        $originalClear = (Get-Item Function:\Clear-InstallTransaction).ScriptBlock
+        function Clear-InstallTransaction($Transaction) {
+            if ($Transaction.Phase -eq 'committed') { Suspend-UninstallTest 'uninstall_committed_before_cleanup' }
+            & $originalClear $Transaction
+        }
+    }
+    $result = Install-FrozenBundle $project $inputPlan.bundle $inputPlan.checkout $inputPlan.manifest $inputPlan.build $inputPlan.python -UninstallProgram
+    ConvertTo-InstallReceiptJson $result
+    exit $result.exit_code
+}
 
 function Assert-Install([bool]$Condition,[string]$Message) { if (-not $Condition) { throw $Message } }
 & {

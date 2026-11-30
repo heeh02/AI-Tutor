@@ -31,7 +31,26 @@ $previous = @{
 
 主动回退时，对同一安装目录运行 `& .\scripts\install-rust.ps1 @previous`。程序、三个教学资源、完整 UI 及其旧版额外文件随同一事务处理。若旧版早于受管教学/Omni 资源，这一版安装器识别的退役程序进入备份。自定义提示、模型、策略、SQLite、录音及用户凭据不在可移除清单内。实际运行已升级的 SQLite 后，应用级跨版本迁移兼容性仍由数据库迁移验收覆盖。
 
-安装器调用自身目录下的验证器。它复核两份清单的独立摘要、实际源码提交、原生程序、每个受管文件与其源码、完整 UI 及其清单摘要。发布前再按这些固定摘要逐个检查暂存字节。四个原生程序、五个 Omni 模块及三份教学资源均有摘要。v1.2 当前受管程序/教学文件合计 27 个。v1 构建记录只提供字节关联，v2 才能报告完整的源输入绑定。旧候选缺少的 Omni 模块不得由源码目录补齐。成功回执中的 `bundle` 记录两个固定摘要、源码提交、源输入证据级别和退役受管路径。
+安装器调用自身目录下的验证器。它复核两份清单的独立摘要、实际源码提交、原生程序、每个受管文件与其源码、完整 UI 及清单摘要。发布前再按这些固定摘要逐个检查暂存字节。当前发行有四个原生程序和 31 个程序/教学文件，后者包括九个 Omni 文件与三份教学资源。历史源码确定的清单可以包含五个或零个 Omni 文件。v1 构建记录提供字节关联，v2 支持完整的源输入绑定。成功回执中的 `bundle` 记录两个固定摘要、源码提交、源输入证据级别和退役受管路径。
+
+## 卸载已固定版本的程序
+
+在运行过上述安装命令的同一 PowerShell 会话中，使用与当前安装字节对应的固定包参数。
+
+```powershell
+& .\scripts\install-rust.ps1 @current -UninstallProgram
+```
+
+安装器对清单中的原生程序、受管脚本、教学资源、UI 文件与 UI 构建清单逐件校验。它持有该项目的安装锁，先恢复上次未完成的事务，再验证当前文件。若工作台正在运行，安装器核实可执行文件路径、描述符、PID 与回环连接后请求正常关闭。取得服务锁后，它再次核对完整清单，逐件把文件搬到本次 `runtime/program-backups/<事务号>`，并在提交前重读每件备份的 SHA-256。目录、用户放入 `bin` 或 `frontend/dist` 的其他文件、SQLite、策略、凭据、模型、日志和既有备份保留。安装器使用既有事务日志记录替换/提交状态，成功收尾时清除该日志，保留两个互斥锁文件；没有独立的“已安装”登记表需要改写。
+
+成功的最终 JSON 行带 `uninstall_result_version=1`、`uninstallation.status=removed`、实际移除数及本次备份绝对路径。相同操作再次执行时，若全部受管文件已经缺失，返回 `already_absent`、移除数为零、空备份和进程退出码 0。部分缺失、内容不同或受管路径发生重定向返回退出码 1；其余程序文件保持原状。运行中的事务中断时执行 `& .\scripts\install-rust.ps1 -RecoverOnly -ProjectRoot $target`。提交前中断会恢复原程序，提交后中断会完成清理并保留已卸载状态。若恢复遇到正在使用或已被改写的原件，保留日志和备份，回执给出 `recovery_required`。
+
+独立 Windows 验收使用同一机器的三个临时目录，分别执行冷事务、选定的运行中实例和同名见证实例。它会在首件备份后及全件提交后各终止一个验证器持有的安装器子进程，用新 PowerShell 调用恢复并核验完整文件映射。冷事务比较 SQLite 完整性、逻辑行和八项保护摘要。运行中实例的验收比较每份备份，并复查另一实例在选定工作台退出后还以原 PID、原端口响应。重跑时为 `--output` 提供新的目录。
+
+```powershell
+$bundle = $current.BundleDirectory
+python -B .\scripts\validation\release_install_smoke.py --scenario uninstall --root $current.SourceCheckout --exe "$bundle/bin/ai-tutor.exe" --ui "$bundle/ui" --manifest "$bundle/candidate-manifest.json" --manifest-sha256 $current.CandidateManifestSha256 --build-report "$bundle/release-build.json" --build-report-sha256 $current.BuildReportSha256 --output "$env:TEMP/uninstall-evidence-$([guid]::NewGuid())"
+```
 
 ## 程序在安装期间退出
 
@@ -86,7 +105,7 @@ $previousSpec | ConvertTo-Json | Set-Content -Encoding UTF8 'D:\evidence\previou
   --output 'D:\evidence\install-recovery-run-01'
 ```
 
-该入口要求旧/新两份记录对应不同源码和不同 exe。有效 PASS 的 `report.json` 包含中断位置及回收的子进程、逐次事务回执、保护文件哈希、完整的旧版备份、五个 Omni/三份教学资源摘要，并在恢复的旧程序和新程序各自安装目录实际启动 exe，匹配 PID/端口，验证 HTTP 资产哈希和正常关闭。随后保留另一个同名真实工作台进程作为对照，通过公开安装入口执行当前版→旧版→当前版。每次读回对应旧进程已正常退出、另一个 PID 仍能响应、发布文件逐件符合目标，并最终让对照进程正常关闭。启动时应用可能正常迁移或写回 SQLite，下一次文件事务以启动关闭后的新数据库摘要为准；逻辑行与完整性持续核对。Linux 上正式入口返回 `NOT_RUN / ENV_REQUIRED`。首轮 Windows 托管运行已观测到实际 NTFS 共享锁。双版本产品运行和现场机器验收以各自独立回执为准。此安装流程对教学资源核对文件哈希，实际 TeachingPrompts::load 冷目录测试另有 Rust 门禁。模型推理和设备性能另有各自的现场验收。
+该入口要求旧/新两份记录对应不同源码和不同 exe。有效 PASS 的 `report.json` 包含中断位置及回收的子进程、逐次事务回执、保护文件哈希、完整的旧版备份、当前九个 Omni 文件及三份教学资源的摘要，并在恢复的旧程序和新程序各自安装目录实际启动 exe，匹配 PID/端口，验证 HTTP 资产哈希和正常关闭。随后保留另一个同名真实工作台进程作为对照，通过公开安装入口执行当前版→旧版→当前版。每次读回对应旧进程已正常退出、另一个 PID 仍能响应、发布文件逐件符合目标，并最终让对照进程正常关闭。启动时应用可能正常迁移或写回 SQLite，下一次文件事务以启动关闭后的新数据库摘要为准；逻辑行与完整性持续核对。Linux 上正式入口返回 `NOT_RUN / ENV_REQUIRED`。首轮 Windows 托管运行已观测到实际 NTFS 共享锁。双版本产品运行和现场机器验收以各自独立回执为准。此安装流程对教学资源核对文件哈希，实际 TeachingPrompts::load 冷目录测试另有 Rust 门禁。模型推理和设备性能另有各自的现场验收。
 
 正式 Windows fresh 会从已安装目录启动当前 exe。upgrade 先启动并停止已安装的旧 exe，再安装和启动新 exe；每次都核对进程身份、HTTP 资产摘要和回收。使用合成 exe 的便携回归只运行文件事务，并以替身验证上述调度次序。
 
