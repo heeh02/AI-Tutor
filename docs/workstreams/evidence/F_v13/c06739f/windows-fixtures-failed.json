@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "kind": "ci_fixture_result",
+  "source_sha": "c06739fefadf56ef9084e53a24d9489eec732f43",
+  "run_id": 46514884639,
+  "job_id": 142187816501,
+  "status": "FAIL",
+  "discovered": 338,
+  "passed": 331,
+  "failed": 3,
+  "skipped": 4,
+  "duration_seconds": 470.91,
+  "failed_tests": [
+    "test_release_browser_smoke.BrowserEvidence.test_hardware_requires_an_identifiable_unmasked_renderer_and_oom_counts_are_bounded",
+    "test_release_portable.PortableResults.test_windows_backend_lists_original_and_retains_a_failing_kimi_case_after_staging",
+    "test_release_portable.PortableResults.test_windows_short_root_matches_long_cargo_paths_and_cannot_write_into_source"
+  ],
+  "fixed_by_source_sha": "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
+  "installation_subset": {
+    "passed": 30,
+    "skipped": 0
+  },
+  "database_subset": {
+    "passed": 6,
+    "skipped": 0
+  },
+  "export_subset": {
+    "passed": 18,
+    "skipped": 0
+  },
+  "original_log_bytes": 149199,
+  "original_log_sha256": "02aa572cf3fac3a6e03e12e43c2b38799e83d1df2d885d5dde6f5ae6d6370eeb",
+  "scope": "real Windows software and synthetic installation fixtures, not the compiled release package"
+}

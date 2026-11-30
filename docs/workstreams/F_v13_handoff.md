@@ -2,6 +2,8 @@
 
 PR：[heeh02/AI-Tutor #14](https://github.com/heeh02/AI-Tutor/pull/14)，目标 `integration/companion-next`。开发固定起点为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`，在独立工作树和 `work/v1.3-f-release-evidence` 上继续。当前文档随代码检查点提交；最终候选、CI 原件与归档 head 在后续证据账中分列，尚未取得的结果不会写为通过。
 
+后续实际结果见 [v1.3 验证总账](F_v13_validation.md) 和 [D 遗忘重载交接](F_v13_D_forget_followup.md)。本文表格保留实现检查点时的环境状态；总账按候选追加结果。
+
 ## 实现与边界
 
 | 任务 | 本轮实现 | 实际验收边界 |

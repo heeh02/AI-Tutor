@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "kind": "pro_f_v13_archived_evidence_index",
+  "created_at": "2026-11-30T21:50:02.599684+00:00",
+  "candidate_source_shas": [
+    "c06739fefadf56ef9084e53a24d9489eec732f43",
+    "3483cad89a921eabe0cd14d3ba0fa03877bab1a1"
+  ],
+  "files": [
+    {
+      "path": "3483cad/delivery-identity.json",
+      "bytes": 771,
+      "sha256": "d4571e7fe8f43deb961fb26cb78a91f385b182c443dd49efa7c3c78959c9d717"
+    },
+    {
+      "path": "3483cad/windows-fixtures.json",
+      "bytes": 1098,
+      "sha256": "aec278667c23ebef6a43659a3dcd8a9ad15a0a08b8f75901ff1bc755fcce7f44"
+    },
+    {
+      "path": "3483cad/windows-fixtures.txt",
+      "bytes": 141356,
+      "sha256": "92d1da025b4152f7a9052c544b9e3de2f6961484247e045078f19223eba572e9"
+    },
+    {
+      "path": "3483cad/windows-previous-build.json",
+      "bytes": 1610,
+      "sha256": "aaaac268f69eff5ddae00cf2c480553e29109f233d074ced2a8155d1031b2b68"
+    },
+    {
+      "path": "c06739f/catalog-audit.json",
+      "bytes": 94580,
+      "sha256": "4bcd1732b54f8013560503c6dcdb22173b08becc233f6e8333cdf94667874a0a"
+    },
+    {
+      "path": "c06739f/delivery-identity.json",
+      "bytes": 2952,
+      "sha256": "4b3bec9b5a14a740ec81540d1f8f1ccb366b94279879660d27517372d780c047"
+    },
+    {
+      "path": "c06739f/linux-browser.json",
+      "bytes": 19247,
+      "sha256": "1d82fe9a44e64384132d7e030457217f5980983997ee3aaca4841d4af7325a6e"
+    },
+    {
+      "path": "c06739f/linux-meta.json",
+      "bytes": 6532,
+      "sha256": "90ec08514f5f6dda4c58668b765a19bc58b373b6128f485697bebc91a6812b73"
+    },
+    {
+      "path": "c06739f/linux-native.json",
+      "bytes": 136172,
+      "sha256": "73101b66c442d3db4f9d2888f0884e22fb65443e71890d73d544c440ed853070"
+    },
+    {
+      "path": "c06739f/linux-wasm.json",
+      "bytes": 4914,
+      "sha256": "131076455fa8815c1c92c3fac28ed757ee7103db21415a6731d016309f137c50"
+    },
+    {
+      "path": "c06739f/local-python.txt",
+      "bytes": 62815,
+      "sha256": "71db728acdd0adeef08cea81c667e82699c738efd48f79dd0396f512a9cffa2d"
+    },
+    {
+      "path": "c06739f/local-software.json",
+      "bytes": 3913,
+      "sha256": "99514ce74eab0c04238dfbb03dc6f2b1208732693fccb04b410549c3dbb92518"
+    },
+    {
+      "path": "c06739f/windows-fixtures-failed.json",
+      "bytes": 1185,
+      "sha256": "3a3b798b9f5a84cf1cb11e23cc8e1be44f0444de0570261410af58e63dd0f500"
+    },
+    {
+      "path": "c06739f/windows-fixtures-failed.txt",
+      "bytes": 149199,
+      "sha256": "02aa572cf3fac3a6e03e12e43c2b38799e83d1df2d885d5dde6f5ae6d6370eeb"
+    },
+    {
+      "path": "c06739f/windows-previous-build.json",
+      "bytes": 1610,
+      "sha256": "eaf81f67f5ccfc693bb110d81c56b00a48ecb38f524b581696c4b838ca01831c"
+    },
+    {
+      "path": "c06739f/workflow-static.json",
+      "bytes": 878,
+      "sha256": "ace2c6e96ea6ee8370ba59f401e088aff8068d80cd7c7d21f4d9643995f572c0"
+    }
+  ],
+  "scope": "Observed results only; archive commits do not inherit candidate acceptance. CI job-log copies contain hosted-runner software/synthetic-fixture output. Product raw media, credentials and learner bodies are not part of this index."
+}
