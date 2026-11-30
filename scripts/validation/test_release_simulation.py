@@ -11,6 +11,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import release_simulation as simulation
+import release_scene_probe as scene
+from copy import deepcopy
 from release_artifacts import hash_file, read_json
 
 
@@ -51,7 +53,7 @@ class SimulationTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return simulation.main(["--root", str(root or self.root), "--output", str(self.output), "--layer", layer, *map(str, args)])
 
-    def test_six_layers_one_real_software_run_and_five_owner_dependencies(self):
+    def test_six_layers_preserve_product_environment_and_three_owner_dependencies(self):
         self.assertEqual(self.cli("--expect-source", self.sha, layer="all"), 2)
         report, _ = read_json(self.output/"public-summary.json")
         rows = report["layers"]
@@ -60,8 +62,10 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual((rows[0]["status"], rows[0]["executed"]), ("PASS", True))
         self.assertEqual(rows[0]["observation"]["pm_tests"]["pass"], 20)
         self.assertEqual(len(rows[0]["observation"]["scenarios"]), 7)
+        self.assertTrue(all((r["status"],r["reason"],r["detail"]) == ("NOT_RUN","ENV_REQUIRED","pinned_native_bundle_required")
+                            for r in rows[1:3]))
         self.assertTrue(all((r["status"], r["reason"], r["executed"]) == ("NOT_RUN", "DEP_REQUIRED", False)
-                            and r["missing_contracts"] for r in rows[1:]))
+                            and r["missing_contracts"] for r in rows[3:]))
         self.assertFalse(report["candidate_executed"])
         self.assertFalse(report["release_admission"])
         self.assertIsNone(report["candidate"])
@@ -87,12 +91,58 @@ class SimulationTests(unittest.TestCase):
     def test_recording_never_treats_source_only_or_the_scripted_gesture_as_a_model_run(self):
         for case in simulation.catalog(self.root).values():
             self.assertTrue(case["argv"])
-            if case["level"] != "headless":
+            if case["level"] in ("scripted_model","real_model","device"):
                 self.assertTrue(case["requirements"]["dependencies"])
         self.assertEqual(self.cli(layer="scripted_model"), 2)
         report, _ = read_json(self.output/"public-summary.json")
         self.assertFalse(any(row["executed"] for row in report["layers"]))
         self.assertEqual(report["commands"], [])
+
+
+    def test_actual_yew_scene_report_requires_all_modes_and_unbroken_core_and_gpu_evidence(self):
+        sha = '2'*64
+        source = {'git':{'sha':'a'*40,'dirty':False},'inputs':{n:{'sha256':sha} for n in scene.DRIVERS}}
+        raw = {'status':'PASS','errors':[],'source':'authenticated_core_yew_webgl','inputs':{
+            'driver_sha256':{Path(n).name:sha for n in scene.DRIVERS}}, 'assets':{'git':source['git'],'mode':'pinned_dist',
+            'manifest_sha256':sha},'cases':[], 'responses':[], 'webgl':{'classification':'software'}}
+        for mode in scene.MODES:
+            moving = mode in ('direct','moved','detour')
+            outcome = 'completed' if moving else 'blocked' if mode == 'blocked' else 'unknown'
+            before = {'canvases':1,'world':'scene','radius':1.0135693293413723,'root':{'x':0.0,'z':0.0},'progress':0}
+            after = {**before, 'progress':1 if moving else 0, 'last_draw':{'source':'webgl_gpu_completed'}}
+            prefix = ([{'step_id':mode+'-first'},{'step_id':mode+'-last','source':'c1_renderer_completed',
+                      'c1_receipt_seq':2,'c1_execution_id':mode}] if moving else [])
+            core = {'status':outcome, 'reason':'scene_path_blocked' if mode == 'blocked' else None,
+                    'virtual_only':True,'actuator_execution':False,'completed_prefix':prefix,'steps_issued':len(prefix),
+                    'verified_effects':{'arrived':moving,'facing':moving}}
+            raw['cases'].append({'mode':mode,'status':'PASS','outcome':outcome,'before':before,'after':after,
+                                 'core':core,'root_frames':[{'same':True}]})
+            if moving:
+                raw['responses'].extend({'path':'/api/companion/motion/receipt','code':200,'value':{'execution_id':mode,
+                    'source':'browser_renderer_report','actuator_execution':False,'receipt_seq':n,'status':s}}
+                    for n,s in ((1,'started'),(2,'completed')))
+        candidate = {'ui_manifest_sha256':sha}
+        self.assertEqual(len(scene.scene_result(raw,source,candidate)['cases']),5)
+        for fault in ('missing_step','reused_step','missing_case','missing_gpu','missing_receipt','wrong_execution','moved_while_blocked'):
+            with self.subTest(fault=fault):
+                bad = deepcopy(raw)
+                if fault == 'missing_step':
+                    bad['cases'][1]['core']['completed_prefix'].pop(0)
+                elif fault == 'reused_step':
+                    bad['cases'][0]['core']['completed_prefix'][0]['step_id']='direct-last'
+                elif fault == 'missing_case':
+                    bad['cases'].pop(1)
+                elif fault == 'missing_gpu':
+                    bad['cases'][0]['after']['last_draw']['source']='requestAnimationFrame'
+                elif fault == 'missing_receipt':
+                    bad['responses'].pop(0)
+                elif fault == 'wrong_execution':
+                    bad['responses'][0]['value']['execution_id']='stale-owner'
+                else:
+                    bad['cases'][3]['after']['progress']=1
+                with self.assertRaises(scene.ProbeIssue) as error:
+                    scene.scene_result(bad,source,candidate)
+                self.assertEqual(error.exception.reason,'PRODUCT_ASSERTION')
 
     def test_missing_node_is_wait_env_and_incomplete_tap_is_rejected(self):
         locate = shutil.which
@@ -155,7 +205,7 @@ class SimulationTests(unittest.TestCase):
                 "--catalog", bundle.root/simulation.CATALOG, "--output", freeze)
         self.assertEqual(code, 0, saved)
         args = ["--freeze", freeze, "--freeze-sha256", saved["freeze_sha256"]]
-        code, recorded = invoke("run", *args, "--output", run)
+        code, recorded = invoke("run", *args, "--case", "sim.headless", "--output", run)
         self.assertEqual(code, 2, recorded)
         self.assertEqual([row["status"] for row in recorded["cases"]], ["PASS"] + ["NOT_RUN"]*5)
         code, checked = invoke("summarize", *args, "--run", run, "--run-sha256", recorded["run_sha256"])

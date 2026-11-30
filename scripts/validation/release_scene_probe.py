@@ -1,0 +1,219 @@
+"""Exercise the pinned production Core and B's actual Yew scene driver on a disposable simulator."""
+import math
+import os
+from pathlib import Path
+import shutil
+import tempfile
+from types import SimpleNamespace
+
+from c_probe_common import ProbeError as ProvenanceError
+from c_release_provenance import verified_client
+from release_acceptance import launch, new_file
+from release_artifacts import checked_path, hash_file, read_json, verify_candidate
+from release_browser_smoke import ProbeIssue, owned_server
+from release_evidence import captured_log, file_record
+from release_http_smoke import HttpClient, SmokeFailure
+
+FIXTURE = 'docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json'
+DRIVERS = tuple('frontend/tests/'+f for f in ('companion-scene-product.browser.mjs',
+                'companion-v12-browser-evidence.mjs','companion-webgl-fixture.mjs'))
+MODES = ('direct','moved','detour','blocked','stop')
+
+
+def assertion(ok, why):
+    if not ok:
+        raise ProbeIssue('PRODUCT_ASSERTION', why)
+
+
+def integrity(ok, why):
+    if not ok:
+        raise ProbeIssue('EXECUTOR_ERROR', why)
+
+
+def core_contract(client, identity, root, records):
+    # This peer supplies one synthetic scene observation. It never presents a renderer completion.
+    def call(op, data, *, reject=None):
+        status, result = client.request('POST','/api/companion/'+op,data)
+        records.append({'operation':op, 'http':status, 'reply':result})
+        if reject:
+            assertion(status in (400,409) and isinstance(result, dict) and result.get('detail') == reject,
+                      'scene_wrong_owner_not_rejected')
+        else:
+            assertion(status == 200 and isinstance(result, dict), 'scene_core_http_rejected')
+        return result
+    vectors = read_json(root/FIXTURE)[0]
+    state = client.api('GET','/api/state')
+    capability = state['capabilities']['companion_scene']
+    assertion(all(capability.get(k) == v for k,v in {'available':True, 'contract_version':'companion_scene_task_v1',
+              'backend_id':'kinematic_v1', 'snapshot_version':'companion_scene_snapshot_room_v1',
+              'virtual_only':True,'actuator_execution':False}.items()), 'scene_capability_mismatch')
+    registered = call('renderer/register', {'contract_version':'companion_motion_c1_v2','expected_identity':identity,
+          'renderer_instance_id':'release-scene-peer','rig':{'rig_id':'xiaoyu_lite','rig_version':'upper_limb_v1',
+          'named_actions':['wave'],'keyframes':{'kind':'single_arm_v1','sides':['left']}}})
+    assertion(registered.get('identity') == identity and registered['renderer']['renderer_instance_id'] == 'release-scene-peer',
+              'scene_renderer_mismatch')
+    fixture = vectors['task']
+    owner = {'protocol_version':fixture['protocol_version'], 'expected_identity':identity, 'renderer':registered['renderer'],
+             'scope':{'activity_id':state['session']['activity_id']}, 'backend':fixture['backend']}
+    task = {**owner,'task_id':'release-scene-step'}
+    binding = call('scene/bind',owner)
+    assertion(binding['scope'] == owner['scope'] and binding['backend'] == owner['backend'], 'scene_binding_mismatch')
+    proposal = {**task,'goal':fixture['goal']}
+    queued = call('scene/create',proposal)
+    assertion(queued['status'] == 'queued' and queued['task_id'] == task['task_id'], 'scene_create_unconfirmed')
+    # A stale generation and a foreign activity cannot acquire a valid task's step.
+    call('scene/claim', {**task,'expected_identity':{**identity,'generation':identity['generation']+1}},
+         reject='motion_identity_mismatch')
+    call('scene/claim', {**task,'scope':{'activity_id':'different-activity'}}, reject='scene_activity_mismatch')
+    call('scene/observe',{**owner,'snapshot':vectors['scenes']['clear']})
+    first = call('scene/claim',task)
+    same = call('scene/claim',task)
+    read = call('scene/status',task)
+    step = first['step']['step_id']
+    assertion(isinstance(step,str) and step and first['step']['kind'] == 'approach_entity'
+              and all(v['step']['step_id'] == step and v['steps_issued'] == 1 and v['completed_prefix'] == []
+                      for v in (first,same,read)), 'scene_claim_replayed_as_another_step')
+    stopped = call('scene/cancel',task)
+    call('scene/finish',{**task,'step_id':step},reject='scene_task_terminal')
+    final = call('scene/status',task)
+    assertion(all(v['status'] == 'cancelled' and v['steps_issued'] == 1 and v['step'] is None
+                  and v['completed_prefix'] == [] and v['unconfirmed_step']['step_id'] == step and
+                  v['actuator_execution'] is False for v in (stopped,final)), 'scene_unconfirmed_step_revived')
+    return {'substitution':'synthetic_renderer_observation','stale_generation_rejected':True,
+            'foreign_activity_rejected':True,'late_step_rejected':True,'steps_issued':1,'completed_steps':0, 'final_status':'cancelled'}
+
+
+def scene_result(raw, source, candidate):
+    """Independently check the retained B report before a zero process exit can earn this layer."""
+    integrity(raw.get('source') == 'authenticated_core_yew_webgl' and raw.get('assets',{}).get('git') == source['git']
+              and raw['assets'].get('mode') == 'pinned_dist' and raw['assets'].get('manifest_sha256') == candidate['ui_manifest_sha256']
+              and raw.get('inputs',{}).get('driver_sha256') == {Path(n).name:source['inputs'][n]['sha256'] for n in DRIVERS},
+              'scene_driver_or_ui_mismatch')
+    cases = raw.get('cases')
+    assertion(raw.get('status') == 'PASS' and raw.get('errors') == [] and isinstance(cases,list)
+              and [row.get('mode') for row in cases] == list(MODES), 'scene_five_cases_missing')
+    replies = raw.get('responses')
+    assertion(isinstance(replies,list) and 0 < len(replies) <= 2048, 'scene_http_receipts_missing')
+    summaries = []
+    for row in cases:
+        mode = row['mode']
+        core, before, after, frames = row['core'], row['before'], row['after'], row['root_frames']
+        assertion(row['status'] == 'PASS' and before['canvases'] == after['canvases'] == 1 and before['world'] == after['world']
+                  and math.isclose(before['radius'],1.0135693293413723,abs_tol=1e-12,rel_tol=0)
+                  and 0 < len(frames) < 1800 and all(f['same'] is True for f in frames)
+                  and core['virtual_only'] is True and core['actuator_execution'] is False, 'scene_renderer_or_frame_evidence')
+        prefix = core['completed_prefix']
+        if mode in ('direct','moved','detour'):
+            assertion(row['outcome'] == core['status'] == 'completed' and before['progress'] < after['progress']
+                      and after['last_draw']['source'] == 'webgl_gpu_completed' and core['verified_effects']['arrived'] is True
+                      and core['verified_effects']['facing'] is True and len(prefix) >= 2
+                      and len({p['step_id'] for p in prefix}) == len(prefix) == core['steps_issued']
+                      and prefix[-1]['source'] == 'c1_renderer_completed' and prefix[-1]['c1_receipt_seq'] == 2,
+                      'scene_confirmed_step_missing')
+            execution = prefix[-1]['c1_execution_id']
+            receipts = [r['value'] for r in replies if r.get('path') == '/api/companion/motion/receipt'
+                        and r.get('code') == 200 and isinstance(r.get('value'),dict) and r['value'].get('execution_id') == execution]
+            assertion([(r.get('receipt_seq'),r.get('status')) for r in receipts] == [(1,'started'),(2,'completed')]
+                      and all(r.get('source') == 'browser_renderer_report' and r.get('actuator_execution') is False for r in receipts),
+                      'scene_c1_receipt_pair_missing')
+        elif mode == 'blocked':
+            assertion(row['outcome'] == core['status'] == 'blocked' and core['reason'] == 'scene_path_blocked'
+                      and before['root'] == after['root'] and before['progress'] == after['progress'] and prefix == [],
+                      'blocked_scene_advanced')
+        else:
+            assertion(row['outcome'] in ('cancelled','unknown') and core['status'] in ('cancelled','unknown')
+                      and prefix == [], 'stopped_scene_incorrect')
+        summaries.append({'mode':mode,'outcome':row['outcome'],'frame_count':len(frames),'completed_steps':len(prefix)})
+    if raw.get('webgl',{}).get('classification') != 'software':
+        raise ProbeIssue('ENV_REQUIRED','scene_requested_software_renderer_unavailable')
+    return {'substitution':'none','cases':summaries,'backend':'software'}
+
+
+def scene_browser(args, fixture, output, source, candidate, origin, artifacts, commands):
+    node = checked_path(Path(shutil.which('node')).resolve())
+    binary = checked_path(Path(args.chromium).resolve())
+    node_pin, browser_pin = hash_file(node), hash_file(binary)
+    evidence = output/'b-scene'
+    evidence.mkdir()
+    report_root = evidence/'driver'
+    log = evidence/'output.log'
+    ui = args.manifest.parent/'ui'
+    env = {k:v for k,v in os.environ.items() if not k.startswith(('B_RENDERER_','B_SCENE_','NODE_','AI_TUTOR_'))}
+    env.update(AI_TUTOR_SCENE_TEST_SERVER_FILE=str(fixture/'runtime/server.json'),
+               B_RENDERER_CANDIDATE=source['git']['sha'],B_RENDERER_UI_MANIFEST_SHA256=candidate['ui_manifest_sha256'],
+               B_SCENE_PRODUCT_CASES=','.join(MODES),B_RENDERER_EVIDENCE_DIR=str(report_root),
+               B_RENDERER_WEBGL_BACKEND='software',B_RENDERER_CHROMIUM_EXECUTABLE=str(binary))
+    code, cleanup, error = launch([str(node),str(args.root/DRIVERS[0]),origin,str(ui),str(fixture/'frontend/dist')],
+                                  args.root, env, 180, log)
+    capture = captured_log(log)
+    artifacts['b-scene/output.log'] = capture['stored_sha256']
+    artifacts['b-scene/probe-log-capture.json'] = capture['capture_receipt_sha256']
+    commands.append({'operation':'scene-browser','node_sha256':node_pin,'chromium_sha256':browser_pin,'exit_code':code,
+                     'cleanup_confirmed':cleanup['confirmed'] and not cleanup['forced']})
+    integrity(not error and commands[-1]['cleanup_confirmed'] and hash_file(node) == node_pin and hash_file(binary) == browser_pin,
+              'scene_driver_cleanup_or_binary_changed')
+    files = list(report_root.glob('product-scene-*/report.json'))
+    integrity(len(files) == 1 and 0 < file_record(files[0])['bytes'] <= 8*1024*1024,'scene_driver_report_missing')
+    raw, pin = read_json(files[0])
+    artifacts[files[0].relative_to(output).as_posix()] = pin
+    if code != 0:
+        problem = str(raw.get('error',''))[:4096]
+        if not raw.get('browser') and any(msg in problem for msg in ('Cannot load Playwright','Playwright is required',
+                        "Executable doesn't exist",'error while loading shared libraries','Missing X server')):
+            raise ProbeIssue('ENV_REQUIRED','scene_browser_runtime_unavailable')
+        assertion(False,'scene_product_driver_failed')
+    result = scene_result(raw,source,candidate)
+    integrity(raw.get('screenshot') == 'terminal.png', 'scene_image_receipt_missing')
+    shot = files[0].with_name('terminal.png')
+    integrity(file_record(shot)['sha256'] == raw.get('screenshot_sha256',{}).get('terminal.png'), 'scene_image_digest_mismatch')
+    artifacts[shot.relative_to(output).as_posix()] = hash_file(shot)
+    verify_candidate(args.root,args.manifest.parent/'bin/ai-tutor.exe',fixture/'frontend/dist',args.manifest,
+                     expected_manifest_sha256=args.manifest_sha256)
+    return result
+
+
+def run_scene_layer(level, args, output, source, binding, artifacts, commands):
+    candidate = binding['candidate']
+    if not candidate:
+        raise ProbeIssue('ENV_REQUIRED','pinned_native_bundle_required')
+    if os.name != 'nt':
+        raise ProbeIssue('ENV_REQUIRED','windows_x64_candidate_host_required')
+    if level == 'webgl' and (not shutil.which('node') or not args.chromium or not Path(args.chromium).is_file()):
+        raise ProbeIssue('ENV_REQUIRED','node_and_chromium_executable_required')
+    exe = checked_path(args.manifest.parent/'bin/ai-tutor.exe')
+    expected = candidate['executable_sha256']
+    audit = {'cleanup':{}, 'http_samples':[]}
+    def witness(process, descriptor, port):
+        try:
+            bound = verified_client(descriptor,process,exe,expected,port,audit)
+            reply = bound.request('scene_owner','/api/state').ok()
+            integrity(isinstance(reply.get('capabilities'),dict),'scene_core_peer_unconfirmed')
+        except ProvenanceError as error:
+            raise ProbeIssue('EXECUTOR_ERROR','scene_core_peer_unconfirmed') from error
+    records = []
+    result = None
+    try:
+        with tempfile.TemporaryDirectory(prefix='f-release-scene-') as temporary:
+            fixture = Path(temporary)
+            with owned_server(SimpleNamespace(exe=exe),fixture,audit,on_ready=witness) as (origin,token,identity):
+                if level == 'core':
+                    client = HttpClient(audit['owned_port'],token)
+                    result = core_contract(client,identity,args.root,records)
+                else:
+                    result = scene_browser(args,fixture,output,source,candidate,origin,artifacts,commands)
+    except (SmokeFailure, KeyError, TypeError, IndexError) as error:
+        raise ProbeIssue('PRODUCT_ASSERTION','scene_product_response_incomplete') from error
+    finally:
+        cleanup = audit['cleanup']
+        clean = (not cleanup.get('server_started') or
+                 (cleanup.get('shutdown_accepted') is True and cleanup.get('server_exit_code') == 0
+                  and cleanup.get('descriptor_removed') and cleanup.get('port_released') and not cleanup.get('forced_stop')))
+        commands.append({'operation':'scene-native-'+level,'candidate_sha256':expected,
+                         'process_image_verified':bool(audit.get('observed',{}).get('workstation_provenance',{}).get('verified_connections')),
+                         'exit_code':cleanup.get('server_exit_code'),'cleanup_confirmed':bool(clean)})
+        if records:
+            path = output/'core-http.json'
+            new_file(path,{'requests':records})
+            artifacts[path.name] = hash_file(path)
+        integrity(clean,'scene_native_cleanup_unconfirmed')
+    return result

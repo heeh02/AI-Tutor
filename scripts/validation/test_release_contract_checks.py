@@ -12,6 +12,7 @@ from unittest.mock import patch
 import release_contract_checks as checks
 from release_contract_checks import execute_named_tests, libtest_rows
 from release_artifacts import ArtifactError
+import release_wave_diagnostics as wave
 
 
 class NamedChecks(unittest.TestCase):
@@ -50,6 +51,94 @@ class NamedChecks(unittest.TestCase):
             (evidence/'browser.json').write_text(json.dumps({'case':'question-voice', 'status':'PASS'}))
             self.assertEqual(checks.d12_failure_diagnostic(root, 'de.question_voice', report),
                              {'stage':'core_after_browser', 'error_type':None, 'frames':[], 'http_status_counts':None})
+
+
+    def test_cargo_cannot_overwrite_an_earlier_matching_test_executable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            package = root/'rust/ai-tutor'
+            first, second = root/'harness-one', root/'harness-two'
+            for f in (first,second):
+                f.write_text('synthetic, never executed')
+            artifact = {'reason':'compiler-artifact','profile':{'test':True},'manifest_path':str(package/'Cargo.toml'),
+                        'target':{'src_path':str(package/'src/lib.rs')}}
+            with patch.object(checks.subprocess,'Popen') as launch, patch.object(checks.shutil,'which',return_value='shell'), \
+                 patch.object(checks,'compile_environment',return_value={}), patch.object(checks,'compile_evidence'), \
+                 (root/'build.log').open('wb') as log:
+                proc = launch.return_value.__enter__.return_value
+                proc.wait.return_value = 0
+                for targets, valid in (([first,first],True),([first,second],False),([],False)):
+                    proc.stdout = [(json.dumps({**artifact,'executable':str(path)})+'\n').encode() for path in targets]
+                    if valid:
+                        self.assertEqual(checks.build(root,'cargo','ai-tutor','lib',log),first)
+                    else:
+                        with self.assertRaisesRegex(ArtifactError,'unique'):
+                            checks.build(root,'cargo','ai-tutor','lib',log)
+
+    def test_private_wave_trace_projection_keeps_permission_and_frame_evidence_without_text_or_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp)/'probe-report.json'
+            evidence = wave.directory_for(report)/'product-complete-2026-12-01T02-00-00.001Z-123'
+            evidence.mkdir(parents=True)
+            path = evidence/'report.json'
+            private = 'secret learner message at https://example.invalid/private'
+            diag = {'version':'b_renderer_diagnostics_v1','frame_count':25,'last_gap_ms':21.5,'max_gap_ms':265.5,
+                    'gpu_completed_draws':24,'long_draw_gaps':1,'private':private}
+            trace = {'requests':[[wave.ROUTES['claim'],private],[wave.ROUTES['receipt'],private],['/private',private]],
+                     'responses':[[wave.ROUTES['claim'],200,'authorized',None,private,private],
+                                  [wave.ROUTES['receipt'],200,'started'],[wave.ROUTES['receipt'],200,'interrupted','frame_gap']],
+                     'state':{'phase':'started','disabled':False,'local':[[2,'interrupted','frame_gap',120]],
+                              'detail':private,'current':diag}}
+            path.write_text(json.dumps({'trace':trace,'status':'FAIL','error':private}))
+            failed = [checks.C1 + wave.SUITES['product_wave'][0]]
+            projected, originals = wave.collect_wave_failure(report,failed)
+            suite, = projected['suites']
+            self.assertEqual((suite['stage'],suite['posts'],suite['authorized'],suite['receipts']),
+                             ('renderer_frames',{'claim':1,'receipt':1},True,['started','interrupted']))
+            self.assertEqual((suite['frame']['max_gap_ms'],suite['control_disabled'],suite['phase']), (265.5,False,'started'))
+            self.assertEqual(originals,{path.relative_to(report.parent).as_posix():checks.hash_file(path)})
+            self.assertNotIn(private,json.dumps(projected))
+            self.assertEqual(wave.public_wave_failure(projected),projected)
+            row = wave.public_wave_failure({'schema_version':1,'suites':[{**suite,'bogus':private,'phase':private,
+                  'posts':{private:1},'frame':{'max_gap_ms':float('nan')},'http':{'claim:666':1}}]})['suites'][0]
+            self.assertNotIn(private,json.dumps(row))
+            self.assertIsNone(row['frame'])
+            self.assertIsNone(wave.public_wave_failure({'schema_version':1,'suites':[suite,suite]}))
+            # Duplicate private evidence is ambiguous; a missing diagnostic cannot erase the named product failure.
+            (evidence.parent/'product-complete-2026-12-01T02-00-00.001Z-124').mkdir()
+            missing, files = wave.collect_wave_failure(report,failed)
+            self.assertEqual((missing['suites'][0]['stage'],files),('driver_missing',{}))
+
+    def test_b_pass_and_named_host_failure_preserve_the_original_without_blame_on_the_renderer(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary)/'probe-report.json'
+            root = wave.directory_for(report)/'product-complete-2026-12-01T02-00-00.001Z-123'
+            root.mkdir(parents=True)
+            result = root/'report.json'
+            result.write_text(json.dumps({'status':'PASS','readiness':{'max_gap_ms':470},'terminal_feedback':'private'}))
+            failure, files = wave.collect_wave_failure(report,[checks.C1 + wave.SUITES['product_wave'][0]])
+            self.assertEqual(failure['suites'][0]['stage'],'host_after_browser')
+            self.assertIsNone(failure['suites'][0]['frame'])
+            self.assertEqual(failure['suites'][0]['report_sha256'],files[result.relative_to(report.parent).as_posix()])
+            self.assertNotIn('private',json.dumps(failure))
+
+    def test_wave_failure_distinguishes_missing_reply_rejected_claim_and_irrelevant_warmup_gap(self):
+        route = wave.ROUTES['claim']
+        trace = {'requests':[[route]],'responses':[],'state':{'phase':'claiming','disabled':True,
+                 'measured':{'max_gap_ms':513,'long_draw_gaps':1}}}
+        def observation():
+            return wave.project_suite('product_wave',{'trace':trace},'a'*64)
+        trace['requests'].append([wave.ROUTES['plan']])
+        self.assertEqual(observation()['stage'],'request')
+        trace['responses'] = [[route,409,'rejected']]
+        self.assertEqual((observation()['stage'],observation()['authorized']),('permission',False))
+        trace['responses'] = [[route,200,'authorized']]
+        self.assertEqual(observation()['stage'],'receipt')
+        trace['requests'], trace['responses'] = [], []
+        self.assertEqual(observation()['stage'],'control')
+        c1 = wave.project_suite('c1_http',{'running':'left','trace':{'calls':[['claim',400,'private','rejected','private']],
+                  'diagnostics':{'last_gap_ms':250.01}}},'b'*64)
+        self.assertEqual((c1['stage'],c1['phase'],c1.get('posts'),c1['authorized']),('permission','left',None,False))
 
     def test_d12_positive_receipts_require_both_json_records_and_durable_recovery(self):
         root = Path(__file__).resolve().parents[2]

@@ -13,6 +13,7 @@ import sys
 from release_artifacts import BUILD_MANIFEST, ArtifactError, checked_path, checkout_git, hash_file, read_json, validate_ui_build
 from release_rust_checks import environment_reason
 from release_assertions import code_locations
+from release_wave_diagnostics import collect_wave_failure, directory_for
 from release_source import indexed_files
 from release_compiler import ordinary_environment, compile_environment, compile_evidence
 
@@ -121,7 +122,7 @@ def build(root, cargo, package, target, log, compiler_records=None):
         cmd = [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(root/"scripts/build-rust.ps1")]
     package_root = root/"rust"/package
     source = package_root / ({"lib": "src/lib.rs", "bin": "src/main.rs"}.get(target, "tests/"+target+".rs"))
-    artifact, missing = None, None
+    artifacts, missing = set(), None
     env = ordinary_environment()
     receipt = None
     if os.name == 'nt':
@@ -139,7 +140,7 @@ def build(root, cargo, package, target, log, compiler_records=None):
                 if (event.get("reason") == "compiler-artifact" and event.get("profile", {}).get("test") is True
                         and Path(event["manifest_path"]) == package_root/"Cargo.toml"
                         and Path(event["target"]["src_path"]) == source and event.get("executable")):
-                    artifact = checked_path(Path(event["executable"]))
+                    artifacts.add(checked_path(Path(event["executable"])).resolve(strict=True))
         result = process.wait()
     if receipt is not None:
         evidence = compile_evidence(receipt, 'test_no_run', result, env, args)
@@ -147,8 +148,8 @@ def build(root, cargo, package, target, log, compiler_records=None):
             compiler_records.append({'package': package, 'target': target, 'file': receipt.name, **evidence})
     if result and missing:
         raise FileNotFoundError(missing)
-    require(result == 0 and artifact is not None, "Cargo did not produce the expected source test executable; see build log")
-    return artifact
+    require(result == 0 and len(artifacts) == 1, "Cargo did not produce one unique source test executable; see build log")
+    return artifacts.pop()
 
 
 def d12_directory(report):
@@ -240,6 +241,12 @@ def browser_environment(args, checkout, bound):
     ui = Path(args.ui).absolute()
     env = dict(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium,
                AI_TUTOR_TEST_PYTHON=sys.executable, AI_TUTOR_TEST_WEB_DIST=str(ui))
+    if getattr(args, 'case', None) == 'ab.m1.wave_stay':
+        directory = directory_for(Path(args.report).absolute())
+        require(not os.path.lexists(directory), 'Use a fresh wave browser evidence directory')
+        env.update(B_RENDERER_EVIDENCE_DIR=str(directory), B_C1_HTTP_CASES='wave,nod,left,right',
+                   B_PRODUCT_WAVE_PAGE='voice', B_PRODUCT_WAVE_INPUT='pointer',
+                   B_PRODUCT_WAVE_SCENARIO='complete', B_PRODUCT_WAVE_STALE_STATE='0')
     if getattr(args, 'case', None) == 'ab.scene_activity':
         env['B_SCENE_PRODUCT_CASES'] = 'direct,moved,detour,blocked,stop'
     if getattr(args, 'case', None) in D12:
@@ -282,6 +289,7 @@ def run(args):
               "status": "NOT_RUN", "reason": "EXECUTOR_ERROR", "cleanup": {"confirmed": True}, "observation": {"targets": []}}
     code = 3
     compiler_records = []
+    wave_files = {}
     failed_test_output = None
     with logpath.open("xb") as log:
         try:
@@ -307,6 +315,8 @@ def run(args):
                     d12 = d12_evidence(root, args.case, Path(browser_env['D12_OUTPUT']))
                     result['observation']['browser_scenario'] = d12
                 if failed or (d12 is not None and not d12['passed']):
+                    if args.case == "ab.m1.wave_stay":
+                        result["observation"]["wave_failure"], wave_files = collect_wave_failure(report, failed)
                     failed_test_output = (test_output_start, log.tell())
                     result.update(status="FAIL", reason="PRODUCT_ASSERTION")
                     code = 1
@@ -336,6 +346,7 @@ def run(args):
             result['observation']['failure_locations'] = []
             result['observation']['diagnostic_log_too_large'] = True
     result["evidence_files"] = {logpath.name: hash_file(logpath) if logpath.stat().st_size else hashlib.sha256(b"").hexdigest()}
+    result["evidence_files"].update(wave_files)
     if compiler_records:
         result['observation']['compiler_lifecycles'] = compiler_records
         result['evidence_files'].update({row['file']: row['sha256'] for row in compiler_records})

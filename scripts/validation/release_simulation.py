@@ -229,11 +229,23 @@ def run(args):
         entry = {"case_id": case["case_id"], "layer": level, "owner": case["owner"], "status": "NOT_RUN", "reason": "NOT_SELECTED",
                  "executed": False, "missing_contracts": case["requirements"].get("dependencies", [])}
         if level in selected:
-            if level != "headless":
+            if level not in ("headless","core","webgl"):
                 entry.update(reason="DEP_REQUIRED", detail="production_probe_contract_unavailable")
             else:
                 try:
-                    observed = headless(root, output, source, binding, artifacts, commands)
+                    local_missing = sorted(set(source["missing"]).intersection(case["probe_files"]+case["input_files"]))
+                    if local_missing:
+                        raise Observation("NOT_RUN", "DEP_REQUIRED", 2, "registered_layer_input_missing")
+                    if level == "headless":
+                        observed = headless(root, output, source, {**binding, "missing":[]}, artifacts, commands)
+                    else:
+                        from release_scene_probe import ProbeIssue, run_scene_layer
+                        try:
+                            observed = run_scene_layer(level, args, output, source, binding, artifacts, commands)
+                        except ProbeIssue as issue:
+                            status = "FAIL" if issue.reason == "PRODUCT_ASSERTION" else "NOT_RUN"
+                            code = {"PRODUCT_ASSERTION":1, "ENV_REQUIRED":2, "EXECUTOR_ERROR":3}[issue.reason]
+                            raise Observation(status, issue.reason, code, issue.code) from issue
                     entry.update(status="PASS", reason=None, executed=True, observation=observed)
                 except Observation as caught:
                     entry.update(status=caught.status, reason=caught.reason, executed=caught.status == "FAIL", detail=caught.detail)
@@ -246,9 +258,11 @@ def run(args):
     chosen = [row for row in results if row["layer"] in selected]
     code = (3 if any(r["reason"] == "EXECUTOR_ERROR" for r in chosen) else 1 if any(r["status"] == "FAIL" for r in chosen)
             else 2 if any(r["status"] == "NOT_RUN" for r in chosen) else 0)
-    summary = {"schema_version": 1, "kind": "simulation_engineering_evidence", "execution_scope": "pm_reference_lab",
+    ran_candidate = any(c.get("process_image_verified") is True for c in commands)
+    scope = "candidate_scene_layers" if ran_candidate else "pm_reference_lab" if selected == ["headless"] else "selected_layers"
+    summary = {"schema_version": 1, "kind": "simulation_engineering_evidence", "execution_scope": scope,
                "run_id": run_id, "source_sha": binding["source_sha"], "inputs_sha256": source["inputs_sha256"], "candidate": candidate,
-               "candidate_executed": False, "release_admission": False, "status": ("PASS", "FAIL", "INCOMPLETE", "EXECUTOR_ERROR")[code],
+               "candidate_executed": ran_candidate, "release_admission": False, "status": ("PASS", "FAIL", "INCOMPLETE", "EXECUTOR_ERROR")[code],
                "exit_code": code, "selected_layers": selected, "layers": results, "commands": commands, "evidence_sha256": artifacts}
     new_file(output/"public-summary.json", summary)
     if args.report:
@@ -256,7 +270,7 @@ def run(args):
         new_file(args.report, {"schema_version": 1, "test_type": "release_simulation_supplement",
                  "run_id": run_id, "case_id": row["case_id"], **candidate, "git": source["git"], "status": row["status"],
                  "reason": row["reason"], "observation": {"layer": row["layer"], "detail": row.get("detail"),
-                 "candidate_executed": False, "release_admission": False},
+                 "candidate_executed": ran_candidate, "release_admission": False},
                  "cleanup": {"confirmed": all(c["cleanup_confirmed"] for c in commands)},
                  "evidence_files": {output.name+"/"+key: pin for key, pin in
                                     {**artifacts, "public-summary.json":hash_file(output/"public-summary.json")}.items()}})
@@ -269,6 +283,7 @@ def main(argv=None):
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--layer", choices=("all", *LAYERS), default="headless")
     cli.add_argument("--expect-source")
+    cli.add_argument("--chromium", type=Path, help="Chromium executable for the production Scene webgl layer")
     for arg in ("manifest", "build-report", "report"):
         cli.add_argument("--"+arg, type=Path)
     for arg in ("manifest-sha256", "build-report-sha256"):
