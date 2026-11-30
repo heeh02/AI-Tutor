@@ -77,6 +77,11 @@ def pin(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def physical_path(path, *, directory=False):
+    # Reject every symlink/junction before resolving Windows 8.3 aliases.
+    return checked_path(path, directory=directory).resolve(strict=True)
+
+
 def write(path, value):
     with Path(path).open('x', encoding='utf-8', newline='\n') as f:
         json.dump(value, f, indent=2, sort_keys=True)
@@ -247,6 +252,7 @@ def windows_io_fixture(session, cargo, harness, info):
     # fingerprint-specific out/ directory instead of debug/deps/.
     lib_source = 'rust/ai-tutor/src/lib.rs'
     fixture_source = 'rust/ai-tutor/src/bin/io-fixture.rs'
+    root = physical_path(session.root, directory=True)
     require(info['source'] == lib_source, 'Windows I/O fixture requires the actual backend library harness')
     harness = checked_path(harness)
     command = cargo + ['build', '--locked', '--offline', '-p', 'ai-tutor', '--bin', 'io-fixture',
@@ -260,8 +266,8 @@ def windows_io_fixture(session, cargo, harness, info):
             target = event.get('target', {})
             if (event.get('reason') == 'compiler-artifact' and event.get('profile', {}).get('test') is False
                     and target.get('kind') == ['bin'] and target.get('name') == 'io-fixture'
-                    and Path(target['src_path']) == session.root/fixture_source
-                    and Path(event['manifest_path']) == session.root/'rust/ai-tutor/Cargo.toml'
+                    and physical_path(target['src_path']) == root/fixture_source
+                    and physical_path(event['manifest_path']) == root/'rust/ai-tutor/Cargo.toml'
                     and event.get('executable')):
                 executables.append(checked_path(event['executable']))
     require(len(executables) == 1 and executables[0].name == 'io-fixture.exe',
@@ -269,7 +275,7 @@ def windows_io_fixture(session, cargo, harness, info):
     fixture = executables[0]
     fixture_pin = hash_file(fixture)
     check_hash(lib_source, info['sha256'], hash_file(harness))
-    original_layout = fixture == harness.parent.parent/'io-fixture.exe'
+    original_layout = fixture.resolve(strict=True) == harness.parent.parent.resolve(strict=True)/'io-fixture.exe'
     evidence = {'source': fixture_source, 'sha256': fixture_pin, 'bytes': fixture.stat().st_size,
                 'harness_source': lib_source, 'harness_sha256': info['sha256'],
                 'compile_receipt_sha256': session.commands[-1]['compiler_lifecycle']['receipt_sha256'],
@@ -304,7 +310,7 @@ def windows_io_fixture(session, cargo, harness, info):
 
 
 def run_rust(session, mode, pre):
-    root = session.root
+    root = physical_path(session.root, directory=True)
     package = 'ai-tutor' if mode == 'backend' else 'tutor-ui'
     cargo = cargo_base(root, package)
     command = cargo+['test', '--locked', '--offline', '-p', package, '--tests', '--no-run', '--message-format=json-render-diagnostics']
@@ -315,9 +321,11 @@ def run_rust(session, mode, pre):
         if line.startswith('{"reason":'):
             event = json.loads(line)
             if (event.get('reason') == 'compiler-artifact' and event.get('profile', {}).get('test') is True
-                    and event.get('executable') and Path(event['manifest_path']) == root/'rust'/package/'Cargo.toml'):
+                    and event.get('executable') and physical_path(event['manifest_path']) == root/'rust'/package/'Cargo.toml'):
                 executable = checked_path(Path(event['executable']))
-                source = checked_path(Path(event['target']['src_path'])).resolve().relative_to(root).as_posix()
+                src = physical_path(event['target']['src_path'])
+                require(src.is_relative_to(root), 'Cargo test source is outside the checked source root')
+                source = src.relative_to(root).as_posix()
                 programs[str(executable)] = {'source': source, 'sha256': hash_file(executable), 'cargo_fresh': event.get('fresh')}
     require(programs, 'Cargo produced no test programs')
     groups = []
@@ -418,15 +426,18 @@ def run_mode(session, mode, pre, ui, browser):
                           scenarios=len(observed['scenarios']))
         return result
     if mode == 'wasm':
-        argv = cargo_base(session.root, 'tutor-ui')+['build', '--locked', '--offline', '-p', 'tutor-ui', '--target', 'wasm32-unknown-unknown', '--message-format=json-render-diagnostics']
+        root = physical_path(session.root, directory=True)
+        argv = cargo_base(root, 'tutor-ui')+['build', '--locked', '--offline', '-p', 'tutor-ui', '--target', 'wasm32-unknown-unknown', '--message-format=json-render-diagnostics']
         code, text = session.call(argv, 'wasm-build', compile_kind='build')
         require(code == 0, 'WASM build failed')
         artifacts = []
         for line in text.splitlines():
             if line.startswith('{"reason":'):
                 event = json.loads(line)
-                if event.get('reason') == 'compiler-artifact' and Path(event['manifest_path']) == session.root/'rust/tutor-ui/Cargo.toml':
-                    artifacts += [p for p in event['filenames'] if p.endswith('.wasm')]
+                if event.get('reason') == 'compiler-artifact':
+                    wasm_files = [p for p in event['filenames'] if p.endswith('.wasm')]
+                    if wasm_files and physical_path(event['manifest_path']) == root/'rust/tutor-ui/Cargo.toml':
+                        artifacts.extend(wasm_files)
         require(len(artifacts) == 1, 'expected a real tutor-ui WASM artifact')
         return {'status': 'PASS', 'execution_layer': 'wasm_compile', 'artifact_sha256': hash_file(Path(artifacts[0]))}
     if mode in ('node', 'python'):
@@ -480,9 +491,9 @@ def run_mode(session, mode, pre, ui, browser):
 
 
 def run(args):
-    root = checked_path(args.root, directory=True)
+    root = physical_path(args.root, directory=True)
     out = Path(os.path.abspath(args.output))
-    checked_path(out.parent, directory=True)
+    out = physical_path(out.parent, directory=True)/out.name
     require(not os.path.lexists(out), 'use a new portable evidence directory')
     require(not out.is_relative_to(root) or out.is_relative_to(root/'target'), 'portable evidence must not alter source inputs')
     out.mkdir()

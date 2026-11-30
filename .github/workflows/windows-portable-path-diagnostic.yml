@@ -1,0 +1,22 @@
+name: Windows portable path diagnostic
+on:
+  push:
+    branches: [work/v1.2-f-windows-path-diagnostic]
+permissions:
+  contents: read
+jobs:
+  portable-paths:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify portable evidence and native Windows path aliases
+        shell: pwsh
+        env:
+          PYTHONPATH: scripts/validation
+        run: python -B -m unittest -v test_release_portable
