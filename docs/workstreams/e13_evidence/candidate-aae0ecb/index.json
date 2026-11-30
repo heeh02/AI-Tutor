@@ -42,7 +42,7 @@
       }
     ]
   },
-  "code_test_status": "LINUX_SOFTWARE_PASS_WITH_EXCLUSIONS_WINDOWS_NATIVE_RUNNING",
+  "code_test_status": "SOFTWARE_PASS_WITH_EXCLUSIONS",
   "local_d_patch": {
     "passed": 4,
     "failed": 0,
@@ -88,8 +88,28 @@
   },
   "windows": {
     "fixtures": "PASS",
-    "native": "RUNNING",
-    "release": "NOT_COMPLETED_AT_COLLECTION",
-    "job_id": 142203015608
-  }
+    "native": "PASS",
+    "backend": {
+      "passed": 1332,
+      "failed": 0,
+      "ignored": 46,
+      "filtered": 15
+    },
+    "e13_integration": {
+      "passed": 33,
+      "failed": 0
+    },
+    "ui": {
+      "passed": 354,
+      "failed": 0
+    },
+    "simulation": {
+      "passed": 20,
+      "failed": 0
+    },
+    "release": "IN_PROGRESS_AT_COLLECTION",
+    "job_id": 142203015608,
+    "native_artifact_id": 15427523289
+  },
+  "release_acceptance": "NOT_CONCLUDED"
 }

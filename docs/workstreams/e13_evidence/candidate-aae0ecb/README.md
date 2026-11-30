@@ -17,7 +17,10 @@ WASM、正式 UI 构建及六条实际 Core/SQLite/浏览器路径通过。
 原始公开摘要、工具/源码/产物指纹见 `linux/`，ZIP 下载后逐字节核对了 artifact SHA-256。
 
 Windows fixture-checks 已成功：Python 291 通过、3 跳过；Node 88 通过。
-完整原生目标在采集快照时仍运行；`windows-job-at-collection.json` 保留状态，未结束项不标为通过。
+随后完成的 Windows 原生目标为 **1,332 通过、0 失败、46 忽略、15 过滤**，其中 **E13 33/33 通过**；
+Rust UI 354 通过、参考模拟 20 通过。`windows-native/` 保存核对过 ZIP 指纹的完整公开摘要。
+`windows-job-at-collection.json` 保留较早仍运行的快照，`windows-job-after-native.json` 记录成功后的阶段。
+当前 Windows 完整产品构建、安装和中央矩阵尚未形成最终结论；不提前授予发布准入。
 各层次测试存在重叠，不把数量相加为独立覆盖率。
 
 ## 实现与适用边界
