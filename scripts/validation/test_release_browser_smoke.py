@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, PropertyMock, call, patch
 
 import release_artifacts as artifacts
 import release_browser_smoke as probe
@@ -79,7 +79,8 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual((fixture / "frontend/dist" / artifacts.WASM_PATH).read_bytes(), WASM)
         report["cleanup"]["server_started"] = True
         try:
-            yield ("http://127.0.0.1:1","fixture-secret-not-for-publication")
+            yield ("http://127.0.0.1:1", "fixture-secret-not-for-publication",
+                   {"namespace": "simulator", "learner_id": "fixture-learner", "session_id": "fixture-session"})
         finally:
             report["cleanup"].update(server_exit_code=0, shutdown_accepted=True, descriptor_removed=True, port_released=True)
 
@@ -245,25 +246,58 @@ class BrowserEvidence(unittest.TestCase):
             watch.check()
         self.assertEqual(len(report["observed_assets"]["index.html"]["responses"]),2)
 
-    def test_optional_distributed_bridge_uses_a_separately_labeled_browser_response(self):
-        origin, name, body = "http://127.0.0.1:4321", probe.DISTRIBUTED_BRIDGE, b"export default 'synthetic';"
-        report = {"observed_assets":{}}
-        watch = probe.BrowserResponses(origin,{name:digest(body)},report)
-        page, req = MagicMock(), Mock()
+    def test_optional_host_adapters_use_independent_browser_receipts(self):
+        origin = "http://127.0.0.1:4321"
+        bridge = "assets/companion-execution-bridge.js"
+        transport = "assets/companion-c1-transport.js"
+        bodies = {bridge: b"export default 'bridge';", transport: b"export default 'transport';"}
+        files = {name: digest(body) for name, body in bodies.items()}
+        for natural in (None, bridge, transport):
+            with self.subTest(natural=natural):
+                report = {"observed_assets": {}}
+                watch = probe.BrowserResponses(origin, files, report)
+                page = MagicMock()
+
+                def complete(url):
+                    req = Mock()
+                    req.url = url
+                    name = probe.urlsplit(url).path.lstrip("/")
+                    req.response.return_value.status = 200
+                    req.response.return_value.body.return_value = bodies[name]
+                    watch.finished(req)
+
+                if natural:
+                    complete(origin + "/" + natural)
+                page.evaluate.side_effect = lambda script, url: complete(url)
+                watch.check_distributed_adapters(page)
+                watch.check(complete=True)
+                watch.check_distributed_adapters(page)
+                self.assertEqual(page.evaluate.call_count, 2 if natural is None else 1)
+                for name in files:
+                    receipt, = report["observed_assets"][name]["responses"]
+                    self.assertEqual(receipt["sha256"], files[name])
+                    source = "application" if name == natural else "distribution_probe"
+                    self.assertEqual(receipt["request_source"], source)
+
+        report = {"observed_assets": {}}
+        watch = probe.BrowserResponses(origin, files, report)
+        req = Mock()
+        req.url = origin + "/" + transport + "?release_probe=distribution"
         req.response.return_value.status = 200
-        req.response.return_value.body.return_value = body
-        def respond(script, url):
-            req.url = url
-            watch.finished(req)
-        page.evaluate.side_effect = respond
-        watch.check_distributed_bridge(page)
-        watch.check(complete=True)
-        self.assertEqual(report["observed_assets"][name]["responses"][0]["request_source"],"distribution_probe")
-        watch.check_distributed_bridge(page)
-        page.evaluate.assert_called_once()
-        req.url = origin + "/" + name
-        watch.finished(req)
-        self.assertEqual(report["observed_assets"][name]["responses"][1]["request_source"],"application")
+        req.response.return_value.body.return_value = b"different"
+        page = MagicMock()
+        page.evaluate.side_effect = lambda script, url: watch.finished(req) if url == req.url else None
+        watch.check_distributed_adapters(page)
+        with self.assertRaisesRegex(probe.ProbeIssue, "browser_asset_identity:" + transport):
+            watch.check(complete=True)
+
+    def test_nonoptional_asset_cannot_use_a_distribution_receipt(self):
+        def mislabeled(*args):
+            self.drive(*args)
+            receipt, = args[-1]["observed_assets"][artifacts.WASM_PATH]["responses"]
+            receipt["request_source"] = "distribution_probe"
+        code, row = self.run_probe(mislabeled)
+        self.assertEqual((code, row["error_code"]), (3, "invalid_network_receipt:" + artifacts.WASM_PATH))
 
     def test_incomplete_visibility_is_environment_required_even_if_other_scenes_pass(self):
         def no_background(*args):
@@ -301,6 +335,76 @@ class BrowserEvidence(unittest.TestCase):
         self.assertEqual(code,3)
         self.assertEqual(row["outcome_before_cleanup"]["error_code"],"owned_server_descriptor_mismatch")
         self.assertTrue(fake.wait.called)
+
+    def test_private_renderer_identity_comes_from_the_owned_simulator_session(self):
+        learner_id, session_id = "private-fixture-learner", "private-fixture-session"
+        identity = {"namespace": "simulator", "learner_id": learner_id, "session_id": session_id,
+                    "learner_epoch": 1, "generation": 2}
+        for change in ({}, {"namespace": "real"}, {"learner_id": "another"}, {"session_id": "stale"}):
+            with self.subTest(change=change):
+                client = Mock()
+                client.api.side_effect = [{"learner_id": learner_id}, {"session_id": session_id},
+                                          {"identity": {**identity, **change}}]
+                if change:
+                    with self.assertRaisesRegex(probe.ProbeIssue, "synthetic_session_unavailable"):
+                        probe.synthetic_session_identity(client)
+                else:
+                    self.assertEqual(probe.synthetic_session_identity(client), identity)
+                self.assertEqual(client.api.call_args_list, [
+                    call("POST", "/api/learners", {"name": "Synthetic WebGL", "namespace": "simulator"}),
+                    call("POST", "/api/sessions", {"learner_id": learner_id, "resume": True}),
+                    call("GET", "/api/companion/world")])
+
+    def test_only_owned_passive_renderer_posts_are_forwarded(self):
+        origin = "http://127.0.0.1:123"
+        identity = {"namespace": "simulator", "learner_id": "private-learner", "session_id": "private-session",
+                    "learner_epoch": 1, "generation": 2}
+        report = {"renderer_lifecycle_forwarded": {}, "transport_modified": False}
+        watch = probe.BrowserResponses(origin, {}, report, identity)
+        common = {"contract_version": "companion_motion_c1_v1", "expected_identity": identity}
+        register = {**common, "renderer_instance_id": "private-mount", "rig": {}}
+        retire = {**common, "request_id": "private-retirement", "renderer": {"renderer_instance_id": "private-mount"},
+                  "reason": "unmounted"}
+
+        def request(url, body, method="POST"):
+            route = Mock()
+            route.request.url, route.request.method = url, method
+            if isinstance(body, Exception):
+                type(route.request).post_data_json = PropertyMock(side_effect=body)
+            else:
+                route.request.post_data_json = body
+            watch.route(route)
+            return route
+
+        for body in (register, {**register, "replaces_renderer": retire["renderer"]}):
+            request(origin + probe.REGISTER_RENDERER, body).continue_.assert_called_once()
+        for reason in ("hidden", "unmounted", "reduced_motion", "context_lost", "character_changed"):
+            request(origin + probe.RETIRE_RENDERER, {**retire, "reason": reason}).continue_.assert_called_once()
+        self.assertEqual(report["renderer_lifecycle_forwarded"], {probe.REGISTER_RENDERER: 2, probe.RETIRE_RENDERER: 5})
+        self.assertFalse(report["transport_modified"])
+        watch.check()
+        for url, body, method in (
+            (origin + probe.REGISTER_RENDERER + "?other=1", register, "POST"),
+            ("https://example.invalid" + probe.REGISTER_RENDERER, register, "POST"),
+            (origin + probe.REGISTER_RENDERER, register, "PUT"),
+            (origin + probe.REGISTER_RENDERER, ValueError("invalid fixture JSON"), "POST"),
+            (origin + probe.REGISTER_RENDERER, {**register, "expected_identity": {**identity, "session_id":"other"}}, "POST"),
+            (origin + probe.REGISTER_RENDERER, {**register, "expected_identity": {**identity, "learner_epoch": True}}, "POST"),
+            (origin + probe.RETIRE_RENDERER, {**retire, "execution_id": "active"}, "POST"),
+            (origin + probe.RETIRE_RENDERER, {**retire, "reason": "explicit_cancel"}, "POST"),
+            (origin + "/api/companion/renderer/observe", register, "POST"),
+            (origin + "/api/companion/motion/plan", register, "POST"),
+            (origin + "/api/companion/motion/execution/claim", register, "POST"),
+            (origin + "/api/audio/record/start", register, "POST"),
+        ):
+            with self.subTest(url=url, method=method):
+                route = request(url, body, method)
+                route.abort.assert_called_once()
+                route.continue_.assert_not_called()
+        self.assertTrue(report["transport_modified"])
+        self.assertNotIn("private-", json.dumps(report))
+        with self.assertRaisesRegex(probe.ProbeIssue, "unexpected_network_operation"):
+            watch.check()
 
     def test_enumeration_and_external_network_policies_are_observable(self):
         origin = "http://127.0.0.1:123"

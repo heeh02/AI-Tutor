@@ -30,8 +30,11 @@ CHECKS = ("desktop_webgl", "footsteps_shadow", "reduced_motion", "hidden_restore
           "release_whale", "character_remount", "narrow_viewport")
 ENUMERATION = ("/api/devices/cameras", "/api/audio/devices")
 SCREENSHOTS = ("left-support.png", "right-support.png", "desktop-walking.png", "desktop-whale.png", "narrow-robot.png")
-# B ships this adapter for hosts that choose it in place of the Yew coordinator.
-DISTRIBUTED_BRIDGE = "assets/companion-execution-bridge.js"
+# These optional host adapters are distributed independently of the Yew entry point.
+DISTRIBUTED_ADAPTERS = ("assets/companion-execution-bridge.js", "assets/companion-c1-transport.js")
+REGISTER_RENDERER = "/api/companion/renderer/register"
+RETIRE_RENDERER = "/api/companion/motion/execution/cancel"
+RETIRE_REASONS = ("hidden", "unmounted", "reduced_motion", "context_lost", "character_changed")
 
 class ProbeIssue(Exception):
     def __init__(self, reason, code):
@@ -226,6 +229,21 @@ def open_browser(args, report):
             report["cleanup"]["browser_closed"] = not browser.is_connected()
 
 
+def synthetic_session_identity(client):
+    try:
+        learner = client.api("POST", "/api/learners", {"name": "Synthetic WebGL", "namespace": "simulator"})
+        session = client.api("POST", "/api/sessions", {"learner_id": learner["learner_id"], "resume": True})
+        identity = client.api("GET", "/api/companion/world")["identity"]
+        require(isinstance(identity, dict) and identity.get("namespace") == "simulator"
+                and isinstance(learner["learner_id"], str) and bool(learner["learner_id"])
+                and isinstance(session["session_id"], str) and bool(session["session_id"])
+                and identity.get("learner_id") == learner["learner_id"]
+                and identity.get("session_id") == session["session_id"], "synthetic_session_unavailable")
+    except (KeyError, TypeError, SmokeFailure) as error:
+        raise ProbeIssue("PRODUCT_ASSERTION", "synthetic_session_unavailable") from error
+    return identity
+
+
 @contextmanager
 def owned_server(args, fixture, report):
     with socket.socket() as reserve:
@@ -257,12 +275,7 @@ def owned_server(args, fixture, report):
                 if time.monotonic() >= deadline or process.poll() is not None:
                     raise ProbeIssue("PRODUCT_ASSERTION", "owned_server_unreachable")
                 time.sleep(.05)
-        try:
-            learner = client.api("POST", "/api/learners", {"name": "Synthetic WebGL", "namespace": "simulator"})
-            client.api("POST", "/api/sessions", {"learner_id": learner["learner_id"], "resume": True})
-        except (KeyError, SmokeFailure) as error:
-            raise ProbeIssue("PRODUCT_ASSERTION", "synthetic_session_unavailable") from error
-        yield "http://127.0.0.1:" + str(port), info["token"]
+        yield "http://127.0.0.1:" + str(port), info["token"], synthetic_session_identity(client)
     finally:
         if client and process.poll() is None:
             try:
@@ -293,24 +306,49 @@ def owned_server(args, fixture, report):
 
 
 class BrowserResponses:
-    def __init__(self, origin, files, report):
+    def __init__(self, origin, files, report, identity=None):
         self.origin, self.files, self.report = origin, files, report
+        self.expected_identity = (json.dumps(identity, sort_keys=True) if isinstance(identity, dict)
+                                  and identity.get("namespace") == "simulator" else None)
         self.issues = []
-        self.distribution_read = None
+        self.distribution_reads = set()
 
-    def check_distributed_bridge(self, page):
-        if DISTRIBUTED_BRIDGE not in self.files or DISTRIBUTED_BRIDGE in self.report["observed_assets"]:
-            return
-        # Keep an explicitly requested, shipped adapter distinct from modules
-        # naturally loaded by the app. Fetch bytes only; never evaluate them.
-        self.distribution_read = self.origin + "/" + DISTRIBUTED_BRIDGE + "?release_probe=distribution"
-        with page.expect_event("requestfinished", predicate=lambda req: req.url == self.distribution_read):
-            page.evaluate("url => fetch(url, {cache:'no-store'}).then(r => r.arrayBuffer()).then(b => b.byteLength)",
-                          self.distribution_read)
+    def check_distributed_adapters(self, page):
+        for name in DISTRIBUTED_ADAPTERS:
+            if name not in self.files or name in self.report["observed_assets"]:
+                continue
+            # Fetch only bytes; never import an adapter or claim a natural page load.
+            url = self.origin + "/" + name + "?release_probe=distribution"
+            self.distribution_reads.add(url)
+            with page.expect_event("requestfinished", predicate=lambda req, exact=url: req.url == exact):
+                page.evaluate("url => fetch(url, {cache:'no-store'}).then(r => r.arrayBuffer()).then(b => b.byteLength)", url)
+
+    def passive_renderer_request(self, request, path):
+        if (request.method != "POST" or path not in (REGISTER_RENDERER, RETIRE_RENDERER)
+                or request.url != self.origin + path or self.expected_identity is None):
+            return False
+        try:
+            body = request.post_data_json
+            if (not isinstance(body, dict) or body.get("contract_version") != "companion_motion_c1_v1"
+                    or json.dumps(body.get("expected_identity"), sort_keys=True) != self.expected_identity):
+                return False
+        except Exception:
+            # Playwright can reject malformed JSON while reading a Request.
+            return False
+        # Core validates the actual rig, renderer epoch and predecessor. Here the
+        # probe admits only the two wire envelopes used for passive mount lifecycle.
+        if path == REGISTER_RENDERER:
+            required = {"contract_version", "expected_identity", "renderer_instance_id", "rig"}
+            return set(body) in (required, required | {"replaces_renderer"})
+        return (set(body) == {"contract_version", "expected_identity", "renderer", "request_id", "reason"}
+                and body["reason"] in RETIRE_REASONS)
 
     def route(self, route):
         url = urlsplit(route.request.url)
-        if url.scheme in ("blob", "data") or url.scheme + "://" + url.netloc == self.origin:
+        if url.scheme in ("blob", "data") and route.request.method in ("GET", "HEAD"):
+            route.continue_()
+            return
+        if url.scheme + "://" + url.netloc == self.origin:
             if url.path in ENUMERATION and route.request.method == "GET":
                 if not self.report["input"]["allow_device_enumeration"]:
                     counts = self.report["device_enumeration_blocked"]
@@ -321,7 +359,12 @@ class BrowserResponses:
                     return
                 counts = self.report["device_enumeration_allowed"]
                 counts[url.path] = counts.get(url.path, 0) + 1
-            if not (url.path.startswith("/api/") and route.request.method not in ("GET", "HEAD")):
+            if route.request.method in ("GET", "HEAD"):
+                route.continue_()
+                return
+            if self.passive_renderer_request(route.request, url.path):
+                counts = self.report["renderer_lifecycle_forwarded"]
+                counts[url.path] = counts.get(url.path, 0) + 1
                 route.continue_()
                 return
         self.issues.append(ProbeIssue("PRODUCT_ASSERTION", "unexpected_network_operation"))
@@ -339,7 +382,7 @@ class BrowserResponses:
             integrity(response is not None, "browser_response_missing:" + name)
             if name == "index.html":
                 self.report["document_csp"] = response.header_value("content-security-policy")
-            source = "distribution_probe" if request.url == self.distribution_read else "application"
+            source = "distribution_probe" if request.url in self.distribution_reads else "application"
             asset_receipt(self.report, name, self.files[name], response.status, response.body(), source)
         except ProbeIssue as issue:
             self.issues.append(issue)
@@ -508,8 +551,8 @@ def scene_checks(context, page, origin, candidate, args, report):
 
 def drive_browser(browser, session, candidate, args, report):
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
-    origin, token = session
-    watch = BrowserResponses(origin, candidate["files"], report)
+    origin, token, identity = session
+    watch = BrowserResponses(origin, candidate["files"], report, identity)
     with browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, has_touch=False,
                              reduced_motion="no-preference", service_workers="block", permissions=[]) as context:
         context.add_cookies([{"name": "ai_tutor_local", "value": token, "url": origin,
@@ -526,7 +569,7 @@ def drive_browser(browser, session, candidate, args, report):
         page.on("requestfinished", watch.finished)
         try:
             scene_checks(context, page, origin, candidate, args, report)
-            watch.check_distributed_bridge(page)
+            watch.check_distributed_adapters(page)
         except PlaywrightTimeout as error:
             raise ProbeIssue("PRODUCT_ASSERTION", "workbench_dom_or_render_timeout") from error
         finally:
@@ -570,6 +613,8 @@ def check_receipts(report, candidate, output):
     for name, record in observed.items():
         integrity(record["expected_sha256"] == files[name] and bool(record["responses"]) and
                   all(r["http_status"] == 200 and r["sha256"] == files[name] and r["bytes"] > 0
+                      and (r.get("request_source") == "application"
+                           or (name in DISTRIBUTED_ADAPTERS and r.get("request_source") == "distribution_probe"))
                       for r in record["responses"]), "invalid_network_receipt:" + name)
     shots = report["screenshots"]
     expected = set(SCREENSHOTS)
@@ -608,6 +653,7 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
               "git": {}, "executable_sha256": None, "observed_assets": {}, "screenshots": [],
               "checks": {k: {"status": "NOT_RUN", "reason": "PRIOR_STEP"} for k in CHECKS},
               "transport_modified": False, "device_enumeration_blocked": {}, "device_enumeration_allowed": {},
+              "renderer_lifecycle_forwarded": {},
               "status": "FAIL", "passed": False, "reason": "EXECUTOR_ERROR", "error_code": "probe_incomplete",
               "physical_touch": "NOT_RUN", "acoustic_observation": "NOT_RUN", "operator_visual_approval": "NOT_RUN",
               "served_ui": "verified_private_copy", "full_native_http_acceptance": False,
