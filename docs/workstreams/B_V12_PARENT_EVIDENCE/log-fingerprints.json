@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "records": [
+    {
+      "file": "node-checkpoint-3321f9e.log",
+      "sha256": "c2dff70672c862d96670ef091fea1713f7c3bb3ce72148757e982ab1b2e91445",
+      "bytes": 50413
+    },
+    {
+      "file": "rust-ui-checkpoint-3321f9e.log",
+      "sha256": "ac93786fa7cf735957f7d411d149064e0c67ca6d41c23946b25804615d6f99aa",
+      "bytes": 29680
+    },
+    {
+      "file": "rust-ui-reentrant-03e5b5b.log",
+      "sha256": "8675671288926d56729b2b8591cb541c5a414f82dab8c7d3eeb4f756062b4a56",
+      "bytes": 30027
+    },
+    {
+      "file": "core-exact-elbow-http.log",
+      "sha256": "a358aa22fdd1e017a1a5763c627f40a73420791d39b503de6f3b7bbff2972edd",
+      "bytes": 6525
+    },
+    {
+      "file": "production-build-3321f9e-missing-assets.log",
+      "sha256": "41eb8040eae7d09e37d775e05ddc1f420be89f361079398ff458473c0069c7e9",
+      "bytes": 232
+    },
+    {
+      "file": "production-build-3321f9e.log",
+      "sha256": "ad25973e1c2d2025dfb029833a87454b32b9b5209082f85b37de1e355bb6bec4",
+      "bytes": 4299
+    }
+  ]
+}
