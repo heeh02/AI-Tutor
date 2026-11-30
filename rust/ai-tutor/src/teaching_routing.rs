@@ -89,8 +89,12 @@ impl Failure {
                 Self::Cancelled
             }
             "consumer_closed" => Self::ConsumerClosed,
+            "teaching_fallback_invalidated" => Self::Invalidated,
             "omni_not_ready" => Self::Unavailable,
-            "omni_empty_response" | "omni_response_model_mismatch" => Self::InvalidOutput,
+            "omni_empty_response" | "omni_response_model_mismatch" | "omni_incomplete_response"
+            | "omni_choices_invalid" | "omni_response_too_large" | "omni_teaching_output_limit"
+            | "response_model_mismatch_or_absent" | "sse_framing_invalid" | "truncated_sse_frame"
+            | "incomplete_api_stream" | "content_after_finish" => Self::InvalidOutput,
             _ if contract_failure_code(&error).is_some() => Self::InvalidOutput,
             _ => otherwise,
         }
@@ -167,7 +171,7 @@ impl TeachingCall<'_> {
                 {"role":"user","content":prompt}],"modalities":["text"],"max_tokens":2048});
             self.owner.increment("omni_requests");
             let response = service
-                .infer_with_timeout(
+                .infer_teaching_with_timeout(
                     payload,
                     self.deadline.saturating_duration_since(Deadline::now()),
                 )
@@ -199,7 +203,7 @@ impl TeachingCall<'_> {
             };
             self.check_current(fallback)?;
             self.owner.increment("deepseek_segment_requests");
-            deepseek_client::stream(
+            deepseek_client::stream_with_dispatch(
                 &client,
                 self.request,
                 self.generation,
@@ -210,6 +214,7 @@ impl TeachingCall<'_> {
                 sender,
                 self.cancellation.clone(),
                 trace,
+                fallback.then_some((self.policy, self.deadline)),
             )
             .await
             .map_err(|error| Failure::from_error(error, Failure::Provider))
@@ -364,7 +369,9 @@ impl KimiProvider {
             call.run(selected, metrics).await
         };
         self.increment("requests");
-        match result.await {
+        let outcome = result.await;
+        metrics["teaching_permission"] = policy.evidence();
+        match outcome {
             Ok(reply) => {
                 self.increment("completed");
                 Ok(reply)
@@ -394,6 +401,7 @@ pub(crate) struct ScriptedTeachingRequest {
     system: String,
     prompt: String,
     snapshot_id: String,
+    pub(crate) request: Value,
     remaining: Duration,
     response: tokio::sync::oneshot::Sender<Result<tests::Reply>>,
 }
@@ -403,11 +411,15 @@ impl KimiProvider {
     pub(crate) fn scripted_unavailable_omni_for_test(
         &mut self,
     ) -> mpsc::Receiver<ScriptedTeachingRequest> {
+        self.scripted_omni_for_workstation(false)
+    }
+
+    pub(crate) fn scripted_omni_for_workstation(&mut self, local: bool) -> mpsc::Receiver<ScriptedTeachingRequest> {
         let (requests, receive) = mpsc::channel(2);
         self.foreground.selected = Selection::Omni;
         self.foreground.omni = None;
         self.foreground.teaching_transport = Some(ScriptedTeachingTransport {
-            local: false,
+            local,
             requests,
         });
         receive
@@ -416,6 +428,26 @@ impl KimiProvider {
 
 #[cfg(test)]
 impl ScriptedTeachingRequest {
+    pub(crate) fn snapshot(&self) -> Result<(Value, &str, Duration)> {
+        let (_, data) = self.prompt.rsplit_once("\n\nREQUEST_DATA:\n").ok_or_else(|| anyhow!("scripted request missing user data"))?;
+        Ok((serde_json::from_str(data)?, &self.snapshot_id, self.remaining))
+    }
+
+    pub(crate) fn answer_local(self, content: String) -> Result<()> {
+        ensure!(self.selected == Selection::Omni, "expected local teaching candidate");
+        self.response.send(Ok(tests::Reply::Complete(content))).map_err(|_| anyhow!("teaching candidate retired"))
+    }
+
+    pub(crate) fn records_then_failure(self, records: String) -> Result<()> {
+        ensure!(self.selected == Selection::Omni, "expected local teaching candidate");
+        self.response.send(Ok(tests::Reply::Metadata(records))).map_err(|_| anyhow!("teaching candidate retired"))
+    }
+
+    pub(crate) fn fail_local(self, code: &'static str) -> Result<()> {
+        ensure!(self.selected == Selection::Omni, "expected local teaching candidate");
+        self.response.send(Err(anyhow!(code))).map_err(|_| anyhow!("teaching candidate retired"))
+    }
+
     pub(crate) fn answer_fallback(self, records: String) -> Result<()> {
         ensure!(
             self.selected == Selection::FlashOff,

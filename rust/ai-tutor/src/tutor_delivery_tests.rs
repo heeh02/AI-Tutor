@@ -677,3 +677,6 @@ async fn real_loopback_poll_and_display_require_auth_origin_and_current_generati
     f.app.close().await;
     Ok(())
 }
+
+#[path = "teaching_workstation_matrix.rs"]
+mod teaching_matrix;
