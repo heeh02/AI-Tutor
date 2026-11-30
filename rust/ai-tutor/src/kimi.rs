@@ -1005,10 +1005,17 @@ impl KimiProvider {
         bounded_observed(reader, limit, |_, _| {}).await
     }
     pub async fn generate(&self, request: &Value) -> Result<Value> {
+        self.generate_whole_for_workstation(request, None).await
+    }
+    pub(crate) async fn generate_whole_for_workstation(
+        &self,
+        request: &Value,
+        policy: Option<TeachingRoutePolicy>,
+    ) -> Result<Value> {
         let result = if self.foreground.is_kimi() {
             self.invoke(request, false).await.map(|v| v.0)
         } else {
-            self.generate_flash_whole(request).await
+            self.generate_flash_whole(request, policy).await
         };
         // Record after invoke/OwnedRun has returned, including early failures.
         // This is the last completed call, not a greatest-generation watermark.

@@ -1,5 +1,6 @@
 //! Page-level C1 transport coordination. RobotCompanion exclusively owns the local renderer.
 //! Time and deadlines use floor(performance.now()) in milliseconds.
+use crate::api::MotionApiError;
 use crate::motion_adapter::{
     new_request_id, CoreMotionEnd, MotionGrant, MotionPost, RendererBinding, WaveRegistration,
     C1_VERSION,
@@ -16,10 +17,19 @@ const RECEIPT_MS: u64 = 1_200;
 const MAX_SAFE: u64 = (1 << 53) - 1;
 const MAX_RETAINED_GRANTS: usize = 4;
 
-/// These deployment facts come from the integration host. No HTTP capability field is assumed.
+/// The installed service advertises the frozen contract blob before the UI binds a renderer.
 #[derive(Clone, Copy)]
 pub struct FrozenMotionContract(());
 impl FrozenMotionContract {
+    pub fn advertised(value: &Value) -> Option<Self> {
+        Self::verify(
+            Some("1bc9998b301e8b92f8dd75f3c5e967f8395df936"),
+            value["contract_revision"].as_str()?,
+            value["contract_version"].as_str()?,
+            value["renderer_version"].as_str()?,
+            value["available"] == true,
+        )
+    }
     pub fn verify(
         pm_pin: Option<&str>,
         installed_sha: &str,
@@ -779,7 +789,7 @@ impl MotionSession {
             2_000,
         );
     }
-    pub fn http_result(&mut self, job: MotionJob, reply: Result<&Value, ()>, now: u64) {
+    pub fn http_result(&mut self, job: MotionJob, reply: Result<&Value, MotionApiError>, now: u64) {
         self.tick(now);
         if self.cancellation.as_ref().is_some_and(|c| c.job == job) {
             let c = self.cancellation.take().expect("matched cancel").value;
@@ -787,9 +797,19 @@ impl MotionSession {
                 .cancelled(&c, reply.is_ok_and(|v| c.confirmed(v)));
         } else if self.uploading.as_ref().is_some_and(|c| c.job == job) {
             self.uploading = None;
-            self.report_reply(reply.ok(), now);
+            self.report_reply(reply, now);
         } else if self.primary.as_ref().is_some_and(|p| p.job == job) {
             let op = self.primary.take().expect("matched main request").value;
+            if let (Primary::Status(ticket), Err(error)) = (&op, reply) {
+                if let Some(end) = self
+                    .grants
+                    .iter()
+                    .find(|g| g.grant.ticket() == ticket)
+                    .and_then(|g| rejected_grant(&g.grant, error))
+                {
+                    self.apply_core_stop(&end);
+                }
+            }
             self.primary_reply(op, reply.ok(), now);
         }
     }
@@ -977,12 +997,27 @@ impl MotionSession {
             });
         }
     }
-    fn report_reply(&mut self, reply: Option<&Value>, now: u64) {
-        let Some(report) = self.reports.front_mut() else {
+    fn apply_core_stop(&mut self, end: &CoreMotionEnd) {
+        if self.intent.core_ended(end) {
+            self.status_at = None;
+            self.command = Some(json!({"kind":"cancel","request_id":end.ticket.request_id}));
+        }
+    }
+    fn report_reply(&mut self, reply: Result<&Value, MotionApiError>, now: u64) {
+        let Some(report) = self.reports.front() else {
             return;
         };
         let ticket = report.grant.ticket().clone();
-        if let Some(accepted) = reply.filter(|v| {
+        let end = match reply {
+            Ok(v) => CoreMotionEnd::from_reply(&ticket, v)
+                .filter(|end| end.execution_id.as_deref() == Some(report.grant.execution_id())),
+            Err(error) => rejected_grant(&report.grant, error),
+        };
+        if let Some(end) = &end {
+            self.apply_core_stop(end);
+        }
+        let report = self.reports.front_mut().expect("current receipt");
+        if let Some(accepted) = reply.ok().filter(|v| {
             (if report.attempt == 1 {
                 v.get("replay").is_none()
             } else {
@@ -1008,6 +1043,14 @@ impl MotionSession {
                         .cancellation;
                     self.send_cancel(c, now);
                 }
+            }
+        } else if let Some(end) = end {
+            let terminal = report.post.body["status"] != "started";
+            self.reports.pop_front();
+            if terminal || end.phase != MotionPhase::RevokedUnconfirmed {
+                self.grants
+                    .retain(|record| record.grant.ticket() != &ticket);
+                self.reports.retain(|r| r.grant.ticket() != &ticket);
             }
         } else if report.attempt < 2 {
             // One status read for a lost ACK, then at most one exact idempotent repeat.
@@ -1045,7 +1088,7 @@ impl MotionSession {
         }
         if self.uploading.as_ref().is_some_and(|r| now >= r.until) {
             self.uploading = None;
-            self.report_reply(None, now);
+            self.report_reply(Err(MotionApiError::Unknown), now);
         }
         if self.held.as_ref().is_some_and(|c| now >= c.due) {
             let c = self.held.take().expect("bounded cancellation").cancellation;
@@ -1068,6 +1111,20 @@ impl MotionSession {
         }
         self.grants.retain(|g| now < g.deadline);
     }
+}
+
+fn rejected_grant(grant: &MotionGrant, error: MotionApiError) -> Option<CoreMotionEnd> {
+    let phase = match error {
+        MotionApiError::Unknown => return None,
+        MotionApiError::OwnerLost => MotionPhase::Unconfirmed,
+        MotionApiError::Revoked => MotionPhase::RevokedUnconfirmed,
+        MotionApiError::Expired => MotionPhase::ExpiredUnconfirmed,
+    };
+    Some(CoreMotionEnd {
+        ticket: grant.ticket().clone(),
+        execution_id: Some(grant.execution_id().into()),
+        phase,
+    })
 }
 
 fn observation_accepted(sent: &MotionPost, reply: &Value) -> bool {
@@ -1371,6 +1428,48 @@ mod tests {
         assert!(s.take_effects().is_empty());
     }
     #[test]
+    fn definitive_start_loss_stops_the_same_local_grant_immediately() {
+        for (error, phase) in [
+            (MotionApiError::OwnerLost, MotionPhase::Unconfirmed),
+            (MotionApiError::Revoked, MotionPhase::RevokedUnconfirmed),
+            (MotionApiError::Expired, MotionPhase::ExpiredUnconfirmed),
+        ] {
+            let mut s = authorized();
+            s.bridge_event(&scope("page"), &real_event("started", 1), 620);
+            let (post, _) = take(&mut s, RECEIPT);
+            s.http_result(post, Err(error), 635);
+            assert_eq!(s.phase(), phase);
+            assert_eq!(
+                s.motion_command(),
+                Some(json!({"kind":"cancel","request_id":"wave-blue"}))
+            );
+            assert!(s.take_effects().is_empty());
+        }
+    }
+    #[test]
+    fn historical_first_frame_acknowledges_only_the_frame_and_stops_the_grant() {
+        let mut s = authorized();
+        s.bridge_event(&scope("page"), &real_event("started", 1), 620);
+        let (job, post) = take(&mut s, RECEIPT);
+        s.http_result(job, Err(MotionApiError::Unknown), 630);
+        let (status, _) = take(&mut s, STATUS);
+        let mut historical = confirmed(&post, true);
+        historical["status"] = json!("revoked_unconfirmed");
+        historical["source"] = json!("server_revocation");
+        historical["reason"] = json!("preempted");
+        s.http_result(status, Ok(&historical), 641);
+        assert_eq!(s.phase(), MotionPhase::RevokedUnconfirmed);
+        assert_eq!(
+            s.motion_command(),
+            Some(json!({"kind":"cancel","request_id":"wave-blue"}))
+        );
+        assert!(s.reports.is_empty() && s.take_effects().is_empty());
+        s.bridge_event(&scope("page"), &real_event("interrupted", 2), 650);
+        let (job, terminal) = take(&mut s, RECEIPT);
+        s.http_result(job, Ok(&confirmed(&terminal, false)), 659);
+        assert_eq!(s.phase(), MotionPhase::Interrupted);
+    }
+    #[test]
     fn explicit_cancel_and_page_swap_reject_previously_sent_plan_and_cached_commands() {
         let mut s = setup();
         let old = begin(&mut s, "wave-old", 100);
@@ -1426,12 +1525,12 @@ mod tests {
         let mut lost = authorized();
         lost.bridge_event(&scope("page"), &real_event("started", 1), 650);
         let (one, first) = take(&mut lost, RECEIPT);
-        lost.http_result(one, Err(()), 660);
+        lost.http_result(one, Err(MotionApiError::Unknown), 660);
         let (verify, _) = take(&mut lost, STATUS);
-        lost.http_result(verify, Err(()), 661);
+        lost.http_result(verify, Err(MotionApiError::Unknown), 661);
         let (last, retry) = take(&mut lost, RECEIPT);
         assert_eq!(first, retry);
-        lost.http_result(last, Err(()), 662);
+        lost.http_result(last, Err(MotionApiError::Unknown), 662);
         let (_, post) = take(&mut lost, CANCEL);
         assert_eq!(post.body["request_id"], "wave-blue");
         assert_eq!(lost.phase(), MotionPhase::Unconfirmed);
@@ -1514,10 +1613,10 @@ mod tests {
         let (old, first) = take(&mut s, REGISTER);
         let foreign = json!({"renderer_instance_id":"competitor","execution_epoch":36,"rig_version":"wave_stay_v1"});
         s.observe_world(&world(&foreign, "active"), 4, 5);
-        s.http_result(old, Err(()), 6);
+        s.http_result(old, Err(MotionApiError::Unknown), 6);
         let (retry, again) = take(&mut s, REGISTER);
         assert_eq!(again, first);
-        s.http_result(retry, Err(()), 7);
+        s.http_result(retry, Err(MotionApiError::Unknown), 7);
         assert!(s.take_effects().is_empty() && s.can_start());
         s.make_id = || Some("fresh-registration".into());
         assert!(s.start("wave", 10));
@@ -1554,7 +1653,7 @@ mod tests {
         let (cancel, _) = take(&mut s, CANCEL);
         s.bridge_event(&scope("page"), &real_event("interrupted", 1), 630);
         let (receipt, post) = take(&mut s, RECEIPT);
-        s.http_result(cancel, Err(()), 640);
+        s.http_result(cancel, Err(MotionApiError::Unknown), 640);
         assert_eq!(s.phase(), MotionPhase::Unconfirmed);
         s.http_result(receipt, Ok(&confirmed(&post, false)), 650);
         assert_eq!(s.phase(), MotionPhase::Interrupted);

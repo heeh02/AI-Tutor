@@ -4,6 +4,7 @@ use crate::{
     confirm_forget::ForgetDialog,
     forget_preview_state::{
         ForgetOwner, ForgetRoot, ForgetSelection, ForgetState, Phase, Preview, Request,
+        IMPACT_FIELDS,
     },
 };
 use serde_json::Value;
@@ -17,7 +18,7 @@ pub(crate) struct ForgetPreviewProps {
     pub enabled: bool,
     pub ui_language: String,
     pub on_close: Callback<()>,
-    pub on_applied: Callback<ForgetOwner>,
+    pub on_applied: Callback<(ForgetOwner, Value)>,
 }
 
 #[derive(Clone, Copy)]
@@ -110,10 +111,10 @@ impl Component for ForgetPreview {
                 if !self.state.receive(&req, result) {
                     return false;
                 }
-                if matches!(self.state.phase, Phase::Applied(_)) {
+                if let Phase::Applied(preview) = &self.state.phase {
                     ctx.props()
                         .on_applied
-                        .emit(ctx.props().current_owner.clone());
+                        .emit((ctx.props().selection.owner.clone(), preview.impact.clone()));
                 }
                 true
             }
@@ -144,6 +145,7 @@ impl Component for ForgetPreview {
             Phase::Applied(_) => (tr("服务已确认完成本次操作。","The service confirmed this action was completed."), None),
             Phase::Stale => (tr("影响范围已变化。请重新读取预览后再决定。","The impact changed. Load a fresh preview before deciding."), Some((tr("重新预览","Refresh preview"), Action::Read))),
             Phase::Unavailable => (tr("暂时无法读取或核对影响范围。","The impact could not be loaded or verified."), Some((tr("重新读取预览","Load preview again"), Action::Read))),
+            Phase::TargetUnavailable => (tr("所选记录已变化，请关闭后重新选择。","The selected record changed. Close and select it again."), None),
             Phase::Unknown => (tr("确认结果待核对。可重新查看当前影响，或关闭并检查记录。","The outcome is unknown. Inspect the current impact or close this window and check the records."), Some((tr("只读核对当前影响","Inspect current impact"),Action::Read))),
             Phase::ReviewedAfterUnknown(_) => (tr("这里显示当前影响。上次确认的结果仍待核对。","These are the current counts. The previous confirmation is still unverified."), None),
         };
@@ -174,15 +176,14 @@ impl Component for ForgetPreview {
 
 fn render_impact(preview: &Preview, english: bool, applied: bool) -> Html {
     let tr = |zh: &'static str, en: &'static str| if english { en } else { zh };
-    let impact = &preview.impact;
     html! {<>
-        <p class="forget-root">{&preview.root_label}</p>
+        {if preview.root_label.is_empty() {Html::default()} else {html!{<blockquote class="forget-root">{&preview.root_label}</blockquote>}}}
+        <p>{if applied { tr("已确认的影响范围", "Confirmed impact") } else { tr("本次操作的影响范围", "Impact of this action") }}</p>
         <dl class="evidence-fields">
-            <dt>{if applied {tr("已停用的摘要","Summaries deactivated")} else {tr("将停用的摘要","Summaries to deactivate")}}</dt><dd>{impact.summaries}</dd>
-            <dt>{if applied {tr("已撤回的原始来源","Original sources withdrawn")} else {tr("将撤回的原始来源","Sources to withdraw")}}</dt><dd>{impact.sources}</dd>
-            <dt>{if applied {tr("已失效的其他派生记录","Other derived records invalidated")} else {tr("将失效的其他派生记录","Other derived records to invalidate")}}</dt><dd>{impact.derived}</dd>
-            <dt>{tr("保留的共享来源","Shared sources retained")}</dt><dd>{impact.retained_shared_sources}</dd>
-            <dt>{tr("预览版本","Preview version")}</dt><dd style="overflow-wrap:anywhere">{&preview.version}</dd>
+            {for IMPACT_FIELDS.iter().enumerate().filter_map(|(index,(field,zh,en))| {
+                let count = preview.impact[*field].as_array()?.len();
+                (index < 3 || count != 0).then(|| html!{<><dt>{tr(zh,en)}</dt><dd>{count}</dd></>})
+            })}
         </dl>
     </>}
 }
@@ -190,35 +191,27 @@ fn render_impact(preview: &Preview, english: bool, applied: bool) -> Html {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forget_preview_state::Impact;
-
     #[test]
-    fn preview_and_completion_show_only_reported_scope_with_distinct_tense() {
+    fn graph_counts_keep_each_record_category_separate() {
         let report = Preview {
-            version: "E-version-17".into(),
-            root_label: "记录原文".into(),
-            impact: Impact {
-                summaries: 2,
-                sources: 1,
-                derived: 3,
-                retained_shared_sources: 9,
-            },
+            version: "internal digest".into(),
+            root_label: "原话".into(),
+            impact: serde_json::json!({"source_event_ids":["x"],"memories":[{"id":"first"},{"id":"second"}],
+                "turn_ids":[],"answer_event_ids_losing_context":["a"],"job_ids":[]}),
         };
-        let preview = format!("{:?}", render_impact(&report, true, false));
-        let applied = format!("{:?}", render_impact(&report, true, true));
-        assert!(
-            preview.contains("Sources to withdraw")
-                && !preview.contains("Original sources withdrawn")
-        );
-        assert!(
-            applied.contains("Original sources withdrawn")
-                && !applied.contains("Sources to withdraw")
-        );
-        for language in [false, true] {
-            let view = format!("{:?}", render_impact(&report, language, false));
-            for provided in ["E-version-17", "记录原文", "2", "1", "3", "9"] {
-                assert!(view.contains(provided));
+        for (applied, label) in [(false, "Impact of this action"), (true, "Confirmed impact")] {
+            let view = format!("{:?}", render_impact(&report, true, applied));
+            for expected in [
+                label,
+                "原话",
+                "Original sources",
+                "Summaries",
+                "Conversation turns",
+                "Answers losing context",
+            ] {
+                assert!(view.contains(expected));
             }
+            assert!(!view.contains("internal digest") && !view.contains("Memory jobs"));
         }
     }
 }

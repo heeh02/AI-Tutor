@@ -21,7 +21,7 @@ class PreflightError(ValueError):
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 PROGRAMS = {"python", "node", "cargo", "powershell", "chromium", "git", "cmake"}
-CHECKS = {"msvc_x64", "windows_sdk", "libclang", "wasm32_rust_std", "python_playwright", "deepseek_dpapi_file"}
+CHECKS = {"msvc_x64", "windows_sdk", "libclang", "wasm32_rust_std", "python_playwright", "node_playwright", "deepseek_dpapi_file"}
 FORMATS = {"exit_code", "receipt_v1", "http_v1", "browser_v1"}
 PORTS = {8765, 18870}
 PLACEHOLDERS = PROGRAMS | {
@@ -362,6 +362,14 @@ def resolve_tool(name, root, context):
         path = Path(parent) / "AI Tutor/secrets/deepseek.dpapi" if parent and os.name == "nt" else None
         if path and (not path.is_file() or not 0 < path.stat().st_size <= 16384):
             path = None
+    elif name == "node_playwright":
+        paths = [root/"node_modules/playwright/index.mjs"]
+        if module := os.environ.get("PLAYWRIGHT_MODULE_PATH"):
+            paths.append(Path(module))
+        if modules := os.environ.get("CODEX_PRIMARY_RUNTIME_NODE_MODULES"):
+            paths.append(Path(modules)/"playwright/index.mjs")
+        paths.extend(Path(p)/"playwright/index.mjs" for p in os.environ.get("NODE_PATH", "").split(os.pathsep) if p)
+        path = next((p for p in paths if p.is_file()), None)
     elif name == "python_playwright":
         python = resolve_tool("python", root, context)
         paths = []

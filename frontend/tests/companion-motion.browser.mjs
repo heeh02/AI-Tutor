@@ -7,10 +7,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage } from './companion-webgl-fixture.mjs';
 
-const require = createRequire(import.meta.url);
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const evidenceDir = resolve(process.env.B_RENDERER_EVIDENCE_DIR ?? 'target/b-renderer-browser');
 const runId = new Date().toISOString().replaceAll(':', '-') + '-' + process.pid;
@@ -25,16 +24,6 @@ const report = { run_id: runId, scope: 'Actual Chromium and WebGL renderer, B-lo
 const unavailable = message => Object.assign(new Error(message), { category: 'ENV_REQUIRED' });
 const errorText = error => String(error?.stack ?? error);
 
-async function playwrightPackage() {
-  try { return require('playwright'); } catch {
-    const path = process.env.PLAYWRIGHT_MODULE_PATH
-      ?? (process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES && resolve(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES, 'playwright/index.mjs'));
-    if (path) {
-      try { return await import(pathToFileURL(path)); } catch (error) { throw unavailable('Cannot load Playwright: ' + error); }
-    }
-    throw unavailable('Playwright is required. Set PLAYWRIGHT_MODULE_PATH to an installed module.');
-  }
-}
 
 function fileServer() {
   const mime = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json',
@@ -56,6 +45,7 @@ const waitForRig = page => page.waitForFunction(() => Boolean(window.rendererHar
 const twoFrames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const waitForRecentDraw = page => page.waitForFunction(() => Number.isFinite(rendererHarness.robot._lastRenderEnd)
   && performance.now() - rendererHarness.robot._lastRenderEnd < 100);
+
 const closeTo = (actual, target, tolerance = 1e-6) => assert.ok(Math.abs(actual - target) <= tolerance, actual + ' vs ' + target);
 
 async function screenshot(page, entry, suffix) {
@@ -231,9 +221,6 @@ async function interrupt(page, name) {
     case 'character': await page.evaluate(() => rendererHarness.robot.setAttribute('character', 'whale')); return 'character_changed';
     case 'profile': await page.selectOption('#profile', 'xiaoyu_wave_v1'); return 'profile_changed';
     case 'remount': await page.evaluate(() => rendererHarness.robot.remove()); return 'unmounted';
-    case 'webgl-context-loss':
-      await page.evaluate(() => window.fixtureContextLossExtension.loseContext());
-      return 'context_lost';
   }
 }
 
@@ -255,15 +242,28 @@ async function interruptedCase(page, entry) {
   if (name !== 'voice') await page.selectOption('#profile', upperProfile);
   if (name === 'webgl-context-loss') {
     const supported = await page.evaluate(() => {
-      window.fixtureContextLossExtension = rendererHarness.robot.shadowRoot.querySelector('canvas').getContext('webgl2')
-        .getExtension('WEBGL_lose_context');
-      return Boolean(window.fixtureContextLossExtension);
+      const robot = rendererHarness.robot;
+      const extension = robot.shadowRoot.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
+      if (!extension) return false;
+      window.fixtureContextLossExtension = extension;
+      // Trigger the native lost-context event after the real first frame. A
+      // host round-trip can otherwise miss the active interval on a busy GPU.
+      const loseAfterStart = event => {
+        if (event.detail.status === 'started') {
+          robot.removeEventListener('motion-receipt', loseAfterStart);
+          queueMicrotask(() => extension.loseContext());
+        }
+      };
+      robot.addEventListener('motion-receipt', loseAfterStart);
+      return true;
     });
     if (!supported) throw unavailable('WEBGL_lose_context extension unavailable on the chosen browser/driver.');
   }
   const id = await request(page, name === 'voice' ? 'wave' : 'think');
-  await page.waitForFunction(id => rendererHarness.elapsed(id) >= 200 || rendererHarness.terminal(id), id);
-  assert.equal(await page.evaluate(id => rendererHarness.terminal(id), id), null, 'preemption must occur during the action');
+  if (name !== 'webgl-context-loss') {
+    await page.waitForFunction(id => rendererHarness.elapsed(id) >= 200 || rendererHarness.terminal(id), id);
+    assert.equal(await page.evaluate(id => rendererHarness.terminal(id), id), null, 'preemption must occur during the action');
+  }
   let cover;
   let reason;
   try {
@@ -276,7 +276,7 @@ async function interruptedCase(page, entry) {
         throw unavailable('This browser did not mark a background tab hidden. Rerun with B_RENDERER_HEADFUL=1 on a desktop.');
       }
       reason = 'hidden';
-    } else reason = await interrupt(page, name);
+    } else reason = name === 'webgl-context-loss' ? 'context_lost' : await interrupt(page, name);
     await page.waitForFunction(id => rendererHarness.terminal(id), id, { polling: 50 });
     entry.document_visibility_at_interruption = await page.evaluate(() => document.visibilityState);
   } finally {
@@ -366,8 +366,7 @@ try {
   server = fileServer();
   await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
   try {
-    browser = await playwright.chromium.launch({ headless: process.env.B_RENDERER_HEADFUL !== '1', executablePath: process.env.B_RENDERER_CHROMIUM_EXECUTABLE,
-      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    browser = await playwright.chromium.launch(chromiumLaunchOptions);
   } catch (error) { throw unavailable('A compatible Chromium executable and its runtime libraries are required: ' + error); }
   report.browser = browser.version();
   context = await browser.newContext({ viewport: { width: 920, height: 760 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
@@ -400,6 +399,7 @@ try {
       }
       await waitForRig(page);
       await twoFrames(page);
+      entry.initial_scene = await finishInitialDraw(page);
       if (!report.webgl) report.webgl = await page.evaluate(() => {
         const gl = rendererHarness.robot.shadowRoot.querySelector('canvas').getContext('webgl2');
         return { version: gl.getParameter(gl.VERSION), renderer: gl.getParameter(gl.RENDERER) };

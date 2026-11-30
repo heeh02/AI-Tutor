@@ -120,6 +120,8 @@ pub struct EvidenceProps {
     pub enabled: bool,
     #[prop_or_default]
     pub on_withdraw_source: Option<Callback<ForgetSelection>>,
+    #[prop_or_default]
+    pub withdraw_owner: Option<ForgetOwner>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -278,12 +280,11 @@ impl Component for MemoryEvidence {
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let language = &ctx.props().ui_language;
-        let context = &self.evidence.context;
-        let owner = ForgetOwner {
-            namespace: context.namespace.clone(),
-            learner_id: context.learner_id.clone(),
-            learner_epoch: context.learner_epoch,
-        };
+        let owner = ctx.props().withdraw_owner.as_ref().filter(|owner| {
+            owner.namespace == self.evidence.context.namespace
+                && owner.learner_id == self.evidence.context.learner_id
+                && owner.learner_epoch == self.evidence.context.learner_epoch
+        });
         let revision = self.evidence.revision;
         let withdraw = ctx.props().on_withdraw_source.as_ref().map(|_| {
             ctx.link()
@@ -299,7 +300,7 @@ impl Component for MemoryEvidence {
                         else { tr(language,"查看记忆依据","View evidence") }}
                 </button>
                 {if !self.evidence.open { Html::default() }
-                else if let Some(value) = &self.evidence.value { render_evidence(language, &ctx.props().reading_level, value, withdraw.as_ref().map(|listener| (&owner, listener))) }
+                else if let Some(value) = &self.evidence.value { render_evidence(language, &ctx.props().reading_level, value, owner.zip(withdraw.as_ref())) }
                 else if self.evidence.unavailable { html! {
                     <p class="evidence-status" role="status">{tr(language,
                         "来源暂不可用，记录可能已变更。请刷新记忆列表后重新展开。",
@@ -635,6 +636,9 @@ mod tests {
             namespace: value["namespace"].as_str().unwrap().to_owned(),
             learner_id: value["memory"]["learner_id"].as_str().unwrap().to_owned(),
             learner_epoch: 0,
+            session_id: "s1".into(),
+            activity_id: "a1".into(),
+            generation: 0,
         };
         let choose: Callback<ForgetSelection> = Callback::noop();
         let draw = |value: &Value, enabled: bool| {

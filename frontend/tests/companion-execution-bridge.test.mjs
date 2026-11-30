@@ -209,6 +209,25 @@ test('a delayed first-frame pose rejection cannot cancel a newer bound action', 
   s.bridge.dispose();
 });
 
+test('a superseded mount or an acknowledged historical start ends only the local live grant', async () => {
+  for (const ack of [
+    { accepted: false, unconfirmable: true, reason: 'motion_renderer_mismatch' },
+    { accepted: false, unconfirmable: true, reason: 'motion_identity_mismatch' },
+    { accepted: true, authority_lost: 'motion_execution_revoked' },
+    { accepted: true, authority_lost: 'motion_execution_expired' },
+  ]) {
+    const s = setup({ receipt: async r => ({ ...r, ...(r.status === 'started' ? ack : { accepted: true }) }) });
+    await s.bridge.requestWave();
+    s.advance(25, true);
+    await drain();
+    assert.equal(s.robot.controller.snapshot().active, null);
+    assert.deepEqual(s.robot.receipts.map(r => [r.status, r.reason]), [['started', null], ['interrupted', 'preempted']]);
+    assert.equal(s.events.find(e => e.kind === 'receipt_delivery' && e.receipt_seq === 1).status,
+      ack.accepted ? 'acknowledged' : 'unconfirmed');
+    s.bridge.dispose();
+  }
+});
+
 class RendererPort extends EventTarget {
   constructor(clock, profile = 'xiaoyu_wave_v1') {
     super();
@@ -592,5 +611,26 @@ test('a synchronously interrupted admission retains its terminal until matching 
   assert.equal(s.bridge.snapshot().pending_receipts, 0);
   assert.equal(s.bridge.bind(IDENTITY).ok, true);
   assert.equal((await s.bridge.requestWave()).status, 'accepted');
+  s.bridge.dispose();
+});
+
+test('returning from a retired admission cannot authorize it or erase a replacement click', async () => {
+  const s = setup();
+  const execute = s.robot.executeMotion.bind(s.robot);
+  let replacement;
+  s.robot.executeMotion = grant => {
+    const result = execute(grant);
+    if (grant.request_id === 'request-1') {
+      s.robot.cancelMotion('profile_changed');
+      assert.equal(s.bridge.bind(IDENTITY).ok, true);
+      replacement = s.bridge.requestWave();
+    }
+    return result;
+  };
+  const retired = await s.bridge.requestWave();
+  assert.equal(retired.ok, false);
+  assert.equal((await replacement).status, 'accepted');
+  assert.equal(s.robot.controller.snapshot().active.request_id, 'request-2');
+  assert.deepEqual(s.events.filter(e => e.kind === 'authorized').map(e => e.request_id), ['request-2']);
   s.bridge.dispose();
 });

@@ -22,6 +22,7 @@ mod help_preference;
 mod historical_comparisons;
 mod home;
 mod i18n;
+mod learning_question;
 mod live_transcript;
 mod local_asr_status;
 mod local_memory_status;

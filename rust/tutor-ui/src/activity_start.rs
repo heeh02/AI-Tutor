@@ -20,6 +20,7 @@ pub fn available(data: &Value) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StartDrafts {
     pub typed: String,
+    pub typed_reviewed: bool,
     pub transcript: Option<String>,
 }
 
@@ -627,7 +628,11 @@ impl ActivityStart {
             self.error = Some("活动草稿仍保留，请核对当前输入。".into());
             return false;
         }
-        *typed = self.held.remove(index).drafts.typed;
+        let drafts = self.held.remove(index).drafts;
+        if drafts.typed_reviewed && !drafts.typed.is_empty() {
+            recording.mark_reviewed_text();
+        }
+        *typed = drafts.typed;
         if !typed.is_empty() {
             recording.edited();
         }
@@ -659,6 +664,7 @@ mod tests {
 
     fn drafts() -> StartDrafts {
         StartDrafts {
+            typed_reviewed: false,
             typed: "  我自己写的\n下一行  ".into(),
             transcript: Some(" 让小鲸鱼去找月亮\n".into()),
         }
@@ -1002,6 +1008,7 @@ mod tests {
         recording.observe("story-one", &local_activity_owner(&dest), 0, "zh");
         let mut typed = String::new();
         let cleared = StartDrafts {
+            typed_reviewed: false,
             typed: String::new(),
             transcript: Some(String::new()),
         };

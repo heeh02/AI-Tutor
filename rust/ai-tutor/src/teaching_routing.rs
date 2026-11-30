@@ -389,13 +389,42 @@ pub(super) struct ScriptedTeachingTransport {
 }
 
 #[cfg(test)]
-struct ScriptedTeachingRequest {
+pub(crate) struct ScriptedTeachingRequest {
     selected: Selection,
     system: String,
     prompt: String,
     snapshot_id: String,
     remaining: Duration,
     response: tokio::sync::oneshot::Sender<Result<tests::Reply>>,
+}
+
+#[cfg(test)]
+impl KimiProvider {
+    pub(crate) fn scripted_unavailable_omni_for_test(
+        &mut self,
+    ) -> mpsc::Receiver<ScriptedTeachingRequest> {
+        let (requests, receive) = mpsc::channel(2);
+        self.foreground.selected = Selection::Omni;
+        self.foreground.omni = None;
+        self.foreground.teaching_transport = Some(ScriptedTeachingTransport {
+            local: false,
+            requests,
+        });
+        receive
+    }
+}
+
+#[cfg(test)]
+impl ScriptedTeachingRequest {
+    pub(crate) fn answer_fallback(self, records: String) -> Result<()> {
+        ensure!(
+            self.selected == Selection::FlashOff,
+            "expected one DeepSeek teaching fallback"
+        );
+        self.response
+            .send(Ok(tests::Reply::Metadata(records)))
+            .map_err(|_| anyhow!("teaching fallback retired"))
+    }
 }
 
 #[cfg(test)]

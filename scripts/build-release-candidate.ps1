@@ -67,10 +67,7 @@ function Get-CandidateProgramAssets([string]$SourceRoot) {
     # Use the production installer's reviewed bundle list; never package weights,
     # local policies, reference recordings or credentials alongside program code.
     . (Join-Path $SourceRoot 'scripts\install-rust.ps1') -FunctionsOnly
-    @(Get-LocalSpeechProgramFiles)
-    @(Get-LocalAsrProgramFiles)
-    @(Get-FinalAsrProgramFiles)
-    @(Get-LocalMemoryProgramFiles)
+    @(Get-ManagedProgramFiles)
 }
 try {
     Assert-CandidateDirectoryPath $taskRoot

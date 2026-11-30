@@ -1,6 +1,7 @@
 // Real Rust UI, local synthetic E/PM responses. No Workstation or Store writes.
 // CHROME_BIN=/path/to/chrome node scripts/workstreams/d-forget-browser.mjs frontend/dist
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -12,7 +13,8 @@ import { launch, until, WaitEnv } from "./d-product-delivery-browser.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const dist = resolve(process.argv[2] ?? join(repo, "frontend/dist"));
-const capability = { contract: "forget_preview_v1", protocol_version: 1, preview: true, confirm: true };
+const capability = { contract_version: "selective_forget_v1", available: true };
+const digest = version => createHash("sha256").update("graph-" + version).digest("hex");
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const checks = [];
 
@@ -35,9 +37,9 @@ function fixtureServer() {
         const current = f.learner;
         return json(200, {
           learners: [{ learner_id: current, namespace: "simulator", name: current, epoch: 7, language: "en" }],
-          session: { session_id: "session-" + current, learner_id: current, namespace: "simulator", status: "idle", generation: 7, state_revision: 1, state: {}, turns: [] },
+          session: { session_id: "session-" + current, activity_id: "activity-" + current, learner_id: current, namespace: "simulator", status: "idle", generation: 7, state_revision: 1, state: {}, turns: [] },
           camera: { state: "closed" }, audio: { state: "idle" }, ui_preferences: { ui_language: "en" },
-          ...(f.enabled ? { forget_preview: capability } : {}),
+          capabilities: f.enabled ? { selective_forget: capability } : {},
         });
       }
       const owner = "/api/learners/" + f.learner;
@@ -52,23 +54,28 @@ function fixtureServer() {
         f.deletes.push(path);
         return json(200, { ok: true });
       }
-      if (req.method === "POST" && [owner + "/forget/preview", owner + "/forget/confirm"].includes(path)) {
+      if (req.method === "POST" && ["/api/learning/forget/preview", "/api/learning/forget/commit"].includes(path)) {
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const body = JSON.parse(Buffer.concat(chunks));
-        const confirming = path.endsWith("/confirm");
+        const confirming = path.endsWith("/commit");
         (confirming ? f.confirms : f.previews).push(body);
-        const summary = body.operation === "forget_summary" && body.root?.memory_id === "A";
-        const withdrawal = body.operation === "withdraw_source" && body.root?.event_id === "x" && body.root?.event_version === 2;
-        if (!f.enabled || body.learner_id !== f.learner || body.namespace !== "simulator" || body.learner_epoch !== 7 ||
-            body.protocol_version !== 1 || (!summary && !withdrawal) || (!confirming && Object.hasOwn(body, "preview_version"))) {
+        const summary = body.mode === "forget_summary" && body.target_id === "A";
+        const withdrawal = body.mode === "withdraw_source" && body.target_id === "x";
+        const id = body.identity;
+        if (!f.enabled || id?.learner_id !== f.learner || id.namespace !== "simulator" || id.learner_epoch !== 7 ||
+            id.session_id !== "session-" + f.learner || id.activity_id !== "activity-" + f.learner || id.generation !== 7 ||
+            (!summary && !withdrawal) || (confirming ? body.learner_epoch !== 7 : Object.hasOwn(body, "preview_digest"))) {
           return json(400, { code: "invalid_binding" });
         }
-        const version = "graph-" + f.version;
-        if (confirming && body.preview_version !== version) return json(409, { code: "preview_stale" });
-        const response = { ...body, preview_version: version, root_label: summary ? "Summary A" : "Original x",
-          status: confirming ? "applied" : "previewed", impact: { summaries: summary ? 1 : 2,
-            sources: summary ? 0 : 1, derived: f.version > 1 ? 1 : 0, retained_shared_sources: 1 } };
+        const version = digest(f.version);
+        if (confirming && body.preview_digest !== version) return json(409, { code: "stale_preview", action:"preview" });
+        const response = { schema_version:1, identity:id, namespace:id.namespace, learner_id:id.learner_id, learner_epoch:id.learner_epoch,
+          mode:body.mode,target_id:body.target_id,target_event_version:withdrawal ? 2:null,preview_digest:version,...(confirming?{committed:true}:{}),
+          impact:{source_event_ids:withdrawal?["x"]:[], memories:summary?[{id:"A",reason:"selected_summary"}]:[{id:"A",reason:"cites_source"},{id:"B",reason:"cites_source"}],
+            summary_dependencies:[],turn_ids:[],affected_turns:[],state_fields:[],embedding_indexes:[],job_ids:f.version>1?["job2"]:[],
+            candidate_ids:[],provider_request_ids:[],affected_provider_requests:[],tutor_streams:[],tutor_segments:[],
+            answer_event_ids_losing_context:[],sessions_cancelling_pending_work:[],comparison_ids:[],continuation_session_ids:[]} };
         if (!confirming && f.held) { const gate = f.held; f.held = null; await gate; }
         if (confirming && f.lost) {
           f.lost = false;
@@ -180,11 +187,11 @@ async function exercise(browser, url, f) {
   assert.deepEqual([...f.records], ["A", "B", "C"]);
   await click("#forget-confirm");
   await ready();
-  assert.ok(await run("document.querySelector('#forget-dialog').textContent.includes('graph-2')"));
+  assert.ok(await run("document.querySelector('#forget-dialog').textContent.includes('Memory jobs')"));
   await click("#forget-confirm", true);
   await until(() => run("document.querySelector('#forget-warning')?.textContent.includes('completed')"), "matching applied summary result");
   assert.equal(f.confirms.length, 2);
-  assert.equal(f.confirms[1].preview_version, "graph-2");
+  assert.equal(f.confirms[1].preview_digest, digest(2));
   assert.deepEqual([...f.records], ["B", "C"]);
   const readsAfterApply = f.previews.length;
   f.stateUnavailable = true;
@@ -207,7 +214,7 @@ async function exercise(browser, url, f) {
   await withdraw();
   await click("#forget-confirm", true);
   await until(() => run("document.querySelector('#forget-warning')?.textContent.includes('completed')"), "matching applied source result");
-  assert.deepEqual(f.confirms.at(-1).root, { event_id: "x", event_version: 2 });
+  assert.equal(f.confirms.at(-1).target_id, "x");
   assert.deepEqual([...f.records], ["C"]);
   assert.equal(f.confirms.length, 3);
   await click("#forget-cancel");

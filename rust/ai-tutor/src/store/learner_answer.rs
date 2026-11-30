@@ -435,6 +435,53 @@ impl Store {
         })
     }
 
+    /// Read the latest operator-registered question for the specified activity.
+    /// Hint options come only from persisted display transitions and are rechecked on write.
+    pub fn current_learning_question(&self, identity: &AnswerIdentity) -> Result<Value> {
+        self.tx(|| {
+            let lid = &identity.learner_id;
+            let sid = &identity.session_id;
+            let question = self.one(
+                "SELECT q.event_id,q.event_version FROM learner_answer_questions q
+                 JOIN education_event_meta m ON m.event_id=q.event_id AND m.namespace=q.namespace
+                     AND m.learner_id=q.learner_id AND m.session_id=q.session_id AND m.version=q.event_version
+                 WHERE q.namespace=? AND q.learner_id=? AND q.session_id=? AND q.activity_id=?
+                     AND m.status='active' ORDER BY q.rowid DESC LIMIT 1",
+                params![self.namespace,lid,sid,identity.activity_id])?;
+            let Some(question) = question else {
+                return Ok(json!({"schema_version":1,"identity":identity,"question":null,"attempts":[],
+                    "hints":[],"latest_request_id":null,"has_older":false,"unavailable_attempts":0,"can_answer":false}));
+            };
+            let source: AnswerSourceRef = serde_json::from_value(question)?;
+            let mut history = self.learner_answer_history(lid,sid,&source)?;
+            let latest = self.one("SELECT answer_event_id,request_id FROM learner_answer_records
+                WHERE namespace=? AND learner_id=? AND session_id=? AND question_event_id=? ORDER BY rowid DESC LIMIT 1",
+                params![self.namespace,lid,sid,source.event_id])?;
+            let previous = latest.as_ref().and_then(|r| r["answer_event_id"].as_str());
+            let last_visible = history["attempts"].as_array().and_then(|a| a.last()).and_then(|a| a["event_id"].as_str());
+            let can_answer = previous == last_visible && self.check_answer_identity(identity).is_ok();
+            let mut hints = Vec::new();
+            if can_answer {
+                let shown = self.rows(
+                    "SELECT t.turn_id,t.generation,CASE WHEN r.sequence<0 THEN NULL ELSE r.sequence END AS sequence
+                     FROM learner_answer_shown_turns r JOIN turns t ON t.turn_id=r.turn_id AND t.role='assistant'
+                     WHERE t.learner_id=? AND t.session_id=? AND r.question_event_id=? AND r.preceding_answer_id IS ?
+                     ORDER BY t.rowid DESC,r.sequence DESC LIMIT 12",params![lid,sid,source.event_id,previous])?;
+                for row in shown {
+                    let receipt: HintReceiptRef = serde_json::from_value(row)?;
+                    if let Ok(hint) = self.answer_hint(lid,sid,&receipt,&source.event_id,previous) {
+                        hints.push(json!({"receipt":receipt,"text":hint["text"]}));
+                    }
+                }
+            }
+            history["hints"] = json!(hints);
+            history["identity"] = json!(identity);
+            history["can_answer"] = json!(can_answer);
+            history["latest_request_id"] = json!(latest.as_ref().and_then(|r|r["request_id"].as_str()));
+            Ok(history)
+        })
+    }
+
     pub fn learner_answer_history(
         &self,
         lid: &str,

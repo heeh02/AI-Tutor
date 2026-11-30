@@ -83,14 +83,14 @@ class InstallSmokeTests(unittest.TestCase):
         programs = ["bin/local-speech/managed_tts.py"]
         if POWERSHELL:
             expression = """. $env:AI_TUTOR_FIXTURE_INSTALL_SOURCE -FunctionsOnly
-$items = @(Get-LocalSpeechProgramFiles) + @(Get-LocalAsrProgramFiles) + @(Get-FinalAsrProgramFiles) + @(Get-LocalMemoryProgramFiles)
+$items = @(Get-ManagedProgramFiles)
 foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
 """
             result = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", expression],
                                     env={**os.environ, "AI_TUTOR_FIXTURE_INSTALL_SOURCE": str(ROOT/"scripts/install-rust.ps1")},
                                     capture_output=True, text=True, check=True)
             programs = result.stdout.strip().splitlines()
-            if len(programs) != 19:
+            if len(programs) != 24:
                 raise AssertionError("Expected the current production managed asset set")
         cls.current = synthetic_bundle(cls.base/"new", "v2", programs)
         cls.previous = synthetic_bundle(cls.base/"old", "v1", [*programs, "bin/local-speech/previous-program.py"],

@@ -15,7 +15,7 @@ const IDENTITY_KEYS = ['namespace', 'learner_id', 'learner_epoch', 'session_id',
 const BINDING_KEYS = ['identity', 'renderer_instance_id', 'execution_epoch', 'rig_version'];
 const GRANT_KEYS = [...BINDING_KEYS, 'bridge_version', 'status', 'request_id', 'execution_id', 'deadline_ms', 'source', 'plan'];
 const LOCAL_REASONS = new Set([
-  'explicit_cancel', 'profile_changed', 'privacy', 'stop', 'voice', 'hidden', 'offscreen',
+  'explicit_cancel', 'preempted', 'profile_changed', 'privacy', 'stop', 'voice', 'hidden', 'offscreen',
   'reduced_motion', 'character_changed', 'context_lost', 'unmounted', 'renderer_error', 'rig_unavailable', 'frame_gap',
   'cancelled', 'disposed', 'identity_changed', 'binding_changed', 'planning_timeout', 'transport_error',
   'invalid_candidate', 'invalid_authorization', 'renderer_rejected', 'profile',

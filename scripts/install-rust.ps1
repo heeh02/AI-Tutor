@@ -69,6 +69,20 @@ function Get-LocalMemoryProgramFiles {
     }
 }
 
+function Get-OmniProgramFiles {
+    foreach ($taskName in @('server.py','engine.py','contract.py','inference_lifecycle.py','managed_owner.py')) {
+        [PSCustomObject]@{Source=('scripts\omni-service\'+$taskName);Relative=('bin\omni-service\'+$taskName)}
+    }
+}
+
+function Get-ManagedProgramFiles {
+    Get-LocalSpeechProgramFiles
+    Get-LocalAsrProgramFiles
+    Get-FinalAsrProgramFiles
+    Get-LocalMemoryProgramFiles
+    Get-OmniProgramFiles
+}
+
 function Stop-ProjectInstances([string]$Root) {
     $taskRunning = @(Get-ProjectInstances $Root)
     if ($taskRunning.Count -eq 0) { return }
@@ -362,7 +376,9 @@ function Get-InstallProviderVerification($Selection, [string]$Root, [switch]$Ver
         }
         'qwen_omni' {
             $check.pending = @('omni_model_health_and_warmup','omni_local_inference')
-            foreach ($relative in @('runtime/omni-runtime/Scripts/python.exe','scripts/omni-service/server.py','models/qwen-omni/download-manifest.json')) {
+            $omniFiles = @('runtime/omni-runtime/Scripts/python.exe','models/qwen-omni/download-manifest.json')
+            $omniFiles += @(Get-OmniProgramFiles | ForEach-Object { $_.Relative.Replace('\','/') })
+            foreach ($relative in $omniFiles) {
                 if ((Get-InstallFileMetadata (Join-Path $Root $relative)).status -ne 'present') { $check.unavailable_files += $relative }
             }
             if ($check.unavailable_files.Count) {
@@ -503,10 +519,7 @@ function Get-BuiltProjectFiles([string]$taskRoot) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File frontend\build.ps1 -OutputDirectory (Get-ProjectPath $taskRoot $taskUiStage) | Out-Host
         if($LASTEXITCODE -ne 0){throw 'Rust UI build failed.'}
         $taskFiles = @('ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-calibrate-probe.exe') | ForEach-Object { [PSCustomObject]@{ Source=('target\'+$nativeTarget+'\release\'+$_); Relative=('bin\'+$_) } }
-        $taskFiles += @(Get-LocalSpeechProgramFiles)
-        $taskFiles += @(Get-LocalAsrProgramFiles)
-        $taskFiles += @(Get-FinalAsrProgramFiles)
-        $taskFiles += @(Get-LocalMemoryProgramFiles)
+        $taskFiles += @(Get-ManagedProgramFiles)
         $taskFiles += [PSCustomObject]@{ Source=$taskUiStage; Relative='frontend\dist'; UiTree=$true }
         return $taskFiles
     } finally { Pop-Location }

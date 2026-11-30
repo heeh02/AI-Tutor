@@ -635,14 +635,24 @@ impl MotionGrant {
     ) -> Option<(u64, MotionReport)> {
         let body = &sent.body;
         let last = &reply["last_receipt"];
+        let ordinary = reply["source"] == "browser_renderer_report"
+            && reply["status"] == body["status"]
+            && reply["reason"] == body["reason"];
+        // A status read has no replay field. A replayed receipt or that status
+        // can attest an old start even after its execution authority ended.
+        let historical = body["status"] == "started"
+            && (reply.get("replay").is_none() || reply["replay"] == true)
+            && matches!(
+                (reply["status"].as_str(), reply["source"].as_str()),
+                (Some("revoked_unconfirmed"), Some("server_revocation"))
+                    | (Some("expired_unconfirmed"), Some("server_lease_expiry"))
+            );
         if sent.path != RECEIPT_PATH
             || !self.ticket.matches_core_record(reply)
             || reply["execution_id"] != self.execution_id
-            || reply["source"] != "browser_renderer_report"
+            || !(ordinary || historical)
             || reply.get("replay").is_some_and(|v| !v.is_boolean())
             || reply["receipt_seq"] != body["receipt_seq"]
-            || reply["status"] != body["status"]
-            || reply["reason"] != body["reason"]
             || last["source"] != "browser_renderer_report"
             || last["status"] != body["status"]
             || last["reason"] != body["reason"]

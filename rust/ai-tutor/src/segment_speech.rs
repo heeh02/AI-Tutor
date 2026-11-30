@@ -51,6 +51,60 @@ impl SegmentSpeaker for AudioService {
 }
 
 impl Workstation {
+    /// Caller holds control and has committed selective withdrawal. Deleted rows
+    /// cannot accept another speech receipt. Retire just the confirmed handles.
+    pub(crate) fn retire_withdrawn_speech_locked(
+        &self,
+        namespace: &str,
+        sid: &str,
+        turn_ids: &std::collections::BTreeSet<String>,
+        streams: &std::collections::BTreeSet<(String, i64)>,
+    ) -> Value {
+        let (manual, stream) = {
+            let mut delivery = self.speech_delivery.lock().unwrap();
+            let manual_matches = delivery.active.as_ref().is_some_and(|binding| {
+                let id = &binding.identity;
+                id.namespace == namespace && id.session_id == sid && turn_ids.contains(&id.turn_id)
+            });
+            let stream_matches = delivery.stream.as_ref().is_some_and(|flow| {
+                let key = &flow.key;
+                key.namespace == namespace
+                    && key.session_id == sid
+                    && streams.contains(&(key.request_id.clone(), key.generation))
+            });
+            let manual = if manual_matches {
+                delivery.active.take()
+            } else {
+                None
+            };
+            let stream = if stream_matches {
+                delivery.stream.take()
+            } else {
+                None
+            };
+            (manual, stream)
+        };
+        let manual = manual.map(|binding| {
+            let revoked = self.audio.invalidate_speech_epoch(binding.identity.audio_epoch);
+            let waiter = binding.task.is_some();
+            if let Some(task) = binding.task { task.abort(); }
+            json!({"turn_id":binding.identity.turn_id,"audio_epoch_revoked":revoked,"waiter_abort_requested":waiter})
+        });
+        let stream = stream.map(|flow| {
+            let revoked = self.audio.invalidate_speech_epoch(flow.key.audio_epoch);
+            let waiter = flow.task.is_some();
+            if let Some(task) = flow.task {
+                task.abort();
+            }
+            json!({"request_id":flow.key.request_id,"generation":flow.key.generation,
+                "audio_epoch_revoked":revoked,"waiter_abort_requested":waiter})
+        });
+        if manual.is_some() || stream.is_some() {
+            self.notify("tts.status");
+        }
+        json!({"manual":manual,"stream":stream})
+    }
+
     /// A segment callback or an empty queue is insufficient: require the full
     /// validated/displayed reply, its durable speech receipts and retired output.
     pub(crate) fn voice_loop_reply_output_ready_locked(
@@ -513,6 +567,12 @@ impl Workstation {
             self.error(format!("分句播放开始未保存：{error}"));
             self.fail_segment_worker_locked(key, "receipt_store_failed");
             return;
+        }
+        if let Some(policy) =
+            self.teaching_routes
+                .delivery(&key.session_id, &key.request_id, key.generation)
+        {
+            policy.mark_audio_started();
         }
         self.metrics.lock().unwrap()["last_segment_speech_started"] = json!({
             "request_id":key.request_id,"sequence":work.sequence,"receipt":receipt});

@@ -73,18 +73,50 @@ pub(crate) async fn request(
 }
 
 /// C1 control jobs have lease-sized budgets; other application calls keep their defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionApiError {
+    Unknown,
+    OwnerLost,
+    Revoked,
+    Expired,
+}
+pub type MotionApiResult = Result<Value, MotionApiError>;
+
+impl MotionApiError {
+    fn from_response(status: u16, body: &Value) -> Self {
+        if !(400..500).contains(&status) {
+            return Self::Unknown;
+        }
+        match body["detail"].as_str() {
+            Some(
+                "motion_execution_revoked" | "motion_start_pose_stale" | "motion_start_pose_epoch",
+            ) => Self::Revoked,
+            Some("motion_execution_expired") => Self::Expired,
+            Some(
+                "motion_identity_mismatch"
+                | "motion_renderer_mismatch"
+                | "motion_renderer_unregistered"
+                | "motion_execution_unknown"
+                | "motion_execution_terminal",
+            ) => Self::OwnerLost,
+            _ => Self::Unknown,
+        }
+    }
+}
+
 pub(crate) async fn motion_api(
     request: crate::motion_adapter::MotionPost,
     timeout_ms: u32,
-) -> ApiResult {
+) -> MotionApiResult {
     if !request.path.starts_with("/api/companion/") || timeout_ms == 0 {
-        return Err("Invalid companion request budget".into());
+        return Err(MotionApiError::Unknown);
     }
     let budget = timeout_ms.min(request_timeout_ms(request.path, "POST"));
-    let (status, data) =
-        request_with_timeout(request.path, "POST", Some(request.body), budget).await?;
+    let (status, data) = request_with_timeout(request.path, "POST", Some(request.body), budget)
+        .await
+        .map_err(|_| MotionApiError::Unknown)?;
     if !(200..300).contains(&status) {
-        return Err(error_detail(&data));
+        return Err(MotionApiError::from_response(status, &data));
     }
     Ok(data)
 }
@@ -221,6 +253,23 @@ mod tests {
         future::ready,
         task::{Context, Poll, Waker},
     };
+
+    #[test]
+    fn only_a_definitive_c1_owner_error_can_end_an_active_grant() {
+        let detail = serde_json::json!({"detail":"motion_renderer_mismatch"});
+        assert_eq!(
+            MotionApiError::from_response(400, &detail),
+            MotionApiError::OwnerLost
+        );
+        assert_eq!(
+            MotionApiError::from_response(503, &detail),
+            MotionApiError::Unknown
+        );
+        assert_eq!(
+            MotionApiError::from_response(400, &serde_json::json!({"detail":"unexpected"})),
+            MotionApiError::Unknown
+        );
+    }
 
     #[test]
     fn continuation_distinguishes_rejection_from_an_unknown_commit() {

@@ -28,7 +28,7 @@ $prefix = 'inputs/' + $Bundle + '/'
 $plan = Get-Content -LiteralPath (Get-ProjectPath $installRoot ($prefix+'program.json')) -Raw -Encoding UTF8 | ConvertFrom-Json
 $programs = [string[]]@($plan.program_files)
 if ($Bundle -eq 'current') {
-    $assets = @(Get-LocalSpeechProgramFiles) + @(Get-LocalAsrProgramFiles) + @(Get-FinalAsrProgramFiles) + @(Get-LocalMemoryProgramFiles)
+    $assets = @(Get-ManagedProgramFiles)
     $currentNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($asset in $assets) { [void]$currentNames.Add($asset.Relative.Replace('\','/')) }
     if (-not $currentNames.SetEquals($programs)) { throw 'The frozen bundle differs from the production program inventory.' }
@@ -38,7 +38,7 @@ foreach ($name in @('ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-cali
     $files += [PSCustomObject]@{Source=($prefix+'bin/'+$name);Relative=('bin/'+$name)}
 }
 foreach ($relative in $programs) {
-    if ($relative -cnotmatch '^bin/(local-speech|local-asr|final-asr|local-memory)/[A-Za-z0-9][A-Za-z0-9_.-]*$' -or $relative.Contains('..')) {
+    if ($relative -cnotmatch '^bin/(local-speech|local-asr|final-asr|local-memory|omni-service)/[A-Za-z0-9][A-Za-z0-9_.-]*$' -or $relative.Contains('..')) {
         throw 'Unexpected managed program path.'
     }
     $files += [PSCustomObject]@{Source=($prefix+'program-files/'+$relative);Relative=$relative}

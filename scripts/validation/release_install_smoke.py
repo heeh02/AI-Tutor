@@ -19,7 +19,7 @@ from release_acceptance import native_provenance
 
 
 NATIVE = {"ai-tutor.exe", "ptz-read-probe.exe", "tutorctl.exe", "ptz-calibrate-probe.exe"}
-MANAGED = {"local-speech", "local-asr", "final-asr", "local-memory"}
+MANAGED = {"local-speech", "local-asr", "final-asr", "local-memory", "omni-service"}
 
 
 class InstallAssertion(AssertionError):

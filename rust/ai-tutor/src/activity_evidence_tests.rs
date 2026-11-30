@@ -111,6 +111,9 @@ fn reference(value: &Value) -> AnswerSourceRef {
 async fn global_selection_and_the_actual_parent_digest_preserve_the_two_submitted_answers()
 -> Result<()> {
     let f = Fixture::new()?;
+    let empty = f.app.current_learning_question(&f.selected).await?;
+    assert_eq!(empty["question"], Value::Null);
+    assert!(f.app.current_learning_question(&f.other).await.is_err());
     let question = |identity: &AnswerIdentity| QuestionIntent {
         identity: identity.clone(),
         text: "1/2 + 1/3 等于多少？".into(),
@@ -158,11 +161,24 @@ async fn global_selection_and_the_actual_parent_digest_preserve_the_two_submitte
         sequence: None,
     });
     assert!(f.app.record_learner_answer(&intent).await.is_err());
+    let before = f.app.current_learning_question(&f.selected).await?;
+    assert_eq!(before["question"]["event_id"], q["event_id"]);
+    assert_eq!(before["latest_request_id"], "answer-original");
+    assert_eq!(before["hints"], json!([]));
     f.app.deliver(&f.selected.session_id, &hint).await?;
+    let shown = f.app.current_learning_question(&f.selected).await?;
+    assert_eq!(shown["hints"][0]["text"], "先通分。");
+    assert_eq!(shown["hints"][0]["receipt"]["turn_id"], hint);
+    assert!(shown["hints"][0]["receipt"]["sequence"].is_null());
     let corrected = f.app.record_learner_answer(&intent).await?;
     assert_eq!(corrected["support_level"], "hinted");
     assert_eq!(corrected["assessment"], "ungraded");
     assert_eq!(corrected["previous_answer"]["text"], " 2/5 ");
+    let history = f.app.current_learning_question(&f.selected).await?;
+    assert_eq!(history["latest_request_id"], "answer-revised");
+    assert_eq!(history["attempts"].as_array().unwrap().len(), 2);
+    assert_eq!(history["attempts"][1]["previous_answer"]["text"], " 2/5 ");
+    assert_eq!(history["hints"], json!([]));
     {
         let stores = f.app.stores.lock().unwrap();
         let store = &stores[&f.selected.namespace];
@@ -194,6 +210,9 @@ async fn global_selection_and_the_actual_parent_digest_preserve_the_two_submitte
             rusqlite::params![f.selected.session_id, hint],
         )?;
     assert_eq!(deleted, 1);
+    let unavailable = f.app.current_learning_question(&f.selected).await?;
+    assert_eq!(unavailable["unavailable_attempts"], 1);
+    assert_eq!(unavailable["can_answer"], false);
     let after = f.app.state()?["parent_digest"].clone();
     assert_eq!(after["memory_count"], 1);
     assert_eq!(after["recent_child_words"], digest["recent_child_words"]);
@@ -611,5 +630,123 @@ async fn final_request_inputs_revoke_an_inflight_tutor_before_its_first_reply() 
         assert!(!*next_run.borrow());
         f.app.close().await;
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs compiled tutor-ui and Playwright Chromium; see PM_DE_INTEGRATION_REVIEW.md"]
+async fn browser_story_to_visible_receipt_and_selective_forget() -> Result<()> {
+    use std::path::Path;
+    fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            let dest = to.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy_tree(&entry.path(), &dest)?;
+            } else {
+                std::fs::copy(entry.path(), dest)?;
+            }
+        }
+        Ok(())
+    }
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dist = std::env::var_os("AI_TUTOR_TEST_WEB_DIST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo.join("frontend/dist"));
+    ensure!(
+        dist.join("assets/tutor_ui_bg.wasm").is_file(),
+        "need built web dist at {}",
+        dist.display()
+    );
+    let mut f = Fixture::new()?;
+    copy_tree(&dist, &f._directory.path().join("frontend/dist"))?;
+    let app = Arc::get_mut(&mut f.app).ok_or_else(|| anyhow!("unexpected shared fixture"))?;
+    app.ui_preferences.lock().unwrap().set_language("en")?;
+    app.delivery_mode = DeliveryMode::Segments;
+    let service =
+        Arc::get_mut(&mut app.provider).ok_or_else(|| anyhow!("unexpected shared provider"))?;
+    let mut calls = service.scripted_segments_for_test();
+    service.select_scripted_flash_for_test();
+    let local = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = local.local_addr()?;
+    let routes = router(f.app.clone());
+    let server = tokio::spawn(async move { axum::serve(local, routes).await });
+    let python = std::env::var_os("AI_TUTOR_TEST_PYTHON").unwrap_or_else(|| "python3".into());
+    let mut client = tokio::process::Command::new(python);
+    client
+        .arg(repo.join("scripts/workstreams/pm-story-browser.py"))
+        .arg(format!("http://{address}/?token={}", f.app.token))
+        .kill_on_drop(true);
+    let model = async {
+        let call = tokio::time::timeout(Duration::from_secs(65), calls.recv())
+            .await?
+            .ok_or_else(|| {
+                anyhow!("the production teaching route did not reach the scripted model")
+            })?;
+        let request = call.request;
+        let context = &request["context"];
+        assert_eq!(context["user_input"], "  让小鲸鱼去找月亮\n");
+        assert_eq!(context["activity_kind"], "story");
+        assert_eq!(context["activity_guidance"]["source"], "application");
+        let sid = s(&request, "session_id").to_owned();
+        let rid = s(&request, "request_id").to_owned();
+        let eid = s(&context["evidence"][0], "event_id").to_owned();
+        ensure!(!eid.is_empty());
+        let records = vec![
+            json!({"schema_version":"1.0","type":"segment","request_id":rid,"sequence":0,
+                "text":"小鲸鱼望向月亮。","used_evidence_ids":[eid]}),
+            json!({"schema_version":"1.0","type":"final_metadata","request_id":rid,"segment_count":1,
+               "reply":{"schema_version":"1.0","request_id":rid,"teaching_move":"give_hint","task_update_candidates":[],
+                   "memory_candidates":[{"kind":"reported_progress","content":"孩子提出让小鲸鱼去找月亮。","scope":"current_activity","source_event_ids":[eid]}],
+                   "used_evidence_ids":[eid],"needs_clarification":false}}),
+        ];
+        call.response
+            .send(records)
+            .map_err(|_| anyhow!("scripted model transport closed early"))?;
+        Ok::<_, anyhow::Error>((sid, rid, eid))
+    };
+    let browser = async {
+        let output = tokio::time::timeout(Duration::from_secs(110), client.output()).await??;
+        ensure!(
+            output.status.success(),
+            "Browser exited {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        println!("{}", String::from_utf8_lossy(&output.stdout));
+        Ok::<_, anyhow::Error>(())
+    };
+    let checked = tokio::try_join!(model, browser);
+    server.abort();
+    let ((sid, rid, eid), ()) = checked?;
+    let before = f.app.tutor_stream(&sid, &rid).await?;
+    assert_eq!(before["shown_through"], 0);
+    assert_eq!(before["phase"], "completed");
+    {
+        let stores = f.app.stores.lock().unwrap();
+        let store = &stores["simulator"];
+        let lid = &f.selected.learner_id;
+        let records = store.source_events(lid, &[eid])?;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["content"]["text"], "  让小鲸鱼去找月亮\n");
+        assert_eq!(records[0]["content"]["input_source"], "typed");
+        assert_eq!(records[0]["event_kind"], "learner_statement");
+        assert!(store.memories(lid)?.is_empty());
+        let after = store.session(&sid)?;
+        assert_eq!(after["activity_kind"], "story");
+        assert_ne!(sid, f.selected.session_id);
+        assert_ne!(after["activity_id"], f.selected.activity_id);
+        assert_eq!(
+            after["turns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|t| t["role"] == "user")
+                .count(),
+            1
+        );
+    }
+    f.app.close().await;
     Ok(())
 }

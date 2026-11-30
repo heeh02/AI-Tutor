@@ -63,6 +63,16 @@ impl Workstation {
         })
     }
 
+    pub(crate) async fn current_learning_question(
+        &self,
+        identity: &AnswerIdentity,
+    ) -> Result<Value> {
+        let _guard = self.control.lock().await;
+        self.with_selected_evidence_store(identity, |store| {
+            store.current_learning_question(identity)
+        })
+    }
+
     pub(crate) async fn record_learning_question(&self, intent: &QuestionIntent) -> Result<Value> {
         let _guard = self.control.lock().await;
         let result = self.with_selected_evidence_store(&intent.identity, |store| {
@@ -88,9 +98,11 @@ impl Workstation {
         target_id: &str,
     ) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_selected_evidence_store(identity, |store| {
+        let mut preview = self.with_selected_evidence_store(identity, |store| {
             store.preview_selective_forget(&identity.learner_id, mode, target_id)
-        })
+        })?;
+        preview["identity"] = json!(identity);
+        Ok(preview)
     }
 
     pub(crate) async fn commit_selective_forget(
@@ -115,6 +127,7 @@ impl Workstation {
             let impact = serde_json::from_value::<ConfirmedImpact>(result["impact"].clone())?;
             Ok((result, impact))
         })?;
+        result["identity"] = json!(identity);
         result["runtime_cleanup"] = self.retire_forgotten_work(identity, &impact).await;
         self.notify("memory.updated");
         self.notify("state.changed");
@@ -176,6 +189,7 @@ impl Workstation {
                 .filter(|(_, generation)| *generation == identity.generation)
             {
                 if let Some(run) = running.get(rid).filter(|run| &run.sid == sid) {
+                    self.teaching_routes.revoke_request(rid);
                     if !run.cancellation.send_replace(true) {
                         self.bump_metric("cancelled");
                     }
@@ -184,9 +198,12 @@ impl Workstation {
             }
         }
         let before = self.audio.speech_epoch();
-        for (rid, generation) in &streams {
-            self.preempt_segment_speech(sid, rid, *generation);
-        }
+        let speech_retirement = self.retire_withdrawn_speech_locked(
+            &identity.namespace,
+            sid,
+            &playback_turns,
+            &streams,
+        );
         for (rid, generation) in &requests {
             self.pause_voice_loop_reply(sid, rid, *generation, "evidence_withdrawn");
         }
@@ -200,12 +217,10 @@ impl Workstation {
                 provider_errors.insert(rid);
             }
         }
-        // The speech owner privately holds manual playback and stream handles.
-        // Report the exact remaining owner checks without stopping other audio.
         json!({"pending_turn_ids_removed":removed,"running_request_ids_signalled":signals,
             "provider_cancel_requested":provider_requests,"provider_cancel_errors":provider_errors,
             "segment_preemption_requested":streams,"speech_epoch_before":before,"speech_epoch_after":after,
-            "speech_owner_checks":{"manual_turn_ids":playback_turns,"stream_requests":streams}})
+            "speech_owner_checks":{"manual_turn_ids":playback_turns,"stream_requests":streams},"speech_owner_results":speech_retirement})
     }
 }
 

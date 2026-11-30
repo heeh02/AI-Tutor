@@ -18,6 +18,10 @@ pub struct RobotHomeProps {
     pub simulator: bool,
     pub on_chat: Callback<MouseEvent>,
     pub on_profile: Callback<MouseEvent>,
+    pub motion_node: NodeRef,
+    pub motion_identity: Option<Value>,
+    pub motion_command: Option<Value>,
+    pub on_motion_event: Callback<Value>,
 }
 
 #[function_component(RobotHome)]
@@ -32,9 +36,10 @@ pub fn robot_home(props: &RobotHomeProps) -> Html {
                 <span class="home-profile-copy"><small>{if en {"Child"} else {"孩子"}}</small><strong>{&props.learner_name}</strong></span>
                 <span class="home-profile-arrow">{icon("chevron")}</span>
             </button>
-            <div class="home-robot-scene has-room">
+            <div class="home-robot-scene has-room" ref={props.motion_node.clone()}>
                 <div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div>
-                <RobotCompanion ptz={props.ptz.clone()} camera={props.camera.clone()} audio={props.audio.clone()} ui_language={props.ui_language.clone()} generating={props.generating}/>
+                <RobotCompanion ptz={props.ptz.clone()} camera={props.camera.clone()} audio={props.audio.clone()} ui_language={props.ui_language.clone()} generating={props.generating}
+                    motion_identity={props.motion_identity.clone()} motion_command={props.motion_command.clone()} on_motion_event={props.on_motion_event.clone()}/>
             </div>
             <div class="home-primary-actions">
                 <button class="primary home-talk-button" type="button" disabled={!props.has_session} onclick={props.on_chat.clone()}><span class="home-action-icon">{icon("mic")}</span><span>{if en {"Start talking"} else {"开始对话"}}</span></button>

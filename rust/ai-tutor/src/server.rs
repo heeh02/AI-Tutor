@@ -1,11 +1,11 @@
 //! Loopback-only Rust application coordination, generation isolation and API.
 #[path = "activity_history.rs"]
 mod activity_history;
-#[path = "companion_motion.rs"]
-mod companion_motion;
 #[cfg(all(test, windows))]
 #[path = "background_acp_diagnostic.rs"]
 mod background_acp_diagnostic;
+#[path = "companion_motion.rs"]
+mod companion_motion;
 #[path = "final_asr_runtime.rs"]
 mod final_asr_runtime;
 #[path = "gpu_queue.rs"]
@@ -107,10 +107,12 @@ pub struct Workstation {
     ui_preferences: Mutex<UiPreferences>,
     current: Mutex<Option<(String, String)>>,
     control: AsyncMutex<()>,
+    motion_execution: Mutex<crate::companion::MotionExecutionKernel>,
     camera_control: AsyncMutex<()>,
     pending: Mutex<HashMap<String, Pending>>,
     running: Mutex<HashMap<String, Running>>,
     recording: Mutex<Option<recording::RecordingBinding>>,
+    completed_transcript: Mutex<Option<recording::CompletedTranscript>>,
     voice_loop: Mutex<voice_loop::VoiceLoopControl>,
     speech_delivery: Mutex<speech_delivery::SpeechDelivery>,
     local_speech: Arc<local_speech_runtime::LocalSpeechRuntime>,
@@ -133,6 +135,7 @@ pub struct Workstation {
     shutting_down: AtomicBool,
     events: broadcast::Sender<Value>,
     delivery_mode: DeliveryMode,
+    teaching_routes: tutor_delivery::TeachingRoutes,
 }
 impl Workstation {
     pub fn new(root: PathBuf, token: String) -> Result<Arc<Self>> {
@@ -162,10 +165,12 @@ impl Workstation {
             ui_preferences: Mutex::new(ui_preferences),
             current: Mutex::new(None),
             control: AsyncMutex::new(()),
+            motion_execution: Mutex::new(crate::companion::MotionExecutionKernel::default()),
             camera_control: AsyncMutex::new(()),
             pending: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             recording: Mutex::new(None),
+            completed_transcript: Mutex::new(None),
             voice_loop: Mutex::new(voice_loop::VoiceLoopControl::default()),
             speech_delivery: Mutex::new(speech_delivery::SpeechDelivery::default()),
             local_speech: Arc::new(local_speech_runtime::LocalSpeechRuntime::default()),
@@ -182,6 +187,7 @@ impl Workstation {
             shutting_down: AtomicBool::new(false),
             events,
             delivery_mode,
+            teaching_routes: tutor_delivery::TeachingRoutes::from_environment(),
         }))
     }
     fn owner(&self, lid: &str) -> Result<String> {
@@ -244,7 +250,8 @@ impl Workstation {
             let session = store.session(&sid)?;
             let parent_digest = parent_growth::project(store, &session)?;
             let learner = store.learner(s(&session, "learner_id"))?;
-            let identity = crate::companion::CompanionIdentity::from_session(&ns, &session, &learner)?;
+            let identity =
+                crate::companion::CompanionIdentity::from_session(&ns, &session, &learner)?;
             (session, parent_digest, Some(identity))
         } else {
             (Value::Null, parent_growth::empty_digest(), None)
@@ -275,13 +282,28 @@ impl Workstation {
         let local_speech = self.local_speech_status();
         let local_asr = self.local_asr_status();
         let final_asr = self.final_asr_status();
-        let capabilities = crate::companion::catalog(&self.root, crate::companion::RuntimeCapabilities {
-            teaching: &teaching, audio: &audio, local_speech: &local_speech,
-            local_asr: &local_asr, final_asr: &final_asr, local_memory: &local_memory,
-        });
-        let world = crate::companion::world_snapshot(companion_identity.as_ref(), &camera, "lite");
+        let capabilities = crate::companion::catalog(
+            &self.root,
+            crate::companion::RuntimeCapabilities {
+                teaching: &teaching,
+                audio: &audio,
+                local_speech: &local_speech,
+                local_asr: &local_asr,
+                final_asr: &final_asr,
+                local_memory: &local_memory,
+            },
+        );
+        let world = match companion_identity.as_ref() {
+            Some(identity) => crate::companion::world_snapshot_with_execution(
+                identity,
+                &camera,
+                &mut self.motion_execution.lock().unwrap(),
+                Instant::now(),
+            ),
+            None => crate::companion::world_snapshot(None, &camera, "lite"),
+        };
         Ok(
-            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world}}),
+            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"teaching_remote_fallback":self.teaching_routes.status(),"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"capabilities":{"learning_answers":{"available":true,"contract_version":"learning_answers_v1"},"activity_start":{"available":true,"contract_version":"c2_activity_start_v1"},"selective_forget":{"available":true,"contract_version":"selective_forget_v1"},"confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"},"companion_motion":{"available":true,"contract_version":"companion_motion_c1_v1","contract_revision":"1bc9998b301e8b92f8dd75f3c5e967f8395df936","renderer_version":"b_renderer_v1"},"model_evidence":{"available":true,"contract_version":"model_evidence_v1","contract_revision":"ef88b8ee20a1015640db6923bbe5675971d6c755"}}}),
         )
     }
     async fn cancel(&self) -> Result<()> {
@@ -289,8 +311,11 @@ impl Workstation {
         self.cancel_turn().await
     }
     async fn cancel_turn(&self) -> Result<()> {
+        self.invalidate_companion_execution(&self.motion_execution, "preempted");
+        self.completed_transcript.lock().unwrap().take();
         let current = self.current.lock().unwrap().clone();
         if let Some((namespace, sid)) = &current {
+            self.teaching_routes.revoke_session(sid);
             self.provider.cancel_motion_for_session(namespace, sid);
         }
         self.cancel_queued_memory_review();
@@ -355,26 +380,7 @@ impl Workstation {
         self.notify("state.changed");
         store.session(&sid)
     }
-    async fn submit_with_speech(
-        self: &Arc<Self>,
-        sid: &str,
-        text: &str,
-        auto_speak: bool,
-        client_submission_id: Option<&str>,
-        expected_generation: Option<i64>,
-    ) -> Result<Value> {
-        self.submit_with_speech_loop(
-            sid,
-            text,
-            auto_speak,
-            client_submission_id,
-            expected_generation,
-            None,
-            None,
-        )
-        .await
-    }
-    async fn submit_with_speech_loop(
+    async fn submit_confirmed_turn(
         self: &Arc<Self>,
         sid: &str,
         text: &str,
@@ -383,12 +389,17 @@ impl Workstation {
         expected_generation: Option<i64>,
         loop_tag: Option<&voice_loop::LoopTag>,
         recording_generation: Option<u64>,
+        input_origin: Option<&recording::TurnInputOrigin>,
     ) -> Result<Value> {
         let _guard = self.control.lock().await;
         ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
         let (ns, session) = self.writable(sid)?;
         recording::check_expected_generation(&session, expected_generation)?;
         ensure!(self.audio.status()["recording"] != true, "请先结束录音");
+        ensure!(
+            loop_tag.is_none() || input_origin.is_none(),
+            "自动语音输入不可覆盖来源"
+        );
         let mut loop_operation = None;
         if let Some(tag) = loop_tag {
             ensure!(expected_generation.is_some(), "自动发送缺少会话代次");
@@ -402,6 +413,15 @@ impl Workstation {
             )?;
             loop_operation = Some(self.loop_operation(tag));
         }
+        // Resolve the server-owned recording receipt before cancellation retires
+        // the old generation; never accept an original transcript from a client.
+        let source = if loop_tag.is_some() {
+            crate::store::ConfirmedInputSource::AsrConfirmed {
+                transcript: text.to_owned(),
+            }
+        } else {
+            self.confirmed_turn_source(sid, input_origin)?
+        };
         {
             let mut last = self.last_input.lock().unwrap();
             ensure!(
@@ -445,15 +465,15 @@ impl Workstation {
             let generation = store.bump(sid, "generating")?;
             let learner = store.learner(s(&session, "learner_id"))?;
             let rid = uid("request");
-            let event = store.record_education_event(
+            let event = store.record_confirmed_learner_input(
                 s(&learner, "learner_id"),
                 sid,
-                "learner_report",
-                "learner_statement",
-                &json!({"text":text}),
+                generation,
+                &rid,
+                text,
+                source,
             )?;
             let eid = s(&event, "event_id").to_owned();
-            store.add_turn(sid, &rid, generation, "user", text, "shown", &[eid.clone()])?;
             let mut fast = store.session(sid)?["state"].clone();
             fast["latest_input"] = json!(text);
             temporary_help_style::apply(&mut fast, text, &eid);
@@ -702,9 +722,12 @@ impl Workstation {
     }
     pub async fn begin_shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
+        self.invalidate_companion_execution(&self.motion_execution, "shutdown");
+        self.completed_transcript.lock().unwrap().take();
         // Stop registered planners before any async cleanup/control wait. The
         // second pass below closes the admission race under the control lock.
         if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
+            self.teaching_routes.revoke_session(sid);
             self.provider.cancel_motion_for_session(namespace, sid);
         }
         self.cancel_queued_memory_review();
@@ -721,7 +744,9 @@ impl Workstation {
         self.pause_voice_loop(None, "shutdown");
         {
             let _guard = self.control.lock().await;
+            self.invalidate_companion_execution(&self.motion_execution, "shutdown");
             if let Some((namespace, sid)) = self.current.lock().unwrap().as_ref() {
+                self.teaching_routes.revoke_session(sid);
                 self.provider.cancel_motion_for_session(namespace, sid);
             }
         }
@@ -855,6 +880,9 @@ fn text<'a>(value: &'a Value, key: &str, min: usize, max: usize) -> Result<&'a s
     Ok(result)
 }
 fn api_error(error: anyhow::Error) -> Response {
+    if let Some(conflict) = Store::selective_forget_repreview(&error) {
+        return (StatusCode::CONFLICT, axum::Json(conflict.clone())).into_response();
+    }
     (
         StatusCode::BAD_REQUEST,
         axum::Json(json!({"detail":error.to_string()})),
@@ -956,7 +984,7 @@ async fn protect(
         ("x-frame-options", "DENY"),
         (
             "content-security-policy",
-            "default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+            "default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",
         ),
     ] {
         headers.insert(
@@ -1015,6 +1043,30 @@ async fn endpoint(
         Err(e) => api_error(e),
     }
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForgetPreviewV1 {
+    identity: crate::store::AnswerIdentity,
+    mode: String,
+    target_id: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForgetCommitV1 {
+    identity: crate::store::AnswerIdentity,
+    mode: String,
+    target_id: String,
+    learner_epoch: i64,
+    preview_digest: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurrentQuestionV1 {
+    identity: crate::store::AnswerIdentity,
+}
+
 async fn dispatch(
     app: Arc<Workstation>,
     method: &Method,
@@ -1023,8 +1075,66 @@ async fn dispatch(
 ) -> Result<Value> {
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
     match (method.as_str(), parts.as_slice()) {
+        ("POST", ["api", "activities", "start"]) => app.start_activity(data).await,
+        ("POST", ["api", "learning", "questions"]) => {
+            let intent = serde_json::from_value::<crate::store::QuestionIntent>(data.clone())?;
+            app.record_learning_question(&intent).await
+        }
+        ("POST", ["api", "learning", "questions", "current"]) => {
+            let intent = serde_json::from_value::<CurrentQuestionV1>(data.clone())?;
+            app.current_learning_question(&intent.identity).await
+        }
+        ("POST", ["api", "learning", "answers"]) => {
+            let intent = serde_json::from_value::<crate::store::AnswerIntent>(data.clone())?;
+            ensure!(
+                matches!(intent.input, crate::store::AnswerInput::Typed {}),
+                "语音作答需要服务端可验证的录音票据"
+            );
+            app.record_learner_answer(&intent).await
+        }
+        ("POST", ["api", "learning", "forget", "preview"]) => {
+            let intent = serde_json::from_value::<ForgetPreviewV1>(data.clone())?;
+            app.preview_selective_forget(&intent.identity, &intent.mode, &intent.target_id)
+                .await
+        }
+        ("POST", ["api", "learning", "forget", "commit"]) => {
+            let intent = serde_json::from_value::<ForgetCommitV1>(data.clone())?;
+            app.commit_selective_forget(
+                &intent.identity,
+                &intent.mode,
+                &intent.target_id,
+                intent.learner_epoch,
+                &intent.preview_digest,
+            )
+            .await
+        }
         ("POST", ["api", "companion", "motion", "plan"]) => {
-            app.plan_companion_motion(data).await
+            app.plan_companion_motion_with_execution(&app.motion_execution, data)
+                .await
+        }
+        ("POST", ["api", "companion", "renderer", "register"]) => {
+            app.register_companion_renderer(&app.motion_execution, data)
+                .await
+        }
+        ("POST", ["api", "companion", "renderer", "observe"]) => {
+            app.observe_companion_renderer(&app.motion_execution, data)
+                .await
+        }
+        ("POST", ["api", "companion", "motion", "claim"]) => {
+            app.claim_companion_motion(&app.motion_execution, data)
+                .await
+        }
+        ("POST", ["api", "companion", "motion", "receipt"]) => {
+            app.receipt_companion_motion(&app.motion_execution, data)
+                .await
+        }
+        ("POST", ["api", "companion", "motion", "execution", "cancel"]) => {
+            app.cancel_companion_execution(&app.motion_execution, data)
+                .await
+        }
+        ("POST", ["api", "companion", "motion", "execution", "status"]) => {
+            app.companion_execution_status(&app.motion_execution, data)
+                .await
         }
         ("POST", ["api", "companion", "motion", "cancel"]) => {
             app.cancel_companion_motion(data).await
@@ -1200,6 +1310,7 @@ async fn dispatch(
                     "expected_generation",
                     "voice_loop",
                     "recording_generation",
+                    "input_origin",
                 ],
             )?;
             let expected_generation = recording::expected_generation(data)?;
@@ -1221,8 +1332,12 @@ async fn dispatch(
                 ),
                 None => None,
             };
-            let value = text(data, "text", 1, 4000)?.trim();
-            ensure!(!value.is_empty(), "请输入内容");
+            let value = text(data, "text", 1, 4000)?;
+            ensure!(!value.trim().is_empty(), "请输入内容");
+            let input_origin = data
+                .get("input_origin")
+                .map(|value| serde_json::from_value::<recording::TurnInputOrigin>(value.clone()))
+                .transpose()?;
             let loop_tag = voice_loop::LoopTag::parse(data.get("voice_loop"))?;
             let recording_generation = data
                 .get("recording_generation")
@@ -1232,28 +1347,17 @@ async fn dispatch(
                 loop_tag.is_some() == recording_generation.is_some(),
                 "轮换标识和录音代次必须同时提供"
             );
-            let result = if loop_tag.is_none() {
-                app.submit_with_speech(
-                    sid,
-                    value,
-                    auto_speak,
-                    client_submission_id,
-                    expected_generation,
-                )
-                .await
-            } else {
-                app.submit_with_speech_loop(
-                    sid,
-                    value,
-                    auto_speak,
-                    client_submission_id,
-                    expected_generation,
-                    loop_tag.as_ref(),
-                    recording_generation,
-                )
-                .await
-            };
-            result
+            app.submit_confirmed_turn(
+                sid,
+                value,
+                auto_speak,
+                client_submission_id,
+                expected_generation,
+                loop_tag.as_ref(),
+                recording_generation,
+                input_origin.as_ref(),
+            )
+            .await
         }
         ("POST", ["api", "sessions", sid, "voice-loop", "enable"]) => {
             app.enable_voice_loop(sid, data).await
@@ -1550,6 +1654,9 @@ async fn dispatch(
             // the request, and never repeat that write for a lost-response retry.
             let response = app.stores.lock().unwrap()[&ns].save_help_preference(lid, sid, data)?;
             if response["replayed"] != true {
+                app.invalidate_companion_execution(&app.motion_execution, "preference_changed");
+                app.teaching_routes.revoke_session(sid);
+                app.completed_transcript.lock().unwrap().take();
                 app.provider.cancel_motion_for_session(&ns, sid);
                 app.memory_worker.preempt();
                 *app.last_input.lock().unwrap() = Instant::now();
@@ -1588,8 +1695,8 @@ async fn dispatch(
         }
         ("DELETE", ["api", "learners", lid, "data"])
         | ("DELETE", ["api", "learners", lid, "memories"]) => forget(&app, lid, None, None).await,
-        ("DELETE", ["api", "learners", lid, "memories", mid]) => {
-            forget(&app, lid, Some(mid), None).await
+        ("DELETE", ["api", "learners", _, "memories", _]) => {
+            bail!("单项遗忘需要先查看影响范围，再使用确认操作")
         }
         ("PATCH", ["api", "learners", lid, "memories", mid]) => {
             allowed_keys(data, &["content"])?;
@@ -1792,6 +1899,10 @@ pub fn router(app: Arc<Workstation>) -> Router {
 mod experiment_api_tests;
 
 #[cfg(test)]
+#[path = "integration_contract_tests.rs"]
+mod integration_contract_tests;
+
+#[cfg(test)]
 #[path = "help_preference_api_tests.rs"]
 mod help_preference_api_tests;
 
@@ -1804,30 +1915,70 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn companion_read_apis_share_the_current_identity_without_starting_devices() -> Result<()> {
+    async fn companion_read_apis_share_the_current_identity_without_starting_devices() -> Result<()>
+    {
         let dir = tempfile::tempdir()?;
         let app = Workstation::new(dir.path().into(), "fixture-token".into())?;
         let (lid, sid) = {
             let stores = app.stores.lock().unwrap();
             let learner = stores["real"].create_learner("synthetic companion", "zh", "guided")?;
             let session = stores["real"].create_session(s(&learner, "learner_id"))?;
-            (s(&learner, "learner_id").to_owned(), s(&session, "session_id").to_owned())
+            (
+                s(&learner, "learner_id").to_owned(),
+                s(&session, "session_id").to_owned(),
+            )
         };
         *app.current.lock().unwrap() = Some(("real".into(), sid.clone()));
-        let capabilities = dispatch(app.clone(), &Method::GET, "/api/companion/capabilities", &json!({})).await?;
-        let world = dispatch(app.clone(), &Method::GET, "/api/companion/world", &json!({})).await?;
+        let capabilities = dispatch(
+            app.clone(),
+            &Method::GET,
+            "/api/companion/capabilities",
+            &json!({}),
+        )
+        .await?;
+        let world = dispatch(
+            app.clone(),
+            &Method::GET,
+            "/api/companion/world",
+            &json!({}),
+        )
+        .await?;
         assert_eq!(capabilities["protocol_version"], 1);
         assert_eq!(capabilities["actuator_execution"], false);
         assert_eq!(world["identity"]["learner_id"], json!(lid));
         assert_eq!(world["identity"]["session_id"], json!(sid));
         assert_eq!(world["execution"]["virtual_only"], true);
         assert!(world["virtual"]["position"].is_null());
-        ensure!(dispatch(app.clone(), &Method::POST, "/api/companion/motion/plan",
-            &json!({"learner_id":"another-profile","instruction":"wave"})).await.is_err());
-        ensure!(dispatch(app.clone(), &Method::POST, "/api/companion/motion/plan",
-            &json!({"learner_id":lid,"instruction":"wave","device":"ptz"})).await.is_err());
-        ensure!(dispatch(app.clone(), &Method::POST, "/api/companion/motion/plan",
-            &json!({"learner_id":lid,"instruction":"wave"})).await.is_err());
+        ensure!(
+            dispatch(
+                app.clone(),
+                &Method::POST,
+                "/api/companion/motion/plan",
+                &json!({"learner_id":"another-profile","instruction":"wave"})
+            )
+            .await
+            .is_err()
+        );
+        ensure!(
+            dispatch(
+                app.clone(),
+                &Method::POST,
+                "/api/companion/motion/plan",
+                &json!({"learner_id":lid,"instruction":"wave","device":"ptz"})
+            )
+            .await
+            .is_err()
+        );
+        ensure!(
+            dispatch(
+                app.clone(),
+                &Method::POST,
+                "/api/companion/motion/plan",
+                &json!({"learner_id":lid,"instruction":"wave"})
+            )
+            .await
+            .is_err()
+        );
         assert_eq!(app.camera.status()["state"], "closed");
         assert_eq!(app.audio.status()["recording"], false);
         app.close().await;
@@ -2191,8 +2342,18 @@ mod tests {
                 &[],
             )?;
             for (memory_id, kind, scope, content) in [
-                ("preference-1", "help_preference", "cross_session_explicit", "以后先给一个生活例子"),
-                ("technical-1", "reported_progress", "current_session", "模拟小车的内部技术报告"),
+                (
+                    "preference-1",
+                    "help_preference",
+                    "cross_session_explicit",
+                    "以后先给一个生活例子",
+                ),
+                (
+                    "technical-1",
+                    "reported_progress",
+                    "current_session",
+                    "模拟小车的内部技术报告",
+                ),
             ] {
                 store.db.execute(
                     "INSERT INTO memories(memory_id,learner_id,activity_scope,kind,content,source_event_ids,source_type,scope,created_at,updated_at,status,supersedes,epoch) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -2231,7 +2392,10 @@ mod tests {
         assert!(!digest.to_string().contains("模拟小车"));
         assert!(!digest.to_string().contains("内部技术报告"));
         assert_eq!(digest["recent_child_words"], json!(["我想搭一座桥。"]));
-        assert_eq!(digest["companion_preferences"], json!(["以后先给一个生活例子"]));
+        assert_eq!(
+            digest["companion_preferences"],
+            json!(["以后先给一个生活例子"])
+        );
         assert_eq!(digest["memory_count"], 2);
         assert_eq!(digest["activity_finished"], false);
         assert_eq!(digest["has_records"], true);

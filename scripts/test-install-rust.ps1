@@ -308,7 +308,7 @@ function Test-InstallationReceipt([string]$Base, [bool]$WindowsLocks) {
         Assert-InstallCalls @()
         Write-TestFile $policyPath '{"protocol_version":1,"provider":"qwen_omni"}'
         $receipt = Invoke-TestInstall -VerifyKimi
-        Assert-Install ($receipt.exit_code -eq 2 -and $receipt.selected_provider -eq 'qwen_omni' -and $receipt.verification.unavailable_files.Count -eq 3) 'Missing Omni files were not reported.'
+        Assert-Install ($receipt.exit_code -eq 2 -and $receipt.selected_provider -eq 'qwen_omni' -and $receipt.verification.unavailable_files.Count -eq 7) 'Missing Omni files were not reported.'
         Assert-InstallCalls @()
         foreach ($relative in $receipt.verification.unavailable_files) { Write-TestFile (Join-Path $candidateRoot $relative) 'synthetic prerequisite only' }
         $receipt = Invoke-TestInstall -VerifyKimi
@@ -415,6 +415,16 @@ try {
         Write-TestFile (Join-Path $taskTestRoot $taskFile.Relative) ('old-'+$taskName)
     }
     $taskFiles += $taskMemoryFiles
+    $taskOmniFiles = @(Get-OmniProgramFiles)
+    Assert-Install ($taskOmniFiles.Count -eq 5) 'Omni needs five sibling modules.'
+    foreach ($taskFile in $taskOmniFiles) {
+        $taskName = Split-Path $taskFile.Relative -Leaf
+        Assert-Install ($taskFile.Relative -eq ('bin\omni-service\'+$taskName)) 'Omni destination differs from the runtime contract.'
+        Assert-Install (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $taskFile.Source) -PathType Leaf) 'An Omni source is missing.'
+        Write-TestFile (Join-Path $taskTestRoot $taskFile.Source) ('new-'+$taskName)
+        Write-TestFile (Join-Path $taskTestRoot $taskFile.Relative) ('old-'+$taskName)
+    }
+    $taskFiles += $taskOmniFiles
     Write-TestFile (Join-Path $taskTestRoot 'target\test-ui\index.html') 'new-ui'
     Write-TestFile (Join-Path $taskTestRoot 'frontend\dist\index.html') 'old-ui'
     $taskBundleDb = Join-Path $taskTestRoot 'runtime\data\simulator.sqlite3'

@@ -388,3 +388,64 @@ async fn a_changed_learner_epoch_prevents_a_late_display_from_starting_speech() 
     f.app.close().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn selective_retirement_only_invalidates_the_exact_manual_or_stream_owner() -> Result<()> {
+    use std::collections::BTreeSet;
+    let f = Fixture::new()?;
+    let key = &f.key;
+    let old = key.audio_epoch;
+    let current = f.app.audio.reserve_speech_epoch();
+    let turn = String::from("current-manual-turn");
+    f.app.speech_delivery.lock().unwrap().active = Some(PlaybackBinding {
+        identity: PlaybackIdentity {
+            attempt_id: "manual-playing".into(),
+            namespace: key.namespace.clone(),
+            learner_id: key.learner_id.clone(),
+            session_id: key.session_id.clone(),
+            turn_id: turn.clone(),
+            generation: key.generation,
+            learner_epoch: key.learner_epoch,
+            audio_epoch: current,
+        },
+        started: None,
+        task: None,
+    });
+    let selected = BTreeSet::from([(key.request_id.clone(), key.generation)]);
+    let manual = BTreeSet::from([turn]);
+    let _control = f.app.control.lock().await;
+    let foreign = f
+        .app
+        .retire_withdrawn_speech_locked("real", &key.session_id, &manual, &selected);
+    assert_eq!(foreign, json!({"manual":null,"stream":null}));
+    let stale = BTreeSet::from([(key.request_id.clone(), key.generation - 1)]);
+    let ignored = f.app.retire_withdrawn_speech_locked(
+        &key.namespace,
+        &key.session_id,
+        &BTreeSet::new(),
+        &stale,
+    );
+    assert_eq!(ignored, foreign);
+    let retired = f.app.retire_withdrawn_speech_locked(
+        &key.namespace,
+        &key.session_id,
+        &BTreeSet::new(),
+        &selected,
+    );
+    assert!(retired["manual"].is_null());
+    assert_eq!(retired["stream"]["request_id"], key.request_id);
+    assert_eq!(retired["stream"]["audio_epoch_revoked"], false);
+    assert_eq!(f.app.audio.speech_epoch(), current);
+    assert_ne!(old, current);
+    let retired =
+        f.app
+            .retire_withdrawn_speech_locked(&key.namespace, &key.session_id, &manual, &selected);
+    assert!(retired["stream"].is_null());
+    assert_eq!(retired["manual"]["audio_epoch_revoked"], true);
+    assert!(f.app.audio.speech_epoch() > current);
+    let replay =
+        f.app
+            .retire_withdrawn_speech_locked(&key.namespace, &key.session_id, &manual, &selected);
+    assert_eq!(replay, foreign);
+    Ok(())
+}

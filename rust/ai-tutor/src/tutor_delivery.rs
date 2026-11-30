@@ -1,12 +1,107 @@
 //! Optional bounded text delivery. Display receipts may wake opt-in audio.
 use super::*;
 use crate::kimi::{
+    TeachingRoutePolicy,
     acp_stream::SEGMENT_CHANNEL_CAPACITY,
     tutor_segments::{TutorSegment, contract_failure_code},
 };
 use serde::Deserialize;
 use std::{fs::File, io::Read, path::Path};
 use tokio::sync::mpsc;
+
+const TEACHING_FALLBACK_SETTING: &str = "AI_TUTOR_ALLOW_TEACHING_REMOTE_FALLBACK";
+
+pub(super) struct TeachingRoutes {
+    permission: &'static str,
+    active: Mutex<HashMap<String, (String, u64, TeachingRoutePolicy)>>,
+}
+
+struct TeachingGuard<'a> {
+    routes: &'a TeachingRoutes,
+    request_id: String,
+    policy: TeachingRoutePolicy,
+}
+
+impl Drop for TeachingGuard<'_> {
+    fn drop(&mut self) {
+        self.routes.active.lock().unwrap().remove(&self.request_id);
+        self.policy.revoke_remote_fallback();
+    }
+}
+
+impl TeachingRoutes {
+    pub(super) fn from_environment() -> Self {
+        let setting = std::env::var_os(TEACHING_FALLBACK_SETTING);
+        Self::from_setting(setting.as_deref().map(|v| v.to_str().unwrap_or("")))
+    }
+
+    fn from_setting(setting: Option<&str>) -> Self {
+        let permission = match setting {
+            Some("true") => "enabled",
+            Some("false") => "disabled",
+            None => "default_disabled",
+            _ => "invalid_disabled",
+        };
+        Self {
+            permission,
+            active: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub(super) fn status(&self) -> Value {
+        json!({"enabled":self.permission=="enabled", "configuration":self.permission,
+            "source":"operator_environment", "setting":TEACHING_FALLBACK_SETTING,
+            "startup_fixed":true, "primary":"qwen_omni", "fallback":"deepseek_flash",
+            "delivery_modes":["whole_reply","segments"]})
+    }
+
+    fn begin(&self, request: &Value, generation: u64) -> Result<TeachingGuard<'_>> {
+        let rid = s(request, "request_id");
+        let sid = s(request, "session_id");
+        ensure!(
+            !rid.is_empty() && !sid.is_empty(),
+            "teaching_route_identity_missing"
+        );
+        let policy = TeachingRoutePolicy::new(request, generation, self.permission == "enabled")?;
+        let mut active = self.active.lock().unwrap();
+        ensure!(
+            !active.contains_key(rid),
+            "teaching_route_request_already_active"
+        );
+        active.insert(rid.into(), (sid.into(), generation, policy.clone()));
+        Ok(TeachingGuard {
+            routes: self,
+            request_id: rid.into(),
+            policy,
+        })
+    }
+
+    pub(super) fn delivery(
+        &self,
+        sid: &str,
+        rid: &str,
+        generation: i64,
+    ) -> Option<TeachingRoutePolicy> {
+        let generation = u64::try_from(generation).ok()?;
+        let active = self.active.lock().unwrap();
+        let (owner, epoch, policy) = active.get(rid)?;
+        (owner == sid && *epoch == generation).then(|| policy.clone())
+    }
+
+    pub(super) fn revoke_session(&self, sid: &str) {
+        for (owner, _, policy) in self.active.lock().unwrap().values() {
+            if owner == sid {
+                policy.revoke_remote_fallback();
+            }
+        }
+    }
+
+    pub(super) fn revoke_request(&self, rid: &str) {
+        if let Some((_, _, policy)) = self.active.lock().unwrap().get(rid) {
+            policy.revoke_remote_fallback();
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DeliveryMode {
@@ -72,13 +167,35 @@ impl DeliveryMode {
 }
 
 impl Workstation {
+    async fn teaching_guard(
+        &self,
+        request: &Value,
+        cancellation: &watch::Receiver<bool>,
+    ) -> Result<Option<TeachingGuard<'_>>> {
+        if !self.provider.uses_local_teaching_primary() {
+            return Ok(None);
+        }
+        // An owner may revoke while waiting for playback to stop, before its
+        // cancellation signal is sent. Admit a new policy under that same lock.
+        let _control = self.control.lock().await;
+        ensure!(!*cancellation.borrow(), "请求已取消");
+        let generation = request["generation"]
+            .as_u64()
+            .ok_or_else(|| anyhow!("教学请求缺少代次"))?;
+        Ok(Some(self.teaching_routes.begin(request, generation)?))
+    }
+
     pub(super) async fn generate_whole_cancellable(
         &self,
         request: &Value,
         cancellation: &mut watch::Receiver<bool>,
     ) -> Result<Value> {
         ensure!(!*cancellation.borrow(), "请求已取消");
-        let operation = self.provider.generate(request);
+        let route = self.teaching_guard(request, cancellation).await?;
+        ensure!(!*cancellation.borrow(), "请求已取消");
+        let operation = self
+            .provider
+            .generate_whole_for_workstation(request, route.as_ref().map(|r| r.policy.clone()));
         tokio::pin!(operation);
         // Poll the provider first so registration exists before a simultaneous
         // cancellation signal is forwarded. Never drop/abort its cleanup path.
@@ -127,7 +244,15 @@ impl Workstation {
         let result=async {
             ensure!(!*cancellation.borrow(),"请求已取消");
             let (sender,mut receiver)=mpsc::channel(SEGMENT_CHANNEL_CAPACITY);
-            let operation=self.provider.generate_segments(request,generation,sender);
+            let route = self.teaching_guard(request, cancellation).await?;
+            ensure!(!*cancellation.borrow(), "请求已取消");
+            let operation = async {
+                match &route {
+                    Some(guard) => self.provider.generate_segments_with_route_policy(
+                        request, generation, sender, guard.policy.clone()).await,
+                    None => self.provider.generate_segments(request, generation, sender).await,
+                }
+            };
             tokio::pin!(operation);
             let mut local_error=None;
             let mut receiver_open=true;
@@ -278,6 +403,9 @@ impl Workstation {
             let mut pending = self.pending.lock().unwrap();
             // The display receipt commits even if final candidate application fails.
             store.ack_tutor_segment(sid, rid, generation, sequence)?;
+            if let Some(policy) = self.teaching_routes.delivery(sid, rid, generation) {
+                policy.mark_shown();
+            }
             Self::commit_stream_if_ready(store, &mut pending, sid, rid)
         };
         self.kick_segment_speech_locked(&current.0, sid, rid).await;

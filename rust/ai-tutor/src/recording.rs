@@ -13,6 +13,21 @@ pub(super) struct RecordingBinding {
     recording_generation: u64,
 }
 
+/// One bounded in-memory ASR final. The original is never taken from a turn POST.
+pub(super) struct CompletedTranscript {
+    binding: RecordingBinding,
+    receipt_id: String,
+    transcript: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum TurnInputOrigin {
+    Typed {},
+    ReviewedText {},
+    ConfirmedTranscript { receipt_id: String },
+}
+
 struct RecordingTicket<'a> {
     session_id: &'a str,
     recording_generation: u64,
@@ -91,6 +106,33 @@ impl RecordingBinding {
 }
 
 impl Workstation {
+    /// Caller holds workstation control and has not yet cancelled the prior generation.
+    pub(super) fn confirmed_turn_source(
+        &self,
+        sid: &str,
+        origin: Option<&TurnInputOrigin>,
+    ) -> Result<crate::store::ConfirmedInputSource> {
+        use crate::store::ConfirmedInputSource;
+        match origin {
+            None => Ok(ConfirmedInputSource::Unspecified),
+            Some(TurnInputOrigin::Typed {}) => Ok(ConfirmedInputSource::Typed),
+            Some(TurnInputOrigin::ReviewedText {}) => Ok(ConfirmedInputSource::ReviewedText),
+            Some(TurnInputOrigin::ConfirmedTranscript { receipt_id }) => {
+                let completed = self.completed_transcript.lock().unwrap();
+                let final_text = completed
+                    .as_ref()
+                    .filter(|entry| {
+                        entry.receipt_id == *receipt_id && entry.binding.session_id == sid
+                    })
+                    .ok_or_else(|| anyhow!("录音终稿凭据已过期，请核对当前草稿"))?;
+                self.recording_is_current(&final_text.binding)?;
+                Ok(ConfirmedInputSource::AsrConfirmed {
+                    transcript: final_text.transcript.clone(),
+                })
+            }
+        }
+    }
+
     /// The barge-in owner already has an open, promoted input. Caller holds
     /// workstation control and the matching lease while committing this ticket.
     pub(super) fn adopt_barge_in_recording(
@@ -118,6 +160,9 @@ impl Workstation {
         );
         let new_generation = self.stores.lock().unwrap()[&namespace].bump(sid, "idle")?;
         self.provider.cancel_motion_for_session(&namespace, sid);
+        self.invalidate_companion_execution(&self.motion_execution, "preempted");
+        self.teaching_routes.revoke_session(sid);
+        self.completed_transcript.lock().unwrap().take();
         ensure!(new_generation == old_generation + 1, "打断录音代次不连续");
         let binding = self.recording_context(sid, token)?;
         self.recording_is_current(&binding)?;
@@ -339,6 +384,23 @@ impl Workstation {
             "转写请求已过期，请重新录音"
         );
         binding.stamp(&mut response);
+        let completed = response["text"]
+            .as_str()
+            .filter(|text| {
+                response["error"].is_null()
+                    && !text.trim().is_empty()
+                    && text.chars().count() <= 4000
+            })
+            .map(|text| CompletedTranscript {
+                binding: binding.clone(),
+                receipt_id: uid("transcript"),
+                transcript: text.to_owned(),
+            });
+        if let Some(entry) = &completed {
+            response["transcript_receipt_id"] = json!(entry.receipt_id);
+            response["transcript_learner_epoch"] = json!(binding.learner_epoch);
+        }
+        *self.completed_transcript.lock().unwrap() = completed;
         *active = None;
         Ok(response)
     }
@@ -496,6 +558,83 @@ mod tests {
         assert_eq!(*app.last_input.lock().unwrap(), last_input);
         owner.pump();
         assert_eq!((owner.starts, owner.stops, owner.discards), (0, 0, 0));
+        pump(&mut owner, app.close()).await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn verified_final_receipt_binds_store_words_and_rejects_replaced_or_stale_recordings()
+    -> Result<()> {
+        use crate::store::ConfirmedInputSource;
+        let (_dir, app, sid, lid, mut owner) = fixture().await?;
+        let mut last = String::new();
+        for original in ["first final", "  让小金鱼去找月亮\n"] {
+            let ticket = start(&app, &sid, &mut owner).await?;
+            let binding = app.recording.lock().unwrap().clone().unwrap();
+            // A real recording owner closes its input. Only its ASR result is synthetic.
+            pump(
+                &mut owner,
+                app.audio
+                    .stop_recording_expected(&binding.language, binding.recording_generation),
+            )
+            .await?;
+            let final_text = app.finish_bound_recording(&binding, json!({"text":original}))?;
+            assert_eq!(
+                ticket["recording_generation"],
+                final_text["recording_generation"]
+            );
+            let receipt_id = s(&final_text, "transcript_receipt_id").to_owned();
+            assert!(!receipt_id.is_empty() && receipt_id != last);
+            let wrong = TurnInputOrigin::ConfirmedTranscript {
+                receipt_id: last.clone(),
+            };
+            assert!(app.confirmed_turn_source(&sid, Some(&wrong)).is_err());
+            let origin = TurnInputOrigin::ConfirmedTranscript {
+                receipt_id: receipt_id.clone(),
+            };
+            assert!(
+                app.confirmed_turn_source("wrong-session", Some(&origin))
+                    .is_err()
+            );
+            let resolved = app.confirmed_turn_source(&sid, Some(&origin))?;
+            assert!(
+                matches!(&resolved,ConfirmedInputSource::AsrConfirmed{transcript} if transcript==original)
+            );
+            if !last.is_empty() {
+                let stores = app.stores.lock().unwrap();
+                let store = &stores["simulator"];
+                let accepted = "  让小鲸鱼去找月亮\n";
+                let saved = store.record_confirmed_learner_input(
+                    &lid,
+                    &sid,
+                    binding.session_generation,
+                    "receipt-word-test",
+                    accepted,
+                    resolved,
+                )?;
+                let facts = store.source_events(&lid, &[s(&saved, "event_id").to_owned()])?;
+                assert_eq!(facts[0]["content"]["text"], accepted);
+                assert_eq!(facts[0]["content"]["asr_transcript"], original);
+                store.bump(&sid, "idle")?;
+            }
+            last = receipt_id;
+        }
+        let past = TurnInputOrigin::ConfirmedTranscript { receipt_id: last };
+        assert!(app.confirmed_turn_source(&sid, Some(&past)).is_err());
+        assert!(matches!(
+            app.confirmed_turn_source(&sid, None)?,
+            ConfirmedInputSource::Unspecified
+        ));
+        assert!(matches!(
+            app.confirmed_turn_source(&sid, Some(&TurnInputOrigin::ReviewedText {}))?,
+            ConfirmedInputSource::ReviewedText
+        ));
+        assert!(
+            serde_json::from_value::<TurnInputOrigin>(
+                json!({"kind":"confirmed_transcript","receipt_id":"fake","transcript":"invented"})
+            )
+            .is_err()
+        );
         pump(&mut owner, app.close()).await;
         Ok(())
     }

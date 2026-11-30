@@ -541,6 +541,7 @@ impl Store {
         ).collect();
         let preview = json!({"schema_version":1,"namespace":self.namespace,"learner_id":lid,"learner_epoch":epoch,
             "mode":mode,"target_id":target,"preview_digest":preview_digest,
+            "target_event_version":source.as_ref().map(|event| &event["version"]),
             "impact":{"source_event_ids":source.iter().map(|_|target).collect::<Vec<_>>(),"memories":memory_impact,
                 "summary_dependencies":edges,"turn_ids":tids,"affected_turns":turn_bindings,
                 "state_fields":state_impact,"embedding_indexes":index_impact,

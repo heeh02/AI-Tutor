@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "f-release-v1.1",
+  "catalog_version": "f-release-v1.2",
   "cases": [
     {
       "case_id": "f.toolchain.fixtures",
@@ -118,7 +118,9 @@
         "scripts/build-release-candidate.ps1",
         "scripts/install-rust.ps1",
         "scripts/validation/release_rust_checks.py",
-        "scripts/validation/test_release_rust_checks.py"
+        "scripts/validation/test_release_rust_checks.py",
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/test_release_contract_checks.py"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -170,10 +172,22 @@
         "frontend/vendor/three/GLTFLoader.js",
         "frontend/vendor/three/BufferGeometryUtils.js",
         "frontend/vendor/three/three.core.min.js",
-        "frontend/vendor/three/three.module.min.js"
+        "frontend/vendor/three/three.module.min.js",
+        "frontend/scene-camera.js",
+        "frontend/companion-execution-bridge.js",
+        "frontend/companion-motion-controller.js",
+        "frontend/companion-motion-plan.js",
+        "frontend/companion-pose-guard.js",
+        "frontend/companion-c1-transport.js",
+        "frontend/companion-upper-body-rig.js",
+        "frontend/companion-wave-rig.js"
       ],
       "input_files": [
-        "frontend/release_assets.json"
+        "frontend/release_assets.json",
+        "frontend/tests/fixtures/b-c1-proposal-upper-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-renderer-wave-v1.json"
       ],
       "argv": [
         "{node}",
@@ -253,7 +267,10 @@
         "rust/ai-tutor/tests/semantic_preference_priority.rs",
         "rust/ai-tutor/tests/task_pending_grounding.rs",
         "rust/ai-tutor/tests/task_pending_projection.rs",
-        "rust/ai-tutor/tests/tutor_stage_contract.rs"
+        "rust/ai-tutor/tests/tutor_stage_contract.rs",
+        "rust/ai-tutor/tests/learner_answer.rs",
+        "rust/ai-tutor/tests/request_context.rs",
+        "rust/ai-tutor/tests/selective_forget.rs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -795,7 +812,7 @@
       "required": true,
       "level": "release_http",
       "scenario": "Real frozen release process and HTTP in an isolated synthetic profile",
-      "expected": "Served bytes match the frozen candidate manifest. Session/API and synthetic SQLite assertions pass, the owned PID exits normally and removes its descriptor.",
+      "expected": "Served bytes match the frozen candidate manifest. Session/API and synthetic SQLite assertions pass, the owned PID exits normally and removes its descriptor. The isolated release process also reports missing Omni weights, rejects an expired renderer claim, replays a typed story start, records one confirmed typed answer, rejects unverified ASR and enforces stale selective-withdrawal confirmation.",
       "requirements": {
         "platform": "windows_x64",
         "tools": [
@@ -927,27 +944,60 @@
       "implementation_commit": "candidate",
       "required": true,
       "level": "test_process_real_browser",
-      "scenario": "A frozen test-process binary serves the production route with deterministic model transport; B drives visible joints/root and terminal receipts in a real browser.",
-      "expected": "The current mounted identity waves in place for 1200 ms; old generations and duplicates cannot execute. Hide/remount/cancel retires once without catch-up.",
+      "scenario": "Source libtest serves the production Workstation route, scripts the model, and launches Chromium onto a renderer fixture. The independent release WebGL case checks packaged UI bytes.",
+      "expected": "Authenticated Rust handlers register, plan, claim and retire named wave/nod and both arm trajectories. Actual presented WebGL joints and original root/epochs are observed. The browser loads production renderer JS on a fixture page.",
       "requirements": {
         "platform": "any",
         "tools": [
           "python",
+          "cargo",
+          "git",
+          "node",
           "chromium",
-          "python_playwright"
-        ],
-        "dependencies": [
-          "ab.m1_motion_test_process",
-          "b.m1_wave_browser_probe"
+          "node_playwright"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
+      "probe_files": [
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_rust_checks.py",
+        "rust/ai-tutor/src/companion_motion_http_tests.rs",
+        "frontend/tests/companion-c1-http.browser.mjs",
+        "frontend/tests/companion-webgl-fixture.mjs",
+        "frontend/release_assets.json",
+        "frontend/companion-execution-bridge.js",
+        "frontend/companion-motion-controller.js",
+        "frontend/companion-motion-plan.js",
+        "frontend/companion-pose-guard.js",
+        "frontend/companion-c1-transport.js",
+        "frontend/companion-upper-body-rig.js",
+        "frontend/companion-wave-rig.js",
+        "frontend/robot-companion.js"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/tutor-ui/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_contract_checks.py",
+        "--root",
+        "{root}",
+        "--case",
+        "ab.m1.wave_stay",
+        "--report",
+        "{report}",
+        "--ui",
+        "{ui}",
+        "--chromium",
+        "{chromium}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
-      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, libtest and their children. Discard each fixture-owned session and database. Retain the log, exact outcomes and libtest binary digests."
     },
     {
       "case_id": "de.m1.story",
@@ -956,27 +1006,54 @@
       "implementation_commit": "candidate",
       "required": true,
       "level": "test_process_real_browser",
-      "scenario": "Frozen synthetic transcript, prior draft, story switch and old-generation completion through the production UI and store.",
-      "expected": "Synthetic ASR is confirmed once; visible learner text gains a single shown receipt. Hidden/old-generation content cannot gain shown; a new story does not widen recall.",
+      "scenario": "A real Workstation serves the same frozen release UI to Chromium with temporary SQLite and scripted model transport. The browser drives a story, visibility receipt and selective forgetting.",
+      "expected": "A story starts once. A typed learner turn persists verbatim. A hidden tutor hint gains a single durable shown receipt only after becoming visible. Two read-only previews and one confirmation remove only the summary and preserve its original source.",
       "requirements": {
         "platform": "any",
         "tools": [
           "python",
+          "cargo",
+          "git",
           "chromium",
           "python_playwright"
-        ],
-        "dependencies": [
-          "de.m1_story_test_process",
-          "d.m1_story_browser_probe"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
+      "probe_files": [
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_rust_checks.py",
+        "rust/ai-tutor/src/integration_contract_tests.rs",
+        "rust/tutor-ui/src/tutor_display.rs",
+        "rust/ai-tutor/src/tutor_delivery.rs",
+        "rust/ai-tutor/src/activity_evidence.rs",
+        "rust/ai-tutor/src/store/activity_selection.rs",
+        "rust/ai-tutor/src/activity_evidence_tests.rs",
+        "scripts/workstreams/pm-story-browser.py"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/tutor-ui/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_contract_checks.py",
+        "--root",
+        "{root}",
+        "--case",
+        "de.m1.story",
+        "--report",
+        "{report}",
+        "--ui",
+        "{ui}",
+        "--chromium",
+        "{chromium}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
-      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, libtest and their children. Discard each fixture-owned session and database. Retain the log, exact outcomes and libtest binary digests."
     },
     {
       "case_id": "a.motion_lifecycle",
@@ -989,17 +1066,43 @@
       "expected": "A stale mount, duplicate execution/receipt and superseded generation are rejected; only one valid terminal receipt changes authoritative virtual state.",
       "requirements": {
         "platform": "any",
-        "dependencies": [
-          "a.frozen_execution_contract_probe"
+        "tools": [
+          "python",
+          "cargo",
+          "git"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
+      "probe_files": [
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_rust_checks.py",
+        "rust/ai-tutor/src/companion_motion_tests.rs",
+        "rust/ai-tutor/src/companion_motion_execution_tests.rs",
+        "rust/ai-tutor/src/companion_motion_extended_tests.rs",
+        "rust/ai-tutor/src/companion_motion_http_tests.rs",
+        "rust/ai-tutor/src/companion_motion_api.rs",
+        "rust/ai-tutor/src/companion/execution.rs"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/tutor-ui/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_contract_checks.py",
+        "--root",
+        "{root}",
+        "--case",
+        "a.motion_lifecycle",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
-      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, libtest and their children. Discard each fixture-owned session and database. Retain the log, exact outcomes and libtest binary digests."
     },
     {
       "case_id": "b.rig_interruption",
@@ -1008,21 +1111,60 @@
       "implementation_commit": "candidate",
       "required": true,
       "level": "renderer_component",
-      "scenario": "B-owner fixed rig, initial pose, timestep, hide/unmount/reduced-motion inputs; collect joints and root position.",
-      "expected": "Supported actions obey rig limits and speed/duration; system hints preempt correctly and remount releases resources.",
+      "scenario": "The production Three.js rig, renderer transport and pose guard execute under deterministic frame scheduling and synthetic grant/receipt transport.",
+      "expected": "Named actions, sparse joints, starting pose, epoch changes, hidden/remount and source-preemption assertions pass in all seven Node test suites.",
       "requirements": {
         "platform": "any",
-        "dependencies": [
-          "b.frozen_rig_keyframe_probe"
+        "tools": [
+          "node"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
-      "result_format": "receipt_v1",
+      "probe_files": [
+        "frontend/tests/companion-c1-transport.test.mjs",
+        "frontend/tests/companion-c1-v2-transport.test.mjs",
+        "frontend/tests/companion-execution-bridge.test.mjs",
+        "frontend/tests/companion-motion-controller.test.mjs",
+        "frontend/tests/companion-motion-plan.test.mjs",
+        "frontend/tests/companion-pose-guard.test.mjs",
+        "frontend/tests/robot-companion.test.mjs",
+        "frontend/robot-companion.js",
+        "frontend/companion-roaming.js",
+        "frontend/vendor/three/GLTFLoader.js",
+        "frontend/vendor/three/BufferGeometryUtils.js",
+        "frontend/vendor/three/three.core.min.js",
+        "frontend/vendor/three/three.module.min.js",
+        "frontend/scene-camera.js",
+        "frontend/companion-execution-bridge.js",
+        "frontend/companion-motion-controller.js",
+        "frontend/companion-motion-plan.js",
+        "frontend/companion-pose-guard.js",
+        "frontend/companion-c1-transport.js",
+        "frontend/companion-upper-body-rig.js",
+        "frontend/companion-wave-rig.js"
+      ],
+      "input_files": [
+        "frontend/release_assets.json",
+        "frontend/tests/fixtures/b-c1-proposal-upper-v2.json",
+        "frontend/tests/fixtures/b-c1-proposal-wave-v1.json",
+        "frontend/tests/fixtures/b-renderer-upper-body-v2.json",
+        "frontend/tests/fixtures/b-renderer-wave-v1.json"
+      ],
+      "argv": [
+        "{node}",
+        "--test",
+        "--test-reporter=tap",
+        "frontend/tests/companion-c1-transport.test.mjs",
+        "frontend/tests/companion-c1-v2-transport.test.mjs",
+        "frontend/tests/companion-execution-bridge.test.mjs",
+        "frontend/tests/companion-motion-controller.test.mjs",
+        "frontend/tests/companion-motion-plan.test.mjs",
+        "frontend/tests/companion-pose-guard.test.mjs",
+        "frontend/tests/robot-companion.test.mjs"
+      ],
+      "result_format": "exit_code",
       "timeout_seconds": 900,
-      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+      "cleanup": "Finish the Node runner and its temporary component fixtures. Retain the TAP log with per-test outcomes."
     },
     {
       "case_id": "c.capability_evidence",
@@ -1035,17 +1177,41 @@
       "expected": "Partial weights, missing shards, unhealthy local runtime and metadata-only configuration cannot claim verified inference.",
       "requirements": {
         "platform": "any",
-        "dependencies": [
-          "c.frozen_capability_probe"
+        "tools": [
+          "python",
+          "cargo",
+          "git"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
+      "probe_files": [
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_rust_checks.py",
+        "rust/ai-tutor/src/companion/capabilities_tests.rs",
+        "rust/ai-tutor/src/companion/capabilities.rs",
+        "rust/ai-tutor/src/companion/capabilities_assets.rs",
+        "models/qwen-omni/download-manifest.json"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/tutor-ui/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_contract_checks.py",
+        "--root",
+        "{root}",
+        "--case",
+        "c.capability_evidence",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
-      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, libtest and their children. Discard each fixture-owned session and database. Retain the log, exact outcomes and libtest binary digests."
     },
     {
       "case_id": "c.teaching_fallback",
@@ -1058,17 +1224,46 @@
       "expected": "Same authorized snapshot, at most one fallback, no duplicate shown/audio/store side effects; after first delivery or cancellation there is no retry.",
       "requirements": {
         "platform": "any",
-        "dependencies": [
-          "c.frozen_teaching_fallback_probe"
+        "tools": [
+          "python",
+          "cargo",
+          "git"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
+      "probe_files": [
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_rust_checks.py",
+        "rust/ai-tutor/src/teaching_routing_tests.rs",
+        "rust/ai-tutor/src/teaching_routing.rs",
+        "rust/ai-tutor/src/tutor_delivery_tests.rs",
+        "rust/ai-tutor/src/tutor_delivery.rs",
+        "rust/ai-tutor/src/segment_speech_tests.rs",
+        "rust/ai-tutor/src/segment_speech.rs",
+        "prompts/tutor_core.md",
+        "prompts/tutor-agent.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/tutor-ui/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_contract_checks.py",
+        "--root",
+        "{root}",
+        "--case",
+        "c.teaching_fallback",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
-      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, libtest and their children. Discard each fixture-owned session and database. Retain the log, exact outcomes and libtest binary digests."
     },
     {
       "case_id": "d.visible_delivery",
@@ -1076,22 +1271,45 @@
       "feature": "Text/audio delivery ownership and presentation receipts",
       "implementation_commit": "candidate",
       "required": true,
-      "level": "software_contract",
-      "scenario": "D-owner draft, changing page visibility, old identity and interrupted audio fixtures.",
+      "level": "ui_state_contract",
+      "scenario": "Rust production UI visibility, intersection, remount and WebAudio callback ownership are exercised with deterministic inputs; real browser visibility has its own story case.",
       "expected": "Hidden or offscreen text cannot gain shown; stale content or interrupted audio cannot create a duplicate current receipt.",
       "requirements": {
         "platform": "any",
-        "dependencies": [
-          "d.frozen_delivery_probe"
+        "tools": [
+          "python",
+          "cargo",
+          "git"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
+      "probe_files": [
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_rust_checks.py",
+        "rust/tutor-ui/src/tutor_display.rs",
+        "rust/tutor-ui/src/browser_audio.rs",
+        "rust/tutor-ui/src/app.rs"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/tutor-ui/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_contract_checks.py",
+        "--root",
+        "{root}",
+        "--case",
+        "d.visible_delivery",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
-      "cleanup": "Retire owned session, registrations and processes; retain only redacted receipts."
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, libtest and their children. Discard each fixture-owned session and database. Retain the log, exact outcomes and libtest binary digests."
     },
     {
       "case_id": "e.learning_memory",
@@ -1104,17 +1322,42 @@
       "expected": "Legacy synthetic rows remain readable with original provenance; scoped recall and the two forget actions respect preview/confirmation and durable correction.",
       "requirements": {
         "platform": "any",
-        "dependencies": [
-          "e.frozen_store_contract_probe"
+        "tools": [
+          "python",
+          "cargo",
+          "git"
         ]
       },
       "resources": [],
-      "probe_files": [],
-      "input_files": [],
-      "argv": [],
+      "probe_files": [
+        "scripts/validation/release_contract_checks.py",
+        "scripts/validation/release_artifacts.py",
+        "scripts/validation/release_rust_checks.py",
+        "rust/ai-tutor/tests/education_provenance.rs",
+        "rust/ai-tutor/tests/learner_answer.rs",
+        "rust/ai-tutor/tests/selective_forget.rs",
+        "rust/ai-tutor/src/store/selective_forget.rs",
+        "rust/ai-tutor/src/store/learner_answer.rs"
+      ],
+      "input_files": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "rust/ai-tutor/Cargo.toml",
+        "rust/tutor-ui/Cargo.toml"
+      ],
+      "argv": [
+        "{python}",
+        "scripts/validation/release_contract_checks.py",
+        "--root",
+        "{root}",
+        "--case",
+        "e.learning_memory",
+        "--report",
+        "{report}"
+      ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 900,
-      "cleanup": "Close all connections, verify SQLite integrity, remove only the temporary database."
+      "timeout_seconds": 3600,
+      "cleanup": "Reap Cargo, libtest and their children. Discard each fixture-owned session and database. Retain the log, exact outcomes and libtest binary digests."
     },
     {
       "case_id": "c.real_omni_motion",

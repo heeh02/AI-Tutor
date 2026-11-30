@@ -343,7 +343,9 @@ test('receipt request is narrow and only the matching actual report is ACKed', a
     return { status: 200, body: response };
   } }), ctx = s.context();
   await s.transport.plan(ctx); const grant = await s.transport.claim(ctx);
-  assert.equal((await s.transport.receipt(s.receipt(grant, 'started', 1))).accepted, true);
+  const historical = await s.transport.receipt(s.receipt(grant, 'started', 1));
+  assert.equal(historical.accepted, true);
+  assert.equal(historical.authority_lost, 'motion_execution_revoked');
   const body = s.calls.at(-1).body;
   assert.deepEqual(Object.keys(body).sort(), ['contract_version', 'execution_id', 'expected_identity', 'receipt_seq', 'renderer', 'status']);
   assert.equal(Object.hasOwn(body, 'reason'), false);
@@ -385,4 +387,21 @@ test('wire reason mapping keeps privacy/device and visibility domains explicit',
   for (const [local, wire] of [['voice', 'preempted'], ['offscreen', 'hidden'], ['privacy', 'unmounted'],
     ['profile_changed', 'unmounted'], ['renderer_error', 'context_lost'], ['unreachable_pose', 'start_pose_unreachable'],
     ['frame_gap', 'preempted'], ['unknown_local_reason', 'explicit_cancel']]) assert.equal(c1InterruptionReason(local), wire);
+});
+
+test('profile changes and renderer errors retire the captured wire mount through the coordinator', async () => {
+  for (const [local, wire] of [['profile_changed', 'unmounted'], ['renderer_error', 'context_lost']]) {
+    const s = setup({}, { unbound: true });
+    const bridge = new CompanionExecutionBridge({ robot: s.robot, transport: s.transport,
+      contract: CONTRACT, clock: s.clock, schedule: s.schedule, unschedule: s.unschedule });
+    assert.equal(bridge.bind(s.identity).ok, true);
+    assert.equal((await bridge.requestWave()).ok, true);
+    s.robot.cancelMotion(local);
+    await drain();
+    const cancel = s.calls.find(call => call.operation === 'cancel');
+    assert.equal(cancel?.body.reason, wire);
+    assert.deepEqual(cancel.body.renderer, s.transport.snapshot().latest_renderer);
+    assert.equal(s.controller.snapshot().active, null);
+    bridge.dispose();
+  }
 });

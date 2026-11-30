@@ -17,7 +17,9 @@ pub struct ActivityStartIntent {
 /// The accepted words and the ASR transcript are separate facts. The caller
 /// validates recording tickets and explicit confirmation before this boundary.
 pub enum ConfirmedInputSource {
+    Unspecified,
     Typed,
+    ReviewedText,
     AsrConfirmed { transcript: String },
 }
 
@@ -425,7 +427,9 @@ impl Store {
         );
         let mut content = json!({"text":text});
         let tag = match source {
+            ConfirmedInputSource::Unspecified => "unspecified",
             ConfirmedInputSource::Typed => "typed",
+            ConfirmedInputSource::ReviewedText => "reviewed_text",
             ConfirmedInputSource::AsrConfirmed { transcript } => {
                 ensure!(
                     !transcript.trim().is_empty() && transcript.chars().count() <= 4000,

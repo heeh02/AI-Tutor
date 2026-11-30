@@ -1,0 +1,179 @@
+"""Run named production Rust tests from the recorded checkout and bind the observed libtest bytes."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+from release_artifacts import ArtifactError, checked_path, checkout_git, hash_file
+from release_rust_checks import environment_reason
+
+# (Cargo package, Cargo target, exact libtest filter). One binary can serve several rows.
+LIB = ("ai-tutor", "lib")
+UI = ("tutor-ui", "bin")
+C1 = "server::companion_motion::tests::"
+ROUTE = "kimi::acp_stream::foreground_provider::teaching_routing::tests::"
+CASES = {
+    "a.motion_lifecycle": {LIB: [
+        C1+"execution_tests::wave_claim_retries_and_terminal_replays_keep_one_execution_and_no_learning_writes",
+        C1+"execution_tests::late_model_result_stays_unclaimable_after_workstation_or_renderer_changes",
+        C1+"extended_tests::v2_arm_claim_checks_fresh_owned_angles_and_reacquires_after_preemption",
+        C1+"http_tests::measured_virtual_elbow_survives_authenticated_http_json_exactly",
+    ]},
+    "ab.m1.wave_stay": {LIB: [C1+"http_tests::authenticated_http_c1_webgl_renderer"]},
+    "de.m1.story": {LIB: ["server::activity_evidence::tests::browser_story_to_visible_receipt_and_selective_forget"]},
+    "c.capability_evidence": {LIB: [
+        "companion::capabilities::tests::missing_each_omni_shard_and_wrong_size_are_reported_by_fixed_name",
+        "companion::capabilities::tests::complete_selected_omni_is_not_loaded_and_polls_do_not_hash_weights",
+        "companion::capabilities::tests::runtime_readiness_uses_each_owner_and_requires_matching_model",
+        "companion::capabilities::tests::whisper_requires_its_owner_to_report_a_loaded_context_and_successful_inference",
+    ]},
+    "c.teaching_fallback": {LIB: [
+        ROUTE+"teaching_permitted_fallback_pins_request_agent_and_policy_across_both_formats",
+        ROUTE+"teaching_cancel_revoke_or_late_primary_receipt_discards_inflight_fallback",
+        ROUTE+"teaching_strict_local_failure_after_upstream_handoff_preserves_prefix_without_retry",
+        "server::tutor_delivery::tests::workstation_operator_permission_controls_whole_and_segment_fallback_without_early_shown",
+        "server::speech_delivery::segment_speech::tests::selective_retirement_only_invalidates_the_exact_manual_or_stream_owner",
+    ]},
+    "d.visible_delivery": {UI: [
+        "tutor_display::tests::display_requires_the_segment_to_intersect_both_scrollport_and_screen",
+        "tutor_display::tests::losing_visibility_replacing_the_body_or_unmounting_revokes_late_paint",
+        "tutor_display::tests::a_painted_body_offers_once_and_only_retries_with_fresh_permission",
+        "browser_audio::tests::denied_autoplay_retries_only_with_a_new_attempt_and_ignores_old_callbacks",
+    ]},
+    "e.learning_memory": {
+        ("ai-tutor", "education_provenance"): ["pre_domain_database_keeps_its_instances_versions_and_continuation_across_reopens"],
+        ("ai-tutor", "learner_answer"): ["fraction_revision_keeps_the_original_and_only_persists_verifiable_answer_facts"],
+        ("ai-tutor", "selective_forget"): ["forgetting_summary_follows_explicit_derivatives_and_preserves_shared_sources_and_indexes",
+            "withdrawing_one_source_preserves_other_source_summary_and_unaffected_jobs",
+            "stale_preview_other_owners_and_failed_confirmation_cannot_change_evidence"],
+    },
+}
+BROWSER = {"ab.m1.wave_stay", "de.m1.story"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ArtifactError(message)
+
+
+def libtest_rows(names, output, code):
+    expected = set(names)
+    rows = re.findall(r"(?m)^test (\S+) \.\.\. (ok|FAILED|ignored)(?:, [^\r\n]*)?\r?$", output)
+    # --exact may succeed with zero tests after a rename. Validate each outcome.
+    require(len(rows) == len(expected) and {name for name, _ in rows} == expected
+            and not any(status == "ignored" for _, status in rows), "One or more exact required tests did not execute")
+    failed = [name for name, status in rows if status == "FAILED"]
+    require((code == 0) == (not failed), "Libtest exit code disagrees with named outcomes")
+    return dict(rows), failed
+
+
+def build(root, cargo, package, target, log):
+    args = ["test", "--locked", "--offline", "-p", package]
+    args += ["--lib"] if target == "lib" else ["--bin", package] if target == "bin" else ["--test", target]
+    args += ["--no-run", "--message-format=json-render-diagnostics", "--color", "never"]
+    cmd = [cargo]
+    if os.name == "nt":
+        shell = shutil.which("powershell") or shutil.which("pwsh")
+        if not shell:
+            raise FileNotFoundError("Windows Cargo wrapper requires PowerShell")
+        cmd = [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(root/"scripts/build-rust.ps1")]
+    package_root = root/"rust"/package
+    source = package_root / ({"lib": "src/lib.rs", "bin": "src/main.rs"}.get(target, "tests/"+target+".rs"))
+    artifact, missing = None, None
+    with subprocess.Popen(cmd+args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+        for raw in process.stdout:
+            log.write(raw)
+            line = raw.decode("utf-8", "replace").strip()
+            missing = missing or environment_reason(line)
+            if "no matching package named" in line or "failed to run custom build command for `alsa-sys" in line:
+                missing = "Offline dependency or native audio development package is unavailable"
+            if line.startswith('{"reason":'):
+                event = json.loads(line)
+                if (event.get("reason") == "compiler-artifact" and event.get("profile", {}).get("test") is True
+                        and Path(event["manifest_path"]) == package_root/"Cargo.toml"
+                        and Path(event["target"]["src_path"]) == source and event.get("executable")):
+                    artifact = checked_path(Path(event["executable"]))
+        result = process.wait()
+    if result and missing:
+        raise FileNotFoundError(missing)
+    require(result == 0 and artifact is not None, "Cargo did not produce the expected source test executable; see build log")
+    return artifact
+
+
+def run(args):
+    root = Path(args.root).resolve()
+    binding = {k: os.environ.get("AI_TUTOR_ACCEPTANCE_"+k) for k in (
+        "RUN_ID", "CASE_ID", "FREEZE_SHA256", "SOURCE_SHA", "CANDIDATE_MANIFEST_SHA256", "EXECUTABLE_SHA256")}
+    bound = bool(binding["RUN_ID"])
+    report = Path(args.report).absolute()
+    require(not report.exists() and report.parent.is_dir(), "Use a fresh report location")
+    logpath = report.parent/(report.stem+".log")
+    initial = checkout_git(root)
+    if bound:
+        require(all(binding.values()) and binding["CASE_ID"] == args.case
+                and initial == {"sha": binding["SOURCE_SHA"], "dirty": False}, "Source or central binding mismatch")
+    result = {"schema_version": 1, "test_type": "named_source_tests", "execution_layer": "source_libtest",
+              "run_id": binding["RUN_ID"], "case_id": args.case, "git": initial, "freeze_sha256": binding["FREEZE_SHA256"],
+              "candidate_manifest_sha256": binding["CANDIDATE_MANIFEST_SHA256"], "executable_sha256": binding["EXECUTABLE_SHA256"],
+              "status": "NOT_RUN", "reason": "EXECUTOR_ERROR", "cleanup": {"confirmed": True}, "observation": {"targets": []}}
+    code = 3
+    with logpath.open("xb") as log:
+        try:
+            cargo = shutil.which("cargo")
+            if not cargo:
+                raise FileNotFoundError("Cargo is unavailable")
+            for (package, target), names in CASES[args.case].items():
+                executable = build(root, cargo, package, target, log)
+                pin = hash_file(executable)
+                argv = [str(executable), "--exact", "--test-threads=1", "--format", "pretty"]
+                env = dict(os.environ)
+                if args.case in BROWSER:
+                    argv.extend(["--ignored", "--nocapture"])
+                    env.update(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium, AI_TUTOR_TEST_PYTHON=sys.executable,
+                               AI_TUTOR_TEST_WEB_DIST=str(Path(args.ui).absolute()))
+                process = subprocess.run(argv+names, cwd=root/"rust"/package, env=env,
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+                log.write(process.stdout)
+                require(hash_file(executable) == pin, "Libtest binary changed during execution")
+                rows, failed = libtest_rows(names, process.stdout.decode("utf-8", "replace"), process.returncode)
+                result["observation"]["targets"].append({"package": package, "target": target, "artifact_sha256": pin, "tests": rows})
+                if failed:
+                    result.update(status="FAIL", reason="PRODUCT_ASSERTION")
+                    code = 1
+                    break
+            else:
+                result.update(status="PASS", reason=None)
+                code = 0
+        except FileNotFoundError as error:
+            result.update(status="NOT_RUN", reason="ENV_REQUIRED")
+            result["observation"]["detail"] = str(error)
+            code = 2
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            result["observation"]["detail"] = str(error)
+        if checkout_git(root) != initial:
+            result.update(status="NOT_RUN", reason="EXECUTOR_ERROR")
+            result["observation"]["detail"] = "Checkout changed during named checks"
+            code = 3
+    result["evidence_files"] = {logpath.name: hash_file(logpath) if logpath.stat().st_size else hashlib.sha256(b"").hexdigest()}
+    with report.open("x", encoding="utf-8") as out:
+        json.dump(result, out, indent=2)
+    print(json.dumps({"status": result["status"], "reason": result["reason"], "report": str(report)}))
+    return code
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root", type=Path, default=Path.cwd())
+    p.add_argument("--case", choices=sorted(CASES), required=True)
+    p.add_argument("--report", type=Path, required=True)
+    p.add_argument("--ui", type=Path)
+    p.add_argument("--chromium")
+    options = p.parse_args()
+    if options.case in BROWSER and not (options.ui and options.chromium):
+        p.error("Browser tests require --ui and --chromium")
+    sys.exit(run(options))

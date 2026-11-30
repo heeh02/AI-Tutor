@@ -266,12 +266,27 @@ impl KimiProvider {
             result = service.infer(payload) => result,
         }
     }
-    pub(crate) async fn generate_flash_whole(&self, request: &Value) -> Result<Value> {
+    pub(crate) fn uses_local_teaching_primary(&self) -> bool {
+        self.foreground.selected == Selection::Omni
+    }
+    pub(crate) async fn generate_flash_whole(
+        &self,
+        request: &Value,
+        policy: Option<TeachingRoutePolicy>,
+    ) -> Result<Value> {
         let generation = request["generation"]
             .as_u64()
             .ok_or_else(|| anyhow!("教学请求缺少代次"))?;
         let (sender, mut receiver) = mpsc::channel(SEGMENT_CHANNEL_CAPACITY);
-        let operation = self.generate_segments(request, generation, sender);
+        let operation = async {
+            match policy {
+                Some(policy) => {
+                    self.generate_segments_with_route_policy(request, generation, sender, policy)
+                        .await
+                }
+                None => self.generate_segments(request, generation, sender).await,
+            }
+        };
         let drain = async { while receiver.recv().await.is_some() {} };
         let (result, ()) = tokio::join!(operation, drain);
         Ok(result?.into_reply())

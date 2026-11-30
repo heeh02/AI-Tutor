@@ -30,7 +30,11 @@ const UNKNOWN: Label = ("Unknown", "未知");
 
 fn label(value: Option<Label>, en: bool) -> &'static str {
     let (english, chinese) = value.unwrap_or(UNKNOWN);
-    if en { english } else { chinese }
+    if en {
+        english
+    } else {
+        chinese
+    }
 }
 
 fn flag(value: &Value, yes: Label, no: Label, en: bool) -> &'static str {
@@ -38,6 +42,15 @@ fn flag(value: &Value, yes: Label, no: Label, en: bool) -> &'static str {
 }
 
 impl FrozenEvidenceContract {
+    pub fn advertised(value: &Value) -> Option<Self> {
+        if value["available"] != true || value["contract_version"] != "model_evidence_v1" {
+            return None;
+        }
+        Self::verify(
+            Some("ef88b8ee20a1015640db6923bbe5675971d6c755"),
+            value["contract_revision"].as_str()?,
+        )
+    }
     pub fn verify(pm_pin: Option<&str>, installed_sha: &str) -> Option<Self> {
         let pin = pm_pin?;
         (pin.len() == 40
@@ -92,7 +105,11 @@ impl FrozenEvidenceContract {
                 inference: label(version_one.then(|| inference_fact(id, model)).flatten(), en),
             });
         }
-        if has_version_one { rows } else { Vec::new() }
+        if has_version_one {
+            rows
+        } else {
+            Vec::new()
+        }
     }
 }
 
@@ -233,17 +250,16 @@ mod tests {
         ] {
             assert!(FrozenEvidenceContract::verify(pin, pin.unwrap_or_default()).is_none());
         }
-        assert!(
-            FrozenEvidenceContract::verify(Some(PIN), "abcdefabcdefabcdefabcdefabcdefabcdefabcd")
-                .is_none()
-        );
+        assert!(FrozenEvidenceContract::verify(
+            Some(PIN),
+            "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+        )
+        .is_none());
         let contract = FrozenEvidenceContract::verify(Some(PIN), PIN).unwrap();
         for version in [json!("1"), json!(1.0), json!(2), Value::Null] {
-            assert!(
-                contract
-                    .rows(&json!({"protocol_version":version,"models":[omni()]}), true)
-                    .is_empty()
-            );
+            assert!(contract
+                .rows(&json!({"protocol_version":version,"models":[omni()]}), true)
+                .is_empty());
             let mut row = omni();
             row["evidence"]["version"] = version;
             assert!(rows(&[row]).is_empty());

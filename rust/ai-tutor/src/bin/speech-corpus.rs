@@ -9,6 +9,10 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 mod synthetic_asr;
 
 fn main() -> Result<()> {
+    ensure!(
+        cfg!(windows),
+        "Synthetic SAPI corpus generation requires Windows"
+    );
     let root = std::env::args()
         .nth(1)
         .map(PathBuf::from)

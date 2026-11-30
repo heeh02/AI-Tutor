@@ -28,6 +28,8 @@
       "companion-execution-bridge.js",
       "companion-motion-controller.js",
       "companion-motion-plan.js",
+      "companion-pose-guard.js",
+      "companion-c1-transport.js",
       "companion-upper-body-rig.js",
       "companion-wave-rig.js"
     ]

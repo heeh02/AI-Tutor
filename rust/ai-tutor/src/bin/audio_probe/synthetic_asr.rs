@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+#[cfg(windows)]
 use windows::{
     Win32::{
         Media::{Audio::WAVEFORMATEX, Speech::*},
@@ -14,7 +15,9 @@ use windows::{
     core::{GUID, PCWSTR},
 };
 
+#[cfg(windows)]
 struct ComScope;
+#[cfg(windows)]
 impl Drop for ComScope {
     fn drop(&mut self) {
         unsafe {
@@ -29,6 +32,7 @@ impl Drop for TemporaryWav {
     }
 }
 
+#[cfg(windows)]
 pub(crate) fn synthesize(path: &Path, language: &str, text: &str) -> Result<Vec<f32>> {
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
@@ -86,6 +90,12 @@ pub(crate) fn synthesize(path: &Path, language: &str, text: &str) -> Result<Vec<
     pcm16(path)
 }
 
+#[cfg(not(windows))]
+pub(crate) fn synthesize(_path: &Path, _language: &str, _text: &str) -> Result<Vec<f32>> {
+    bail!("SAPI synthesis requires Windows")
+}
+
+#[cfg(windows)]
 fn pcm16(path: &Path) -> Result<Vec<f32>> {
     let mut wav = std::fs::read(path)?;
     if wav.len() > 5_000_000 || wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {

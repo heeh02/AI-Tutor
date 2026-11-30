@@ -124,7 +124,7 @@ pub enum Msg {
     MotionExpired(MotionTicket),
     MotionCancelled(MotionCancellation, bool),
     MotionBridgeEvent(MotionScope, Value),
-    MotionHttpResult(MotionJob, Option<ApiResult>),
+    MotionHttpResult(MotionJob, Option<crate::api::MotionApiResult>),
     MotionTick,
     EditTranscript(String),
     RerecordTranscript,
@@ -189,7 +189,8 @@ pub enum Msg {
     CancelDelete,
     OpenForget(ForgetSelection),
     CloseForget,
-    ForgetApplied(ForgetOwner),
+    ForgetApplied((ForgetOwner, Value)),
+    LearningSaved,
     CancelEdit,
 }
 
@@ -254,6 +255,7 @@ pub struct App {
     continuation_seq: Option<u64>,
     pub comparison_focus: u64,
     pub recording_draft: RecordingDraft,
+    pub learning_refresh: u64,
     pub voice_loop: VoiceLoop,
     pub loop_microphone: Option<LoopDevice>,
     pub barge_in_requested: bool,
@@ -315,17 +317,26 @@ fn focus_waits_for_enabled_control(target: Option<FocusTarget>, busy: bool) -> b
 }
 
 impl App {
-    fn configured_motion_session() -> MotionSession {
-        // Only an integration build pinned to PM's actual frozen commit can
-        // enable C1. The fixed baseline has no pin or B/route/asset readiness.
-        let contract = FrozenMotionContract::verify(
+    fn installed_motion_contract(data: &Value) -> Option<FrozenMotionContract> {
+        let advertised = &data["capabilities"]["companion_motion"];
+        if !advertised.is_null() {
+            return FrozenMotionContract::advertised(advertised);
+        }
+        FrozenMotionContract::verify(
             option_env!("AI_TUTOR_C1_PM_CONTRACT_SHA"),
             option_env!("AI_TUTOR_INSTALLED_CONTRACT_SHA").unwrap_or(""),
             motion_adapter::C1_VERSION,
             option_env!("AI_TUTOR_B_RENDERER_VERSION").unwrap_or(""),
             option_env!("AI_TUTOR_C1_ROUTES_ASSETS_READY") == Some("1"),
-        );
-        MotionSession::new(contract)
+        )
+    }
+    fn refresh_motion_contract(&mut self, ctx: &Context<Self>) {
+        let contract = Self::installed_motion_contract(&self.data);
+        if self.motion_session.enabled() != contract.is_some() {
+            self.stop_motion(ctx, MotionCancelReason::Preempted);
+            self.motion_session = MotionSession::new(contract);
+            self.motion_mount = motion_adapter::new_request_id();
+        }
     }
     pub fn motion_phase(&self) -> MotionPhase {
         if self.motion_session.enabled() {
@@ -476,7 +487,7 @@ impl App {
             .unwrap_or(u64::MAX)
     }
     fn motion_scope(&self) -> Option<MotionScope> {
-        if self.view != AppView::Voice || hidden() {
+        if !matches!(self.view, AppView::Home | AppView::Voice) || hidden() {
             return None;
         }
         MotionScope::capture(
@@ -728,10 +739,13 @@ impl App {
             namespace: text(&learner["namespace"]),
             learner_id: text(&learner["learner_id"]),
             learner_epoch: learner["epoch"].as_i64().unwrap_or(-1),
+            session_id: self.session_id(),
+            activity_id: text(&self.data["session"]["activity_id"]),
+            generation: self.data["session"]["generation"].as_i64().unwrap_or(-1),
         }
     }
     pub fn forget_supported(&self) -> bool {
-        forget_preview_state::supported(&self.data["forget_preview"])
+        forget_preview_state::supported(&self.data["capabilities"]["selective_forget"])
     }
     pub fn forget_available(&self) -> bool {
         self.online && self.forget_supported()
@@ -799,6 +813,9 @@ impl App {
             )
     }
     fn set_input(&mut self, value: String) {
+        if value.is_empty() {
+            self.recording_draft.reset_composer_origin();
+        }
         self.recording_draft.edited();
         self.input = value;
     }
@@ -1449,6 +1466,7 @@ impl App {
             Action::RecoverInput => {
                 if self.input.trim().is_empty() && !self.input_disabled() {
                     if let Some(input) = recoverable_input(&self.data["session"]) {
+                        self.recording_draft.mark_reviewed_text();
                         self.set_input(input);
                     }
                 }
@@ -1484,6 +1502,17 @@ impl App {
                 );
                 let mut payload = json!({"text":input,"auto_speak":self.auto_speak,
                     "client_submission_id":nonce,"expected_generation":expected_generation});
+                let capability = &self.data["capabilities"]["confirmed_input"];
+                if !automatic
+                    && capability["available"] == true
+                    && capability["contract_version"] == "confirmed_input_v1"
+                {
+                    payload["input_origin"] = self.recording_draft.input_origin(
+                        &sid,
+                        expected_generation,
+                        self.learner()["epoch"].as_i64().unwrap_or(-1),
+                    );
+                }
                 if automatic {
                     let Some(extra) = self.voice_loop.submission_payload(&nonce) else {
                         return;
@@ -1759,7 +1788,7 @@ impl Component for App {
             selected_activity: None,
             activity_start: ActivityStart::default(),
             motion_intent: MotionIntent::default(),
-            motion_session: Self::configured_motion_session(),
+            motion_session: MotionSession::default(),
             motion_node: NodeRef::default(),
             motion_session_timer: None,
             motion_mount: motion_adapter::new_request_id(),
@@ -1807,6 +1836,7 @@ impl Component for App {
             continuation_seq: None,
             comparison_focus: 0,
             recording_draft: RecordingDraft::default(),
+            learning_refresh: 0,
             voice_loop: VoiceLoop::default(),
             loop_microphone: None,
             barge_in_requested: false,
@@ -2070,6 +2100,7 @@ impl Component for App {
                         let old_owner = self.gallery_owner();
                         let old_motion_scope = self.motion_scope();
                         self.data = data;
+                        self.refresh_motion_contract(ctx);
                         let started_activity = self.activity_start.observe(&self.data);
                         let refreshed_learner = self.learner();
                         if old_learner["learner_id"] == refreshed_learner["learner_id"]
@@ -2490,6 +2521,8 @@ impl Component for App {
                     }
                     let drafts = StartDrafts {
                         typed: self.input.clone(),
+                        typed_reviewed: !self.input.is_empty()
+                            && self.recording_draft.composer_has_reviewed_text(),
                         transcript: self
                             .recording_draft
                             .review(ReviewKind::Transcript)
@@ -2618,7 +2651,7 @@ impl Component for App {
                 };
                 self.motion_session.http_result(
                     job,
-                    result.as_ref().map_err(|_| ()),
+                    result.as_ref().map_err(|err| *err),
                     Self::motion_now(),
                 );
                 self.drive_motion_session(ctx);
@@ -3245,6 +3278,9 @@ impl Component for App {
                                 &self.input,
                                 continuous_ready,
                             );
+                            if final_text == FinalText::Held {
+                                self.recording_draft.bind_review_receipt(&binding, &value);
+                            }
                             self.record_ticket = None;
                             if let FinalText::AutoSubmit(text) = final_text {
                                 self.set_input(text);
@@ -3395,15 +3431,35 @@ impl Component for App {
                 self.delete_owner = None;
             }
             Msg::OpenForget(selection) => return self.open_forget(ctx, selection),
+            Msg::LearningSaved => {
+                self.learning_refresh = self.learning_refresh.wrapping_add(1);
+                ctx.link().send_message(Msg::FetchState(true));
+            }
             Msg::CloseForget => self.forget_selection = None,
-            Msg::ForgetApplied(owner) => {
+            Msg::ForgetApplied((owner, impact)) => {
                 let current = self.forget_owner();
                 if owner.namespace != current.namespace || owner.learner_id != current.learner_id {
                     return false;
                 }
-                self.stop_browser_audio();
-                self.guard.borrow_mut().invalidate();
-                self.pending_read = None;
+                let affected = |turn: &str| {
+                    impact["turn_ids"]
+                        .as_array()
+                        .is_some_and(|ids| ids.iter().any(|id| id == turn))
+                };
+                if self
+                    .pending_read
+                    .as_ref()
+                    .is_some_and(|(_, _, tid)| affected(tid))
+                {
+                    self.pending_read = None;
+                }
+                if self
+                    .voice_auto_read
+                    .as_ref()
+                    .is_some_and(|(_, tid)| affected(tid))
+                {
+                    self.voice_auto_read = None;
+                }
                 ctx.link().send_message(Msg::FetchState(true));
                 ctx.link().send_message(Msg::LoadMemories);
             }

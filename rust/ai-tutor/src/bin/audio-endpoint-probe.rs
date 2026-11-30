@@ -2,6 +2,7 @@
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::path::PathBuf;
+#[cfg(windows)]
 use windows::{
     Win32::{
         Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
@@ -18,7 +19,9 @@ use windows::{
     core::PWSTR,
 };
 
+#[cfg(windows)]
 struct ComScope;
+#[cfg(windows)]
 impl Drop for ComScope {
     fn drop(&mut self) {
         unsafe {
@@ -26,14 +29,17 @@ impl Drop for ComScope {
         }
     }
 }
+#[cfg(windows)]
 unsafe fn owned_string(value: PWSTR) -> Result<String> {
     let text = unsafe { value.to_string() };
     unsafe { CoTaskMemFree(Some(value.0.cast())) };
     Ok(text?)
 }
+#[cfg(windows)]
 unsafe fn device_id(device: &IMMDevice) -> Result<String> {
     unsafe { owned_string(device.GetId()?) }
 }
+#[cfg(windows)]
 unsafe fn friendly_name(device: &IMMDevice) -> Result<String> {
     unsafe {
         let store = device.OpenPropertyStore(STGM_READ)?;
@@ -47,6 +53,7 @@ unsafe fn friendly_name(device: &IMMDevice) -> Result<String> {
     }
 }
 
+#[cfg(windows)]
 fn snapshot() -> Result<Value> {
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
@@ -112,6 +119,11 @@ fn snapshot() -> Result<Value> {
             json!({"at":chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(28800).unwrap()).to_rfc3339(),"test_type":"read_only_native_audio_endpoint_query","settings_changed":false,"capture_started":false,"audio_played":false,"default_console_endpoint":default_console,"default_communications_endpoint":default_communications,"default_multimedia_endpoint":default_multimedia,"active_capture_endpoints":results,"scope_note":"Windows endpoint mute and gain only; does not prove microphone hardware/vendor DSP state or speech audibility."}),
         )
     }
+}
+
+#[cfg(not(windows))]
+fn snapshot() -> Result<Value> {
+    anyhow::bail!("WASAPI endpoint diagnostics require Windows")
 }
 
 fn main() -> Result<()> {

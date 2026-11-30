@@ -147,6 +147,8 @@ class ReleaseArtifactsTest(unittest.TestCase):
             target = cls.template / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)
+        # This base fixture represents an older release before the renderer group.
+        (cls.template/"frontend/robot-companion.js").write_bytes(b"export default {};\n")
         local = cls.template / "models/companion/whale-child.json"
         companion = json.loads(local.read_bytes())
         bodies = {"whale-child.glb": triangle_glb(), "whale-full.png": png([0, 20, 40, 255]),
@@ -198,17 +200,17 @@ class ReleaseArtifactsTest(unittest.TestCase):
         digest = release.hash_file(self.record)
         self.assertEqual(self.candidate, release.verify_candidate(*self.args, expected_manifest_sha256=digest.upper()))
 
-    def test_renderer_group_packs_five_synthetic_modules_with_identical_manifests(self):
+    def test_renderer_group_packs_v2_transport_and_pose_guard_with_identical_manifests(self):
         front = self.root / "frontend"
         group = json.loads((front / "release_assets.json").read_bytes())["renderer_modules"]
         names = {"companion-execution-bridge.js", "companion-motion-controller.js", "companion-motion-plan.js",
-                 "companion-upper-body-rig.js", "companion-wave-rig.js"}
+                 "companion-upper-body-rig.js", "companion-wave-rig.js", "companion-pose-guard.js",
+                 "companion-c1-transport.js"}
         self.assertEqual(set(group["files"]), names)
         self.assertEqual(len(self.candidate["files"]), 25)
-        # Exercise the group using synthetic JS only. The old entry is enough:
-        # an integrated module on disk independently activates the full set.
-        for name in names:
-            (front / name).write_text("export default " + json.dumps("synthetic " + name) + ";\n", encoding="utf-8")
+        # Package the actual integrated entry and its seven production modules.
+        for name in ["robot-companion.js", *sorted(names)]:
+            shutil.copyfile(ROOT/"frontend"/name, front/name)
         private = front / "tests/companion-motion.browser.mjs"
         private.parent.mkdir()
         private.write_text("export default 'synthetic test fixture';", encoding="ascii")

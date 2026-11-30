@@ -128,7 +128,31 @@ async fn bounded_response(mut response: reqwest::Response, limit: usize) -> Resu
     Ok(bytes)
 }
 
+const SERVICE_PROGRAMS: [&str; 5] = [
+    "server.py",
+    "engine.py",
+    "contract.py",
+    "inference_lifecycle.py",
+    "managed_owner.py",
+];
+
+fn service_entry(root: &Path) -> Result<PathBuf> {
+    let installed = root.join("bin/omni-service");
+    let directory = match installed.try_exists()? {
+        true => installed,
+        false => root.join("scripts/omni-service"),
+    };
+    ensure!(
+        SERVICE_PROGRAMS
+            .iter()
+            .all(|name| directory.join(name).is_file()),
+        "omni_program_bundle_incomplete"
+    );
+    Ok(directory.join("managed_owner.py"))
+}
+
 pub(crate) struct OmniRuntime {
+    owner_script: PathBuf,
     client: reqwest::Client,
     token: String,
     instance: String,
@@ -141,12 +165,11 @@ impl OmniRuntime {
     pub(crate) fn prepare(root: &Path) -> Result<Arc<Self>> {
         for relative in [
             "runtime/omni-runtime/Scripts/python.exe",
-            "scripts/omni-service/server.py",
-            "scripts/omni-service/managed_owner.py",
             "models/qwen-omni/download-manifest.json",
         ] {
             ensure!(root.join(relative).is_file(), "omni_runtime_missing");
         }
+        let owner_script = service_entry(root)?;
         let file = fs::File::open(root.join("models/qwen-omni/download-manifest.json"))?;
         let mut manifest = Vec::new();
         std::io::Read::read_to_end(
@@ -173,6 +196,7 @@ impl OmniRuntime {
         let (state, _) = watch::channel(json!({"phase":"starting","ready":false}));
         let (stop, _) = watch::channel(false);
         Ok(Arc::new(Self {
+            owner_script,
             client,
             token,
             instance: uuid::Uuid::new_v4().simple().to_string(),
@@ -198,7 +222,7 @@ impl OmniRuntime {
         command
             .arg("-S")
             .arg("-u")
-            .arg(root.join("scripts/omni-service/managed_owner.py"))
+            .arg(&self.owner_script)
             .arg("--port")
             .arg(self.port.to_string())
             .arg("--instance")
@@ -524,13 +548,16 @@ mod tests {
         let folder = tempfile::tempdir()?;
         for relative in [
             "runtime/omni-runtime/Scripts/python.exe",
-            "scripts/omni-service/server.py",
-            "scripts/omni-service/managed_owner.py",
             "models/qwen-omni/download-manifest.json",
         ] {
             let path = folder.path().join(relative);
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(path, b"")?;
+        }
+        let programs = folder.path().join("scripts/omni-service");
+        fs::create_dir_all(&programs)?;
+        for name in SERVICE_PROGRAMS {
+            fs::write(programs.join(name), b"")?;
         }
         fs::write(
             folder
@@ -542,6 +569,35 @@ mod tests {
             .err()
             .expect("oversized manifest accepted");
         assert_eq!(error.to_string(), "omni_model_manifest_too_large");
+        Ok(())
+    }
+
+    #[test]
+    fn installed_owner_requires_one_complete_bundle_and_never_mixes_checkout_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let checkout = dir.path().join("scripts/omni-service");
+        let installed = dir.path().join("bin/omni-service");
+        fs::create_dir_all(&checkout)?;
+        for name in SERVICE_PROGRAMS {
+            fs::write(checkout.join(name), b"# source")?;
+        }
+        assert_eq!(
+            service_entry(dir.path())?,
+            checkout.join("managed_owner.py")
+        );
+        fs::create_dir_all(&installed)?;
+        for name in SERVICE_PROGRAMS {
+            fs::write(installed.join(name), b"# installed")?;
+        }
+        assert_eq!(
+            service_entry(dir.path())?,
+            installed.join("managed_owner.py")
+        );
+        fs::remove_file(installed.join("inference_lifecycle.py"))?;
+        assert_eq!(
+            service_entry(dir.path()).unwrap_err().to_string(),
+            "omni_program_bundle_incomplete"
+        );
         Ok(())
     }
 
@@ -622,6 +678,7 @@ mod tests {
         let (state, _) = watch::channel(json!({"phase":"starting", "ready":false}));
         let (stop, receiver) = watch::channel(false);
         let runtime = Arc::new(OmniRuntime {
+            owner_script: PathBuf::new(),
             client: reqwest::Client::new(),
             token: uuid::Uuid::new_v4().simple().to_string(),
             instance: uuid::Uuid::new_v4().simple().to_string(),

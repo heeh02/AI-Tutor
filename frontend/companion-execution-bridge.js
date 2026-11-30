@@ -19,11 +19,13 @@ const SAFE_REASONS = new Set([
   'cancelled', 'disposed', 'identity_changed', 'binding_changed', 'planning_timeout',
   'transport_error', 'invalid_candidate', 'invalid_authorization', 'renderer_rejected',
   'voice', 'hidden', 'offscreen', 'reduced_motion', 'character_changed', 'context_lost',
-  'privacy', 'profile', 'stop', 'unmounted',
+  'privacy', 'profile', 'profile_changed', 'renderer_error', 'stop', 'unmounted', 'explicit_cancel', 'preempted',
   'pose_guard_invalidated',
 ]);
 const START_POSE_REJECTIONS = new Set(['motion_start_pose_epoch', 'motion_start_pose_stale',
   'motion_execution_revoked', 'motion_execution_expired']);
+const LOST_OWNER = new Set(['motion_identity_mismatch', 'motion_renderer_mismatch', 'motion_renderer_unregistered',
+  'motion_execution_unknown', 'motion_execution_terminal']);
 const safeReason = value => SAFE_REASONS.has(value) ? value : 'cancelled';
 const clone = value => JSON.parse(JSON.stringify(value));
 const token = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,96}$/.test(value);
@@ -204,7 +206,10 @@ export class CompanionExecutionBridge {
         duration_ms: plan.duration_ms, lastElapsed: 0, lastSeq: 0, terminal: false };
       this.executions.set(grant.execution_id, execution);
       const result = this.robot.executeMotion(clone({ ...grant, plan }));
-      if (!result?.ok || result.status !== 'accepted') {
+      // Admission can synchronously emit a receipt or a binding change. A
+      // listener may already have retired this click and started another one.
+      if (!this._current(pending)) return this._stale(pending);
+      if (!result?.ok || result.status !== 'accepted' || execution.terminal) {
         if (!execution.terminal) this.executions.delete(grant.execution_id);
         this.cancel('renderer_rejected');
         return this._reject('renderer_rejected', id);
@@ -367,13 +372,16 @@ export class CompanionExecutionBridge {
         this._emit({ kind: 'receipt_delivery', execution_id: receipt.execution_id,
           receipt_seq: receipt.receipt_seq, status: unconfirmed ? 'unconfirmed' : 'acknowledged',
           ...(unconfirmed ? { reason: ack.reason } : {}) });
-        if (unconfirmed && receipt.status === 'started' && START_POSE_REJECTIONS.has(ack.reason)
+        const stopReason = unconfirmed && START_POSE_REJECTIONS.has(ack.reason) ? 'pose_guard_invalidated'
+          : ((unconfirmed && LOST_OWNER.has(ack.reason)) ||
+            (ack.accepted === true && ['motion_execution_revoked', 'motion_execution_expired'].includes(ack.authority_lost)))
+            ? 'preempted' : null;
+        if (stopReason && receipt.status === 'started'
           && execution && !execution.terminal && sameBinding(execution.binding, receipt)
           && sameBinding(this.binding, receipt) && sameBinding(heldBinding(this.robot), receipt)) {
-          // Core can reject a genuine first-frame report that arrived outside
-          // its original pose window. Stop our still-live execution promptly;
-          // a late rejection for a retired owner must not stop its successor.
-          this.cancel('pose_guard_invalidated');
+          // The server may confirm the old first frame while also reporting
+          // that its authority ended. Stop only our still-live local action.
+          this.cancel(stopReason);
         }
       }
       if (this.outbox.length) this._emit({ kind: 'receipt_delivery', status: 'unconfirmed',

@@ -72,7 +72,9 @@ fn source(
         None => "outside_selected_chain",
     });
     result["ancestor_depth"] = json!(depth);
-    if let Some(origin @ ("typed" | "asr_confirmed")) = row["content"]["input_source"].as_str() {
+    if let Some(origin @ ("typed" | "asr_confirmed" | "reviewed_text" | "unspecified")) =
+        row["content"]["input_source"].as_str()
+    {
         result["input_source"] = json!(origin);
     }
     if let Some(reference) = reference {

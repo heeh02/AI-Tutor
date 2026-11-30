@@ -423,3 +423,6 @@ mod execution_tests;
 
 #[path = "companion_motion_extended_tests.rs"]
 mod extended_tests;
+
+#[path = "companion_motion_http_tests.rs"]
+mod http_tests;

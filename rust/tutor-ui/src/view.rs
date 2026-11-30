@@ -13,6 +13,7 @@ use crate::{
     historical_comparisons::HistoricalComparisons,
     home::{ActivityGallery, RobotHome},
     i18n::t,
+    learning_question::LearningQuestion,
     live_transcript::LiveTranscript,
     local_asr_status::LocalAsrStatus,
     local_memory_status::LocalMemoryStatus,
@@ -285,7 +286,9 @@ impl App {
             {self.render_activity_start_status(ctx)}
             {match self.view {
                 AppView::Home => html!{<>
-                    <RobotHome ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={self.data["audio"].clone()} ui_language={self.ui_language.clone()} generating={matches!(session["status"].as_str(),Some("generating"|"running"))} has_session={self.has_session()} learner_name={name} simulator={simulator} on_chat={ctx.link().callback(|_|Msg::FocusVoice)} on_profile={ctx.link().callback(|_|Msg::ToggleTeacher)}/>
+                    <RobotHome ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={self.data["audio"].clone()} ui_language={self.ui_language.clone()} generating={matches!(session["status"].as_str(),Some("generating"|"running"))} has_session={self.has_session()} learner_name={name} simulator={simulator} on_chat={ctx.link().callback(|_|Msg::FocusVoice)} on_profile={ctx.link().callback(|_|Msg::ToggleTeacher)}
+                        motion_node={self.motion_node.clone()} motion_identity={self.motion_session.motion_identity()} motion_command={self.motion_session.motion_command()} on_motion_event={self.motion_bridge_callback(ctx)}/>
+                    {if self.motion_session.enabled() { self.render_motion_controls(ctx) } else {Html::default()}}
                     {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
                 </>},
                 AppView::Voice => self.render_voice_companion(ctx,camera_open),
@@ -317,6 +320,20 @@ impl App {
         html! {<div class="page-heading"><div><h1>{if en{title_en}else{title_zh}}</h1><p>{if en{subtitle_en}else{subtitle_zh}}</p></div><div class="page-learner"><span>{name.chars().next().unwrap_or('?')}</span><strong>{name}</strong></div></div>}
     }
 
+    fn render_learning_question(&self, ctx: &Context<Self>, teacher: bool) -> Html {
+        let owner = self.forget_owner();
+        let cap = &self.data["capabilities"]["learning_answers"];
+        if !owner.valid()
+            || cap["available"] != true
+            || cap["contract_version"] != "learning_answers_v1"
+        {
+            return Html::default();
+        }
+        html! {<LearningQuestion key={format!("{}:{teacher}",self.gallery_owner())} owner={owner} teacher={teacher}
+        english={self.ui_language=="en"} refresh={self.learning_refresh} writable={self.online && self.data["session"]["status"]!="finished"
+            && self.busy.is_empty() && !self.activity_transition_pending()} on_saved={ctx.link().callback(|_|Msg::LearningSaved)}/>}
+    }
+
     fn render_conversation_workspace(&self, ctx: &Context<Self>, camera_open: bool) -> Html {
         let session = &self.data["session"];
         let state = &session["state"];
@@ -339,6 +356,7 @@ impl App {
                     </div>
                 </aside>
             </section>
+            {self.render_learning_question(ctx,false)}
         </>}
     }
 
@@ -523,7 +541,8 @@ impl App {
         };
         html! {<section class="voice-companion" data-vision-audio={self.browser_audio.borrow().phase().as_str()} aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
             <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a></div>
-            <div class="home-robot-scene voice-robot-scene has-room" ref={self.motion_node.clone()}><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}/></div>
+            <div class="home-robot-scene voice-robot-scene has-room" ref={self.motion_node.clone()}><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}
+                motion_identity={self.motion_session.motion_identity()} motion_command={self.motion_session.motion_command()} on_motion_event={self.motion_bridge_callback(ctx)}/></div>
             {self.selected_activity.map(|kind| html!{<p class="voice-activity-label" data-activity-kind={kind.id()}>{kind.metadata().title(en)}</p>}).unwrap_or_default()}
             <p class="voice-status" role="status">{status}</p>
             {if !audio_status.is_empty() { html!{<p class="voice-audio-status" role="status">{audio_status}</p>} } else {Html::default()}}
@@ -869,6 +888,7 @@ impl App {
                                     <MemoryEvidence learner_id={learner_id.clone()} namespace={namespace.to_owned()}
                                         learner_epoch={self.learner()["epoch"].as_i64().unwrap_or(-1)}
                                         memory={memory.clone()} ui_language={language.clone()} reading_level={self.reading_level.clone()} enabled={evidence_enabled}
+                                        withdraw_owner={self.forget_available().then(||self.forget_owner())}
                                         on_withdraw_source={self.forget_available().then(||ctx.link().callback(Msg::OpenForget))}/>
                                 </div>
                                 <div class="memory-actions">
@@ -894,16 +914,19 @@ impl App {
         let kimi = &self.data["kimi"];
         let teaching = &self.data["teaching"];
         let en = self.ui_language == "en";
-        // New evidence fields are a C proposal until PM publishes the shared
-        // fixture pin. Consume the accepted state only; do not probe a model
-        // or represent a disconnected snapshot as a current readiness fact.
         let evidence = if self.online {
-            FrozenEvidenceContract::verify(
-                option_env!("AI_TUTOR_C4_PM_CONTRACT_SHA"),
-                option_env!("AI_TUTOR_INSTALLED_CONTRACT_SHA").unwrap_or(""),
-            )
-            .map(|contract| contract.rows(&self.data["companion"]["capabilities"], en))
-            .unwrap_or_default()
+            let advertised = &self.data["capabilities"]["model_evidence"];
+            let contract = if advertised.is_null() {
+                FrozenEvidenceContract::verify(
+                    option_env!("AI_TUTOR_C4_PM_CONTRACT_SHA"),
+                    option_env!("AI_TUTOR_INSTALLED_CONTRACT_SHA").unwrap_or(""),
+                )
+            } else {
+                FrozenEvidenceContract::advertised(advertised)
+            };
+            contract
+                .map(|c| c.rows(&self.data["companion"]["capabilities"], en))
+                .unwrap_or_default()
         } else {
             Vec::new()
         };
@@ -1148,6 +1171,7 @@ impl App {
                 on_report={ctx.link().callback(|value|Msg::Field(Field::Report,value))} on_source={ctx.link().callback(|value|Msg::Field(Field::ModuleSource,value))}
                 on_confirm={click(ctx,Action::ConfirmInventory)} on_save={click(ctx,Action::Modules)}/></div>
             <div><h3>{t(&self.ui_language,"教学与本地音频")}</h3><label class="field-label">{t(&self.ui_language,"教学语言")}<SelectControl value={self.language.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::Language)}><option value="zh">{"中文"}</option><option value="en">{"English"}</option></SelectControl></label><label class="field-label">{t(&self.ui_language,"档案提示方式")}<SelectControl value={self.help_style.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::HelpStyle)}><option value="one_step">{t(&self.ui_language,"一次一步")}</option><option value="direct">{t(&self.ui_language,"直接解释")}</option><option value="guided">{t(&self.ui_language,"适量提示")}</option></SelectControl></label>{self.render_session_preferences(ctx)}<label class="field-label">{t(&self.ui_language,"阅读表达")}<SelectControl value={self.reading_level.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::ReadingLevel)}><option value="plain">{t(&self.ui_language,"短句、少术语")}</option><option value="standard">{t(&self.ui_language,"常规说明")}</option><option value="technical">{t(&self.ui_language,"术语与完整解释")}</option></SelectControl></label><label class="field-label">{t(&self.ui_language,"朗读语速")}<SelectControl value={self.speech_speed.clone()} disabled={no_session||!self.busy.is_empty()} onchange={select(ctx,Field::SpeechSpeed)}><option value="slow">{t(&self.ui_language,"较慢")}</option><option value="normal">{t(&self.ui_language,"正常")}</option><option value="fast">{t(&self.ui_language,"较快")}</option></SelectControl></label><p class="fine-print">{t(&self.ui_language,"按本次需要选择表达方式，不根据年龄推断能力。")}</p><label class="field-label">{t(&self.ui_language,"麦克风")}<SelectControl value={self.microphone_id.clone()} onchange={select(ctx,Field::Microphone)}><option value="">{t(&self.ui_language,"系统默认输入")}</option>{for self.microphones.iter().filter(|d|d["input_channels"].as_u64()!=Some(0)).map(|d|{let id=d.get("device_id").or_else(||d.get("index")).map(text).unwrap_or_default();html!{<option value={id}>{fallback(&d["name"],"麦克风")}</option>}})}</SelectControl></label><button class="text-button" onclick={click(ctx,Action::SpeechStop)}>{icon("volume")}{t(&self.ui_language,"停止本地播报")}</button></div>
+            {self.render_learning_question(ctx,true)}
             <div class="privacy-card">{icon("shield")}<h3>{t(&self.ui_language,"数据与隐私")}</h3><p>{self.teaching_privacy_notice()}</p><button class="danger-link" disabled={no_session} onclick={ctx.link().callback({let owner=self.forget_owner(); move |_|Msg::Delete(owner.clone(),json!({"all":true,"content":learner_name}))})}>{icon("trash")}{t(&self.ui_language,"清除当前档案学习数据")}</button></div>
         </div></section>}
     }

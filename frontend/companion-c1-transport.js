@@ -518,7 +518,9 @@ export class CompanionC1Transport {
       } else if (response.pose_binding !== undefined) throw fail('invalid_receipt_ack');
       // After revocation/expiry, a replay may still confirm an earlier accepted
       // report. Only that exact report is acknowledged, never the new outcome.
-      return { ...acknowledgement, accepted: true };
+      return { ...acknowledgement, accepted: true, ...(oldStarted ? {
+        authority_lost: response.status === 'revoked_unconfirmed' ? 'motion_execution_revoked' : 'motion_execution_expired',
+      } : {}) };
     } catch (error) {
       if (error.definitive && UNCONFIRMABLE.has(error.code)) return { ...acknowledgement,
         accepted: false, unconfirmable: true, reason: error.code };

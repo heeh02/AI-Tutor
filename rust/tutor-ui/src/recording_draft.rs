@@ -1,6 +1,6 @@
 //! Bound recording results and two explicit, bounded text-review slots.
-use crate::model::{AudioTicket, restore_failed_input};
-use serde_json::{Value, json};
+use crate::model::{restore_failed_input, AudioTicket};
+use serde_json::{json, Value};
 
 pub const MAX_DRAFT_CHARS: usize = 4000;
 
@@ -59,6 +59,18 @@ pub enum FinalText {
     Stale,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum DraftOrigin {
+    #[default]
+    Typed,
+    Reviewed,
+    Transcript {
+        receipt: String,
+        binding: RecordingTicket,
+        learner_epoch: i64,
+    },
+}
+
 #[derive(Default)]
 pub struct RecordingDraft {
     revision: u64,
@@ -70,9 +82,57 @@ pub struct RecordingDraft {
     start: Option<RecordingStart>,
     binding: Option<RecordingTicket>,
     transcript: Option<String>,
+    review_origin: DraftOrigin,
+    composer_origin: DraftOrigin,
     uncertain_submission: Option<String>,
 }
 impl RecordingDraft {
+    pub fn reset_composer_origin(&mut self) {
+        self.composer_origin = DraftOrigin::Typed;
+    }
+    pub fn mark_reviewed_text(&mut self) {
+        self.composer_origin = DraftOrigin::Reviewed;
+    }
+    pub fn composer_has_reviewed_text(&self) -> bool {
+        self.composer_origin != DraftOrigin::Typed
+    }
+    pub fn input_origin(&self, sid: &str, generation: u64, learner_epoch: i64) -> Value {
+        match &self.composer_origin {
+            DraftOrigin::Typed => json!({"kind":"typed"}),
+            DraftOrigin::Transcript {
+                receipt,
+                binding,
+                learner_epoch: epoch,
+            } if binding.session_id == sid
+                && binding.session_generation == generation
+                && binding.language == self.language
+                && *epoch == learner_epoch =>
+            {
+                json!({"kind":"confirmed_transcript","receipt_id":receipt})
+            }
+            _ => json!({"kind":"reviewed_text"}),
+        }
+    }
+    /// This is called only after the matching capture has produced a held ASR final.
+    pub fn bind_review_receipt(&mut self, binding: &RecordingTicket, response: &Value) {
+        if self.transcript.is_none() {
+            return;
+        }
+        if let (Some(receipt), Some(epoch)) = (
+            response["transcript_receipt_id"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 96),
+            response["transcript_learner_epoch"]
+                .as_i64()
+                .filter(|e| *e >= 0),
+        ) {
+            self.review_origin = DraftOrigin::Transcript {
+                receipt: receipt.into(),
+                binding: binding.clone(),
+                learner_epoch: epoch,
+            };
+        }
+    }
     pub fn edited(&mut self) {
         self.revision = self.revision.wrapping_add(1);
     }
@@ -191,6 +251,7 @@ impl RecordingDraft {
             FinalText::AutoSubmit(text)
         } else {
             self.transcript = Some(text);
+            self.review_origin = DraftOrigin::Reviewed;
             FinalText::Held
         }
     }
@@ -208,6 +269,7 @@ impl RecordingDraft {
         }
         if current.is_empty() && self.revision == submitted.revision {
             restore_failed_input(current, submitted.text.clone());
+            self.mark_reviewed_text();
             self.edited();
         }
         if self.uncertain_submission.is_none() {
@@ -247,6 +309,7 @@ impl RecordingDraft {
             return false;
         }
         self.transcript = text.map(str::to_owned);
+        self.review_origin = DraftOrigin::Reviewed;
         true
     }
     /// Consume the reviewed text for one explicit send. A separate draft
@@ -265,7 +328,10 @@ impl RecordingDraft {
     }
     pub fn dismiss(&mut self, kind: ReviewKind) {
         match kind {
-            ReviewKind::Transcript => self.transcript = None,
+            ReviewKind::Transcript => {
+                self.transcript = None;
+                self.review_origin = DraftOrigin::Reviewed;
+            }
             ReviewKind::Submission => self.uncertain_submission = None,
         }
     }
@@ -290,6 +356,12 @@ impl RecordingDraft {
         if value.chars().count() > MAX_DRAFT_CHARS {
             return Err(());
         }
+        self.composer_origin = if kind == ReviewKind::Transcript && (!append || current.is_empty())
+        {
+            self.review_origin.clone()
+        } else {
+            DraftOrigin::Reviewed
+        };
         self.dismiss(kind);
         Ok(Some(value))
     }
@@ -363,6 +435,53 @@ mod tests {
         assert_eq!(state.confirm_transcript(""), Ok(Some(corrected.into())));
         assert_eq!(state.confirm_transcript(""), Ok(None));
         assert!(!state.edit_transcript("迟到的编辑".into()));
+    }
+    #[test]
+    fn corrected_asr_uses_only_its_bound_receipt_and_mixed_or_moved_text_is_reviewed() {
+        let mut recording = draft("");
+        let binding = binding(5, 10);
+        assert_eq!(recording.input_origin("A", 5, 3), json!({"kind":"typed"}));
+        assert_eq!(
+            recording.finish(&intent(1), &binding, "original".into(), "", false),
+            FinalText::Held
+        );
+        recording.bind_review_receipt(
+            &binding,
+            &json!({"transcript_receipt_id":"r1","transcript_learner_epoch":3}),
+        );
+        recording.edit_transcript("  小鲸鱼\n".into());
+        assert_eq!(
+            recording.confirm_transcript("").unwrap().as_deref(),
+            Some("  小鲸鱼\n")
+        );
+        assert_eq!(
+            recording.input_origin("A", 5, 3),
+            json!({"kind":"confirmed_transcript","receipt_id":"r1"})
+        );
+        for (sid, gen_id, epoch) in [("B", 5, 3), ("A", 6, 3), ("A", 5, 4)] {
+            assert_eq!(
+                recording.input_origin(sid, gen_id, epoch),
+                json!({"kind":"reviewed_text"})
+            );
+        }
+        assert!(recording.begin(intent(2), "typed"));
+        assert!(recording.bind(&intent(2), binding.clone()));
+        recording.finish(&intent(2), &binding, "second".into(), "typed", false);
+        recording.bind_review_receipt(
+            &binding,
+            &json!({"transcript_receipt_id":"r2","transcript_learner_epoch":3}),
+        );
+        assert_eq!(
+            recording
+                .adopt(ReviewKind::Transcript, true, "typed")
+                .unwrap()
+                .as_deref(),
+            Some("typed\nsecond")
+        );
+        assert_eq!(
+            recording.input_origin("A", 5, 3),
+            json!({"kind":"reviewed_text"})
+        );
     }
     #[test]
     fn typed_drafts_survive_recording_edits_and_require_a_choice() {

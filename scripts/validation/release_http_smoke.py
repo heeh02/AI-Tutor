@@ -5,6 +5,7 @@ WebGL, models, native audio, or physical devices. The same candidate manifest ca
 be retained and supplied to a later browser or Windows run.
 """
 import argparse
+from contextlib import closing
 import datetime
 import hashlib
 import http.client
@@ -101,6 +102,83 @@ def read_owned_descriptor(descriptor, process, port, deadline):
             raise SmokeFailure("owned_server_descriptor_mismatch")
         return info
     raise SmokeFailure("owned_server_descriptor_timeout")
+
+
+def check_companion_and_learning(client, fixture, state):
+    api, call = client.api, client.request
+    catalog = state["companion"]["capabilities"]
+    models = {row["id"]: row for row in catalog["models"]}
+    assert catalog["protocol_version"] == 1
+    omni = models["qwen_omni"]
+    assert omni["adapter_registered"] is True and omni["weights_installed"] is False and omni["ready"] is False
+    assert omni["evidence"]["assets"]["state"] == "missing" and omni["evidence"]["inference"] == "not_observed"
+    assert state["teaching_remote_fallback"]["configuration"] == "default_disabled"
+    for name, contract in [("activity_start", "c2_activity_start_v1"), ("confirmed_input", "confirmed_input_v1"),
+                           ("selective_forget", "selective_forget_v1")]:
+        assert state["capabilities"][name] == {"contract_version": contract, "available": True}
+
+    world = api("GET", "/api/companion/world")
+    owner = world["identity"]
+    assert owner["namespace"] == "simulator" and owner["session_id"] == state["session"]["session_id"]
+    wire = {"contract_version": "companion_motion_c1_v2", "expected_identity": owner}
+    registration = {**wire, "renderer_instance_id": "release-http-renderer", "rig": {
+        "rig_id": "xiaoyu_lite", "rig_version": "named_actions_v1", "named_actions": ["wave", "nod"]}}
+    base = "/api/companion/"
+    assert call("POST", base+"renderer/register", registration, authenticated=False)[0] == 401
+    registered = api("POST", base+"renderer/register", registration)
+    assert registered["identity"] == owner and registered["replay"] is False
+    renderer = registered["renderer"]
+    assert api("POST", base+"renderer/register", registration)["renderer"] == renderer
+    ctx = {**wire, "renderer": renderer}
+    motion = {**ctx, "request_id": "release-http-motion"}
+    observed = api("POST", base+"renderer/observe", {**ctx, "observation_seq": 1,
+                   "position": [0.0, 0.0, 0.5], "yaw_deg": 0})["observation"]
+    assert observed["source"] == "browser_renderer_report" and observed["renderer"] == renderer
+    assert observed["position"] == [0.0, 0.0, 0.5]
+    cancelled = api("POST", base+"motion/execution/cancel", {**motion, "reason": "explicit_cancel"})
+    status = api("POST", base+"motion/execution/status", motion)
+    assert status["status"] == cancelled["status"] == "retired" and status["executed"] is False
+    assert call("POST", base+"motion/claim", motion)[0] == 400
+    assert api("POST", base+"motion/execution/cancel", {**motion, "reason": "unmounted"})["renderer_retired"] is True
+
+    activity = {"namespace": "simulator", "learner_id": owner["learner_id"], "learner_epoch": owner["learner_epoch"],
+                "expected_current_session_id": owner["session_id"], "expected_generation": owner["generation"],
+                "client_submission_id": "release-http-story", "activity_kind": "story"}
+    path = "/api/activities/start"
+    first = api("POST", path, activity)
+    replay = api("POST", path, activity)
+    assert first["activity_kind"] == "story" and first["session_id"] != owner["session_id"]
+    assert replay["replayed"] is True and replay["activity_id"] == first["activity_id"]
+    assert call("POST", path, {**activity, "activity_kind": "play"})[0] == 400
+    active = api("GET", "/api/state")["session"]
+    identity = {"namespace": "simulator", "learner_id": owner["learner_id"], "learner_epoch": owner["learner_epoch"],
+                "session_id": active["session_id"], "activity_id": active["activity_id"], "generation": active["generation"]}
+    questions, answers = "/api/learning/questions", "/api/learning/answers"
+    q = api("POST", questions, {"identity": identity, "text": "1/2 + 1/3?"})
+    answer = {"identity": identity, "question": {k: q[k] for k in ("event_id", "event_version")},
+              "request_id": "release-http-answer", "text": " 2/5 ", "input": {"kind": "typed"},
+              "revision": {"kind": "initial"}, "hint": None}
+    assert call("POST", answers, {**answer, "input": {"kind": "asr_confirmed", "transcript": "5/6"}})[0] == 400
+    reply = api("POST", answers, answer)
+    assert reply["answer_text"] == answer["text"] and reply["support_level"] == "unknown"
+    assert call("POST", answers, answer)[0] == 400
+    with closing(sqlite3.connect(fixture/"runtime/data/simulator.sqlite3")) as db:
+        assert db.execute("SELECT COUNT(*) FROM learner_answer_records WHERE request_id=?", (answer["request_id"],)).fetchone() == (1,)
+        preview_req = {"identity": identity, "mode": "withdraw_source", "target_id": q["event_id"]}
+        preview = api("POST", "/api/learning/forget/preview", preview_req)
+        commit = {**preview_req, "learner_epoch": preview["learner_epoch"], "preview_digest": preview["preview_digest"]}
+        assert len(preview["preview_digest"]) == 64
+        assert call("POST", "/api/learning/forget/commit", {**commit, "preview_digest": "0"*64})[0] == 409
+        assert db.execute("SELECT COUNT(*) FROM events WHERE event_id=?", (q["event_id"],)).fetchone() == (1,)
+        assert api("POST", "/api/learning/forget/commit", commit)["committed"] is True
+        assert db.execute("SELECT COUNT(*) FROM events WHERE event_id=?", (q["event_id"],)).fetchone() == (0,)
+        retained = db.execute("SELECT content FROM events WHERE event_id=?", (reply["event_id"],)).fetchone()
+        assert retained and json.loads(retained[0])["text"] == answer["text"]
+    assert api("GET", "/api/state")["kimi"]["metrics"].get("requests", 0) == 0
+    return {"capabilities_missing_weights": True, "teaching_permission": "default_disabled",
+            "renderer_binding_and_observation": True, "retired_claim_rejected": True, "renderer_retired": True,
+            "activity_retry_same_instance": True, "unverified_asr_rejected": True, "typed_answer_writes": 1,
+            "stale_forget_http": 409, "source_withdrawn": True, "independent_answer_retained": True}
 
 
 def run_api_checks(client, fixture, report):
@@ -238,6 +316,7 @@ def run_api_checks(client, fixture, report):
     assert state["local_asr"]["active"] is False and state["local_asr"]["busy"] is False
     assert state["audio"]["asr_ready"] is False
     assert state["ptz"]["mode"] == "off"
+    report["integrated_contracts"] = check_companion_and_learning(client, fixture, state)
     report.update(checks_passed=True, namespace="simulator", synthetic_turns=130,
                   history_query_and_owner=True, ui_assets_available=True,
                   comparison_saved_and_replayed=True, plan_not_promoted_to_completion=True,

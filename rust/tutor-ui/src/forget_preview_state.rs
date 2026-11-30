@@ -1,12 +1,8 @@
-//! Consumer of the proposed E/PM forget_preview_v1 contract. The backend
-//! computes every dependency and owns the atomic comparison with preview_version.
+//! The Store returns the affected dependency graph and compares its digest at commit.
 use serde_json::{json, Value};
 
 pub fn supported(capability: &Value) -> bool {
-    capability["contract"] == "forget_preview_v1"
-        && capability["protocol_version"] == 1
-        && capability["preview"] == true
-        && capability["confirm"] == true
+    capability["contract_version"] == "selective_forget_v1" && capability["available"] == true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,11 +10,22 @@ pub struct ForgetOwner {
     pub namespace: String,
     pub learner_id: String,
     pub learner_epoch: i64,
+    pub session_id: String,
+    pub activity_id: String,
+    pub generation: i64,
 }
 impl ForgetOwner {
-    fn valid(&self) -> bool {
+    pub fn wire(&self) -> Value {
+        json!({"namespace":self.namespace,"learner_id":self.learner_id,
+            "learner_epoch":self.learner_epoch,"session_id":self.session_id,
+            "activity_id":self.activity_id,"generation":self.generation})
+    }
+    pub fn valid(&self) -> bool {
         matches!(self.namespace.as_str(), "real" | "simulator")
             && self.learner_epoch >= 0
+            && self.generation >= 0
+            && !self.session_id.is_empty()
+            && !self.activity_id.is_empty()
             && !matches!(self.learner_id.as_str(), "" | "." | "..")
     }
     fn same_profile(&self, other: &Self) -> bool {
@@ -43,13 +50,16 @@ impl ForgetRoot {
             Self::Source { .. } => "withdraw_source",
         }
     }
-    fn wire(&self) -> Value {
+    fn id(&self) -> &str {
         match self {
-            Self::Summary { memory_id } => json!({"memory_id":memory_id}),
-            Self::Source {
-                event_id,
-                event_version,
-            } => json!({"event_id":event_id,"event_version":event_version}),
+            Self::Summary { memory_id } => memory_id,
+            Self::Source { event_id, .. } => event_id,
+        }
+    }
+    fn version(&self) -> Option<u64> {
+        match self {
+            Self::Summary { .. } => None,
+            Self::Source { event_version, .. } => Some(*event_version),
         }
     }
 }
@@ -58,6 +68,7 @@ impl ForgetRoot {
 pub struct ForgetSelection {
     pub owner: ForgetOwner,
     pub root: ForgetRoot,
+    pub label: String,
 }
 impl ForgetSelection {
     pub fn summary(owner: &ForgetOwner, memory: &Value) -> Option<Self> {
@@ -68,6 +79,7 @@ impl ForgetSelection {
             && memory["learner_id"] == owner.learner_id)
             .then(|| Self {
                 owner: owner.clone(),
+                label: memory["content"].as_str().unwrap_or("").into(),
                 root: ForgetRoot::Summary {
                     memory_id: memory_id.to_owned(),
                 },
@@ -92,6 +104,11 @@ impl ForgetSelection {
         }
         Some(Self {
             owner: owner.clone(),
+            label: ["text", "report", "correction"]
+                .iter()
+                .find_map(|key| source["content"][*key].as_str())
+                .unwrap_or("")
+                .into(),
             root: ForgetRoot::Source {
                 event_id: event_id.to_owned(),
                 event_version,
@@ -99,52 +116,111 @@ impl ForgetSelection {
         })
     }
     fn wire(&self) -> Value {
-        json!({"protocol_version":1,"namespace":self.owner.namespace,"learner_id":self.owner.learner_id,
-               "learner_epoch":self.owner.learner_epoch,"operation":self.root.operation(),"root":self.root.wire()})
+        json!({"identity":self.owner.wire(), "mode":self.root.operation(),"target_id":self.root.id()})
     }
     fn echoed_by(&self, value: &Value) -> bool {
-        value["protocol_version"] == 1
+        value["schema_version"] == 1
+            && value["identity"] == self.owner.wire()
             && value["namespace"] == self.owner.namespace
             && value["learner_id"] == self.owner.learner_id
             && value["learner_epoch"].as_i64() == Some(self.owner.learner_epoch)
-            && value["operation"] == self.root.operation()
-            && value["root"] == self.root.wire()
+            && value["mode"] == self.root.operation()
+            && value["target_id"] == self.root.id()
+            && match self.root.version() {
+                Some(version) => value["target_event_version"].as_u64() == Some(version),
+                None => value["target_event_version"].is_null(),
+            }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Impact {
-    pub(crate) summaries: u64,
-    pub(crate) sources: u64,
-    pub(crate) derived: u64,
-    pub(crate) retained_shared_sources: u64,
-}
+/// Counts are calculated per returned Store category. Categories can overlap.
+pub(crate) const IMPACT_FIELDS: &[(&str, &str, &str)] = &[
+    ("memories", "摘要", "Summaries"),
+    ("source_event_ids", "原始来源", "Original sources"),
+    ("turn_ids", "对话回合", "Conversation turns"),
+    (
+        "answer_event_ids_losing_context",
+        "失去依据的作答",
+        "Answers losing context",
+    ),
+    (
+        "sessions_cancelling_pending_work",
+        "将取消待处理工作的活动",
+        "Activities with pending work to cancel",
+    ),
+    (
+        "affected_provider_requests",
+        "需要取消的模型请求",
+        "Model requests to cancel",
+    ),
+    ("tutor_segments", "教学分段", "Tutor segments"),
+    ("summary_dependencies", "摘要依赖", "Summary dependencies"),
+    (
+        "state_fields",
+        "状态受影响的活动",
+        "Activities with state changes",
+    ),
+    ("embedding_indexes", "记忆索引项", "Memory index entries"),
+    ("job_ids", "记忆任务", "Memory jobs"),
+    ("candidate_ids", "待审记忆项", "Memory candidates"),
+    ("comparison_ids", "实验对照", "Experiment comparisons"),
+    ("continuation_session_ids", "续做活动", "Continuations"),
+    ("tutor_streams", "教学输出流", "Tutor streams"),
+    (
+        "provider_request_ids",
+        "模型调用记录",
+        "Model request records",
+    ),
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Preview {
     pub(crate) version: String,
     pub(crate) root_label: String,
-    pub(crate) impact: Impact,
+    pub(crate) impact: Value,
 }
 impl Preview {
-    fn parse(selection: &ForgetSelection, status: &str, value: &Value) -> Option<Self> {
-        if !selection.echoed_by(value) || value["status"] != status {
+    fn parse(selection: &ForgetSelection, committed: bool, value: &Value) -> Option<Self> {
+        if !selection.echoed_by(value)
+            || if committed {
+                value["committed"] != true
+            } else {
+                value.get("committed").is_some()
+            }
+        {
             return None;
         }
-        let version = value["preview_version"].as_str()?;
-        let root_label = value["root_label"].as_str()?;
-        if version.trim().is_empty() || root_label.trim().is_empty() {
+        let version = value["preview_digest"].as_str()?;
+        if version.len() != 64
+            || !version
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
             return None;
         }
         let impact = &value["impact"];
+        if !IMPACT_FIELDS
+            .iter()
+            .all(|(field, _, _)| impact[*field].is_array())
+            || !impact["affected_turns"].is_array()
+        {
+            return None;
+        }
+        let sources = impact["source_event_ids"].as_array()?;
+        match &selection.root {
+            ForgetRoot::Summary { memory_id }
+                if sources.is_empty()
+                    && impact["memories"].as_array()?.iter().any(|m| {
+                        m["id"] == memory_id.as_str() && m["reason"] == "selected_summary"
+                    }) => {}
+            ForgetRoot::Source { event_id, .. }
+                if sources.len() == 1 && sources[0] == event_id.as_str() => {}
+            _ => return None,
+        }
         Some(Self {
             version: version.into(),
-            root_label: root_label.into(),
-            impact: Impact {
-                summaries: impact["summaries"].as_u64()?,
-                sources: impact["sources"].as_u64()?,
-                derived: impact["derived"].as_u64()?,
-                retained_shared_sources: impact["retained_shared_sources"].as_u64()?,
-            },
+            root_label: selection.label.clone(),
+            impact: impact.clone(),
         })
     }
 }
@@ -159,6 +235,7 @@ pub(crate) enum Phase {
     Applied(Preview),
     Stale,
     Unavailable,
+    TargetUnavailable,
     Unknown,
     ReviewedAfterUnknown(Preview),
 }
@@ -171,32 +248,18 @@ pub(crate) struct Request {
 }
 impl Request {
     pub(crate) fn path(&self) -> String {
-        // IDs are opaque. Keep path separators and dot segments out of this URL.
-        let id = self
-            .selection
-            .owner
-            .learner_id
-            .as_bytes()
-            .iter()
-            .map(|&b| {
-                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_') {
-                    (b as char).to_string()
-                } else {
-                    format!("%{b:02X}")
-                }
-            })
-            .collect::<String>();
         let action = if self.version.is_some() {
-            "confirm"
+            "commit"
         } else {
             "preview"
         };
-        format!("/api/learners/{id}/forget/{action}")
+        format!("/api/learning/forget/{action}")
     }
     pub(crate) fn body(&self) -> Value {
         let mut body = self.selection.wire();
         if let Some(version) = &self.version {
-            body["preview_version"] = json!(version);
+            body["learner_epoch"] = json!(self.selection.owner.learner_epoch);
+            body["preview_digest"] = json!(version);
         }
         body
     }
@@ -320,7 +383,11 @@ impl ForgetState {
         match (&self.phase, &req.version) {
             (Phase::Loading, None) => {
                 let preview = match result {
-                    Ok((200, value)) => Preview::parse(&req.selection, "previewed", &value),
+                    Ok((200, value)) => Preview::parse(&req.selection, false, &value),
+                    Ok((409, value)) if value["code"] == "target_unavailable" => {
+                        self.phase = Phase::TargetUnavailable;
+                        return true;
+                    }
                     _ => None,
                 };
                 self.phase = match (preview, self.inspect_only) {
@@ -333,12 +400,15 @@ impl ForgetState {
             (Phase::Confirming(expected), Some(version)) if version == &expected.version => {
                 self.phase = match result {
                     Ok((200, value))
-                        if Preview::parse(&req.selection, "applied", &value).as_ref()
+                        if Preview::parse(&req.selection, true, &value).as_ref()
                             == Some(expected) =>
                     {
                         Phase::Applied(expected.clone())
                     }
-                    Ok((409, value)) if value["code"] == "preview_stale" => Phase::Stale,
+                    Ok((409, value)) if value["code"] == "stale_preview" => Phase::Stale,
+                    Ok((409, value)) if value["code"] == "target_unavailable" => {
+                        Phase::TargetUnavailable
+                    }
                     // An unrecognized or incomplete result cannot establish that a write failed.
                     _ => {
                         self.inspect_only = true;
@@ -361,6 +431,9 @@ mod tests {
             namespace: "simulator".into(),
             learner_id: "l1".into(),
             learner_epoch: 7,
+            session_id: "s1".into(),
+            activity_id: "a1".into(),
+            generation: 4,
         }
     }
     fn summary(owner: &ForgetOwner) -> ForgetSelection {
@@ -373,13 +446,30 @@ mod tests {
     fn state() -> ForgetState {
         ForgetState::new(summary(&owner()), owner(), true)
     }
+    fn digest(label: &str) -> String {
+        let bytes: Vec<_> = label.bytes().cycle().take(32).collect();
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
     fn snapshot(request: &Request, status: &str, version: &str) -> Value {
-        let mut value = request.selection.wire();
-        value["status"] = json!(status);
-        value["preview_version"] = json!(version);
-        value["root_label"] = json!("Selected A");
-        value["impact"] =
-            json!({"summaries":1,"sources":0,"derived":2,"retained_shared_sources":1});
+        let choice = &request.selection;
+        let mut impact = json!({"affected_turns":[]});
+        for (field, _, _) in IMPACT_FIELDS {
+            impact[*field] = json!([]);
+        }
+        match &choice.root {
+            ForgetRoot::Summary { memory_id } => {
+                impact["memories"] = json!([{"id":memory_id,"reason":"selected_summary"}]);
+            }
+            ForgetRoot::Source { event_id, .. } => impact["source_event_ids"] = json!([event_id]),
+        }
+        let mut value = json!({"schema_version":1,"identity":choice.owner.wire(),
+            "namespace":choice.owner.namespace,"learner_id":choice.owner.learner_id,
+            "learner_epoch":choice.owner.learner_epoch,"mode":choice.root.operation(),
+            "target_id":choice.root.id(),"target_event_version":choice.root.version(),
+            "preview_digest":digest(version),"impact":impact});
+        if status == "applied" {
+            value["committed"] = json!(true);
+        }
         value
     }
     fn ready(state: &mut ForgetState, version: &str) -> u64 {
@@ -389,7 +479,7 @@ mod tests {
             .body()
             .as_object()
             .unwrap()
-            .contains_key("preview_version"));
+            .contains_key("preview_digest"));
         assert!(state.receive(&req, Ok((200, snapshot(&req, "previewed", version)))));
         assert!(matches!(state.phase, Phase::Ready(_)));
         state.revision()
@@ -397,9 +487,9 @@ mod tests {
 
     #[test]
     fn only_the_complete_named_capability_enables_the_new_protocol() {
-        let cap = json!({"contract":"forget_preview_v1","protocol_version":1,"preview":true,"confirm":true});
+        let cap = json!({"contract_version":"selective_forget_v1","available":true});
         assert!(supported(&cap));
-        for field in ["contract", "protocol_version", "preview", "confirm"] {
+        for field in ["contract_version", "available"] {
             let mut partial = cap.clone();
             partial.as_object_mut().unwrap().remove(field);
             assert!(!supported(&partial));
@@ -417,14 +507,18 @@ mod tests {
             namespace: "real".into(),
             learner_id: evidence["memory"]["learner_id"].as_str().unwrap().into(),
             learner_epoch: 4,
+            ..owner()
         };
         let source = &evidence["sources"][0];
         let root = ForgetSelection::source(&owner, evidence, source)
             .unwrap()
             .root;
         assert_eq!(
-            root.wire(),
-            json!({"event_id":source["event_id"],"event_version":source["event_version"]})
+            (root.id(), root.version()),
+            (
+                source["event_id"].as_str().unwrap(),
+                source["event_version"].as_u64()
+            )
         );
         let mut changed = evidence.clone();
         changed["source_links"][0]["event_version"] = json!(909);
@@ -454,23 +548,16 @@ mod tests {
         let mut state = state();
         let revision = ready(&mut state, "opaque");
         let req = state.confirm(revision).unwrap();
-        assert_eq!(req.path(), "/api/learners/l1/forget/confirm");
-        assert_eq!(req.body()["preview_version"], "opaque");
+        assert_eq!(req.path(), "/api/learning/forget/commit");
+        assert_eq!(req.body()["preview_digest"], digest("opaque"));
         assert!(state.confirm(revision).is_none());
         assert!(!state.cancel());
         assert!(state.receive(&req, Ok((200, snapshot(&req, "applied", "opaque")))));
         let Phase::Applied(actual) = &state.phase else {
             panic!("applied receipt missing")
         };
-        assert_eq!(
-            (
-                actual.impact.summaries,
-                actual.impact.sources,
-                actual.impact.derived,
-                actual.impact.retained_shared_sources
-            ),
-            (1, 0, 2, 1)
-        );
+        assert_eq!(actual.impact["memories"].as_array().unwrap().len(), 1);
+        assert_eq!(actual.impact["source_event_ids"], json!([]));
         assert!(!state.receive(&req, Ok((200, snapshot(&req, "applied", "opaque")))));
     }
 
@@ -505,13 +592,13 @@ mod tests {
         let mut state = state();
         let old = ready(&mut state, "before-dependency-change");
         let apply = state.confirm(old).unwrap();
-        assert!(state.receive(&apply, Ok((409, json!({"code":"preview_stale"})))));
+        assert!(state.receive(&apply, Ok((409, json!({"code":"stale_preview"})))));
         assert!(state.confirm(old).is_none());
         let new = ready(&mut state, "fresh-version");
         assert!(state.confirm(old).is_none());
         assert_eq!(
-            state.confirm(new).unwrap().body()["preview_version"],
-            "fresh-version"
+            state.confirm(new).unwrap().body()["preview_digest"],
+            digest("fresh-version")
         );
     }
 
@@ -554,6 +641,7 @@ mod tests {
         assert!(state.preview().is_none());
         assert!(state.confirm(old).is_none());
         let source = |version| ForgetSelection {
+            label: "original wording".into(),
             owner: owner(),
             root: ForgetRoot::Source {
                 event_id: "x".into(),
@@ -568,8 +656,8 @@ mod tests {
         assert!(state.confirm(old).is_none());
         let req = state.confirm(current).unwrap();
         assert_eq!(
-            req.body()["root"],
-            json!({"event_id":"x","event_version":2})
+            req.body(),
+            json!({"identity":owner().wire(),"mode":"withdraw_source","target_id":"x","learner_epoch":7,"preview_digest":digest("second-source")})
         );
     }
 
@@ -579,11 +667,12 @@ mod tests {
             ("namespace", json!("real")),
             ("learner_id", json!("else")),
             ("learner_epoch", json!(8)),
-            ("root", json!({"memory_id":"B"})),
-            ("operation", json!("withdraw_source")),
+            ("target_id", json!("B")),
+            ("identity", json!({"generation":-1})),
+            ("mode", json!("withdraw_source")),
             ("impact", json!({"summaries":1})),
-            ("preview_version", json!("")),
-            ("status", json!("applied")),
+            ("preview_digest", json!("")),
+            ("committed", json!(true)),
         ] {
             let mut state = state();
             let req = state.preview().unwrap();
@@ -598,7 +687,7 @@ mod tests {
     #[test]
     fn changed_confirm_counts_or_token_do_not_establish_the_result() {
         for (field, replacement) in [
-            ("preview_version", json!("unrelated")),
+            ("preview_digest", json!("unrelated")),
             (
                 "impact",
                 json!({
