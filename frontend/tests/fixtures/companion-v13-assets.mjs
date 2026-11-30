@@ -6,7 +6,7 @@ export function instrumentAssets(sizes) {
   const sha = async buffer => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))]
     .map(v => v.toString(16).padStart(2, '0')).join('');
   const fetch = window.fetch, buffer = Response.prototype.arrayBuffer, blob = Response.prototype.blob;
-  const urls = new Map(), responses = new WeakMap(), bodies = [], imported = new WeakSet(), elements = new WeakMap();
+  const urls = new Map(), responses = new WeakMap(), bodies = [], imported = new WeakMap(), elements = new WeakMap();
   let serial = 0;
   const mountKey = el => {
     if (!el) return null;
@@ -15,13 +15,14 @@ export function instrumentAssets(sizes) {
   };
   window.__v13assets = { urls, bodies, imported, mountKey };
   document.addEventListener('characterready', e => {
-    if (e.detail?.source === 'local-glb' && e.detail?.character === 'whale') imported.add(e.target);
+    if (e.detail?.source === 'local-glb' && e.detail?.character === 'whale') imported.set(e.target, mountKey(e.target));
   }, true);
   window.fetch = function(...args) {
     const name = asset(typeof args[0] === 'string' ? args[0] : args[0]?.url);
-    const owner = name && mountKey(document.querySelector('main ai-tutor-robot'));
+    const robot = name && document.querySelector('main ai-tutor-robot');
+    const owner = name && mountKey(robot), renderer_at_fetch = robot?._rendererInstanceId ?? null;
     const result = fetch.apply(this, args);
-    if (name) void result.then(res => responses.set(res, { name, owner, status: res.status })).catch(() => {});
+    if (name) void result.then(res => responses.set(res, { name, owner, renderer_at_fetch, status: res.status })).catch(() => {});
     return result;
   };
   function remember(res, bytes) {
@@ -66,9 +67,76 @@ function materialSnapshot(robot) {
         hash: urls.get(image?.currentSrc || image?.src)?.sha256 ?? null });
     }
   });
-  return { mount: mountKey(robot), renderer: robot._rendererInstanceId, imported: imported.has(robot),
+  return { mount: mountKey(robot), renderer_at_sample: robot._rendererInstanceId, imported: imported.get(robot) === mountKey(robot),
     shown: Boolean(group?.root.visible && !robot._characters?.robot?.root.visible), maps,
     bodies: bodies.filter(r => r.owner === mountKey(robot)), graphics: robot.getRendererDiagnostics() };
+}
+
+async function completedTexturedFrame(robot, pins) {
+  const seen = window.__v13assets, renderer = robot._renderer, gl = renderer.getContext();
+  const group = robot._characters.whale.root, mount = seen.mountKey(robot);
+  const names = { GLTF_MAT_C02_Skin_Full: 'whale-full.png', GLTF_MAT_C02_Projected_Lips: 'whale-lips.png' };
+  const proof = { status: 'unconfirmed', mount, ready_at_ms: performance.now(), frame: null, meshes: {},
+    meter_draws_at_readiness: robot.getRendererDiagnostics().gpu_completed_draws };
+  const restore = [];
+  let fence, timer, raf, scheduled = false, ended = false;
+  return new Promise(resolve => {
+    function finish(status) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+      if (fence && !gl.isContextLost()) gl.deleteSync(fence);
+      for (const release of restore) release();
+      proof.status = status;
+      resolve(proof);
+    }
+    function poll() {
+      if (!robot.isConnected || seen.mountKey(robot) !== mount || robot._renderer !== renderer || !group.visible) return finish('mount_changed');
+      if (gl.isContextLost()) return finish('context_lost');
+      const status = gl.clientWaitSync(fence, 0, 0);
+      if (status === gl.WAIT_FAILED) return finish('gpu_wait_failed');
+      if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+        proof.completed_at_ms = performance.now();
+        proof.wait_ms = proof.completed_at_ms - proof.submitted_at_ms;
+        proof.within_250ms = proof.wait_ms <= 250;
+        return finish('completed');
+      }
+      raf = requestAnimationFrame(poll);
+    }
+    group.traverseVisible(mesh => {
+      if (!mesh.isMesh || ![].concat(mesh.material ?? []).some(m => Object.hasOwn(names,m.name))) return;
+      const original = mesh.onAfterRender, own = Object.hasOwn(mesh,'onAfterRender');
+      function afterRender(...args) {
+        original.apply(this, args);
+        const [source, scene, , , material] = args;
+        if (ended || scheduled || source !== renderer || scene !== robot._scene) return;
+        const file = names[material.name], image = material.map?.image;
+        const hash = seen.urls.get(image?.currentSrc || image?.src)?.sha256;
+        if (!file || hash !== pins[file]) return;
+        if (proof.frame !== source.info.render.frame) { proof.frame = source.info.render.frame; proof.meshes = {}; }
+        proof.meshes[file] = { name: this.name.slice(0,80), sha256: hash };
+        if (Object.keys(proof.meshes).length !== 2) return;
+        scheduled = true;
+        queueMicrotask(() => {
+          if (ended) return;
+          if (!robot.isConnected || robot._renderer !== renderer || gl.isContextLost()) return finish('context_changed');
+          proof.submitted_at_ms = performance.now();
+          fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+          if (!fence) return finish('gpu_fence_unavailable');
+          gl.flush();
+          poll();
+        });
+      }
+      mesh.onAfterRender = afterRender;
+      restore.push(() => {
+        if (mesh.onAfterRender !== afterRender) return;
+        if (own) mesh.onAfterRender = original;
+        else delete mesh.onAfterRender;
+      });
+    });
+    timer = setTimeout(() => finish(fence ? 'gpu_timeout' : 'textured_frame_missing'), 8000);
+  });
 }
 
 export async function materialRemount(page, origin, pins, sizes, result) {
@@ -87,8 +155,8 @@ export async function materialRemount(page, origin, pins, sizes, result) {
         const seen = window.__v13assets;
         const rows = seen.bodies.filter(b => b.owner === seen.mountKey(el) && b.sha256);
         const hashes = [...seen.urls.values()].filter(v => v.sha256);
-        return seen.imported.has(el) && new Set(rows.map(v => v.name)).size === 3 && hashes.length >= 2
-          && el._characters?.whale?.root.visible && el.getRendererDiagnostics().gpu_completed_draws > 0
+        return seen.imported.get(el) === seen.mountKey(el) && new Set(rows.map(v => v.name)).size === 3 && hashes.length >= 2
+          && el._characters?.whale?.root.visible
           && (() => {
             const mats = new Set();
             el._characters.whale.root.traverseVisible(n => {
@@ -97,6 +165,9 @@ export async function materialRemount(page, origin, pins, sizes, result) {
             return mats.has('GLTF_MAT_C02_Skin_Full') && mats.has('GLTF_MAT_C02_Projected_Lips');
           })();
       }, undefined, { timeout: 18000 });
+      entry.draw = await robot.evaluate(completedTexturedFrame, pins);
+      assert.equal(entry.draw.status, 'completed', 'a frame containing both pinned whale textures must complete on the GPU');
+      assert.ok(entry.draw.submitted_at_ms >= entry.draw.ready_at_ms && entry.draw.completed_at_ms >= entry.draw.submitted_at_ms);
     } finally { entry.asset = await robot.evaluate(materialSnapshot).catch(() => null); }
     const asset = entry.asset;
     assert.equal(asset.imported && asset.shown, true);

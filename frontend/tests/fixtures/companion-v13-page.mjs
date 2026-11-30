@@ -159,14 +159,16 @@ export function watchRoot(el, mutation) {
     probe.frames.push({ t, x: m[12], z: m[14], yaw, tick: s.world.tick, layout: s.world.layout_revision,
       agree: s.world.robot.x === m[12] && s.world.robot.z === m[14]
         && Math.abs(Math.atan2(Math.sin(yaw-s.world.robot.yaw),Math.cos(yaw-s.world.robot.yaw))) < 1e-9 });
-    if (mutation && !probe.edit && s.world.tick > 0 && s.resources.root_owner) {
+    const translated = Math.hypot(m[12] - probe.frames[0].x, m[14] - probe.frames[0].z);
+    const phase = el.dataset.scenePhase;
+    if (mutation && !probe.edit && phase === 'approach_entity' && s.resources.root_owner && s.world.tick > 0 && translated > 1e-6) {
       const previous = s.world.layout_revision;
       const changed = mutation === 'dynamic-remove' ? host.removeEntity('red-block')
         : mutation === 'dynamic-target' ? host.moveEntity('red-block', { x: 1.2, z: 0.32 })
         : host.moveEntity('low-post', { x: 0, z: 0.85 });
       const after = host.snapshot();
       probe.edit = { mutation, changed, before: previous, after: after.world.layout_revision, tick: s.world.tick,
-        root_moved_before_edit: m[12] !== probe.frames[0].x || m[14] !== probe.frames[0].z,
+        phase, root_translation: translated, root_moved_before_edit: translated > 1e-6,
         released_synchronously: !after.resources.root_owner, frame: probe.frames.length, time: t };
     }
     requestAnimationFrame(sample);
