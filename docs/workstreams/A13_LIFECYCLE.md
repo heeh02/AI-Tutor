@@ -27,7 +27,7 @@ Workstation 在首次有效入口将同一个 `SceneRuntime` 接入 `runtime/dat
 | 读取入口 | 可用于核对的内容 |
 |---|---|
 | `/api/companion/scene/status` | 当前 owner 的在途状态、原步骤和租约剩余、原前缀与最后 C1 回执。 |
-| `/api/companion/scene/recover` | 新 owner 提交准确的 `previous_owner` 与原 `task_id`，并匹配同身份、同活动。同进程读当前在途步骤时仅返回未知结果引用，步骤内容及可执行时长均不返回。重启时正在执行的步骤回读为 `unknown / scene_core_restarted`，已证前缀保留，`step=null`、`read_only=true`、`automatic_replay=false`。 |
+| `/api/companion/scene/recover` | 新 owner 提交准确的 `previous_owner` 与原 `task_id`，并匹配同身份、同活动。同进程读取当前或先前步骤时，`unconfirmed_step.lease_remaining_ms` 可报告占用原资源仍须等待的时间，由原步骤期限逐次扣减。此视图的 `step=null`、`can_execute=false`、`task_remaining_ms=0`。重启时正在执行的步骤回读为 `unknown / scene_core_restarted`，已证前缀保留，`step=null`、`read_only=true`、`automatic_replay=false`。 |
 | `/api/companion/motion/status` | 对原协议、身份、renderer 和请求 ID 的精确只读回退。已证 completed/interrupted 保留原回执。执行状态未知时返回最后已知序号、只读 execution 摘要、`can_execute=false` 和零剩余授权。 |
 
 ## F 可复跑的首个失败
@@ -69,8 +69,10 @@ Windows `ab.m1.wave_stay` 仍依原候选的失败记录，由 F13-04 牵头。F
 | `recovery_capacity_preserves_the_last_existing_request_and_rejects_an_additional_key` | 合成历史行将独立 SQLite 表补到实际 8,256 条上限。新键遭拒，原键仍可取消和重放。 |
 | `a_root_departure_retires_the_wave_before_its_own_or_an_unrelated_journal_write` | C1 已接纳的中途偏移分别遇到该任务 UPDATE 拒写和另一任务 INSERT 拒写。原挥手先失权，返回原位置的新样本不能清除这次反证，场景结果保留未知。 |
 | `an_accepted_backend_replacement_stops_its_wave_even_if_the_archive_write_fails` | 同 renderer 的错误 predecessor 不影响原许可。接受准确 predecessor 后，即使 SQLite 无法保存归档，原 C1 已失权，重试绑定可回读已交换 owner 与原步骤未知事实。 |
-| `exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes` | 正在执行空间步骤时向同一 owner 调 recover，只能看到原步骤标识、零可执行时长和已有事实。原 status 仍按原期限，后继回读也无新增执行权。 |
+| `exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes` | 同进程的当前 owner 和前任回读均保留原资源释放等待，并且当期限尚余 1 ns 时显示 1 ms，到期显示 0。前端可以据此等待。原 status 按原期限，recover 不含可执行步骤。 |
 
 第二批首次构建未进入断言，报告 `a13-kernel-second-batch-03.json` 保留 `build_or_run_failure`，SHA-256 为 `a2a814f451dbbc699058961455b034f7f255bb004e5987c4380f1c7c11ac925a`。测试在向同一次 bind 传递可变 C1 和读取夹具时间时触发 Rust E0502。修正为先取注入时刻，再借用 C1。随后在 50 份输入摘要一致的快照上，`a13-kernel-second-batch-04.json` 报告 **149 通过、0 失败、1 默认跳过**。报告 SHA-256 为 `acfc77077adb59ee66dc3b66263cfec3bb07dc19d517fb7bcf7a6d996ce08c8e`，日志 SHA-256 为 `aa86da9d3d3bb2b04c87ffb9256b07c47195d36fc0c514c06e09c279be7e6344`。本节每个定向用例均实际执行通过。随后用相同 50 份输入摘要单独执行默认跳过的 Rust 规划器 → Node 运动学参考测试，结果为 **1 通过、0 失败**。报告 `a13-rust-node-reference-05.json` SHA-256 为 `947806d69cb66fbc6c6121f89ed004bae811361509d820fde2eb1a3e3b17aebe`，日志 SHA-256 为 `1b825d66d7c58ad48d24b3c0f9d9a1f20ba11ee8f3a2ba1b0407bac871071ca9`。两个批次的范围均为真实 companion 内核及其参考执行器。
 
 持久失败时有两条可区分的结果。首次 C1 grant 尚未发给 renderer，Core 会撤销新授予，向调用方返回失败。已经发出且已接纳 started 的原 grant，重放遇到写失败会保留它的原期限与执行状态。显式停止仍先在内存中撤销归属相符的动作，再尝试持久写入。若调用方收到持久错误，停止的成功写入仍需用原 owner 和原键核对。进程在磁盘恢复前终止时，下一次启动只能证明最后一次已提交的事实，后续未提交的执行或取消保持未知。SQLite 行无法按已知结构读取时返回受限错误码，运维可依据原始备份核对。回读没有执行权。
+
+全量 Linux HTTP 验证在候选 `85374b96ddfd1c1e20d7ea9f8d99236007760e0e` 暴露了只读回读与释放等待之间的差异。该次后端 1,292 项通过，`a13_http_late_scene_reply_cancel_recovery_and_successor_owner` 失败。同进程旧步骤尚占资源时，第一次只读投影却把等待写成了 0。修正后当前 owner、前任与仍有同一资源占用记录的更早 owner 均可读取原单调期限的剩余等待。由已提交事实重新启动的 Core 则依自己的新时钟执行重启隔离。修正后的独立内核报告 `a13-kernel-recovery-hold-06.json` 为 **149 通过、0 失败、1 默认跳过**，50 个输入摘要与运行后源码一致。报告 SHA-256 为 `77a001ed19ee237b74f22b2e31a7089a61f25cec4d67c1dbadf4cf4610a2613b`。另以同一组 50 个输入摘要单跑 Rust → Node 参考测试，`a13-rust-node-final-07.json` 记录 **1 通过、0 失败**，报告 SHA-256 为 `fe18caa0db53158d2bbc277547bd712ff7e18896037563bd284d6a6232c6cb7b`。

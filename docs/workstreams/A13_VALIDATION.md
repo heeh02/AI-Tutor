@@ -27,7 +27,7 @@ Node CPU peer 装入生产 Three 对象、scene host、activity、C1 bridge 及�
 | 同一旧二进制，故障注入 | 原八路由及 C1 接收故障矩阵通过，回读单一 C1 许可，已证前缀 1，32 次并发 status 和 64 任务槽核验通过。[投递故障 JSON](A13_FIXTURES/evidence/wire-faults-86.json) |
 | 同一旧二进制，候选教学 create | 普通活动输入持久化，受管本地 TLS 替身接收一次教学请求。旧版 create 拒绝新结构 `scene_fields`。[首次教学驱动 JSON](A13_FIXTURES/evidence/activity-86-first.json) |
 
-以上各行归属旧版原生产物。本地全 libtest、缩减非 companion 测试函数的编译及原生链接前的库编译均曾被 SIGKILL。下面四份独立内核报告记录原输入摘要、执行的具名测试、退出状态和原日志摘要。
+以上各行归属旧版原生产物。本地全 libtest、缩减非 companion 测试函数的编译及原生链接前的库编译均曾被 SIGKILL。下面六份独立内核报告记录原输入摘要、执行的具名测试、退出状态和原日志摘要。
 
 | 内核批次 | 实际结果 |
 |---|---|
@@ -35,12 +35,18 @@ Node CPU peer 装入生产 Three 对象、scene host、activity、C1 bridge 及�
 | 03·第二批首次编译 | Rust `E0502`，测试夹具同时可变和不可变借用同一对象，退出 101，执行 0 项断言。[03 原始失败 JSON](A13_FIXTURES/evidence/kernel-03-compile-fail.json) |
 | 04·第二批冻结内核 | 149 项通过，0 项失败，1 项默认忽略。报告的 50 项源文件摘要绑定首提交 `7d5cda74371bd3a0d972e81f0b95dc2cd0b463bb` 之后的冻结代码，最终提交标识由父级交付文档登记。[04 JSON](A13_FIXTURES/evidence/kernel-04-second-batch.json) |
 | 05·独立 Rust→Node 参考 | 以 04 的相同 50 项源文件摘要，按全名单独执行原默认忽略的 `s1_rust_compiler_routes_execute_in_pm_kinematic_reference`。1 项通过，0 项失败，0 项忽略。[05 JSON](A13_FIXTURES/evidence/kernel-05-rust-node-reference.json) |
+| 06·同进程释放等待修复 | 149 项通过，0 项失败，1 项默认忽略。连续两次 owner 接替后仍按原单调时钟期限回读等待，剩余 1 ns 时显示 1 ms，恰好到期时显示 0。recover 继续只读。[06 JSON](A13_FIXTURES/evidence/kernel-06-recovery-hold.json) |
+| 07·修复后的 Rust→Node 参考 | 与 06 的 50 项源文件摘要逐一相同，单独执行原默认忽略的运动学参考，1 项通过，0 项失败，0 项忽略。[07 JSON](A13_FIXTURES/evidence/kernel-07-rust-node-final.json) |
 
-第二批生产 `cargo check --offline --locked -p ai-tutor --lib` 通过，耗时 18.36 秒，30 条警告。A3 驱动单测 3/3 通过，Python 编译、Node 语法和新增 Rust 测试的格式检查通过。具名运行器列出 8 项，新增 `http-journal-witness` 等待 Workstation libtest 运行。
+第二批生产 `cargo check --offline --locked -p ai-tutor --lib` 通过，耗时 18.36 秒，30 条警告。A3 驱动单测 3/3 通过，Python 编译、Node 语法和新增 Rust 测试的格式检查通过。具名运行器列出 8 项。新增的 `http-journal-witness` 已在第二提交的 Linux Workstation libtest 中通过。
 
-首提交 `7d5cda74371bd3a0d972e81f0b95dc2cd0b463bb` 的 Linux 后端 CI 有 1283 项通过、1 项失败、22 项忽略、14 项被过滤。首批 4 项新增默认 HTTP 用例与纳秒测试均在已执行集合内。唯一失败是 v12 重启测试的精确拒绝码断言。新 renderer 查询旧请求应返回 `motion_candidate_unknown`，在新观测后尝试领取相同旧请求则由跨重启请求键检查拒绝，返回 `motion_request_id_used`。第二批修正了后一处期望，仍逐阶段断言 HTTP 400 及准确拒绝码，待同一用例在修正候选上复跑。
+首提交 `7d5cda74371bd3a0d972e81f0b95dc2cd0b463bb` 的 Linux 后端 CI 有 1283 项通过、1 项失败、22 项忽略、14 项被过滤。首批 4 项新增默认 HTTP 用例与纳秒测试均在已执行集合内。Windows 后端为 1322 项通过、1 项失败、48 项忽略、15 项被过滤。两端唯一失败均为 v12 重启测试的精确拒绝码断言。新 renderer 查询旧请求应返回 `motion_candidate_unknown`，在新观测后尝试领取相同旧请求则由跨重启请求键检查拒绝，返回 `motion_request_id_used`。第二批按阶段断言 HTTP 400 及准确拒绝码，Linux 复跑通过了这个用例。
 
 该提交其余检查结果为 UI 354/0、Node 304/0、Python 285/0（另跳过 9 项）、运动学参考 20/0，WASM 构建通过。浏览器正式 Scene 及 4 项 D/E 流程通过，普通 `product_wave` 按钮流程失败，公开定位是前端 163:30 和 242:3。具体渲染异常原因尚未披露，交 B/F 跟进。
+
+第二提交 `85374b96ddfd1c1e20d7ea9f8d99236007760e0e` 的 Linux 后端 CI 有 1292 项通过、1 项失败、22 项忽略、14 项被过滤。唯一失败是 `a13_http_late_scene_reply_cancel_recovery_and_successor_owner` 第 381 行。同进程取消后的旧步骤仍占用资源，recover 却返回 0 ms。第三批修复回读的剩余等待，保留原 HTTP 断言。06 和 07 的内核及参考结果见上表，原 HTTP 用例仍待修复候选 CI 执行。[第二提交 CI 摘要](A13_CI_SECOND_CHECKPOINT.json)
+
+第二提交的 WASM 构建通过。随后 `release_prepare_tools.py` 下载固定版本工具时收到 HTTP 618（`jwt:expired`），该轮未运行任何浏览器断言。首提交的产品挥手失败仍为最近已执行结果。[第二提交 CI 摘要](A13_CI_SECOND_CHECKPOINT.json)
 
 在上述旧版进程，单独复验了撤回用例的两个前提。仅等 teaching outbox 完成时，教学分段还在 `final_pending`，立即撤回会推进会话 generation。通过真实 GET 读取唯一分段，并对 `/streams/{rid}/display` 提交序号 0 后，正式 preview/commit 撤回同一事件，其五字段身份保持一致。完整 `withdrawn`、`missing`、`activity` 原生候选分派仍需在选入 PM 补丁的可执行文件上逐项运行。
 

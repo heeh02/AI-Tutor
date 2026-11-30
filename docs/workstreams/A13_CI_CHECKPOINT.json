@@ -334,5 +334,71 @@
     "Source review identifies the final old-ID claim expectation as inconsistent with the durable request-key gate. The following commit updates the exact expectation; a new CI run must verify it.",
     "Product wave failure remains PRODUCT_ASSERTION. The public artifact provides locations, not its private renderer trace.",
     "Reference simulation and scripted transport results do not establish physical-device or real-model quality."
-  ]
+  ],
+  "windows_native": {
+    "status": "FAIL",
+    "exit_code": 1,
+    "source_sha": "7d5cda74371bd3a0d972e81f0b95dc2cd0b463bb",
+    "source_dirty": false,
+    "source_input_sha256": "98224cd7af38cc314c806340f12fa6e83ad340e30cb8f929ca73c24943ea5add",
+    "started_at": "2026-11-30T21:15:10.622768+00:00",
+    "finished_at": "2026-11-30T21:34:47.001332+00:00",
+    "artifact_id": 15424994315,
+    "artifact_sha256": "350d44882925b6aedcbac7abafff1648c319fdf6f0243f528486550cac2f7fe2",
+    "summary_sha256": "ca312a38f30163a27ee1b8c43621d3f972d4c9a28deb5f2980b2ea873b0024be",
+    "results": {
+      "backend": {
+        "status": "FAIL",
+        "counts": {
+          "failed": 1,
+          "filtered": 15,
+          "ignored": 48,
+          "passed": 1322
+        },
+        "failed_groups": [
+          {
+            "artifact_sha256": "9d8ad0434fb779cf60584d0444d1cc7a8250b62b005601e978fdeb328e608cc2",
+            "counts": {
+              "failed": 1,
+              "filtered": 2,
+              "ignored": 43,
+              "passed": 1001
+            },
+            "failed_tests": [
+              "server::companion_motion::tests::v12_tests::v12_http_restarted_workstation_refuses_old_binding_and_resumes_only_new_intent"
+            ],
+            "failure_locations": [
+              {
+                "column": 9,
+                "file": "rust/ai-tutor/src/companion_motion_v12_tests.rs",
+                "line": 340
+              }
+            ],
+            "source": "rust/ai-tutor/src/lib.rs",
+            "unpublished_failure_names": 0
+          }
+        ]
+      },
+      "simulation": {
+        "status": "PASS",
+        "counts": {
+          "failed": 0,
+          "filtered": 0,
+          "ignored": 0,
+          "passed": 20
+        },
+        "failed_groups": []
+      },
+      "ui": {
+        "status": "PASS",
+        "counts": {
+          "failed": 0,
+          "filtered": 0,
+          "ignored": 0,
+          "passed": 354
+        },
+        "failed_groups": []
+      }
+    }
+  }
 }

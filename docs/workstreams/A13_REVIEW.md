@@ -33,5 +33,17 @@
 
 1. 根位置偏离。HTTP 在 C1 接受样本后立即调用见证，再作持久化协调。见证按精确 owner、renderer 和已准备步骤核对，只推进内存时钟，发现偏离就先停 C1，再写场景结果。`a_root_departure_retires_the_wave_before_its_own_or_an_unrelated_journal_write` 在真实 wave 已 started 后分别拒绝自身 UPDATE、无关墓碑 INSERT。两支均检查故障期间 C1 已撤权，回到原根后仍为 unknown，迟来的 completed 被拒绝。
 2. 新后台接替。前任验证通过后，内核在交换 owner 时撤旧 C1，再尝试归档写入。`an_accepted_backend_replacement_stops_its_wave_even_if_the_archive_write_fails` 验证无效交接保持原授权，合法交接即使遇到真实 UPDATE 故障也已撤权，后到的 started 被拒绝。恢复写入后，换页重试读到同一未知步和空前缀。
-3. 当前 owner 的只读回读。当前任务及内存中的前任均使用专门的事实投影。`exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes` 在空间步活跃时核对原步 ID、`step=null`、`can_execute=false` 和零租约，并单独确认正常 status 仍反映原授权。该内核用例采用手动任务。真实教学来源刚撤回后的 HTTP 组合仍应按上表的受管工作站向量验收。
+3. 当前 owner 的只读回读。当前任务及内存中的前任均使用专门的事实投影。`exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes` 在空间步活跃时核对原步 ID、`step=null`、`can_execute=false`、`task_remaining_ms=0`，并单独确认正常 status 仍反映原授权。`85374b9` 将未知旧步的资源等待也置零。其全量后端 CI 中 1,292 项通过、1 项失败；`a13_http_late_scene_reply_cancel_recovery_and_successor_owner` 因同进程前任回读未保留原等待而失败。该内核用例采用手动任务。真实教学来源刚撤回后的 HTTP 组合仍应按上表的受管工作站向量验收。
 4. 已完成的持久记录。完成投影须有实际到达且面向目标的两个真值、空结束原因和空未证步骤。`invalid_archived_scene_and_c1_payloads_fail_closed_and_later_valid_reads_still_work` 在真实记录上只改 `status=completed`，两类数据库回读均拒绝缺证据的结果。合法零步完成的编译分支本身也产生上述效果。这个新增用例对照恢复的是原合法行，尚未单独实跑零步完成后重启回读。
+
+### 同进程旧步的资源等待
+
+已更正先前把只读回读概括为“零租约”的表述。`step.lease_remaining_ms` 伴随实际 claim 返回的 `step.skill` 限制当前短步的执行。`unconfirmed_step.lease_remaining_ms` 则报告旧动作可能仍占用资源的等待时长。B 在 `frontend/companion-scene-product.js` 的 `scene/cancel` 回调中用它计算最早释放时刻。A3 的真实 HTTP 用例在 `recover(previous_owner)` 中读取同一等待值，等原期限届满后重新观察并领取后继任务。
+
+| 读取位置 | 当前实现和回归断言 |
+|---|---|
+| 本进程的当前任务和直接前任 | 原 `expires` 减去本次 Core 时刻并向上取整到毫秒。相同时刻重复读取得到同一值，后续轮询只会递减。投影保留旧步引用，始终返回 `step=null`、`can_execute=false`、`automatic_replay=false`、`task_remaining_ms=0`。 |
+| 两次 owner 交接后回读更早的任务 | 原任务已从内存档案移出，持久事实先按作用域读取。只有本进程仍持有同一完整 owner 和同一步 ID 的资源记录时，才补入它的剩余等待。测试覆盖到期前 1 ns 仍报 1 ms，到期时返回 0。 |
+| Core 重启后 | 账本只写 `unconfirmed_step` 的引用及等待值 0。新内核使用持久占用标志建立独立保护时间，期满并收到新观察后才可领取后继动作。旧进程的 `Instant` 不参与这一流程。 |
+
+`a13-kernel-recovery-hold-06.log` 记录 149 项通过、0 项失败、1 项忽略。其中 `exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes` 与 `durable_recovery_keeps_confirmed_facts_and_never_reopens_the_previous_lease` 均通过。`85374b9` 的 HTTP 失败保留在上一节，修复候选的完整受管 HTTP 结论以其独立运行日志为准。
