@@ -28,10 +28,10 @@ def write(path, data):
     path.write_bytes(data if isinstance(data, bytes) else (json.dumps(data)+"\n").encode("utf-8"))
 
 
-def synthetic_bundle(base, version, program_names, extra_ui=(), *, previous=False):
+def synthetic_bundle(base, version, program_names, extra_ui=(), *, previous=False, legacy_five=False):
     root, bundle = base/"source checkout", base/"candidate bundle"
     if not previous:
-        program_names = sorted(set(program_names) | smoke.TEACHING | smoke.OMNI)
+        program_names = sorted(set(program_names) | smoke.TEACHING | (smoke.OMNI_SERVICE if legacy_five else smoke.OMNI))
     payload = version.encode("ascii")
     whale = b"synthetic companion "+payload
     write(root/"models/companion/whale-child.glb", whale)
@@ -46,12 +46,19 @@ def synthetic_bundle(base, version, program_names, extra_ui=(), *, previous=Fals
     scripts = ["scripts/install-rust.ps1", "scripts/validation/release_install_driver.ps1", "scripts/build-release-candidate.ps1"]
     if not previous:
         scripts.extend(["scripts/teaching-runtime-files.txt", *smoke.TEACHING])
+        if not legacy_five:
+            scripts.append("scripts/omni-service/requirements-win32.txt")
+        else:
+            write(root/"scripts/omni-service/requirements-win32.txt", b"torch==2.7.1+cu128\n")
     for name in scripts:
         target = root/name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT/name, target)
     for name in program_names:
-        if name not in smoke.TEACHING:
+        if name in smoke.OMNI_VENDOR:
+            source = smoke.program_source(name)
+            write(root/source, (ROOT/source).read_bytes())
+        elif name not in smoke.TEACHING:
             source = smoke.program_source(name)
             write(root/source, b"synthetic managed program "+payload+source.encode("ascii"))
     git = ["git", "-C", str(root), "-c", "user.name=Synthetic fixture", "-c", "user.email=fixture@example.invalid",
@@ -104,7 +111,7 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
                                     env={**os.environ, "AI_TUTOR_FIXTURE_INSTALL_SOURCE": str(ROOT/"scripts/install-rust.ps1")},
                                     capture_output=True, text=True, check=True)
             programs = result.stdout.strip().splitlines()
-            if len(programs) != 27:
+            if len(programs) != 31:
                 raise AssertionError("Expected the current production managed asset set")
         cls.current = synthetic_bundle(cls.base/"new", "v2", programs, extra_ui=["current-ui.js"])
         cls.previous = synthetic_bundle(cls.base/"old", "v1", [*sorted(set(programs)-smoke.TEACHING-smoke.OMNI), "bin/local-speech/previous-program.py"],
@@ -150,6 +157,64 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
         (location/"bin/extra.exe").write_bytes(b"extra")
         with self.assertRaisesRegex(ValueError, "Native bundle file set"):
             smoke.verify_bundle(b.root, location, b.manifest_sha256, b.build_sha256)
+
+    def test_vendor_bytes_and_destinations_are_source_bound_even_for_a_previous_bundle(self):
+        b = self.current
+        self.assertEqual(len(smoke.OMNI), 9)
+        for name in smoke.OMNI_VENDOR:
+            source = ROOT/smoke.program_source(name)
+            self.assertEqual((b.directory/"program-files"/name).read_bytes(), source.read_bytes())
+        provenance = json.loads((b.directory/"program-files/bin/omni-service/vendor/source.json").read_bytes())
+        self.assertEqual(provenance["repository"], "https://github.com/QwenLM/Qwen2.5-Omni")
+        self.assertEqual(provenance["revision"], "d8a31ca56c0456b6edfcbcbf4bdbb6ae2200ef42")
+        self.assertIn("LICENSE", provenance["files"])
+        for name in ("bin/omni-service/vendor/other.py", "bin/omni-service/vendor/__other__.py",
+                     "bin/omni-service/vendor/../engine.py", "bin/local-asr/vendor/source.json"):
+            with self.subTest(name=name), self.assertRaises(artifacts.ArtifactError):
+                smoke.program_source(name)
+        location = self.work/"truncated previous"
+        shutil.copytree(b.directory, location)
+        build = location/"release-build.json"
+        record = json.loads(build.read_bytes())
+        for name in smoke.OMNI_VENDOR:
+            del record["program_files"][name]
+            (location/"program-files"/name).unlink()
+        write(build, record)
+        with self.assertRaisesRegex(artifacts.ArtifactError, "Incomplete current Omni"):
+            smoke.verify_bundle(b.root, location, b.manifest_sha256, artifacts.hash_file(build), previous=True)
+
+        origin = self.work/"rewritten license"
+        shutil.copytree(b.directory, origin)
+        license_name = "bin/omni-service/vendor/QWEN_LICENSE"
+        write(origin/"program-files"/license_name, b"different license")
+        build = origin/"release-build.json"
+        record = json.loads(build.read_bytes())
+        record["program_files"][license_name] = artifacts.hash_file(origin/"program-files"/license_name)
+        write(build, record)
+        with self.assertRaisesRegex(artifacts.ArtifactError, "in source checkout"):
+            smoke.verify_bundle(b.root, origin, b.manifest_sha256, artifacts.hash_file(build))
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell required for sealed five- and nine-file installations")
+    def test_pinned_five_file_release_upgrades_and_retires_all_four_vendor_assets(self):
+        old = synthetic_bundle(self.work/"five", "five", sorted(self.current.programs.keys()-smoke.OMNI_VENDOR), legacy_five=True)
+        self.assertEqual(len(old.programs), 27)
+        self.assertEqual(smoke.omni_bundle_version(old.programs), 1)
+        self.assertEqual(smoke.omni_bundle_version(self.current.programs), 2)
+        project, account = self.work/"programs only", self.work/"synthetic profile"
+        protected = smoke.seed_protected(project, account)
+        before = smoke.retained_snapshot(protected)
+        for destination in (old, self.current, old):
+            backups = smoke.backup_names(project)
+            result = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(ROOT/"scripts/install-rust.ps1"),
+                "-ProjectRoot", str(project), "-SourceCheckout", str(destination.root), "-BundleDirectory", str(destination.directory),
+                "-CandidateManifestSha256", destination.manifest_sha256, "-BuildReportSha256", destination.build_sha256,
+                "-PythonExecutable", sys.executable], env={**os.environ, "LOCALAPPDATA": str(account)}, capture_output=True)
+            receipt = smoke.read_install_receipt(result.stdout)
+            self.assertEqual(result.returncode, 0, receipt)
+            self.assertEqual(smoke.installed_files(project), destination.expected)
+            self.assertEqual(smoke.retained_snapshot(protected), before)
+        observed = smoke.verify_live_install_files(project, self.current, self.current, old, receipt, backups)
+        self.assertEqual(observed["retired_program_backup_sha256"], {n: self.current.programs[n] for n in smoke.OMNI_VENDOR})
 
     def test_rewritten_build_cannot_substitute_managed_source_bytes(self):
         b = self.current
@@ -528,7 +593,7 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         interruptions = [row["interruption"] for row in report["stages"] if "interruption" in row]
         self.assertEqual(len(interruptions), 5)
         self.assertTrue(all(row["owned_driver_reaped"] for row in interruptions))
-        self.assertEqual(report["managed_programs_installed"], 27)
+        self.assertEqual(report["managed_programs_installed"], 31)
         self.assertEqual(set(report["omni_installed"]), smoke.OMNI)
         self.assertEqual(set(report["teaching_installed"]), smoke.TEACHING)
         self.assertEqual(report["protected_before"], report["protected_after"])

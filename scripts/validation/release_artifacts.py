@@ -33,6 +33,8 @@ def safe_name(name):
     """Canonical portable, slash-separated file name (also safe as an HTTP path)."""
     if not isinstance(name, str) or not name:
         raise ArtifactError(f"invalid asset path: {name!r}")
+    if name == "bin/omni-service/vendor/__init__.py":
+        return name
     for part in name.split("/"):
         if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part)
                 or part.endswith(".") or ".." in part
@@ -53,7 +55,8 @@ def check_entry(path, directory=False):
     if directory:
         if not stat.S_ISDIR(info.st_mode):
             raise ArtifactError(f"expected directory: {path}")
-    elif not stat.S_ISREG(info.st_mode) or not info.st_size:
+    elif not stat.S_ISREG(info.st_mode) or (not info.st_size and path.parts[-4:] not in (
+            ("bin", "omni-service", "vendor", "__init__.py"), ("scripts", "omni-service", "vendor", "__init__.py"))):
         raise ArtifactError(f"expected non-empty regular file: {path}")
 
 

@@ -89,9 +89,15 @@ function Get-LocalMemoryProgramFiles {
     }
 }
 
-function Get-OmniProgramFiles {
+function Get-OmniProgramFiles([ValidateSet(0,1,2)][int]$Version=2) {
+    if ($Version -eq 0) { return }
     foreach ($taskName in @('server.py','engine.py','contract.py','inference_lifecycle.py','managed_owner.py')) {
         [PSCustomObject]@{Source=('scripts\omni-service\'+$taskName);Relative=('bin\omni-service\'+$taskName)}
+    }
+    if ($Version -eq 2) {
+        foreach ($taskName in @('__init__.py','modeling_qwen2_5_omni_low_VRAM_mode.py','source.json','QWEN_LICENSE')) {
+            [PSCustomObject]@{Source=('scripts\omni-service\vendor\'+$taskName);Relative=('bin\omni-service\vendor\'+$taskName)}
+        }
     }
 }
 
@@ -105,6 +111,9 @@ function Get-TeachingRuntimeFiles {
 function Test-ManagedProgramDestination([string]$Relative) {
     if ($Relative.Contains('..') -or $Relative.Contains(':') -or $Relative.Contains('\')) { return $false }
     if ($Relative -cmatch '^bin/(local-speech|local-asr|final-asr|local-memory|omni-service)/[A-Za-z0-9][A-Za-z0-9_.-]*$') { return $true }
+    if ($Relative.StartsWith('bin/omni-service/vendor/', [StringComparison]::Ordinal)) {
+        return (@(Get-OmniProgramFiles | ForEach-Object { $_.Relative.Replace('\','/') }) -ccontains $Relative)
+    }
     return (@((Get-TeachingRuntimeFiles).Relative) -ccontains $Relative)
 }
 
@@ -459,7 +468,7 @@ function Repair-ProjectInstall([string]$Root, $Recovery) {
     finally { if ($serviceLease) { $serviceLease.Dispose() } }
 }
 
-function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$BeforeReplace, [string]$SourceRoot=$Root) {
+function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$BeforeReplace, [string]$SourceRoot=$Root, [ValidateSet(0,1,2)][int]$OmniBundleVersion=2) {
     if (-not $Files -or $Files.Count -eq 0) { throw 'No update files were provided.' }
     if (Get-InstallTransaction $Root) { throw 'An unfinished install needs recovery before publishing another build.' }
     $id = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N')
@@ -491,7 +500,8 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
     }
     if ($seen.Contains('frontend/dist') -and @($seen | Where-Object { $_.StartsWith('frontend/dist/') }).Count) { throw 'An individual file overlaps the UI directory replacement.' }
     $omni = @($taskEntries | Where-Object { -not $_.Remove -and $_.Relative.StartsWith('bin/omni-service/') } | ForEach-Object { $_.Relative })
-    if ($omni.Count -and @((Get-OmniProgramFiles) | Where-Object { $omni -cnotcontains $_.Relative.Replace('\','/') }).Count) {
+    $expectedOmni = @(Get-OmniProgramFiles -Version $OmniBundleVersion)
+    if ($omni.Count -and ($omni.Count -ne $expectedOmni.Count -or @($expectedOmni | Where-Object { $omni -cnotcontains $_.Relative.Replace('\','/') }).Count)) {
         throw 'The managed Omni service must be published as a complete bundle.'
     }
 
@@ -620,7 +630,7 @@ function Get-InstallFileMetadata([string]$Path) {
     }
 }
 
-function Get-InstallProviderVerification($Selection, [string]$Root, [switch]$VerifyKimi) {
+function Get-InstallProviderVerification($Selection, [string]$Root, [switch]$VerifyKimi, [ValidateSet(0,1,2)][int]$OmniBundleVersion=2) {
     # Installer receipt only. Keep local filesystem facts distinct from the
     # workstation's DPAPI preflight, model warmup and authenticated inference.
     $check = [PSCustomObject]@{ status='pending'; reason=$null; completed=@(); pending=@(); unavailable_files=@(); verifier_exit_code=$null }
@@ -670,7 +680,8 @@ function Get-InstallProviderVerification($Selection, [string]$Root, [switch]$Ver
         'qwen_omni' {
             $check.pending = @('omni_model_health_and_warmup','omni_local_inference')
             $omniFiles = @('runtime/omni-runtime/Scripts/python.exe','models/qwen-omni/download-manifest.json')
-            $omniFiles += @(Get-OmniProgramFiles | ForEach-Object { $_.Relative.Replace('\','/') })
+            $version = if ($OmniBundleVersion -eq 1) { 1 } else { 2 }
+            $omniFiles += @(Get-OmniProgramFiles -Version $version | ForEach-Object { $_.Relative.Replace('\','/') })
             foreach ($relative in $omniFiles) {
                 if ((Get-InstallFileMetadata (Join-Path $Root $relative)).status -ne 'present') { $check.unavailable_files += $relative }
             }
@@ -716,7 +727,7 @@ function ConvertTo-InstallReceiptJson($Receipt, [int]$Depth = 5) {
     })
 }
 
-function Invoke-ProjectInstall([string]$Root, [object[]]$Files, [switch]$VerifyKimi, [switch]$RecoverOnly, [string]$SourceRoot=$Root) {
+function Invoke-ProjectInstall([string]$Root, [object[]]$Files, [switch]$VerifyKimi, [switch]$RecoverOnly, [string]$SourceRoot=$Root, [ValidateSet(0,1,2)][int]$OmniBundleVersion=2) {
     $result = New-InstallReceipt ([bool]$VerifyKimi)
     $lock = $null
     try {
@@ -741,14 +752,14 @@ function Invoke-ProjectInstall([string]$Root, [object[]]$Files, [switch]$VerifyK
             $Files = @(Get-BuiltProjectFiles $Root)
         }
         $result.installation.phase = 'staging'
-        $result.installation.backup = Publish-ProjectFiles $Root $Files -SourceRoot $SourceRoot -BeforeReplace { Stop-ProjectInstances $Root }
+        $result.installation.backup = Publish-ProjectFiles $Root $Files -SourceRoot $SourceRoot -OmniBundleVersion $OmniBundleVersion -BeforeReplace { Stop-ProjectInstances $Root }
         $result.installation.status = 'published'
         $result.installation.phase = 'complete'
         $selection = Read-InstallProviderPolicy $Root
         $result.selected_provider = $selection.provider
         $result.policy_source = $selection.source
         $result.thinking = $selection.thinking
-        $result.verification = Get-InstallProviderVerification $selection $Root -VerifyKimi:$VerifyKimi
+        $result.verification = Get-InstallProviderVerification $selection $Root -VerifyKimi:$VerifyKimi -OmniBundleVersion $OmniBundleVersion
         $result.exit_code = if ($result.verification.status -in @('failed','blocked')) { 2 } else { 0 }
     } catch {
         if ($result.installation.status -eq 'published') {
@@ -875,7 +886,8 @@ function Install-FrozenBundle([string]$Root, [string]$Bundle, [string]$Checkout,
             throw 'Verified install plan does not match the requested bundle pins.'
         }
         $known = @(Get-ManagedProgramFiles | ForEach-Object { $_.Relative.Replace('\','/') })
-        if (-not $plan.historical_inventory -and ($known.Count -ne $plan.programs.Count -or @($known | Where-Object { $plan.programs -cnotcontains $_ }).Count)) {
+        $expected = if ($plan.omni_bundle_version -eq 1) { @($known | Where-Object { !$_.StartsWith('bin/omni-service/vendor/') }) } else { $known }
+        if (-not $plan.historical_inventory -and ($expected.Count -ne $plan.programs.Count -or @($expected | Where-Object { $plan.programs -cnotcontains $_ }).Count)) {
             throw 'The frozen bundle differs from the supported managed program inventory.'
         }
         $files = @($plan.files)
@@ -884,7 +896,7 @@ function Install-FrozenBundle([string]$Root, [string]$Bundle, [string]$Checkout,
         # this transaction's backup. Unknown local files have no removal entry.
         $retired = @($known | Where-Object { $plan.programs -cnotcontains $_ })
         foreach ($name in $retired) { $files += [PSCustomObject]@{Relative=$name;Remove=$true} }
-        $receipt = Invoke-ProjectInstall -Root $Root -SourceRoot $Bundle -Files $files
+        $receipt = Invoke-ProjectInstall -Root $Root -SourceRoot $Bundle -Files $files -OmniBundleVersion $plan.omni_bundle_version
         $receipt | Add-Member NoteProperty bundle ([PSCustomObject]@{candidate_manifest_sha256=$ManifestPin;build_report_sha256=$BuildPin;
             git=$plan.git;source_input_attestation=$plan.source_input_attestation;retired_managed_destinations=$retired})
     } catch { $receipt.installation.detail = $_.Exception.Message }

@@ -21,7 +21,10 @@ from release_acceptance import native_provenance
 
 
 PROJECT_NAME = "project with spaces 学习"
-OMNI = frozenset("bin/omni-service/"+name for name in ("server.py", "engine.py", "contract.py", "inference_lifecycle.py", "managed_owner.py"))
+OMNI_SERVICE = frozenset("bin/omni-service/"+name for name in ("server.py", "engine.py", "contract.py", "inference_lifecycle.py", "managed_owner.py"))
+OMNI_VENDOR = frozenset("bin/omni-service/vendor/"+name for name in (
+    "__init__.py", "modeling_qwen2_5_omni_low_VRAM_mode.py", "source.json", "QWEN_LICENSE"))
+OMNI = OMNI_SERVICE | OMNI_VENDOR
 NATIVE = {"ai-tutor.exe", "ptz-read-probe.exe", "tutorctl.exe", "ptz-calibrate-probe.exe"}
 TEACHING = frozenset(teaching_file_names(Path(__file__).resolve().parents[2]))
 
@@ -44,7 +47,7 @@ def product(condition, message):
         raise InstallAssertion(message)
 
 
-def files_under(directory):
+def files_under(directory, *, prefix=""):
     directory = checked_path(directory, directory=True)
     result = {}
     for current, dirs, names in os.walk(directory, followlinks=False, onerror=raise_walk_error):
@@ -52,7 +55,8 @@ def files_under(directory):
             checked_path(Path(current) / item, directory=True)
         for item in names:
             path = checked_path(Path(current) / item)
-            name = safe_name(path.relative_to(directory).as_posix())
+            name = path.relative_to(directory).as_posix()
+            safe_name((prefix + name).removeprefix("program-files/"))
             ensure(name.casefold() not in result, "Case-colliding files in a release tree")
             result[name.casefold()] = (name, hash_file(path))
     return dict(result.values())
@@ -77,6 +81,8 @@ class Bundle:
 def program_source(name):
     if name in TEACHING:
         return name
+    if name in OMNI_VENDOR:
+        return "scripts/"+name.removeprefix("bin/")
     parts = safe_name(name).split("/")
     folders = {"local-speech": "speech-lab", "local-asr": "speech-service", "final-asr": "final-asr",
                "local-memory": "local-memory", "omni-service": "omni-service"}
@@ -84,6 +90,22 @@ def program_source(name):
     if name == "bin/final-asr/gpu_admission.py":
         return "scripts/speech-lab/gpu_admission.py"
     return "scripts/"+folders[parts[1]]+"/"+parts[2]
+
+
+def source_requires_omni_vendor(root):
+    path = root/"scripts/omni-service/requirements-win32.txt"
+    if not os.path.lexists(path):
+        return False
+    marker = "# ai-tutor-managed-omni-bundle="
+    declarations = [line for line in checked_path(path).read_text(encoding="utf-8-sig").splitlines() if line.startswith(marker)]
+    ensure(not declarations or declarations == [marker+"2"], "Unknown or repeated source Omni bundle version")
+    return bool(declarations)
+
+
+def omni_bundle_version(programs):
+    if OMNI_VENDOR.issubset(programs):
+        return 2
+    return 1 if OMNI_SERVICE.issubset(programs) else 0
 
 
 def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
@@ -105,10 +127,16 @@ def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
     programs = build.get("program_files")
     ensure(isinstance(programs, dict) and programs, "Missing frozen managed program inventory")
     # Earlier frozen versions may predate the separately installed teaching assets.
-    if not previous or TEACHING.intersection(programs):
+    teaching_inventory = (root/"scripts/teaching-runtime-files.txt").is_file()
+    if not previous or teaching_inventory or TEACHING.intersection(programs):
         ensure(TEACHING.issubset(programs), "Incomplete frozen teaching runtime assets")
-    if not previous:
-        ensure(OMNI.issubset(programs), "Incomplete current Omni service bundle")
+    omni_names = {name for name in programs if name.startswith("bin/omni-service/")}
+    if source_requires_omni_vendor(root):
+        ensure(omni_names == OMNI, "Incomplete current Omni service bundle or unexpected Omni file")
+    else:
+        ensure(OMNI_VENDOR.isdisjoint(programs), "Vendored Omni files are absent from the pinned source's packaging contract")
+        if not previous or teaching_inventory or omni_names:
+            ensure(omni_names == OMNI_SERVICE, "Incomplete historical five-file Omni service or unexpected Omni file")
     for name in programs:
         program_source(name)
     actual = files_under(directory / "program-files")
@@ -141,7 +169,7 @@ def stage_bundle(project, label, bundle):
         else:
             rel = Path(name)
         copy_checked(bundle.directory / rel, destination / rel, digest)
-    plan = {"program_files": sorted(bundle.programs), "sha256": bundle.programs,
+    plan = {"program_files": sorted(bundle.programs), "sha256": bundle.programs, "omni_bundle_version": omni_bundle_version(bundle.programs),
             "native_sha256": {name: bundle.expected["bin/"+name] for name in NATIVE},
             "ui_manifest_sha256": bundle.candidate["ui_manifest_sha256"]}
     (destination / "program.json").write_text(json.dumps(plan), encoding="utf-8")
@@ -152,7 +180,7 @@ def installed_files(project):
     for relative in ("bin", "frontend/dist"):
         directory = project / relative
         if directory.exists():
-            files.update({relative+"/"+name: digest for name, digest in files_under(directory).items()})
+            files.update({relative+"/"+name: digest for name, digest in files_under(directory, prefix=relative+"/").items()})
     for relative in TEACHING:
         if (project/relative).exists():
             files[relative] = hash_file(project/relative)
@@ -574,8 +602,6 @@ def bundle_install_plan(argv):
                "Installation root must be independent of the bundle and source checkout")
     historical = not (root/"scripts/teaching-runtime-files.txt").exists()
     release = verify_bundle(root, bundle, args.manifest_sha256, args.build_report_sha256, previous=historical)
-    if OMNI.intersection(release.programs):
-        ensure(OMNI.issubset(release.programs), "Historical bundle has an incomplete managed Omni service")
     files = [{"Source": "bin/"+name, "Relative": "bin/"+name, "Hash": release.expected["bin/"+name]}
              for name in sorted(NATIVE)]
     files.extend({"Source": "program-files/"+name, "Relative": name, "Hash": pin}
@@ -583,7 +609,8 @@ def bundle_install_plan(argv):
     files.append({"Source": "ui", "Relative": "frontend/dist", "UiTree": True, "Hash": release.candidate["ui_manifest_sha256"]})
     return {"schema_version": 1, "manifest_sha256": release.manifest_sha256, "build_sha256": release.build_sha256,
             "source_input_attestation": release.source_input_attestation, "git": release.candidate["git"],
-            "historical_inventory": historical, "programs": sorted(release.programs), "files": files}
+            "historical_inventory": historical, "omni_bundle_version": omni_bundle_version(release.programs),
+            "programs": sorted(release.programs), "files": files}
 
 
 def previous_spec(args):

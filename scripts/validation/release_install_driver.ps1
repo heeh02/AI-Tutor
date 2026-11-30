@@ -128,7 +128,7 @@ try {
     if ($Fault -in @('recover','recover_locked','crash_restore')) {
         $result = Invoke-ProjectInstall -Root $installRoot -RecoverOnly
     } else {
-        $result = Invoke-ProjectInstall -Root $installRoot -SourceRoot $testDir -Files $files
+        $result = Invoke-ProjectInstall -Root $installRoot -SourceRoot $testDir -Files $files -OmniBundleVersion $plan.omni_bundle_version
     }
 } finally {
     if ($held) { $held.Dispose() }

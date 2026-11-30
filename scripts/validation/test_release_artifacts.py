@@ -555,5 +555,25 @@ function global:Get-FileHash { throw 'Get-FileHash unavailable in this host' }
                 self.assertEqual(marker.read_bytes(), WASM)
 
 
+class ManagedOmniPathTests(unittest.TestCase):
+    def test_only_the_registered_initializer_can_be_empty_or_start_with_underscores(self):
+        name = "bin/omni-service/vendor/__init__.py"
+        self.assertEqual(release.safe_name(name), name)
+        for other in ("other/__init__.py", "bin/omni-service/vendor/__other__.py", name+".", "bin/omni-service/vendor/../engine.py"):
+            with self.subTest(other=other), self.assertRaises(release.ArtifactError):
+                release.safe_name(other)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in (name, "scripts/omni-service/vendor/__init__.py", "other/vendor/__init__.py", "bin/omni-service/vendor/source.json"):
+                path = root/relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                if relative.endswith("omni-service/vendor/__init__.py"):
+                    self.assertEqual(release.hash_file(path), hashlib.sha256(b"").hexdigest())
+                else:
+                    with self.assertRaises(release.ArtifactError):
+                        release.hash_file(path)
+
+
 if __name__ == "__main__":
     unittest.main()
