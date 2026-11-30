@@ -1,0 +1,22 @@
+{
+  "candidate_sha": "4c55c0c874c064fc5f9f335910dbc32086b46a71",
+  "command": [
+    "python",
+    "scripts/validation/c_teaching_workstation_matrix.py",
+    "--libtest",
+    "/workspace/scratch/1483dbc38674/ai-tutor-c-v12/target/debug/build/ai-tutor/7bc9f24ad6a95fb5/out/ai_tutor-7bc9f24ad6a95fb5",
+    "--sha256",
+    "756f377b6f5ff256953aedf0334386b323347898140d33fa4686f28c113cb009",
+    "--mode",
+    "all",
+    "--report",
+    "/workspace/scratch/1483dbc38674/c12-final-evidence/teaching-matrix.json"
+  ],
+  "environment": {
+    "PATH": "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin:/home/agent/.cargo/bin:/usr/local/bin:/usr/bin:/bin",
+    "PYTHONPATH": "/workspace/scratch/1483dbc38674/c2-pinned-python:/workspace/scratch/1483dbc38674/c2-python"
+  },
+  "exit_code": 0,
+  "elapsed_seconds": 6.972,
+  "runner_output": ""
+}

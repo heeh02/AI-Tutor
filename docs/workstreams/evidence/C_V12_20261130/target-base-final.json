@@ -1,0 +1,10 @@
+{
+  "target_branch": "integration/companion-next",
+  "target_tip": "12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7",
+  "candidate_sha": "4c55c0c874c064fc5f9f335910dbc32086b46a71",
+  "merge_base": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "merge_tree_exit_code": 0,
+  "merge_tree_output": "f0ba5f1b884eaa3615d26361ff30d372ddcdfd98",
+  "stderr": "",
+  "scope": "Git object merge only; no merged candidate execution"
+}
