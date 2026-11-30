@@ -23,6 +23,7 @@ const SAFE_REASONS = new Set([
   'voice', 'hidden', 'offscreen', 'reduced_motion', 'character_changed', 'context_lost',
   'privacy', 'profile', 'profile_changed', 'renderer_error', 'stop', 'unmounted', 'explicit_cancel', 'preempted',
   'pose_guard_invalidated',
+  'authentication_required', 'request_rejected', 'unconfirmed',
 ]);
 const START_POSE_REJECTIONS = new Set(['motion_start_pose_epoch', 'motion_start_pose_stale',
   'motion_execution_revoked', 'motion_execution_expired']);
@@ -118,10 +119,13 @@ export class CompanionExecutionBridge {
     if (!this._owns(binding, capability)) return false;
     const change = { phase, request_id, execution_id, outcome, reason };
     if (this.managed) {
-      const current = this.robot.getMotionOwnerState();
-      const alreadyPublished = sameBinding(current?.binding, binding)
+      const matches = current => sameBinding(current?.binding, binding)
         && Object.keys(change).every(key => current[key] === change[key]);
-      if (!alreadyPublished && !this.robot.updateMotionOwner(capability, change)) return false;
+      if (!matches(this.robot.getMotionOwnerState())
+        && !this.robot.updateMotionOwner(capability, change)) return false;
+      // A terminal listener can start a different request on this *same*
+      // capability before the element returns. Preserve that newer state.
+      if (!matches(this.robot.getMotionOwnerState())) return false;
     }
     // A synchronous state listener can dispose or bind a successor.
     if (!this._owns(binding, capability)) return false;
@@ -331,8 +335,16 @@ export class CompanionExecutionBridge {
     // real interrupted receipt inadmissible. Give only this request's already
     // observed terminal a bounded opportunity. Pending model cancellation must
     // not wait for an unrelated old receipt or a whole queue's retry budgets.
-    Promise.resolve().then(() => this._terminalOpportunity(binding, request_id)).then(() => this.transport.cancel({ ...clone(binding), request_id,
-      reason, contract: this.contract }, { recover: true, owner_token: capability })).then(
+    const deliver = async () => {
+      await this._terminalOpportunity(binding, request_id);
+      const abort = new AbortController();
+      const timer = this.schedule(() => abort.abort(), RECEIPT_TIMEOUT_MS);
+      try {
+        return await abortable(() => this.transport.cancel({ ...clone(binding), request_id,
+          reason, contract: this.contract, signal: abort.signal }, { recover: true, owner_token: capability }), abort.signal);
+      } finally { this.unschedule(timer); }
+    };
+    void deliver().then(
       result => this._emit({ kind: 'cancel_delivery', binding, request_id,
         status: ['not_registered', 'unconfirmed'].includes(result?.status) ? result.status : 'sent' }),
       error => this._emit({ kind: 'cancel_delivery', binding, request_id, status: 'unconfirmed',
@@ -369,9 +381,12 @@ export class CompanionExecutionBridge {
     const owned = this.binding;
     const capability = this.ownerToken;
     const pending = this._cancelPending(reason, false);
-    const requests = new Map(active.map(value => [value.request_id, value.binding]));
-    if (pending) requests.set(pending.request_id, pending.binding);
-    if (owned && requests.size === 0) requests.set(`retire-${crypto.randomUUID()}`, owned);
+    const requests = new Map(active.map(value => [value.request_id, value]));
+    if (pending) requests.set(pending.request_id, pending);
+    if (owned && requests.size === 0) {
+      const last = [...this.executions.values()].reverse().find(record => sameBinding(record.binding, owned));
+      requests.set(last?.request_id ?? `retire-${crypto.randomUUID()}`, { binding: owned, capability });
+    }
     // Invalidate locally first. A missing server cancel response cannot revive it.
     // An unbound/retired coordinator must not stop another owner of the element.
     this.binding = null;
@@ -382,14 +397,15 @@ export class CompanionExecutionBridge {
     } else if (owned && sameBinding(heldBinding(this.robot), owned)) this.robot.cancelMotion(reason);
     this._retired(owned, reason);
     this._retireUnconfirmed();
-    for (const [request_id, binding] of requests) this._cancelRemote(binding, request_id, reason, capability);
+    for (const [request_id, request] of requests) this._cancelRemote(request.binding, request_id, reason, request.capability);
     this._emit({ kind: 'cancelled_locally', binding: owned, reason });
   }
 
   _retireUnconfirmed() {
     const current = heldBinding(this.robot);
     for (const [id, execution] of this.executions) {
-      if (!execution.terminal && !sameBinding(current, execution.binding)) {
+      if (!execution.terminal && (!sameBinding(current, execution.binding)
+        || (this.managed && !this.robot.ownsMotionOwner(execution.capability)))) {
         // A retired local reservation is not evidence that a missing terminal
         // was received. Keep queued real receipts, and report only unknown.
         this.executions.delete(id);
@@ -410,6 +426,9 @@ export class CompanionExecutionBridge {
     this.binding = null;
     this.ownerToken = null;
     this.registered = false;
+    if (this.managed && this.robot.ownsMotionOwner(capability)) {
+      this.robot.releaseMotionOwner(capability, safeReason(reason ?? 'binding_changed'));
+    }
     if (owned) {
       const execution = [...this.executions.values()].reverse().find(record => sameBinding(record.binding, owned));
       this._cancelRemote(owned, pending?.request_id ?? execution?.request_id ?? `retire-${crypto.randomUUID()}`,
@@ -417,7 +436,7 @@ export class CompanionExecutionBridge {
     }
     this._retired(owned, reason ?? 'binding_changed');
     this._retireUnconfirmed();
-    this._emit({ kind: 'binding', binding: null, retired_binding: owned });
+    if (!this.binding) this._emit({ kind: 'binding', binding: null, retired_binding: owned });
   }
 
   _receipt(value) {
@@ -500,6 +519,9 @@ export class CompanionExecutionBridge {
       }
       if (this.outbox.length) this._emit({ kind: 'receipt_delivery', status: 'unconfirmed',
         pending: this.outbox.length });
+      // A receipt can arrive in the next microtask, after this drain saw an
+      // empty queue but before its Promise settles. Let it start its own drain.
+      this.flushing = null;
       return { pending: this.outbox.length };
     });
     this.flushing = flight;

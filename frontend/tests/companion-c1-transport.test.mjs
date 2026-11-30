@@ -589,3 +589,146 @@ test('old cancel retries keep their original identity and server epoch after a n
   assert.equal(c.bridge.snapshot().owner_state.request_id, 'user-2');
   c.bridge.dispose();
 });
+
+test('a definitive rejection on readback cannot prove an earlier ambiguous claim was rolled back', async () => {
+  for (const op of ['register', 'claim']) {
+    let n = 0;
+    const reject = { status: 409, body: { detail: 'motion_renderer_mismatch' } };
+    const s = setup({ [op]: () => ++n === 1 ? offline() : reject, status: () => reject }, { unbound: true });
+    const c = coordinator(s);
+    const result = await c.bridge.requestWave();
+    assert.equal(result.status, 'unconfirmed', op);
+    assert.equal(c.events.find(e => e.kind === 'transport_issue').http_status, 409);
+    assert.equal(c.admissions(), 0);
+    c.bridge.dispose();
+  }
+});
+
+test('a 5xx, unknown 400 code or exception that resembles an HTTP rejection cannot establish loss of authority', async () => {
+  for (const response of [
+    () => ({ status: 503, body: { detail: 'motion_execution_revoked' } }),
+    () => ({ status: 400, body: { detail: 'motion_unrecognized_detail' } }),
+    () => { throw Object.assign(new Error('interrupted socket'), { operation: 'receipt', definitive: true,
+      delivery: 'request_rejected', code: 'motion_execution_revoked' }); },
+  ]) {
+    const s = setup({ receipt: response, status: offline }, { unbound: true });
+    const c = coordinator(s);
+    await c.bridge.requestWave();
+    s.advance(50); s.present();
+    await c.bridge.flushReceipts();
+    assert.equal(c.calls('receipt').length, 2);
+    assert.equal(c.calls('status').length, 1);
+    assert.equal(s.controller.snapshot().active.request_id, 'user-1');
+    assert.equal(c.events.find(e => e.kind === 'receipt_delivery').reason, 'receipt_unconfirmed');
+    c.bridge.dispose();
+  }
+});
+
+test('readback can establish revocation while leaving an unacknowledged first frame unknown', async () => {
+  let status;
+  const s = setup({ receipt(body, meta, report) {
+    if (body.status !== 'started') return ok(report);
+    status = { ...statusView(report), status: 'revoked_unconfirmed', source: 'server_revocation',
+      reason: 'ownership_changed', receipt_seq: 0, last_receipt: null };
+    return offline();
+  }, status: () => ok(status) }, { unbound: true });
+  const c = coordinator(s);
+  await c.bridge.requestWave();
+  s.advance(25); s.present();
+  await c.bridge.flushReceipts();
+  assert.equal(s.controller.snapshot().active, null);
+  assert.deepEqual(c.calls('receipt').map(r => r.body.status), ['started', 'interrupted']);
+  assert.equal(c.calls('status').length, 1);
+  const start = c.events.find(e => e.kind === 'receipt_delivery' && e.receipt_seq === 1);
+  assert.deepEqual([start.status, start.reason], ['unconfirmed', 'motion_execution_revoked']);
+  c.bridge.dispose();
+});
+
+test('receipt and cancel keep 401 and known 400/409 rejections distinct from a transport outage', async () => {
+  for (const op of ['receipt', 'cancel']) {
+    for (const [code, reason] of [[401, 'authentication_required'], [400, 'motion_renderer_mismatch'],
+      [409, 'motion_renderer_mismatch'], [503, 'receipt_unconfirmed']]) {
+      const s = setup({ [op]: () => ({ status: code, body: { detail: 'motion_renderer_mismatch' } }),
+        status: offline }, { unbound: true });
+      const c = coordinator(s);
+      await c.bridge.requestWave();
+      if (op === 'receipt') {
+        s.advance(30); s.present();
+        await c.bridge.flushReceipts();
+        const first = c.events.find(e => e.kind === 'receipt_delivery' && e.receipt_seq === 1);
+        assert.deepEqual([first.status, first.reason], ['unconfirmed', reason], String(code));
+        assert.equal(c.calls('receipt').filter(r => r.body.receipt_seq === 1).length, code === 503 ? 2 : 1);
+        assert.equal(s.controller.snapshot().active === null, code !== 503,
+          'auth and exact ownership rejections stop locally; an outage does not assert revocation');
+      } else {
+        c.bridge.cancel('hidden');
+        await drain();
+        const ack = c.events.find(e => e.kind === 'cancel_delivery');
+        assert.equal(ack.status, 'unconfirmed');
+        assert.equal(ack.reason, code === 401 ? 'authentication_required' : code === 503 ? 'unconfirmed' : 'request_rejected');
+        assert.equal(c.calls('cancel').length, code === 503 ? 2 : 1);
+        assert.equal(s.controller.snapshot().active, null);
+      }
+      c.bridge.dispose();
+    }
+  }
+});
+
+test('a timed-out register, observe or claim that ignores abort cannot admit late or duplicate work', async () => {
+  for (const op of ['register', 'observe', 'claim']) {
+    let n = 0, old, timerMeta;
+    const hung = deferred(), sent = deferred();
+    const s = setup({ [op](body, meta, response) {
+      if (++n > 1) return ok({ ...response, replay: true });
+      timerMeta = meta; old = clone(response); sent.resolve();
+      return hung.promise;
+    }, status: () => ok(statusView(old)) }, { unbound: true });
+    const c = coordinator(s);
+    const action = c.bridge.requestWave();
+    await sent.promise;
+    assert.equal(timerMeta.timeout_ms, 1200);
+    s.advance(timerMeta.timeout_ms);
+    assert.equal((await action).status, 'accepted', op);
+    assert.equal(timerMeta.signal.aborted, true);
+    assert.equal(c.calls(op).length, 2);
+    assert.deepEqual(c.calls(op)[0].body, c.calls(op)[1].body);
+    assert.equal(c.calls('plan').length, 1);
+    hung.resolve(ok(old)); await drain();
+    assert.equal(c.admissions(), 1);
+    c.bridge.dispose();
+  }
+});
+
+test('a slow terminal receipt is recovered by exact status; a late failed ACK cannot undo it', async () => {
+  const hung = deferred(), sent = deferred();
+  let stored, meta;
+  const s = setup({ receipt(body, options, reply) {
+    if (body.status !== 'completed') return ok(reply);
+    stored = statusView(reply); meta = options; sent.resolve();
+    return hung.promise;
+  }, status: () => ok(stored) }, { unbound: true });
+  const c = coordinator(s);
+  await c.bridge.requestWave();
+  for (let i = 0; i < 12; i++) { s.advance(100); s.present(); }
+  await sent.promise;
+  s.advance(meta.timeout_ms);
+  await c.bridge.flushReceipts();
+  assert.equal(meta.signal.aborted, true);
+  assert.equal(c.bridge.snapshot().owner_state.outcome, 'completed');
+  hung.resolve({ status: 409, body: { detail: 'motion_renderer_mismatch' } }); await drain();
+  assert.deepEqual(c.events.filter(e => e.kind === 'receipt_delivery').map(e => e.status), ['acknowledged', 'acknowledged']);
+  c.bridge.dispose();
+});
+
+test('cancel ACKs with a foreign execution, source, reason or terminal fact stay unconfirmed', async () => {
+  for (const patch of [{ execution_id: 'other-id' }, { source: 'server_authorization' },
+    { reason: 'other-cancellation' }, { status: 'completed', source: 'browser_renderer_report', reason: null,
+      receipt_seq: 2, last_receipt: null }]) {
+    const s = setup({ cancel: (body, meta, reply) => ok({ ...reply, ...patch }) });
+    const ctx = s.context();
+    await s.transport.plan(ctx); await s.transport.claim(ctx);
+    await assert.rejects(s.transport.cancel({ ...ctx, reason: 'explicit_cancel' }, { recover: true }), /invalid_cancel_ack/);
+    assert.equal(s.calls.filter(c => c.operation === 'cancel').length, 1);
+    await assert.rejects(s.transport.claim(ctx), /cancelled/);
+  }
+});

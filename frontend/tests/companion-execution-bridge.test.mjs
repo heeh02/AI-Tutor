@@ -744,3 +744,71 @@ test('delayed terminal ACK for an older click cannot rewrite a new claim on the 
     && event.receipt_seq === 2 && event.status === 'acknowledged'), true);
   s.bridge.dispose();
 });
+
+test('a synchronous terminal state listener may start a new click on the same capability', async () => {
+  const s = setup({}, 'xiaoyu_wave_v1', managedPort);
+  let next;
+  s.robot.addEventListener('motion-owner-state', event => {
+    if (!next && event.detail.phase === 'terminal') next = s.bridge.requestWave();
+  });
+  await s.bridge.requestWave();
+  for (let i = 0; i < 12; i++) s.advance(100, true);
+  // The older updateMotionOwner has now returned; the listener's planning
+  // state must still agree with the current element before either HTTP await.
+  assert.equal(s.bridge.snapshot().owner_state.request_id, 'request-2');
+  assert.equal(s.bridge.snapshot().owner_state.phase, 'planning');
+  assert.equal((await next).status, 'accepted');
+  assert.equal(s.robot.controller.snapshot().active.request_id, 'request-2');
+  s.bridge.dispose();
+});
+
+test('disposing after a real terminal waits for that specific outstanding report before retiring its mount', async () => {
+  const ack = deferred();
+  const s = setup({ receipt: async report => report.status === 'completed' ? ack.promise : { ...report, accepted: true } });
+  await s.bridge.requestWave();
+  for (let i = 0; i < 12; i++) s.advance(100, true);
+  await drain();
+  const terminal = s.calls.receipt.at(-1);
+  assert.equal(terminal.status, 'completed');
+  s.bridge.dispose();
+  await drain();
+  assert.equal(s.calls.cancel.length, 0);
+  ack.resolve({ ...terminal, accepted: true });
+  await s.bridge.flushReceipts(); await drain();
+  assert.equal(s.calls.cancel.length, 1);
+  assert.equal(s.calls.cancel[0].request_id, terminal.request_id);
+});
+
+test('a terminal queued just after the last acknowledged upload cannot become stranded on a completed flush', async () => {
+  const s = setup();
+  const original = s.bridge.onEvent;
+  s.bridge.onEvent = event => {
+    original(event);
+    if (event.kind === 'receipt_delivery' && event.receipt_seq === 1) {
+      queueMicrotask(() => { for (let i = 0; i < 11; i++) s.advance(100, true); });
+    }
+  };
+  await s.bridge.requestWave();
+  s.advance(100, true);
+  await drain(); await drain();
+  assert.deepEqual(s.calls.receipt.map(report => report.status), ['started', 'completed']);
+  assert.equal(s.bridge.snapshot().pending_receipts, 0);
+  s.bridge.dispose();
+});
+
+test('a hung local cancel port has one deadline and its eventual success cannot clear the unknown result', async () => {
+  const hung = deferred();
+  const s = setup({ cancel: () => hung.promise });
+  await s.bridge.requestWave();
+  s.bridge.cancel('explicit_cancel');
+  await drain();
+  const cancel = s.calls.cancel[0];
+  assert.equal(s.robot.controller.snapshot().active, null);
+  s.advance(RECEIPT_TIMEOUT_MS);
+  await drain();
+  assert.equal(cancel.signal.aborted, true);
+  assert.deepEqual(s.events.filter(e => e.kind === 'cancel_delivery').map(e => e.status), ['unconfirmed']);
+  hung.resolve({ cancelled: true }); await drain();
+  assert.equal(s.events.filter(e => e.kind === 'cancel_delivery').length, 1);
+  s.bridge.dispose();
+});

@@ -32,9 +32,25 @@ const UNCONFIRMABLE = new Set(['motion_identity_mismatch', 'motion_renderer_mism
   'motion_renderer_unregistered', 'motion_execution_expired', 'motion_execution_unknown',
   'motion_execution_revoked', 'motion_receipt_out_of_order', 'motion_receipt_conflict', 'motion_execution_terminal',
   'motion_start_pose_epoch', 'motion_start_pose_stale']);
+const REGISTER_CONFLICTS = new Set(['motion_renderer_retired', 'motion_renderer_replace_mismatch',
+  'motion_renderer_replace_required', 'motion_identity_mismatch']);
+const REJECTION_CODES = new Set([...UNCONFIRMABLE, ...REGISTER_CONFLICTS,
+  'motion_candidate_expired', 'motion_candidate_pending', 'motion_candidate_retired', 'motion_candidate_unknown',
+  'motion_candidate_unsupported', 'motion_completed_before_started', 'motion_contract_version', 'motion_execution_body',
+  'motion_execution_busy', 'motion_execution_fields', 'motion_joint_pose_epoch', 'motion_joint_pose_owner_epoch',
+  'motion_joint_pose_unsupported', 'motion_mount_capacity', 'motion_observation_conflict', 'motion_observation_out_of_order',
+  'motion_observation_pose', 'motion_observation_required', 'motion_planning_expired', 'motion_receipt_reason',
+  'motion_receipt_status', 'motion_receipt_transition', 'motion_renderer_binding', 'motion_renderer_id',
+  'motion_renderer_rig', 'motion_request_capacity', 'motion_request_id', 'motion_request_id_used',
+  'motion_request_in_flight', 'motion_result_stale_world', 'motion_sequence', 'motion_start_pose_missing',
+  'motion_start_pose_preempted']);
+const HTTP_REJECTION = Symbol('C1 HTTP response');
 const copy = value => JSON.parse(JSON.stringify(value));
 const fail = (code, definitive = false) => Object.assign(new Error(code), { code, definitive });
 const unconfirmed = (operation, code) => Object.assign(fail(code), { operation, delivery: 'unconfirmed' });
+const afterUncertainSend = (error, operation) => ['unconfirmed', 'authentication_required'].includes(error?.delivery)
+  ? error : Object.assign(unconfirmed(error?.operation ?? operation, error?.code ?? 'transport_error'),
+    { http_status: error?.http_status, cause: error });
 const recoverable = (error, context) => context.recover === true && !context.signal?.aborted
   && !error?.unsent && error?.delivery === 'unconfirmed';
 const recoveryContext = (context, options) => options?.recover === true ? { ...context, recover: true } : context;
@@ -47,6 +63,7 @@ const canonicalJson = value => Array.isArray(value) ? value.map(canonicalJson)
   : value !== null && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort()
     .map(key => [key, canonicalJson(value[key])])) : value;
 const sameJson = (a, b) => JSON.stringify(canonicalJson(a)) === JSON.stringify(canonicalJson(b));
+const samePoseProof = (a, b) => sameJson({ ...a, start_window_remaining_ms: 0 }, { ...b, start_window_remaining_ms: 0 });
 const wireRig = version => version === C1_VERSION
   ? { rig_id: 'xiaoyu_lite', rig_version: 'wave_stay_v1', named_actions: ['wave'] }
   : { rig_id: 'xiaoyu_lite', rig_version: 'upper_limb_v1', named_actions: [...NAMED_ACTIONS],
@@ -167,8 +184,8 @@ export class CompanionC1Transport {
         const detail = result.body?.detail ?? result.body?.error;
         const code = typeof detail === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(detail) ? detail : 'remote_rejection';
         const auth = result.status === 401 || result.status === 403;
-        const definite = auth || ([400, 409].includes(result.status) && code.startsWith('motion_'));
-        throw Object.assign(fail(code, definite), { http_status: result.status, operation,
+        const definite = auth || ([400, 409].includes(result.status) && REJECTION_CODES.has(code));
+        throw Object.assign(fail(code, definite), { [HTTP_REJECTION]: true, http_status: result.status, operation,
           delivery: auth ? 'authentication_required' : definite ? 'request_rejected' : 'unconfirmed' });
       }
       return result.body;
@@ -176,7 +193,7 @@ export class CompanionC1Transport {
       // A fetch rejection or failure parsing a response can arrive after Core
       // committed the request. Never turn an HTTP 5xx/unknown body into proof
       // that the registration, claim, report, or cancel did not happen.
-      if (cause?.operation === operation) throw cause;
+      if (cause?.[HTTP_REJECTION]) throw cause;
       const error = Object.assign(fail(cause?.code ?? 'transport_error', !dispatched),
         { cause, operation, ...(dispatched ? { delivery: 'unconfirmed' } : { unsent: true }) });
       error.message = cause?.message ?? error.message;
@@ -192,10 +209,10 @@ export class CompanionC1Transport {
       renderer: registration.wire };
   }
 
-  _response(registration, value, requestId) {
+  _response(registration, value, requestId, operation) {
     if (value?.contract_version !== this.contract.version || !identityEqual(value.identity, registration.local.identity)
       || !sameWire(value.renderer, registration.wire)
-      || (requestId !== undefined && value.request_id !== requestId)) throw fail('response_binding_mismatch');
+      || (requestId !== undefined && value.request_id !== requestId)) throw unconfirmed(operation, 'response_binding_mismatch');
   }
 
   _acceptRegistration(registration, response) {
@@ -205,16 +222,26 @@ export class CompanionC1Transport {
       || !identityEqual(response.identity, registration.local.identity)
       || wire.renderer_instance_id !== registration.body.renderer_instance_id
       || !sameJson(rig, registration.body.rig) || wire.rig_version !== registration.body.rig.rig_version
-      || typeof response.replay !== 'boolean') throw fail('invalid_registration');
+      || (registration.body.replaces_renderer && wire.execution_epoch <= registration.body.replaces_renderer.execution_epoch)
+      || typeof response.replay !== 'boolean') throw unconfirmed('register', 'invalid_registration');
     registration.wire = wire;
     this.latest = wire;
     this.latestIdentity = registration.local.identity;
     if (this.uncertain === registration) this.uncertain = null;
   }
 
-  async _registerRecord(registration, context) {
+  async _registerRecord(registration, context, beforeDispatch = () => {}) {
+    const flight = this._sendRegistration(registration, context, beforeDispatch);
+    registration.flight = flight;
+    try { return await flight; } finally { if (registration.flight === flight) registration.flight = null; }
+  }
+
+  async _sendRegistration(registration, context, beforeDispatch) {
     let uncertain = this.uncertain === registration;
-    const send = () => this._send('register', registration.body, context, () => { registration.dispatched = true; });
+    const send = () => this._send('register', registration.body, context, () => {
+      beforeDispatch();
+      registration.dispatched = true;
+    });
     try {
       let response;
       try { response = await send(); }
@@ -227,10 +254,12 @@ export class CompanionC1Transport {
       }
       this._acceptRegistration(registration, response);
     } catch (error) {
-      if (!uncertain && (!registration.dispatched || (error.definitive && !error.unsent))) {
+      if ((!uncertain && (!registration.dispatched || (error.definitive && !error.unsent)))
+        || (error.delivery === 'request_rejected' && REGISTER_CONFLICTS.has(error.code))) {
         this.registrations.delete(JSON.stringify(registration.local));
+        if (this.uncertain === registration) this.uncertain = null;
       } else this.uncertain = registration;
-      throw error;
+      throw uncertain ? afterUncertainSend(error, 'register') : error;
     }
   }
 
@@ -245,7 +274,16 @@ export class CompanionC1Transport {
   reconcileRegistration(context) {
     this._pin(context);
     return this._serializeRegistration(async () => {
-      if (this.uncertain) await this._registerRecord(this.uncertain, context);
+      if (this.uncertain) {
+        const registration = this.uncertain;
+        const check = () => {
+          if (registration.ownerToken) {
+            this._local(context);
+            if (context.owner_token !== registration.ownerToken) throw fail('binding_owned');
+          }
+        };
+        await this._registerRecord(registration, context, check);
+      }
       return this.latest ? copy(this.latest) : null;
     });
   }
@@ -255,16 +293,18 @@ export class CompanionC1Transport {
   }
 
   async _registrationLocked(local, context) {
+    const check = () => { this._current(local, context); this._requestCurrent(local, context.request_id); };
+    check();
     // A different learner/session starts from its own authoritative world.
     // Replaying an ambiguous registration for an old identity is not useful
     // authority for the current click and can strand it on an old rejection.
     if (this.uncertain && identityEqual(this.uncertain.local.identity, local.identity)) {
-      await this._registerRecord(this.uncertain, context);
+      await this._registerRecord(this.uncertain, context, check);
     } else if (this.uncertain) {
       this.uncertain.retired = true;
       this.uncertain = null;
     }
-    this._current(local, context);
+    check();
     const key = JSON.stringify(local);
     let registration = this.registrations.get(key);
     if (registration?.wire) {
@@ -285,7 +325,7 @@ export class CompanionC1Transport {
         rig: wireRig(this.contract.version),
         ...(predecessor ? { replaces_renderer: predecessor } : {}) } };
     this.registrations.set(key, registration);
-    await this._registerRecord(registration, context);
+    await this._registerRecord(registration, context, check);
     this._current(local, context);
     return registration;
   }
@@ -350,7 +390,7 @@ export class CompanionC1Transport {
     this._current(local, context);
     this._requestCurrent(local, id, request);
     const candidate = response?.execution;
-    this._response(registration, candidate, id);
+    this._response(registration, candidate, id, 'plan');
     const plan = validateMotionPlan(response.plan, id, local.rig_version);
     if (response.request_id !== id || !identityEqual(response.identity, local.identity) || response.rig_version !== 'lite_motion_v1'
       || candidate.status !== 'candidate_ready' || candidate.executed !== false
@@ -437,7 +477,7 @@ export class CompanionC1Transport {
     }
     this._current(registration.local, context);
     this._requestCurrent(registration.local, request.id, request);
-    this._response(registration, response);
+    this._response(registration, response, undefined, 'observe');
     const observation = response.observation;
     if (this._now() - sent > maximumAge || observation?.source !== 'browser_renderer_report'
       || observation.coordinate_space !== 'virtual_scene_root' || observation.observation_seq !== sequence
@@ -468,8 +508,8 @@ export class CompanionC1Transport {
 
   async _status(registration, id, context, onDispatch) {
     const response = await this._send('status', { ...this._envelope(registration), request_id: id }, context, onDispatch);
-    this._response(registration, response, id);
-    if (response.virtual_only !== true || response.actuator_execution !== false) throw fail('invalid_status');
+    this._response(registration, response, id, 'status');
+    if (response.virtual_only !== true || response.actuator_execution !== false) throw unconfirmed('status', 'invalid_status');
     return response;
   }
 
@@ -481,6 +521,28 @@ export class CompanionC1Transport {
       && response.execution_id === this._wireExecutionId(registration, request.id)
       && Number.isInteger(response.lease_remaining_ms) && response.lease_remaining_ms > 0
       && response.lease_remaining_ms <= lease && (request.reservation || response.pose_binding === undefined);
+  }
+
+  async _recoverClaim(registration, request, lease, scope, current, claim) {
+    // A status result has no plan. Fetch a replay only when Core attests that
+    // the same initial grant already exists and no renderer has started it.
+    current();
+    const readAt = this._now();
+    const status = await this._status(registration, request.id, scope(), current);
+    current();
+    if (!this._authorizedView(registration, request, status, lease)) throw unconfirmed('claim', 'claim_unconfirmed');
+    request.safetyDeadline = Math.min(request.safetyDeadline, readAt + status.lease_remaining_ms);
+    if (request.safetyDeadline - this._now() < request.candidate.duration_ms) throw unconfirmed('claim', 'lease_too_short');
+    if (request.reservation) {
+      const pose = normalizePoseBinding(request.reservation, request.candidate, status.pose_binding,
+        request.observation.body.observation_seq);
+      if (!pose || (request.poseProof && !samePoseProof(pose, request.poseProof))) throw unconfirmed('claim', 'invalid_pose_binding');
+      request.startDeadline = Math.min(request.startDeadline, readAt + pose.start_window_remaining_ms);
+      request.poseProof = pose;
+    }
+    const replay = await claim();
+    if (replay?.replay !== true) throw unconfirmed('claim', 'claim_not_replayed');
+    return replay;
   }
 
   async _claimLocked(context, local, id, registration, request) {
@@ -503,28 +565,12 @@ export class CompanionC1Transport {
     catch (error) {
       if (error.definitive && !request.grant) request.safetyDeadline = priorDeadline;
       if (!recoverable(error, context)) throw error;
-      // Status cannot grant a motion or create one. Ask for the same saved
-      // authorization only when Core confirms it already exists, unstarted.
-      current();
-      const readAt = this._now();
-      const status = await this._status(registration, id, scope(), current);
-      current();
-      if (!this._authorizedView(registration, request, status, lease)) throw unconfirmed('claim', 'claim_unconfirmed');
-      request.safetyDeadline = Math.min(request.safetyDeadline, readAt + status.lease_remaining_ms);
-      if (request.safetyDeadline - this._now() < request.candidate.duration_ms) throw unconfirmed('claim', 'lease_too_short');
-      if (request.reservation) {
-        const pose = normalizePoseBinding(request.reservation, request.candidate, status.pose_binding,
-          request.observation.body.observation_seq);
-        if (!pose) throw unconfirmed('claim', 'invalid_pose_binding');
-        request.startDeadline = Math.min(request.startDeadline, readAt + pose.start_window_remaining_ms);
-        request.poseProof = pose;
-      }
-      response = await claim();
-      if (response?.replay !== true) throw unconfirmed('claim', 'claim_not_replayed');
+      try { response = await this._recoverClaim(registration, request, lease, scope, current, claim); }
+      catch (recovery) { throw afterUncertainSend(recovery, 'claim'); }
     }
     this._current(local, context);
     this._requestCurrent(local, id, request);
-    this._response(registration, response, id);
+    this._response(registration, response, id, 'claim');
     const plan = validateMotionPlan(response.plan, id, local.rig_version);
     if (!this._authorizedView(registration, request, response, lease)
       || typeof response.replay !== 'boolean'
@@ -544,8 +590,7 @@ export class CompanionC1Transport {
     if (request.reservation) {
       const pose = normalizePoseBinding(request.reservation, plan, response.pose_binding,
         request.observation.body.observation_seq);
-      if (!pose || (request.poseProof && !sameJson({ ...pose, start_window_remaining_ms: 0 },
-        { ...request.poseProof, start_window_remaining_ms: 0 }))) throw fail('invalid_pose_binding');
+      if (!pose || (request.poseProof && !samePoseProof(pose, request.poseProof))) throw fail('invalid_pose_binding');
       request.startDeadline = Math.min(request.startDeadline,
         request.reservation.expires_at_ms, sent + pose.start_window_remaining_ms);
       if (this._now() >= request.startDeadline) throw fail('pose_start_expired');
@@ -575,14 +620,18 @@ export class CompanionC1Transport {
   _lookup(context, options) {
     const local = this._local(context, false), id = this._requestId(context);
     const registration = this.registrations.get(JSON.stringify(local));
-    if (registration?.ownerToken && (options?.owner_token ?? context.owner_token) !== registration.ownerToken) {
+    const capability = options?.owner_token ?? context.owner_token;
+    if (registration?.ownerToken && capability !== registration.ownerToken) {
       throw fail('binding_owned');
     }
+    const owner = this.robot.getMotionOwnerState?.();
+    if (!registration && owner && owner.phase !== 'retired' && sameBinding(owner.binding, local)
+      && !this.robot.ownsMotionOwner(capability)) throw fail('binding_owned');
     return { local, id, registration, request: registration?.requests.get(id) };
   }
 
   _acknowledgeReceipt(registration, request, context, reason, response, fromStatus) {
-    this._response(registration, response, request.id);
+    this._response(registration, response, request.id, fromStatus ? 'status' : 'receipt');
     const report = response.last_receipt;
     const ordinary = response.status === context.status && response.source === 'browser_renderer_report'
       && response.reason === reason;
@@ -599,12 +648,21 @@ export class CompanionC1Transport {
       const pose = normalizePoseBinding(request.reservation, request.candidate, response.pose_binding,
         request.observation.body.observation_seq);
       if (!pose || !request.poseProof || pose.start_window_remaining_ms > request.poseProof.start_window_remaining_ms
-        || !sameJson({ ...pose, start_window_remaining_ms: 0 },
-          { ...request.poseProof, start_window_remaining_ms: 0 })) throw fail('invalid_receipt_ack');
+        || !samePoseProof(pose, request.poseProof)) throw fail('invalid_receipt_ack');
     } else if (response.pose_binding !== undefined) throw fail('invalid_receipt_ack');
     return { accepted: true, ...(historical ? {
       authority_lost: response.status === 'revoked_unconfirmed' ? 'motion_execution_revoked' : 'motion_execution_expired',
     } : {}) };
+  }
+
+  _authorityLost(registration, request, status) {
+    if (status.execution_id !== this._wireExecutionId(registration, request.id) || status.action !== request.candidate.action
+      || status.duration_ms !== request.candidate.duration_ms) return null;
+    if (status.status === 'expired_unconfirmed' && status.source === 'server_lease_expiry'
+      && status.reason === 'lease_expired') return 'motion_execution_expired';
+    if (status.status === 'revoked_unconfirmed' && status.source === 'server_revocation'
+      && isMotionId(status.reason)) return 'motion_execution_revoked';
+    return null;
   }
 
   async receipt(context, options) {
@@ -634,7 +692,12 @@ export class CompanionC1Transport {
         if (!scope.recover || first.definitive || scope.signal?.aborted) throw first;
         try {
           const status = await this._status(registration, id, scope);
-          proof = this._acknowledgeReceipt(registration, request, context, reason, status, true);
+          try { proof = this._acknowledgeReceipt(registration, request, context, reason, status, true); }
+          catch (mismatch) {
+            const loss = this._authorityLost(registration, request, status);
+            if (loss) return { ...acknowledgement, accepted: false, unconfirmable: true, reason: loss };
+            throw mismatch;
+          }
         } catch (read) {
           if (read.definitive || scope.signal?.aborted) throw read;
           // Only the observed, immutable receipt is repeated. No renderer
@@ -671,7 +734,9 @@ export class CompanionC1Transport {
     // A managed cleanup may join an already dispatched registration. It must
     // never manufacture a new HTTP registration after the live click ended.
     if (!registration.wire) {
-      if (options?.recover) await this.registrationTail;
+      if (options?.recover) {
+        try { await registration.flight; } catch { /* No known wire epoch yet. */ }
+      }
       else await this._serializeRegistration(async () => {
         if (this.uncertain === registration) await this._registerRecord(registration, context);
       });
@@ -702,14 +767,30 @@ export class CompanionC1Transport {
       }
       response = await send();
     }
-    this._response(registration, response, id);
+    this._response(registration, response, id, 'cancel');
     if (response.virtual_only !== true || response.actuator_execution !== false
       || response.renderer_retired !== retiring || typeof response.planning_cancelled !== 'boolean'
-      || !['retired', 'revoked_unconfirmed', 'expired_unconfirmed', 'interrupted', 'completed'].includes(response.status)) {
+      || !this._cancelledRecord(registration, id, request, response, reason)) {
       throw fail('invalid_cancel_ack');
     }
     if (response.renderer_retired) registration.retired = true;
     return { status: response.status, renderer_retired: response.renderer_retired };
+  }
+
+  _cancelledRecord(registration, id, request, response, reason) {
+    const confirmedReason = response.reason === reason || (response.renderer_retired && isMotionId(response.reason));
+    if (response.status === 'retired') return response.executed === false && confirmedReason;
+    if (response.execution_id !== this._wireExecutionId(registration, id)
+      || (request?.candidate && (response.action !== request.candidate.action
+        || response.duration_ms !== request.candidate.duration_ms))) return false;
+    if (response.status === 'revoked_unconfirmed') return response.source === 'server_revocation' && confirmedReason;
+    if (response.status === 'expired_unconfirmed') return response.source === 'server_lease_expiry'
+      && response.reason === 'lease_expired';
+    const report = response.last_receipt;
+    if (response.source !== 'browser_renderer_report' || report?.source !== response.source
+      || report.status !== response.status || report.receipt_seq !== response.receipt_seq || report.reason !== response.reason) return false;
+    return (response.status === 'completed' && response.reason === null && response.receipt_seq === 2)
+      || (response.status === 'interrupted' && WIRE_REASONS.has(response.reason) && [1, 2].includes(response.receipt_seq));
   }
 
   snapshot() {
