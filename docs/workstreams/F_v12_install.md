@@ -16,7 +16,7 @@ $current = @{
     BundleDirectory = 'D:\frozen releases\new'
     CandidateManifestSha256 = $env:AI_TUTOR_NEW_MANIFEST_SHA256
     BuildReportSha256 = $env:AI_TUTOR_NEW_BUILD_SHA256
-    PythonExecutable = (Get-Command python -CommandType Application).Source
+    PythonExecutable = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 }
 $previous = @{
     ProjectRoot = $target

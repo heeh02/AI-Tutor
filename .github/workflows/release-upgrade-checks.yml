@@ -14,11 +14,6 @@ on:
         required: true
   push:
     branches: [work/v1.2-f-release-evidence]
-    paths:
-      - '.github/workflows/release-upgrade-checks.yml'
-      - 'scripts/install-rust.ps1'
-      - 'scripts/validation/release_install_*'
-      - 'scripts/validation/release_ci_export.py'
 
 permissions:
   contents: read
@@ -104,6 +99,23 @@ jobs:
         run: |
           $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
           $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          if ($env:ROLE -eq 'previous') {
+            # The historical UI calls its own wrapper in StrictMode. Supply a
+            # real x64 developer environment and the selected linker, keeping
+            # the historical source and actual tool versions unchanged.
+            . (Resolve-Path control/scripts/windows-toolchain.ps1)
+            $original = @{}
+            Get-ChildItem Env: | ForEach-Object { $original[$_.Name] = $_.Value }
+            $developer = Resolve-WindowsCargoEnvironment ($original.Clone())
+            $linker = Find-WindowsBuildFile $developer['PATH'] 'link.exe'
+            if ($developer['VSCMD_ARG_TGT_ARCH'] -notin @('amd64', 'x64') -or !$developer['VSINSTALLDIR'] -or !$linker -or (Get-WindowsToolchainProblem $developer)) {
+              throw 'The historical builder requires a verified VS x64 environment and linker.'
+            }
+            $developer['CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER'] = $linker
+            foreach ($key in (@($original.Keys) + @($developer.Keys) | Select-Object -Unique)) {
+              if ($original[$key] -cne $developer[$key]) { [Environment]::SetEnvironmentVariable($key, $developer[$key], 'Process') }
+            }
+          }
           & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File source/scripts/build-release-candidate.ps1 -OutputDirectory "$env:RUNNER_TEMP/f2-bundle" -PythonExecutable $python -NoHttpSmoke
           exit $LASTEXITCODE
       - name: Record both independent manifest pins and the executable hash

@@ -199,6 +199,14 @@ jobs:
           cargo fetch --locked
       - name: Full portable native target set with explicit model and historical exclusions
         run: python -B scripts/validation/release_portable.py --output target/windows-native --mode backend --mode ui --mode simulation
+      - name: Retain the bounded native-check summary before the release build
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-software-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: target/windows-native/public-summary.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Prepare pinned assets and bindgen
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -251,14 +259,6 @@ jobs:
             exit 0
           }
           exit $batchCode
-      - name: Retain the bounded native-check summary
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-software-evidence-${{ github.event.pull_request.head.sha || github.sha }}
-          path: target/windows-native/public-summary.json
-          if-no-files-found: error
-          retention-days: 14
       - name: Retain the verified distributable and public install receipt
         if: ${{ success() && steps.export_candidate.outcome == 'success' }}
         uses: actions/upload-artifact@v4

@@ -29,3 +29,16 @@ gh run list --workflow release-upgrade-checks.yml --limit 5
 三个验证场景相互独立，一个失败仍会运行另外两个。可在日志中定位准备、编译、单版本启动、独立摘要或安装阶段。缺少实际候选、提交/二进制相同、旧版无法启动、回执缺失或清理不明都无法生成双版本通过。Windows 现场结果以成功运行的上述作业和对应公开摘要为准。
 
 工作流在 Linux 上通过 actionlint 1.7.7、8 段 PowerShell 解析和 3 段 Python 解析。在独立本地 checkout 上从传输包复原三个真实固定资源后，编译输入快照与原记录相同；篡改其中一个传输件后，摘要校验失败。使用合成回执实测了三个通过结果和五个独立的失败情形，包括缺少服务描述符绑定、HTTP 资源摘要错误、记录的 Git 提交不符、回滚字节不同及原始回执缺失。公开摘要未带入测试用的私有路径。交接时，尚无本工作流在 Windows 上实测双版本的回执。
+
+## Windows 托管运行 46419854130
+
+新候选 Git 为 `50fa7a3c6919a7ab20a991231c2672b982faab1e`。其独立构建作业在 Windows Server 2022 上实际生成四个原生程序、WASM 和 32 项 UI 清单，完成独立目录 fresh 安装、HTTP 文件比对和正常关停。当前候选通过导出后上传 `f2-transfer-current-46419854130-1`。以下身份只归属该提交。[当前候选构建及启动日志](https://github.com/heeh02/AI-Tutor/actions/runs/46419854130/job/141851900825)
+
+| 已核对对象 | 原作业记录 |
+| --- | --- |
+| candidate-manifest.json | `58f051b5c096d1569bf453bb8d0004e4a67c10ae291fede802d9bcba036f09d5` |
+| release-build.json | `532abcc4d9fd0c16bb66643b3f667bcec3a0a4ad1a9268d34065a0b197df584a` |
+| ai-tutor.exe | `0c84e587635af997b11c74a328e5696aa6f2f02f984f746862031b6b683ad92b` |
+| Actions archive 15380360937 | 28,494,677 字节，SHA-256 `2fa56b499a745a6c61d27fa8ee628d8cb681cbde9d952e7d155a196055060c51`，至 2026-12-02 12:53:25 UTC |
+
+旧版 `35b2f521e6ef750aa34c601aac0cd5c67d1e0f97` 的优化版原生编译完成，耗时 15 分 06 秒。随后历史 UI 构建器在 PowerShell 严格模式下调用历史工具链解析器，第一个致命错误为读取缺失的 `VSCMD_ARG_TGT_ARCH` 属性。旧版未封包、未启动。依赖两份候选的升级、NTFS 回滚和中断恢复作业均未运行，整次工作流结论为失败。[旧版构建日志](https://github.com/heeh02/AI-Tutor/actions/runs/46419854130/job/141851900511) · [双版本验证作业](https://github.com/heeh02/AI-Tutor/actions/runs/46419854130/job/141862671856)

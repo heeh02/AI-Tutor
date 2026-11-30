@@ -12,6 +12,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candid
 
 成功的输出包含 `bin/`、`ui/`、`program-files/`、候选清单、构建报告及各自的 `.sha256`。默认运行实际 CLI/HTTP 探针。`-NoHttpSmoke` 明确写入 `built_http_not_run`。独立保留 `candidate-manifest.sha256` 和 `release-build.sha256`，供后续签收核对。新目录或工具不可用时修复环境，选择一个新目的地再运行。
 
+Windows 原生编译单独创建随机的 ASCII 子目录。默认依次检查 `RUNNER_TEMP`、系统临时目录、签出目录中已有的 `target`；也可传 `-NativeTempRoot D:\BuildTemp` 指定已有的可写父目录。目录不能经过 junction，生成的绝对路径上限为 80 个字符。此限值给本次实际出现的 174 字符 MSBuild 跟踪文件后缀留出空间。四个程序复制到候选后删除本次临时目录，失败时也尝试清理，锁定文件会留下清理提示。最终候选可以放在含中文、空格的目录。原生编译器仍从真实签出读取源码，中文源码路径下的完整 MSVC/CMake 编译另需实机验证。
+
+Windows 候选为原生和 WASM 两次 Cargo 编译各建立独立 Job。原件位于 `compiler-receipts/native.json`、`compiler-receipts/ui.json`，构建报告 `compiler_receipts.native` 与 `compiler_receipts.ui` 各记录原件的 `sha256`、经复核的 `receipt`。记录包含编译实例 ID、Cargo 参数摘要、实际执行的 Cargo 与选定链接器的二进制摘要、真实 Cargo 退出码、编译 Job 清理状态以及编译器辅助进程的退出方式。候选程序的实际运行使用原有进程监督。
+
 单独 UI 构建可执行 `python frontend/build.py --output frontend/dist` 或 `powershell -File frontend/build.ps1`。默认在 v2 清单标为 `development`，有 Git 时记录 SHA 与 dirty；源码发行目录也可开发构建。传 `--release` 或 `-Release` 才请求干净源码和发行工具策略。无 Python 的现有 Windows 安装路径保留 PowerShell 开发构建；也可用 `-NativeDevelopment` 明确执行。此入口比较构建前后内容，生成历史 v1 字节清单。
 
 ## 记录的输入
@@ -33,11 +37,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candid
 | 命令 | 观测 |
 |---|---|
 | `python -B -m unittest discover -s scripts/validation -p test_release_source.py -v` | 11 项。覆盖已脏时 Rust/JS import/清单/锁/编译期 JSON 的变化、Git 隐藏输入、固定模型替换、Unicode、空文件和路径歧义、rustup 代理、工具 pin，以及 Rust 在流程中被改动后原 UI 仍保留。含真实 PowerShell 无 Python 开发路径的内容回归。 |
-| `python -B -m unittest discover -s scripts/validation -p test_release_candidate_builder.py -v` | 6 项通过，1 项完整 Windows junction 入口仅在 Windows 实跑。成功夹具核对原生/UI 同摘要、四个程序、打包程序、两次复查、报告无本机目录；注入 Cargo.lock 变化时没有发布新目录，旧候选保持原字节，失败阶段为 `building_ui`。 |
+| `python -B -m unittest discover -s scripts/validation -p test_release_candidate_builder.py -v` | 检查原生/UI 同源码摘要、四个程序、打包程序、两次复查、两份独立的编译收据及报告无本机目录。覆盖中文候选路径、ASCII 临时目录的成功与失败清理、过长的临时目录、错配链接器、重复使用原生收据。注入 Cargo.lock 变化时旧候选保持原字节，失败阶段为 `building_ui`。完整 Windows junction 入口仅在 Windows 实跑。 |
 | `python -B -m unittest discover -s scripts/validation -p test_release_module_parser.py -v` | 3 项通过。真实解析包含注释外观的正则、模板替换内的字面动态 import、静态 import/re-export 和 import.meta，拒绝计算路径或混淆转义。替换解析器字节后在加载前失败。 |
-| `pwsh -NoProfile -File scripts/test-build-rust.ps1` | 16 条通过。覆盖多个 VS/SDK、x86 shadow、缺库/头文件、非默认和中文路径、PE 版本、独立指定 Cargo、目标级 CMake 优先级、调用参数/失败码及环境恢复。加入 Windows CI 真实 LIB 双分隔符后，修复前复现 SDK 版本错误，修复后识别相同的实际文件与版本。Linux 上 VS 初始化的外部进程使用夹具。 |
+| `pwsh -NoProfile -File scripts/test-build-rust.ps1` | 18 条通过。覆盖多个 VS/SDK、x86 shadow、缺库/头文件、非默认和中文路径、PE 版本、独立指定 Cargo、目标级 CMake 优先级、调用参数/失败码及环境恢复。新用例检查编译收据参数、编译退出码、运行测试时保留原有调用。Linux 上 VS 初始化的外部进程使用夹具。 |
 | 实际工作树只读观测 | 工具返回 Cargo/Rust 1.100.1、wasm-bindgen 0.2.100、libclang 18.1.1。`Cargo.lock` 的 SHA-256 为 `27b64c3297a5777e5f92cc1441b81eafde2e56fe71d30acea2b9dc1f8ef6dac1`。当前开发工作树存在改动，因此此次为开发态观测。 |
 
 Linux 在干净提交 `57343be2493c2a24b4b54e899017a7631f683281` 上实际运行 `python -B frontend/build.py --release --output target/release-ui`。重验 32 个发布资产、18 个 HTML/模块图节点、30 条依赖及 1,057 个源输入。构建清单 SHA-256 为 `399dce9993b08fcaabb04176c76f578983ba2b9cfb015faeb095ac26c91ce5a6`，WASM 为 `b8be135b853c5c1d92996e25dbaf1a30a07a6bc5e24dbe95262ade33be9bd1a1`。
 
 同一提交在 Windows 2022 的首次候选构建停止于 SDK 采集。VS 选择了 10.0.26100.0，其 LIB 中有效路径带重复目录分隔符。现在先规范化已找到的文件路径，再从实际 `kernel32.lib` 路径提取版本。该次构建没有生成候选清单，冻结安装随之无法开始。Windows x64 全套编译、NTFS 安装和独立运行仍需新的同提交回执。[Windows 产品日志](https://github.com/heeh02/AI-Tutor/actions/runs/46412175560/job/141825670428) · [同批工具链探测](https://github.com/heeh02/AI-Tutor/actions/runs/46412175560/job/141825670041)
+
+在提交 `50fa7a3c6919a7ab20a991231c2672b982faab1e`，Windows runner 已成功识别 10.0.26100.0 并采集 1,080 个源码输入。随后 `whisper-rs-sys` 的原生 CMake/MSBuild 构建在 273 字符的跟踪日志路径报 `FTK1011`，错误中的中文目录显示为问号，Cargo 退出 101。该工作流也单独运行了后端/UI 单测的编译，两次 Cargo 均退出 0，各自的 `vctip.exe` 在 400 ms 宽限期后仍存活。短目录和两份编译生命周期收据正对应这两项独立观测，Windows 上的完整新候选及两份实机收据待后续同提交运行。[Windows 构建日志](https://github.com/heeh02/AI-Tutor/actions/runs/46419864044/job/141851996483)
+
+同一 `50fa7a3` 干净签出在 Linux 完成实际优化 UI 编译，重验 32 个资产及 1,080 个源码输入。构建清单 SHA-256 为 `24206b943881afd9a54ff5f8b09538a110c31161a8102b233671f281a955585c`，源码输入摘要为 `ba068264157a470017d65d009162f39a96c274dd327d5d8cb9f0f1236da50cb4`，WASM 与上述 `57343be` 的字节相同。真实 Chromium 151 运行 `ab.m1.wave_stay` 得到 `FAIL/PRODUCT_ASSERTION`。C1 用例停在 `frontend/tests/companion-c1-http.browser.mjs` 第 83 行等待 started，语音挥手用例停在 `frontend/tests/companion-product-wave.browser.mjs` 第 62 行等待序号 2 的回执。后者已收到 HTTP 200 的授权及 started，随后 cancel 返回 `revoked_unconfirmed/preempted`。浏览器运行报告 SHA-256 为 `c877a222d378fd3404ffe0d01e7b562c52c86f0da3b412d523fdc40cbce80e9f`。
