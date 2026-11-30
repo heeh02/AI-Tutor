@@ -18,6 +18,52 @@ CAPTURE_RECEIPT = "probe-log-capture.json"
 REASONS = {"PRODUCT_ASSERTION", "ENV_REQUIRED", "DEP_REQUIRED", "NOT_AUTHORIZED", "NOT_SELECTED",
            "CANCELLED", "CLEANUP_UNCONFIRMED", "EXECUTOR_ERROR"}
 
+# Fixed codes emitted by release_browser_smoke.py and its read_owned_descriptor helper.
+# Parameters on the second set of codes are private asset names or exception types.
+WEBGL_FAILURE_CODES = {
+    'PRODUCT_ASSERTION': frozenset('''
+        alternating_footsteps_or_contact_shadow_missing background_frames_or_route_advanced browser_assertion_failed
+        companion_component_error hidden_motion_caught_up_on_frame hidden_motion_caught_up_on_show motion_did_not_resume
+        narrow_canvas_or_layout_clipped narrow_webgl_unavailable owned_server_descriptor_timeout
+        owned_server_exited_before_ready owned_server_unreachable pinned_whale_textures_not_displayed
+        reduced_motion_did_not_pause reduced_motion_route_advanced remounted_whale_not_ready
+        rendered_footsteps_visually_identical required_browser_assets_not_loaded restore_frame_not_observed
+        robot_not_visible robot_switch_back_failed same_mount_after_navigation synthetic_session_unavailable
+        unauthenticated_state uncaught_browser_exception unexpected_network_operation unexpected_websocket
+        workbench_dom_or_render_timeout workbench_webgl_not_rendered'''.split()),
+    'EXECUTOR_ERROR': frozenset('''
+        candidate_or_evidence_integrity chromium_launch_failed http_evidence_from_another_run http_evidence_incomplete
+        http_evidence_mismatch incomplete_network_receipts incomplete_scenario_receipts missing_screenshot_receipts
+        normal_server_shutdown_not_confirmed output_inside_candidate owned_cleanup_unconfirmed owned_server_descriptor_mismatch
+        probe_incomplete screenshot_digest_mismatch unsafe_report_path'''.split()),
+    'ENV_REQUIRED': frozenset('''
+        python_playwright_unavailable chromium_executable_unavailable chromium_could_not_launch_on_this_host
+        webgl2_context_unavailable_on_blank_page browser_did_not_hide_background_tab'''.split()),
+}
+WEBGL_PARAMETER_CODES = {
+    'PRODUCT_ASSERTION': {'browser_asset_http_status'},
+    'EXECUTOR_ERROR': {'browser_asset_identity', 'browser_response_missing', 'cannot_read_browser_response',
+                       'http_evidence_invalid_response', 'invalid_network_receipt', 'probe_exception', 'unexpected_browser_asset'},
+}
+
+
+def public_webgl_failure(row, status):
+    reason = row['reason']
+    if not row['probe_started'] or (status, reason) not in (('FAIL','PRODUCT_ASSERTION'), ('NOT_RUN','EXECUTOR_ERROR'),
+                                                           ('NOT_RUN','ENV_REQUIRED')):
+        return {}
+    observed = row.get('observed')
+    field = 'error_code' if reason=='EXECUTOR_ERROR' else 'detail'
+    value = observed.get(field) if isinstance(observed, dict) else None
+    if isinstance(value, str):
+        if len(value)<=64 and value in WEBGL_FAILURE_CODES[reason]:
+            return {'browser_error_code':value}
+        # Only inspect the fixed-size code prefix. Never copy, hash or publish the private suffix.
+        prefix, colon, _ = value[:64].partition(':')
+        if colon and len(value)>len(prefix)+1 and prefix in WEBGL_PARAMETER_CODES.get(reason, ()):
+            return {'browser_error_code':prefix}
+    return {'browser_error_unclassified':True}
+
 
 def require(condition, message):
     if not condition:
@@ -141,7 +187,10 @@ def public_index(directory, freeze, summary):
         if "log" in row:
             entry["log"] = {k: row["log"][k] for k in ("bytes", "sha256", "source_bytes", "source_sha256",
                             "capture_receipt_sha256", "kind") if k in row["log"]}
-        if "scripts/validation/release_model_batch.py" in freeze["cases"][case]["definition"]["argv"]:
+        definition = freeze["cases"][case]["definition"]
+        if case=='f.release.webgl' and definition.get('result_format')=='browser_v1':
+            entry.update(public_webgl_failure(row, item['status']))
+        if "scripts/validation/release_model_batch.py" in definition["argv"]:
             from release_model_batch import DEPENDENCIES, SELECTED
             detail = row["observed"].get("detail")
             checks = detail.get("checks", []) if isinstance(detail, dict) else []

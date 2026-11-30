@@ -1,5 +1,6 @@
 from datetime import timezone
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -9,6 +10,76 @@ import release_evidence as evidence
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_webgl_projection_only_exports_known_codes_in_their_actual_receipt_channel(self):
+        secret = 'PRIVATE_TOKEN_未公开网址_and_runtime_path'
+        product = {'reason':'PRODUCT_ASSERTION','probe_started':True}
+        executor = {'reason':'EXECUTOR_ERROR','probe_started':True}
+        for base,status,field,examples in (
+            (product,'FAIL','detail', [('required_browser_assets_not_loaded','required_browser_assets_not_loaded'),
+                                       ('browser_asset_http_status:'+secret,'browser_asset_http_status'),
+                                       ('browser_asset_http_status:'+secret*10000,'browser_asset_http_status'),
+                                       ('required_browser_assets_not_loaded:'+secret,None), ('probe_exception:'+secret,None)]),
+            (executor,'NOT_RUN','error_code', [('owned_cleanup_unconfirmed','owned_cleanup_unconfirmed'),
+                                             ('probe_exception:'+secret,'probe_exception'),
+                                             ('browser_asset_identity:'+secret,'browser_asset_identity'),
+                                             ('probe_exception:',None), ('unrecognized:'+secret,None),
+                                             ('a'*10000+':'+secret,None), ({'secret':secret},None)])):
+            for raw,expected in examples:
+                row = {**base,'observed':{field:raw}}
+                with self.subTest(status=status,expected=expected):
+                    public = evidence.public_webgl_failure(row,status)
+                    self.assertEqual(public, {'browser_error_code':expected} if expected else {'browser_error_unclassified':True})
+                    self.assertNotIn(secret,json.dumps(public))
+        self.assertEqual(evidence.public_webgl_failure({**product,'observed':{'error_code':'robot_not_visible'}},'FAIL'),
+                         {'browser_error_unclassified':True})
+        self.assertEqual(evidence.public_webgl_failure({**executor,'probe_started':False},'NOT_RUN'),{})
+        self.assertEqual(evidence.public_webgl_failure({'reason':'ENV_REQUIRED','probe_started':False,
+                         'observed':{'detail':'python_playwright_unavailable'}},'NOT_RUN'),{})
+        self.assertEqual(evidence.public_webgl_failure({**product,'reason':None},'PASS'),{})
+
+    def test_pinned_public_index_projects_only_the_registered_webgl_row_and_preserves_failed_status(self):
+        def make_index(root, cid, fmt, status, reason, observed):
+            pin = 'a'*64
+            report = root/'cases'/cid/'result.json'
+            report.parent.mkdir(parents=True,exist_ok=True)
+            row = {'reason':reason,'probe_started':True,'executed':status=='FAIL','observed':observed,
+                   'cleanup':{'confirmed':True},'binding':{'case_snapshot_sha256':pin},'evidence':{}}
+            report.write_text(json.dumps(row),encoding='utf-8')
+            receipt_sha = hashlib.sha256(report.read_bytes()).hexdigest()
+            item = {'case_id':cid,'status':status,'required':True,'receipt_sha256':receipt_sha}
+            summary = {k:pin for k in ('run_id','run_sha256','freeze_sha256','source_sha','candidate_manifest_sha256','executable_sha256')}
+            summary.update(outcome='ASSERTION_FAILED' if status=='FAIL' else 'EXECUTOR_ERROR', exit_code=1 if status=='FAIL' else 3,
+                           counts={status:1},integrity_errors=[],runner_errors=[],cases=[item])
+            freeze = {'catalog_sha256':pin,'ui_manifest_sha256':pin,'wasm_sha256':pin,'cases':{cid:{'definition':{'result_format':fmt,
+                      'argv':['scripts/validation/release_browser_smoke.py']}}}}
+            return freeze, summary, report
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            cases = [('f.release.webgl','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},'robot_not_visible'),
+                     ('f.release.webgl','browser_v1','NOT_RUN','EXECUTOR_ERROR',{'detail':'SECRET','error_code':'probe_exception:SECRET'},'probe_exception'),
+                     ('f.release.webgl','browser_v1','NOT_RUN','ENV_REQUIRED',{'detail':'browser_did_not_hide_background_tab'},'browser_did_not_hide_background_tab'),
+                     ('f.release.webgl','browser_v1','NOT_RUN','ENV_REQUIRED',{'detail':'chromium_executable_unavailable:SECRET'},False),
+                     ('f.release.webgl','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'unknown:SECRET'},False),
+                     ('f.release.webgl','http_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},None),
+                     ('ab.m1.wave_stay','browser_v1','FAIL','PRODUCT_ASSERTION',{'detail':'robot_not_visible'},None)]
+            for cid,fmt,status,reason,observed,expected in cases:
+                freeze,summary,report = make_index(root,cid,fmt,status,reason,observed)
+                index = evidence.public_index(root,freeze,summary)
+                row = index['cases'][0]
+                self.assertEqual((row['status'],row['reason']),(status,reason))
+                self.assertNotIn('SECRET',json.dumps(index))
+                if expected is False:
+                    self.assertTrue(row['browser_error_unclassified'])
+                    self.assertNotIn('browser_error_code',row)
+                elif expected is None:
+                    self.assertTrue({'browser_error_code','browser_error_unclassified'}.isdisjoint(row))
+                else:
+                    self.assertEqual(row['browser_error_code'],expected)
+                report.write_text('{}',encoding='utf-8')
+                with self.assertRaisesRegex(ValueError,'SHA-256 mismatch'):
+                    evidence.public_index(root,freeze,summary)
+
     def test_output_limit_drains_original_and_keeps_diagnostic_tail(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "probe.log"
