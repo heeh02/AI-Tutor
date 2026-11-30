@@ -153,7 +153,9 @@ fn sources_support_checkpoint(sources: &[Value], ids: &[String], sid: &str) -> b
     !sources.is_empty()
         && sources.len() == ids.iter().collect::<HashSet<_>>().len()
         && sources.iter().all(|source| {
-            s(source, "session_id") == sid && !Store::is_explicit_question_or_answer(source)
+            s(source, "session_id") == sid
+                && source["event_kind"] != "companion_demonstration"
+                && !Store::is_explicit_question_or_answer(source)
         })
 }
 

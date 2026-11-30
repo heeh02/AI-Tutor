@@ -42,6 +42,23 @@ impl Workstation {
         identity: &AnswerIdentity,
         action: impl FnOnce(&Store) -> Result<T>,
     ) -> Result<T> {
+        self.with_recovery_evidence_scope(identity, false, action)
+    }
+
+    pub(super) fn with_recovery_evidence_snapshot<T>(
+        &self,
+        identity: &AnswerIdentity,
+        action: impl FnOnce(&Store) -> Result<T>,
+    ) -> Result<T> {
+        self.with_recovery_evidence_scope(identity, true, action)
+    }
+
+    fn with_recovery_evidence_scope<T>(
+        &self,
+        identity: &AnswerIdentity,
+        readonly: bool,
+        action: impl FnOnce(&Store) -> Result<T>,
+    ) -> Result<T> {
         ensure!(
             !self.shutting_down.load(Ordering::SeqCst),
             conflict("workstation_closing")
@@ -55,7 +72,7 @@ impl Workstation {
         let store = stores
             .get(&identity.namespace)
             .ok_or_else(|| conflict("submission_scope_unavailable"))?;
-        store.tx(|| {
+        let scoped = || {
             // Status recovery must not depend on parsing unrelated checkpoints
             // or recalling old summaries. Resolve just the stable owner tuple.
             ensure!(
@@ -74,7 +91,12 @@ impl Workstation {
                 conflict("submission_scope_unavailable")
             );
             action(store)
-        })
+        };
+        if readonly {
+            store.read_snapshot(scoped)
+        } else {
+            store.tx(scoped)
+        }
     }
 
     fn verified_submission_source(
@@ -89,7 +111,7 @@ impl Workstation {
     pub(crate) async fn submission_status_v2(&self, lookup: &SubmissionLookupV2) -> Result<Value> {
         let _guard = self.control.lock().await;
         Ok(self
-            .with_recovery_evidence_store(&lookup.identity, |store| {
+            .with_recovery_evidence_snapshot(&lookup.identity, |store| {
                 store.lookup_submission(lookup)
             })?
             .unwrap_or_else(|| {
@@ -180,14 +202,14 @@ impl Workstation {
 
     pub(crate) async fn question_history_v2(&self, query: &QuestionHistoryV2) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_recovery_evidence_store(&query.identity, |store| {
+        self.with_recovery_evidence_snapshot(&query.identity, |store| {
             store.list_question_history(query)
         })
     }
 
     pub(crate) async fn question_detail_v2(&self, query: &QuestionDetailV2) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_recovery_evidence_store(&query.identity, |store| {
+        self.with_recovery_evidence_snapshot(&query.identity, |store| {
             store.learning_question_detail(query)
         })
     }
@@ -197,7 +219,7 @@ impl Workstation {
         query: &LearningEvidenceQueryV2,
     ) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_recovery_evidence_store(&query.identity, |store| {
+        self.with_recovery_evidence_snapshot(&query.identity, |store| {
             store.learning_evidence_page(query)
         })
     }

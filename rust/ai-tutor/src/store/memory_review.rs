@@ -14,18 +14,17 @@ const REVIEW_KINDS: &[&str] = &[
 ];
 
 impl Store {
-    fn memory_review_context(&self, lid: &str, sid: &str) -> Result<Value> {
-        let learner = self.learner(lid)?;
-        let session = self.session(sid)?;
-        ensure!(
-            s(&session, "learner_id") == lid && session["namespace"] == self.namespace,
-            "记忆审阅会话不属于此档案或数据空间"
-        );
-        Ok(
-            json!({"learner_id":lid,"session_id":sid,"namespace":self.namespace,
-            "generation":session["generation"],"state_revision":session["state_revision"],
-            "epoch":learner["epoch"],"session_status":session["status"]}),
-        )
+    pub(crate) fn memory_review_context(&self, lid: &str, sid: &str) -> Result<Value> {
+        // A review needs its selected session's owner and versions. Loading the
+        // full foreground session would also perform historical memory recall.
+        self.one(
+            "SELECT s.learner_id,s.session_id,v.namespace,s.generation,v.revision AS state_revision,
+             l.epoch,s.status AS session_status FROM sessions s JOIN learners l ON l.learner_id=s.learner_id
+             JOIN session_state_versions v ON v.session_id=s.session_id AND v.learner_id=s.learner_id
+             WHERE s.session_id=? AND s.learner_id=? AND v.namespace=?",
+            params![sid, lid, self.namespace],
+        )?
+        .ok_or_else(|| anyhow!("记忆审阅会话不属于此档案或数据空间"))
     }
 
     /// Same source/version/context coverage rule as bounded discovery. Explicit
@@ -37,6 +36,7 @@ impl Store {
             AND m.kind IN('learner_statement','learner_answer','observation','plan','teacher_setting','correction')
             AND e.source_type IN('learner_report','operator_confirmed','simulated')
             AND (? OR e.source_type!='simulated')
+            AND (m.namespace='simulator' OR COALESCE(json_extract(e.content,'$.synthetic_fixture'),0)!=1)
             AND (COALESCE(json_extract(e.content,'$.confirmation'),'')!='explicit_save_action'
                 OR NOT EXISTS(SELECT 1 FROM memories saved JOIN memory_source_links link ON link.memory_id=saved.memory_id
                     WHERE saved.learner_id=e.learner_id AND saved.status='active' AND saved.kind='help_preference'
@@ -126,9 +126,45 @@ impl Store {
         limits: &MemoryJobLimits,
         now_ms: i64,
     ) -> Result<Value> {
+        self.prepare_review_batch(lid, sid, None, limits, now_ms)
+    }
+
+    /// Verify the versions that the operator saw in the same transaction that
+    /// selects sources. A concurrent connection cannot widen an earlier click.
+    pub fn prepare_memory_review_if_current(
+        &self,
+        lid: &str,
+        sid: &str,
+        expected: &Value,
+        limits: &MemoryJobLimits,
+        now_ms: i64,
+    ) -> Result<Value> {
+        self.prepare_review_batch(lid, sid, Some(expected), limits, now_ms)
+    }
+
+    fn prepare_review_batch(
+        &self,
+        lid: &str,
+        sid: &str,
+        expected: Option<&Value>,
+        limits: &MemoryJobLimits,
+        now_ms: i64,
+    ) -> Result<Value> {
         limits.validate()?;
         self.tx(|| {
             let context = self.memory_review_context(lid, sid)?;
+            if let Some(expected) = expected {
+                ensure!(
+                    context["session_status"] != "finished",
+                    "会话已结束，请开始新活动"
+                );
+                ensure!(
+                    expected["expected_generation"] == context["generation"]
+                        && expected["expected_epoch"] == context["epoch"]
+                        && expected["expected_state_revision"] == context["state_revision"],
+                    "学习记录已变化，请刷新后再整理"
+                );
+            }
             ensure!(
                 context["session_status"] != "generating",
                 "教学正在进行，请稍后整理记忆"

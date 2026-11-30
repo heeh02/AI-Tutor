@@ -313,7 +313,7 @@ impl Store {
     }
 
     pub fn lookup_submission(&self, lookup: &SubmissionLookupV2) -> Result<Option<Value>> {
-        self.tx(|| {
+        self.read_snapshot(|| {
             self.existing_submission(
                 lookup.schema_version,
                 &lookup.identity,
@@ -327,7 +327,7 @@ impl Store {
     /// If no receipt exists, preflight the fresh intent before runtime cancellation can retire a ticket.
     pub fn replay_turn_submission(&self, intent: &TurnSubmissionV2) -> Result<Option<Value>> {
         let hash = payload_digest(intent)?;
-        self.tx(|| {
+        self.read_snapshot(|| {
             let receipt = self.existing_submission(
                 intent.schema_version,
                 &intent.identity,
@@ -347,7 +347,7 @@ impl Store {
 
     pub fn replay_answer_submission(&self, intent: &AnswerSubmissionV2) -> Result<Option<Value>> {
         let hash = payload_digest(intent)?;
-        self.tx(|| {
+        self.read_snapshot(|| {
             let receipt = self.existing_submission(
                 intent.schema_version,
                 &intent.identity,
@@ -584,6 +584,21 @@ impl Store {
             ensure!(changed==1,conflict("teaching_transition_unavailable"));
             Ok(())
         })
+    }
+
+    /// Startup retires volatile work. A still-dispatchable, never-sent job owns the
+    /// current generation until exclusive recovery releases its previous claim.
+    pub(super) fn recover_interrupted_session_generations(&self) -> Result<()> {
+        self.db.execute(
+            "UPDATE sessions SET status='idle',generation=generation+CASE WHEN EXISTS(
+                SELECT 1 FROM submission_receipts_v2 r JOIN teaching_outbox_v2 o USING(request_id)
+                JOIN teaching_dispatchable_v2 d USING(request_id)
+                WHERE r.session_id=sessions.session_id AND r.learner_id=sessions.learner_id
+                    AND o.status IN('pending','claimed')
+            ) THEN 0 ELSE 1 END WHERE status='generating'",
+            [],
+        )?;
+        Ok(())
     }
 
     /// Only the process that has established exclusive runtime startup may recover abandoned work.

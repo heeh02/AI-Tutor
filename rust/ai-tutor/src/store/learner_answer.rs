@@ -249,7 +249,7 @@ impl Store {
 
     // A later speech-only status is insufficient for a whole-turn text receipt.
     // A streamed hint names precisely one shown segment, never its hidden tail.
-    fn answer_hint(
+    pub(super) fn answer_hint(
         &self,
         lid: &str,
         sid: &str,

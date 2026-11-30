@@ -107,7 +107,51 @@ impl Store {
             Ok(json!({"schema_version":2,"identity":id,"records":records,
                 "repeated_observation_groups":groups,"groups_scope":"returned_page",
                 "has_more":has_more,"next_before":next_before,
+                "demonstrations":self.demonstration_evidence_page(query)?,
                 "ability_assessment":"not_inferred","help_evidence_gap":"unknown_does_not_mean_independent"}))
         })
+    }
+
+    /// The v2 UI validates every item of its original records array. Page the
+    /// versioned extension from the same event ledger with an independent cursor.
+    fn demonstration_evidence_page(&self, query: &LearningEvidenceQueryV2) -> Result<Value> {
+        let lid = &query.identity.learner_id;
+        let mut rows=self.rows("SELECT e.rowid AS cursor,e.event_id FROM events e INDEXED BY scene_demonstration_event_cursor
+            JOIN education_event_meta m ON m.event_id=e.event_id AND m.learner_id=e.learner_id AND m.session_id=e.session_id
+            JOIN sessions s ON s.session_id=e.session_id AND s.learner_id=e.learner_id
+            WHERE e.learner_id=?1 AND e.event_id GLOB 'event_scene_*' AND m.namespace=?2 AND m.status='active' AND m.kind='companion_demonstration'
+                AND e.source_type=CASE ?2 WHEN 'real' THEN 'core_scene_execution' ELSE 'simulated' END
+                AND (?2='simulator' OR COALESCE(json_extract(e.content,'$.synthetic_fixture'),0)!=1)
+                AND e.rowid<=COALESCE(?3-1,9223372036854775807) ORDER BY e.rowid DESC LIMIT ?4",
+            params![lid,self.namespace,query.before,query.limit+1])?;
+        let has_more = rows.len() > query.limit as usize;
+        rows.truncate(query.limit as usize);
+        let next_before = if has_more {
+            rows.last().map(|r| &r["cursor"])
+        } else {
+            None
+        };
+        let mut records = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let eid = s(row, "event_id");
+            let source = self
+                .source_events(lid, &[eid.into()])?
+                .pop()
+                .ok_or_else(|| anyhow!("demonstration_source_unavailable"))?;
+            ensure!(
+                Self::demonstration_context_fact(&source).is_some(),
+                "demonstration_source_unavailable"
+            );
+            records.push(json!({"event_id":eid,"event_version":source["event_version"],
+                "session_id":source["session_id"],"activity_id":source["activity_id"],"activity_kind":self.session_activity_kind(s(&source,"session_id"))?,
+                "recorded_at":source["created_at"],"source_type":source["source_type"],"event_kind":source["event_kind"],
+                "assessment":{"status":"ungraded","grading_source":null},"synthetic":self.namespace=="simulator",
+                "source_refs":[{"event_id":eid,"event_version":source["event_version"]}],"fact_subject":"virtual_companion",
+                "evidence_kind":"virtual_demonstration","interpretation_status":"verified_execution",
+                "demonstration":source["content"],"links":self.demonstration_links_for_report(&source)?}));
+        }
+        Ok(
+            json!({"schema_version":1,"records":records,"has_more":has_more,"next_before":next_before}),
+        )
     }
 }

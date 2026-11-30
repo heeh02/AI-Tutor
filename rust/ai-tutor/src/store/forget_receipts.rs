@@ -17,7 +17,7 @@ pub struct ForgetConfirmationIntentV2 {
 }
 
 impl ForgetConfirmationIntentV2 {
-    fn payload_digest(&self) -> Result<String> {
+    pub(super) fn payload_digest(&self) -> Result<String> {
         ensure!(
             self.schema_version == 2
                 && !self.confirmation_id.is_empty()
@@ -103,7 +103,7 @@ impl Store {
         ))
     }
 
-    fn saved_forget_confirmation(
+    pub(super) fn saved_forget_confirmation(
         &self,
         intent: &ForgetConfirmationIntentV2,
         digest: &str,

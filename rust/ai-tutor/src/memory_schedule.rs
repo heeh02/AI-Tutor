@@ -152,19 +152,34 @@ impl Workstation {
     /// Call once, only after the main process owns its exclusive startup lock.
     /// Missing/disabled policy performs no recovery, discovery or provider call.
     pub fn start_memory_schedule(self: &Arc<Self>) -> Result<Option<JoinHandle<()>>> {
+        self.start_configured_memory_schedule(
+            self.provider.clone(),
+            || self.provider.status()["available"] == true,
+            Duration::from_secs(2),
+            MEMORY_IDLE_WINDOW,
+        )
+    }
+
+    fn start_configured_memory_schedule<P: MemoryConsolidator + 'static>(
+        self: &Arc<Self>,
+        provider: Arc<P>,
+        available: impl FnOnce() -> bool,
+        poll: Duration,
+        quiet_period: Duration,
+    ) -> Result<Option<JoinHandle<()>>> {
         let Some(policy) = SchedulePolicy::load(&self.root)? else {
             return Ok(None);
         };
-        if self.provider.status()["available"] != true {
+        if !available() {
             self.metrics.lock().unwrap()["memory_schedule"] =
                 json!({"mode":"shadow","state":"waiting_for_verified_provider"});
             return Ok(None);
         }
         Ok(Some(self.spawn_memory_schedule(
-            self.provider.clone(),
+            provider,
             policy,
-            Duration::from_secs(2),
-            MEMORY_IDLE_WINDOW,
+            poll,
+            quiet_period,
         )?))
     }
 
@@ -415,6 +430,67 @@ mod tests {
                 Ok(())
             })
         }
+    }
+
+    #[tokio::test]
+    async fn e13_policy_file_selects_only_one_namespace_at_the_provider_boundary() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = Workstation::new(dir.path().to_owned(), "synthetic-scheduler".into())?;
+        seed(&app)?;
+        {
+            let stores = app.stores.lock().unwrap();
+            let control = &stores["real"];
+            let learner = control.create_learner("synthetic control", "en", "guided")?;
+            let lid = s(&learner, "learner_id");
+            let session = control.create_session(lid)?;
+            control.record_education_event(
+                lid,
+                s(&session, "session_id"),
+                "learner_report",
+                "observation",
+                &json!({"text":"unselected namespace control"}),
+            )?;
+        }
+        *app.last_input.lock().unwrap() = Instant::now() - Duration::from_secs(11);
+        let (release, _) = watch::channel(false);
+        let provider = Arc::new(Fake {
+            calls: AtomicUsize::new(0),
+            entered: Notify::new(),
+            release,
+        });
+        let start = || {
+            app.start_configured_memory_schedule(
+                provider.clone(),
+                || true,
+                Duration::from_millis(5),
+                Duration::ZERO,
+            )
+        };
+        let file = dir.path().join("runtime/memory-policy.json");
+        assert!(start()?.is_none());
+        std::fs::write(&file, r#"{"mode":"disabled"}"#)?;
+        assert!(start()?.is_none());
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 0);
+        std::fs::write(file, r#"{"mode":"shadow","namespace":"simulator"}"#)?;
+        let task = start()?.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), provider.entered.notified()).await?;
+        app.shutting_down.store(true, Ordering::SeqCst);
+        app.memory_worker.preempt();
+        tokio::time::timeout(Duration::from_secs(3), task).await??;
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+        {
+            let stores = app.stores.lock().unwrap();
+            for (namespace, expected) in [("simulator", 1), ("real", 0)] {
+                let count: i64 = stores[namespace].db.query_row(
+                    "SELECT count(*) FROM memory_job_attempts",
+                    [],
+                    |r| r.get(0),
+                )?;
+                assert_eq!(count, expected, "{namespace}");
+            }
+        }
+        app.close().await;
+        Ok(())
     }
 
     #[tokio::test]

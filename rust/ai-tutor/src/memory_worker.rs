@@ -29,6 +29,11 @@ pub trait MemoryConsolidator: Send + Sync {
         request: &'a Value,
         started: watch::Sender<bool>,
     ) -> ProviderFuture<'a>;
+    /// Positive, request-bound observation of the complete prompt leaving the
+    /// local writer. An implementation with no such receipt leaves it unknown.
+    fn prompt_write_completed(&self, _request: &Value) -> bool {
+        false
+    }
     fn cancel<'a>(&'a self, request_id: &'a str) -> CancelFuture<'a>;
 }
 impl MemoryConsolidator for KimiProvider {
@@ -38,6 +43,18 @@ impl MemoryConsolidator for KimiProvider {
         started: watch::Sender<bool>,
     ) -> ProviderFuture<'a> {
         Box::pin(KimiProvider::consolidate(self, request, started))
+    }
+    fn prompt_write_completed(&self, request: &Value) -> bool {
+        let status = self.status();
+        ["active_acp_memory", "last_acp_memory"]
+            .iter()
+            .any(|field| {
+                let receipt = &status["metrics"][*field];
+                receipt["request_id"] == request["request_id"]
+                    && receipt["job_id"] == request["_memory_job_id"]
+                    && receipt["attempt_no"] == request["_memory_attempt"]
+                    && receipt["prompt_write_completed"] == true
+            })
     }
     fn cancel<'a>(&'a self, request_id: &'a str) -> CancelFuture<'a> {
         Box::pin(KimiProvider::cancel(self, request_id))
@@ -264,7 +281,45 @@ impl MemoryWorker {
         let mut provider_started = false;
         let mut preempted = false;
         let result = {
-            let call = provider.consolidate(&request, started_tx);
+            let mut transport = provider.consolidate(&request, started_tx);
+            let start_observation = started_rx.clone();
+            let mut recorded_start = false;
+            let mut prompt_written = false;
+            // ACP process startup and handshake can yield repeatedly before the
+            // first prompt write. Until that write completes, another connection
+            // can withdraw this job between any two transport polls. Each poll
+            // is synchronous and the writer lock is released on Pending.
+            let call = std::future::poll_fn(|cx| {
+                if prompt_written {
+                    return transport.as_mut().poll(cx).map(Ok);
+                }
+                let outcome = with_store(stores, namespace, |store| {
+                    store.with_current_memory_dispatch(
+                        receipt,
+                        s(&claim["activity"], "activity_id"),
+                        clock_ms(),
+                        || {
+                            let outcome = transport.as_mut().poll(cx);
+                            let started = *start_observation.borrow();
+                            prompt_written = provider.prompt_write_completed(&request);
+                            if (started && !recorded_start) || prompt_written {
+                                store.record_memory_transport_observation(
+                                    receipt,
+                                    started,
+                                    prompt_written,
+                                    clock_ms(),
+                                )?;
+                                recorded_start = started;
+                            }
+                            Ok(outcome)
+                        },
+                    )
+                });
+                match outcome {
+                    Ok(poll) => poll.map(Ok),
+                    Err(error) => std::task::Poll::Ready(Err(error)),
+                }
+            });
             tokio::pin!(call);
             let deadline = tokio::time::sleep(Duration::from_secs(90));
             tokio::pin!(deadline);
@@ -300,7 +355,14 @@ impl MemoryWorker {
                             break Err(anyhow!("后台记忆来源或租约已失效"));
                         }
                     }
-                    result=&mut call=>break result,
+                    result=&mut call=>match result {
+                        Ok(response) => break response,
+                        Err(stale) => {
+                            // Do not poll an unsent stale payload during cleanup.
+                            let _ = provider.cancel(s(&request,"request_id")).await;
+                            break Err(stale);
+                        }
+                    },
                 }
             }
         };
