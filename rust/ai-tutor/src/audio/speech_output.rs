@@ -35,6 +35,13 @@ impl Sapi {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
             let com = ComGuard;
             let voice: ISpVoice = CoCreateInstance(&SpVoice, None, CLSCTX_ALL)?;
+            // SAPI's SPFEI macro includes both reserved flag bits. Only the two
+            // stream lifecycle notifications are queued; neither owns a pointer parameter.
+            let interest = (1u64 << SPEI_RESERVED1.0)
+                | (1u64 << SPEI_RESERVED2.0)
+                | (1u64 << SPEI_START_INPUT_STREAM.0)
+                | (1u64 << SPEI_END_INPUT_STREAM.0);
+            voice.SetInterest(interest, interest)?;
             let tokens = voice_tokens(None)?;
             let mut count = 0;
             tokens.GetCount(&mut count)?;
@@ -86,16 +93,39 @@ impl Sapi {
             Ok(Some(stream))
         }
     }
-    fn progress(&self, stream: u32) -> Result<(bool, bool)> {
+    fn progress(&self, stream: u32) -> Result<(Option<&'static str>, bool)> {
         unsafe {
             let mut status = SPVOICESTATUS::default();
             self.voice.GetStatus(&mut status, std::ptr::null_mut())?;
-            status.hrLastResult.ok()?;
-            let running = status.ulCurrentStream == stream
+            if status.ulCurrentStream == stream {
+                status.hrLastResult.ok()?;
+            }
+            let speaking = status.ulCurrentStream == stream
                 && status.dwRunningState == SPRS_IS_SPEAKING.0 as u32;
-            let done =
+            let mut done =
                 status.ulLastStreamQueued == stream && status.dwRunningState == SPRS_DONE.0 as u32;
-            Ok((running, done))
+            let mut start = speaking.then_some("sapi_stream_speaking");
+            // Short phrases can start and end between two owner polls. Events
+            // survive that interval and carry the stream number returned by Speak.
+            loop {
+                let mut event = SPEVENT::default();
+                let mut fetched = 0;
+                self.voice.GetEvents(1, &mut event, &mut fetched)?;
+                if fetched == 0 {
+                    break;
+                }
+                if event.ulStreamNum != stream {
+                    continue;
+                }
+                let id = event._bitfield & 0xffff;
+                if id == SPEI_START_INPUT_STREAM.0 {
+                    start = Some("sapi_start_input_stream");
+                }
+                if id == SPEI_END_INPUT_STREAM.0 {
+                    done = true;
+                }
+            }
+            Ok((start, done))
         }
     }
     fn stop(&self) -> Result<()> {
@@ -135,7 +165,7 @@ impl Sapi {
     fn start(&self, _: &SpeechRequest, _: &AtomicU64, _: &AtomicBool) -> Result<Option<u32>> {
         match *self {}
     }
-    fn progress(&self, _: u32) -> Result<(bool, bool)> {
+    fn progress(&self, _: u32) -> Result<(Option<&'static str>, bool)> {
         match *self {}
     }
     fn stop(&self) -> Result<()> {
@@ -488,13 +518,13 @@ pub(super) fn run(
                     stream,
                     observed_start,
                 } => match sapi.as_ref().unwrap().progress(*stream) {
-                    Ok((running, done)) => {
-                        if running && !*observed_start {
+                    Ok((start, done)) => {
+                        if let Some(observation) = start.filter(|_| !*observed_start) {
                             *observed_start = true;
                             update_playback(&info, &current.request, |facts| {
                                 facts["playable"] = json!(true);
                                 facts["started"] = json!(true);
-                                facts["start_observation"] = json!("sapi_stream_speaking");
+                                facts["start_observation"] = json!(observation);
                             });
                             // Frozen v1 storage token; emit only on observation of this stream running.
                             start_receipt(&mut current.request, "sapi", "sapi_speak_accepted");

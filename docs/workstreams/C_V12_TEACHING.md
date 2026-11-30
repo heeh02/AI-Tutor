@@ -49,7 +49,7 @@ python scripts/validation/c_teaching_permission.py --root /path/to/workstation c
 
 回退进行期间最多每 100 ms 检查本机权限，候选开始、出机、转交片段和最终接受结果都会即时检查。对已经撤回的请求，恢复授权只作用于新捕获。同一请求已经手递首段、收到合法 shown 或 audio_started 后不会换提供方。直接选择 DeepSeek 的主路径仍按原选择工作，关闭普通教学回退不改变直连含义。
 
-状态延续 `/api/state` 的 `teaching_remote_fallback` 对象。 `enabled` 汇总是否存在有效配置，`current_session.all_future_requests_in_session` 表示该会话是否有会话级权限，`unexpired_request_grants` 只计该会话的请求级有效配置。请用 `configuration_checked`、`current_session` 及具体请求结果呈现，其他会话有授权时也可能使汇总为 true。 `active_requests` 和 `last_request` 只含 generation、请求摘要、权限版本、传输状态和交付事实；无原问题、回答、凭据或身份明文。 `fallback_transport` 的三种值如下。
+状态延续 `/api/state` 的 `teaching_remote_fallback` 对象。 `enabled` 汇总是否存在有效配置，`current_session.all_future_requests_in_session` 表示该会话是否有会话级权限，`unexpired_request_grants` 只计该会话的请求级有效配置。请用 `configuration_checked`、`current_session` 及具体请求结果呈现，其他会话有授权时也可能使汇总为 true。`active_requests` 和 `last_request` 含请求标识摘要、generation、最终快照摘要、权限版本、传输状态和交付事实。调用方将提交结果的 request_id 原始 UTF-8 字节做 SHA-256，以小写十六进制和 `request_id_sha256` 匹配，再核对 generation 和 `snapshot_id`。这样可定位同一代次的并发请求，状态保留摘要而不记录原文、凭据或明文身份。
 
 | 值 | 事实 |
 |---|---|

@@ -304,13 +304,17 @@ impl Workstation {
             .ok_or_else(|| anyhow!("voice_answer_identity_stale"))?;
         let (response, consumed, new_write) = store.tx(|| {
             let id = &wire.identity;
-            let session = store.session(&id.session_id)?;
+            let session = store
+                .latest_session(&id.learner_id)?
+                .filter(|session| {
+                    session["session_id"] == id.session_id
+                        && session["learner_id"] == id.learner_id
+                        && session["activity_id"] == id.activity_id
+                })
+                .ok_or_else(|| anyhow!("voice_answer_identity_stale"))?;
             let learner = store.learner(&id.learner_id)?;
             ensure!(
-                session["learner_id"] == id.learner_id
-                    && session["activity_id"] == id.activity_id
-                    && session["status"] != "finished"
-                    && learner["epoch"] == id.learner_epoch,
+                learner["epoch"] == id.learner_epoch,
                 "voice_answer_identity_stale"
             );
             if let Some(response) = lookup(store, id, &wire.request_id, &digest)? {

@@ -51,6 +51,7 @@ pub(crate) fn delivery_failure_code(error: &anyhow::Error) -> Option<&'static st
 
 struct Binding {
     snapshot_id: String,
+    request_id_sha256: Option<String>,
     generation: u64,
     allow_remote_fallback: bool,
     permission_revision: u64,
@@ -97,6 +98,10 @@ impl TeachingRoutePolicy {
     ) -> Result<Self> {
         Ok(Self(Arc::new(Binding {
             snapshot_id: snapshot_id(request, generation)?,
+            request_id_sha256: request["request_id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .map(|id| format!("{:x}", Sha256::digest(id.as_bytes()))),
             generation,
             allow_remote_fallback,
             permission_revision,
@@ -227,7 +232,8 @@ impl TeachingRoutePolicy {
     }
 
     fn describe(&self, fence: Fence) -> Value {
-        json!({"snapshot_id":self.0.snapshot_id,"generation":self.0.generation,"permission_revision":self.0.permission_revision,
+        json!({"snapshot_id":self.0.snapshot_id,"request_id_sha256":self.0.request_id_sha256,
+            "generation":self.0.generation,"permission_revision":self.0.permission_revision,
             "allowed_at_capture":self.0.allow_remote_fallback,"fallback_claimed":fence.fallback_claimed,"revoked":fence.revoked,
             "fallback_transport":if fence.response_received {"response_headers_received"} else if fence.dispatched {"dispatched_delivery_unknown"} else {"not_dispatched"},
             "handed_off":fence.handed_off,"shown":fence.shown,"audio_started":fence.audio_started})
