@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run original activity tests against the real library without Windows-only bins.
+"""Run selected Store integration test sources against the real product library.
 
 Requires Python 3.11+, Cargo and the product's native build prerequisites.
 The temporary harness changes no product manifest, lockfile or source.
@@ -21,6 +21,9 @@ TESTS = (
     "learner_answer", "selective_forget", "memory_support_levels",
     "memory_jobs", "memory_worker",
     "request_context",
+    "submission_receipts", "answer_sources_v2", "question_lifecycle",
+    "forget_receipts", "withdrawal_races", "e12_context_consistency",
+    "learning_projection_v2", "e12_migration", "e12_scale",
 )
 DEPENDENCIES = ("anyhow", "axum", "chrono", "rusqlite", "serde_json", "tempfile", "tokio", "tower")
 
@@ -30,6 +33,8 @@ def main():
     parser.add_argument("tests", nargs="*")
     parser.add_argument("--test-threads", type=int, default=3)
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--ignored", action="store_true", help="run only the selected targets' ignored tests")
+    parser.add_argument("--nocapture", action="store_true", help="print test output, including scale measurements")
     args = parser.parse_args()
     selected = args.tests or TESTS
     if any(name not in TESTS for name in selected) or args.test_threads < 1:
@@ -90,6 +95,10 @@ def main():
         command = [base[0], "test", *base[1:], "--locked", "--tests", "--target-dir",
                    os.environ.get("CARGO_TARGET_DIR", str(repo / "target")), "--",
                    f"--test-threads={args.test_threads}"]
+        if args.ignored:
+            command.append("--ignored")
+        if args.nocapture:
+            command.append("--nocapture")
         return subprocess.run(command, cwd=repo, check=False).returncode
 
 

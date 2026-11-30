@@ -5,6 +5,8 @@ use crate::store::ActivityStartIntent;
 
 #[path = "activity_evidence.rs"]
 mod evidence;
+#[path = "activity_submission.rs"]
+mod submissions;
 
 #[derive(serde::Deserialize)]
 pub(super) struct CatalogQuery {

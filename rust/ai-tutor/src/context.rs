@@ -1,7 +1,7 @@
 //! Whole-record context selection with exact current input and source ownership.
 #[path = "context_comparison.rs"]
 mod comparison;
-use crate::store::{CandidateRanking, QueryEmbedding, Store, model_evidence_content, s, strings};
+use crate::store::{CandidateRanking, QueryEmbedding, Store, model_source_projection, s, strings};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -62,7 +62,11 @@ fn source(
     historical: bool,
     session_depths: &HashMap<String, usize>,
 ) -> Value {
-    let mut result = json!({"event_id":row["event_id"],"source_type":row["source_type"],"event_kind":row["event_kind"],"event_version":row["event_version"],"event_status":row["event_status"],"created_at":row["created_at"],"historical":historical,"original_content_included":reference.is_none()});
+    let mut result = model_source_projection(row);
+    result["event_status"] = row["event_status"].clone();
+    result["created_at"] = row["created_at"].clone();
+    result["historical"] = json!(historical);
+    result["original_content_included"] = json!(reference.is_none());
     result["session_id"] = row["session_id"].clone();
     result["activity_id"] = row["activity_id"].clone();
     let depth = session_depths.get(s(row, "session_id")).copied();
@@ -78,6 +82,7 @@ fn source(
         result["input_source"] = json!(origin);
     }
     if let Some(reference) = reference {
+        result.as_object_mut().unwrap().remove("content");
         result["content_reference"] = reference
     } else {
         // The local source keeps the original ASR for audit. A later context
@@ -87,7 +92,6 @@ fn source(
         {
             result["original_content_included"] = json!(false);
         }
-        result["content"] = model_evidence_content(&row["content"]);
     }
     result
 }
@@ -141,7 +145,11 @@ pub fn memory_recall_query<'a>(text: &'a str, goal: &'a str) -> Option<&'a str> 
 /// Lexical recall and the optional query encoder use the same Store-backed
 /// fallback. Concrete input always retains its spelling and whitespace.
 pub fn session_recall_query(store: &Store, session: &Value, text: &str) -> Result<String> {
-    let query = input_or_goal(text, s(&session["state"], "goal"))
+    let ids = strings(&session["state"]["field_evidence"]["goal"]["source_event_ids"]);
+    let goal = if !ids.is_empty()
+        && fetch(store, s(session, "learner_id"), &ids)?.len() == ids.iter().collect::<HashSet<_>>().len()
+    { s(&session["state"], "goal") } else { "" };
+    let query = input_or_goal(text, goal)
         .ok_or_else(|| anyhow::anyhow!("请输入内容"))?;
     if query.trim().is_empty() {
         store.activity_default_query(s(session, "session_id"))
@@ -271,11 +279,7 @@ fn build_context_inner(
         }
     }
     let hint_id = s(state, "last_delivered_turn_id");
-    let hint_available = hint_id.is_empty() || store.one(
-        "SELECT 1 FROM turns WHERE learner_id=? AND session_id=? AND turn_id=?
-         AND role='assistant' AND content=? AND status IN('shown','speech_started','speech_completed','speech_interrupted')",
-        rusqlite::params![lid,sid,hint_id,s(state,"last_delivered_hint")],
-    )?.is_some();
+    let hint_available = store.delivered_context_hint_available(lid,sid,hint_id,s(state,"last_delivered_hint"))?;
     if !hint_available {
         task["last_delivered_hint"] = json!("");
     } else if let Some(phase) = store.delivered_tutor_stream_phase(lid, hint_id)? {
@@ -295,7 +299,7 @@ fn build_context_inner(
                 "pending_step",
                 "modules",
             ]
-            .contains(&field.as_str())
+            .contains(&field.as_str()) && !strings(&value["source_event_ids"]).is_empty()
             {
                 task["field_evidence"][field] = value.clone();
             }
@@ -306,6 +310,34 @@ fn build_context_inner(
         if let Some(value) = state.get(&key) {
             task[&key] = value.clone();
         }
+    }
+    // Older checkpoints could contain model wording without any retained
+    // source. Preserve the local record, but do not promote that text to a
+    // learner fact or use it as a recall query. Default UI workflow state is
+    // explicitly application state, never an observation of learning progress.
+    let defaults = crate::store::empty_state();
+    let mut unknown = Vec::new();
+    for field in ["goal", "stage", "reported_result", "pending_step", "modules"] {
+        if task["field_evidence"][field].is_null() {
+            if task[field] != defaults[field] && !task[field].is_null() {
+                unknown.push(field);
+            }
+            task[field] = defaults[field].clone();
+            task.as_object_mut().unwrap().remove(&format!("{field}_source"));
+        }
+    }
+    if task["modules"].is_null() {
+        task["modules_source"] = json!("unknown");
+        task["requires_inventory_confirmation"] = json!(true);
+    }
+    if strings(&task["session_preferences"]["source_event_ids"]).is_empty() {
+        if task["session_preferences"].as_object().is_some_and(|p| !p.is_empty()) {
+            unknown.push("session_preferences");
+        }
+        task["session_preferences"] = json!({});
+    }
+    if !unknown.is_empty() {
+        task["unverified_legacy_fields"] = json!(unknown);
     }
     // Resolve against live sources, not caller-supplied display metadata. Keep
     // the persisted original and dialogue intact; omit only the current claim.
@@ -323,7 +355,7 @@ fn build_context_inner(
     if !physical_or_untyped {
         task["requires_inventory_confirmation"] = json!(false);
     }
-    let hardware_status = if !state["modules"].is_null() {
+    let hardware_status = if !task["modules"].is_null() {
         "reported_only"
     } else if physical_or_untyped {
         "unknown"
@@ -364,7 +396,7 @@ fn build_context_inner(
             required.extend(strings(&value["source_event_ids"]));
         }
     }
-    required.extend(strings(&state["session_preferences"]["source_event_ids"]));
+    required.extend(strings(&context["task"]["session_preferences"]["source_event_ids"]));
     let required_rows = fetch(store, lid, &required)?;
     ensure!(
         required.iter().all(|id| required_rows.contains_key(id)),
@@ -573,7 +605,7 @@ fn build_context_inner(
         }
         let ids = strings(&compact["source_event_ids"]);
         let rows = fetch(store, lid, &ids)?;
-        if rows.len() != ids.iter().collect::<HashSet<_>>().len() {
+        if ids.is_empty() || rows.len() != ids.iter().collect::<HashSet<_>>().len() {
             omitted_memories += 1;
             continue;
         }
@@ -615,7 +647,7 @@ fn build_context_inner(
     for attempt in attempts.iter().rev().take(3) {
         let ids = strings(&attempt["source_event_ids"]);
         let rows = fetch(store, lid, &ids)?;
-        if rows.len() != ids.iter().collect::<HashSet<_>>().len() {
+        if ids.is_empty() || rows.len() != ids.iter().collect::<HashSet<_>>().len() {
             continue;
         }
         let mut trial = context.clone();
@@ -628,7 +660,7 @@ fn build_context_inner(
         let binding =
             comparison::attach(store, lid, sid, &mut trial, &projection, &session_depths)?;
         comparison::bind(&mut value, &binding);
-        if value["report"] == state["reported_result"] {
+        if value["report"] == context["task"]["reported_result"] {
             value.as_object_mut().unwrap().remove("report");
             value["report_reference"] = json!("task.reported_result");
         }
@@ -676,7 +708,7 @@ fn build_context_inner(
         .collect();
     for turn in turns.iter().rev() {
         if store.one(
-            "SELECT 1 FROM turns WHERE learner_id=? AND session_id=? AND turn_id=?
+            "SELECT 1 FROM tutor_context_delivered_turns WHERE learner_id=? AND session_id=? AND turn_id=?
              AND role=? AND content=? AND status IN('shown','speech_started','speech_completed','speech_interrupted')",
             rusqlite::params![lid,sid,s(turn,"turn_id"),s(turn,"role"),s(turn,"content")],
         )?.is_none() {

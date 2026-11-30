@@ -149,6 +149,8 @@ impl Store {
             .map(|row| s(row, "event_id").to_owned())
             .collect();
         let sources = self.source_events(lid, &ids)?;
+        ensure!(self.namespace == "simulator" || sources.iter().all(|source| source["content"]["synthetic_fixture"] != true),
+            "合成检验来源不能进入真实档案的后台整理");
         ensure!(
             sources
                 .iter()
@@ -187,6 +189,7 @@ impl Store {
             ensure!(s(&session,"learner_id")==lid,"记忆任务活动归属不一致");
             let mut ids=source_ids.to_vec();ids.sort();ids.dedup();
             let sources=self.source_events(lid,&ids)?;
+            ensure!(self.namespace=="simulator" || sources.iter().all(|source|source["content"]["synthetic_fixture"]!=true),"合成检验来源不能进入真实档案的后台整理");
             ensure!(sources.len()==ids.len() && sources.iter().all(|row|s(row,"session_id")==sid),"记忆任务包含无效来源或其他活动来源");
             let snapshot:Vec<_>=ids.iter().map(|id| {
                 let row=sources.iter().find(|row|s(row,"event_id")==id).unwrap();
