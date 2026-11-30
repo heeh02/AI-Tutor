@@ -28,8 +28,14 @@ PYTHON_CASES = {
     "protocol.c3": ("scripts/validation", "test_c_layered_probe.py"),
     "protocol.voice_receipts": ("scripts/validation", "test_voice_model_chain_smoke.py"),
     "protocol.omni": ("scripts/omni-service", "test_*.py"),
+    "protocol.v12_release": ("scripts/validation", "test_c_release_case.py"),
 }
 RUST_CASES = {
+    "rust.voice_answer": "server::recording::tests",
+    "rust.wav_contract": "audio::wav_pcm::tests",
+    "rust.pcm_output": "audio::pcm_output::tests",
+    "rust.gpu_queue": "gpu_resource_policy::resources::tests",
+    "rust.workstation_gpu_queue": "server::local_speech_runtime::tests::workstation_model_queue_cancel_does_not_launch_or_release_other_resident",
     "rust.motion_routing": "foreground_provider::motion_routing::tests",
     "rust.motion_api": "server::companion_motion::tests",
     "rust.capabilities": "companion::capabilities::tests",
@@ -720,6 +726,14 @@ def run_batch(args, root=ROOT, *, run_command=command):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["release"]:
+        import c_release_case
+        return c_release_case.main(argv[1:])
+    if argv == ["manifest-patch"]:
+        import c_release_case
+        print(c_release_case.manifest_patch(ROOT), end="")
+        return 0
     args = cli().parse_args(argv)
     try:
         report, code = run_batch(args)

@@ -54,9 +54,9 @@ python -m unittest discover -s scripts/omni-service -p 'test_*.py' -q
 python -m unittest discover -s scripts/validation -p 'test_c_release_provenance.py' -v
 ~~~
 
-Linux/Python 3.12.14 已实跑全部 36 项服务测试，零失败、零跳过。包括实际 `-S`/venv 启动、FastAPI、Uvicorn、系统 TLS、同端口轮换、慢上传、真实 TCP 断开及底层线程退出。首次全套运行因缺少 librosa 有两项旧 WAV 用例环境失败，补齐验证环境的 librosa 0.11.0、soundfile 0.13.1 后全部通过。已用候选固定的 cryptography 50.0.2 运行。Rust 的 22 项 Omni 软件用例包括替代监听器零 HTTP 字节、原进程退出、stop 等待者取消、正常 prepare/start 的项目租约和 TLS 已接收请求头时持住待发正文的退出回归。最终候选重新编译的结果见本轮总交接。
+Linux/Python 3.12.14 已实跑全部 36 项服务测试，零失败、零跳过。包括实际 `-S`/venv 启动、FastAPI、Uvicorn、系统 TLS、同端口轮换、慢上传、真实 TCP 断开及底层线程退出。首次全套运行因缺少 librosa 有两项旧 WAV 用例环境失败，补齐验证环境的 librosa 0.11.0、soundfile 0.13.1 后全部通过。已用F 补丁拟固定的 cryptography 50.0.2（本次 Linux 验证环境已安装） 运行。Rust 的 22 项 Omni 软件用例包括替代监听器零 HTTP 字节、原进程退出、stop 等待者取消、正常 prepare/start 的项目租约和 TLS 已接收请求头时持住待发正文的退出回归。最终候选重新编译的结果见本轮总交接。
 
-集中发布探针读取一次工作台描述符，把 PID、端口和可执行文件散列与探针实际启动并保留句柄的工作台匹配。每次连接在发送 cookie 及请求正文前核对已建立 TCP 连接的服务端四元组和归属 PID。Windows 使用 IP Helper，Linux 软件夹具使用 procfs。11 项来源测试在 Linux 通过，包括真实套接字的归属匹配、替换监听器只收到零字节、描述符换写、已退出进程、Windows 表格二进制解析和模型程序缺失。
+集中发布探针读取一次工作台描述符，把 PID、端口和可执行文件散列与探针实际启动并保留句柄的工作台匹配。每次连接在发送 cookie 及请求正文前核对已建立 TCP 连接的服务端四元组和归属 PID。Windows 使用 IP Helper，Linux 软件夹具使用 procfs。15 项来源测试在 Linux 通过，覆盖真实套接字归属、替换监听器零 HTTP 字节、描述符换写、已退出进程、Windows 表格二进制解析、模型程序缺失，以及教学种子库与提示的启动前校验。
 
 操作方取得可信 Windows 模型环境时，以以下命令记录启动器 SHA‑256 和运行环境清单 SHA‑256，并将两项写入候选固定的 slot 文件。清单覆盖 venv 与配置所指的基础 CPython，包含解释器、导入钩子、字节码及原生库。发布执行器会与独立记录的值比对，并将实际安装的九个程序资产逐一与候选源文件核对。该检查需要独占且内容稳定的候选环境。
 

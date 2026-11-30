@@ -72,9 +72,10 @@ class Reply:
 
 
 class Loopback:
-    def __init__(self, port, headers, report):
+    def __init__(self, port, headers, report, connection_factory=http.client.HTTPConnection):
         check(type(port) is int and 1 <= port <= 65535, "invalid_loopback_port")
         self.port, self.headers, self.report = port, headers, report
+        self.connection_factory = connection_factory
 
     def request(self, operation, path, *, method="GET", payload=None, body=None,
                 headers=None, timeout=5, max_bytes=128 * 1024, sent=None):
@@ -83,10 +84,12 @@ class Loopback:
         if payload is not None:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
             request_headers["Content-Type"] = "application/json"
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+        connection = self.connection_factory("127.0.0.1", self.port, timeout=timeout)
         started = time.monotonic()
         sample = {"operation": operation, "method": method, "status": None,
                   "sent": False, "elapsed_ms": None}
+        if self.report.get("include_wire_digests") and body is not None:
+            sample["request_body_sha256"]=sha(body)
         self.report["http_samples"].append(sample)
         try:
             connection.request(method, path, body=body, headers=request_headers)
@@ -117,6 +120,9 @@ class Loopback:
             data = b"".join(parts)
             check(len(data) <= max_bytes, "response_too_large")
             check(length is None or len(data) == int(length), "truncated_http_response")
+            if self.report.get("include_wire_digests"):
+                sample["response_body_sha256"]=sha(data)
+                sample["response_bytes"]=len(data)
             fields = {k.lower(): v for k, v in response.getheaders()}
             mime = fields.get("content-type", "").split(";", 1)[0].strip().lower()
             return Reply(response.status, mime, fields, data)

@@ -22,13 +22,13 @@ C-specific probes. Parent owns GPU admission, review, shared-file patch artifact
 and final integration. PM `server.rs`/global state, E Store, D UI, and F manifests
 are not edited by parallel writers.
 
-## Connection proof: private proposal and failure boundary
+## Connection proof: implemented private transport and failure boundary
 
 The claimed child creates a fresh ephemeral CA/server key pair. Its inherited,
 challenge-bound pipe carries the public trust anchor, never the private key:
 
 ```json
-{"schema_version":1,"event":"bound","instance_id":"4f253219-7317-45f0-a237-8d955db53ff0","port":18870,"transport":"omni_tls_v2","ca_der":"<bounded base64 DER certificate>"}
+{"schema_version":1,"event":"bound","instance_id":"4f253219731745f0a2378d955db53ff0","port":18870,"transport":"omni_tls_v2","ca_der":"<bounded base64 DER certificate>"}
 ```
 
 The parent constructs a dedicated client with only that trust anchor, TLS 1.3,
@@ -69,9 +69,10 @@ E must read a matching durable success receipt **before** consulting an already
 consumed live ticket. A replay needs the same full intent digest and identity;
 another nonce, changed text/question/source or stale scope is rejected. Fact,
 receipt consumption and durable replay result commit in one Store transaction.
-No C memory cache is described as durable exactly-once delivery. The route and
-E/D integration patches will accompany the implementation; until integrated,
-the existing typed-only production answer endpoint remains the frozen behavior.
+No C memory cache is described as durable exactly-once delivery. The concrete [E/PM transaction and route patch](C_V12_E_PM_VOICE_ANSWER_PROPOSED.patch)
+and [D recording/review patch](C_V12_D_BROWSER_AUDIO_PROPOSED.patch) are delivered
+and tested in an isolated overlay. Until their owners integrate them, the existing
+typed-only production answer endpoint remains the frozen behavior.
 
 ## Model resource admission: private runtime contract
 
@@ -93,6 +94,6 @@ assertion about unrelated GPU processes or physical device memory.
 
 Portable evidence must exercise real production state/transport code with named
 test substitutions. Windows Job, GPU memory, real weights, microphone and actual
-audibility remain separate environment cases. C will provide exact fixed-input
-commands and hashes for F. Existing PM integrated results are historical evidence
+audibility remain separate environment cases. [The fixed-candidate batch](C_V12_BATCH.md)
+provides exact commands, input hashes and F integration patches. Existing PM integrated results are historical evidence
 for their own commits, not automatically PASS results for this branch.
