@@ -56,3 +56,33 @@ New public evidence exports contain bounded, redacted derivatives and their hash
 V2 module verification uses the pinned build-only ES lexer under Node, including HTML roots and template-interpolated imports. Node is an explicit v2 tool dependency. V1 inspection retains its previous byte-only scope.
 
 Implementation and final examples will be updated in this same branch. This checkpoint records compatibility before shared consumers are changed.
+
+## Optional Windows compiler lifecycle proof (F-owned v1)
+
+The PM C1–C4 and existing C6 interfaces do not change. A native build-report v2 may add `compiler_receipts`, with exactly `native` and `ui`, each containing `{sha256, receipt}`. The SHA identifies the complete original bytes at `compiler-receipts/native.json` or `compiler-receipts/ui.json`; `receipt` is the same parsed record. The two invocations must have different UUIDs. Here is a synthetic shape example, not execution evidence:
+
+```json
+{
+  "schema_version": 1,
+  "kind": "windows_compile_lifecycle",
+  "compile_kind": "build",
+  "invocation_id": "10000000000040008000000000000001",
+  "cargo_argv_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "status": "PASS",
+  "reason": null,
+  "cargo_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "linker_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "cargo_exit_code": 0,
+  "active_at_cargo_exit": 0,
+  "active_after_cleanup": 0,
+  "cleanup": {"confirmed": true, "job_termination_requested": false},
+  "helper": {"disposition": "absent", "pid": null, "sha256": null,
+             "wait_ms": 0, "termination_requested": false, "exit_code": null}
+}
+```
+
+`cargo_argv_sha256` hashes UTF-8 `json.dumps(argv[1:], ensure_ascii=True, allow_nan=False, separators=(',', ':'))`, without a trailing newline. Raw arguments and absolute paths are not copied into this record. `build` and `test_no_run` are the only permitted compile kinds. A consumer that knows the command checks its digest as well as the executable hash. Actual tests run with compiler-lifecycle variables removed.
+
+Only the explicitly owned Windows Job can retire its pre-pinned compiler helper, using one held process handle and matching full image path plus SHA-256. This produces `compiler_helper_retired`, `termination_requested:true`, and the dedicated exit value `17234` (`0x4352`). It is not a natural exit. Unknown members, changed tools, incomplete cleanup and abnormal natural exits remain ERROR. `linker_sha256` identifies the selected host MSVC tool; it alone does not identify the final WASM linker.
+
+Compatibility: historical v1 and v2 records with no optional field retain their existing evidence scope. A v1 report cannot add this v2 proof. A v2 report declaring it must provide both original files and matching embedded records, verified Cargo/linker hashes and successful exits. A missing file, altered byte, reused invocation, additional unregistered receipt or mismatched selected tool is rejected. Exports carry the originals; program installation excludes them. Existing verifiers cannot grant the new lifecycle claim merely because they accept the older report fields.
