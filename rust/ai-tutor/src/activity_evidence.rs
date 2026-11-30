@@ -149,17 +149,23 @@ impl Workstation {
         intent: &ForgetConfirmationIntentV2,
     ) -> Result<Value> {
         let _guard = self.control.lock().await;
-        let (mut receipt, cleanup) = self.with_recovery_evidence_store(&intent.identity, |store| {
-            let receipt = store.commit_forget_confirmation_v2(intent)?;
-            // Parse the versioned graph before COMMIT, and never reuse an old
-            // cancellation list while replaying a completed confirmation.
-            let cleanup = if receipt["replayed"] == true { None } else {
-                Some(serde_json::from_value::<ConfirmedImpact>(receipt["impact"].clone())?)
-            };
-            Ok((receipt, cleanup))
-        })?;
+        let (mut receipt, cleanup) =
+            self.with_recovery_evidence_store(&intent.identity, |store| {
+                let receipt = store.commit_forget_confirmation_v2(intent)?;
+                // Parse the versioned graph before COMMIT, and never reuse an old
+                // cancellation list while replaying a completed confirmation.
+                let cleanup = if receipt["replayed"] == true {
+                    None
+                } else {
+                    Some(serde_json::from_value::<ConfirmedImpact>(
+                        receipt["impact"].clone(),
+                    )?)
+                };
+                Ok((receipt, cleanup))
+            })?;
         if let Some(impact) = cleanup {
-            receipt["runtime_cleanup"] = self.retire_forgotten_work(&intent.identity, &impact).await;
+            receipt["runtime_cleanup"] =
+                self.retire_forgotten_work(&intent.identity, &impact).await;
             self.notify("memory.updated");
             self.notify("state.changed");
         }

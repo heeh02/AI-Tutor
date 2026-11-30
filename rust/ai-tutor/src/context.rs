@@ -147,10 +147,14 @@ pub fn memory_recall_query<'a>(text: &'a str, goal: &'a str) -> Option<&'a str> 
 pub fn session_recall_query(store: &Store, session: &Value, text: &str) -> Result<String> {
     let ids = strings(&session["state"]["field_evidence"]["goal"]["source_event_ids"]);
     let goal = if !ids.is_empty()
-        && fetch(store, s(session, "learner_id"), &ids)?.len() == ids.iter().collect::<HashSet<_>>().len()
-    { s(&session["state"], "goal") } else { "" };
-    let query = input_or_goal(text, goal)
-        .ok_or_else(|| anyhow::anyhow!("请输入内容"))?;
+        && fetch(store, s(session, "learner_id"), &ids)?.len()
+            == ids.iter().collect::<HashSet<_>>().len()
+    {
+        s(&session["state"], "goal")
+    } else {
+        ""
+    };
+    let query = input_or_goal(text, goal).ok_or_else(|| anyhow::anyhow!("请输入内容"))?;
     if query.trim().is_empty() {
         store.activity_default_query(s(session, "session_id"))
     } else {
@@ -279,7 +283,12 @@ fn build_context_inner(
         }
     }
     let hint_id = s(state, "last_delivered_turn_id");
-    let hint_available = store.delivered_context_hint_available(lid,sid,hint_id,s(state,"last_delivered_hint"))?;
+    let hint_available = store.delivered_context_hint_available(
+        lid,
+        sid,
+        hint_id,
+        s(state, "last_delivered_hint"),
+    )?;
     if !hint_available {
         task["last_delivered_hint"] = json!("");
     } else if let Some(phase) = store.delivered_tutor_stream_phase(lid, hint_id)? {
@@ -299,7 +308,8 @@ fn build_context_inner(
                 "pending_step",
                 "modules",
             ]
-            .contains(&field.as_str()) && !strings(&value["source_event_ids"]).is_empty()
+            .contains(&field.as_str())
+                && !strings(&value["source_event_ids"]).is_empty()
             {
                 task["field_evidence"][field] = value.clone();
             }
@@ -317,13 +327,21 @@ fn build_context_inner(
     // explicitly application state, never an observation of learning progress.
     let defaults = crate::store::empty_state();
     let mut unknown = Vec::new();
-    for field in ["goal", "stage", "reported_result", "pending_step", "modules"] {
+    for field in [
+        "goal",
+        "stage",
+        "reported_result",
+        "pending_step",
+        "modules",
+    ] {
         if task["field_evidence"][field].is_null() {
             if task[field] != defaults[field] && !task[field].is_null() {
                 unknown.push(field);
             }
             task[field] = defaults[field].clone();
-            task.as_object_mut().unwrap().remove(&format!("{field}_source"));
+            task.as_object_mut()
+                .unwrap()
+                .remove(&format!("{field}_source"));
         }
     }
     if task["modules"].is_null() {
@@ -331,7 +349,10 @@ fn build_context_inner(
         task["requires_inventory_confirmation"] = json!(true);
     }
     if strings(&task["session_preferences"]["source_event_ids"]).is_empty() {
-        if task["session_preferences"].as_object().is_some_and(|p| !p.is_empty()) {
+        if task["session_preferences"]
+            .as_object()
+            .is_some_and(|p| !p.is_empty())
+        {
             unknown.push("session_preferences");
         }
         task["session_preferences"] = json!({});
@@ -396,7 +417,9 @@ fn build_context_inner(
             required.extend(strings(&value["source_event_ids"]));
         }
     }
-    required.extend(strings(&context["task"]["session_preferences"]["source_event_ids"]));
+    required.extend(strings(
+        &context["task"]["session_preferences"]["source_event_ids"],
+    ));
     let required_rows = fetch(store, lid, &required)?;
     ensure!(
         required.iter().all(|id| required_rows.contains_key(id)),

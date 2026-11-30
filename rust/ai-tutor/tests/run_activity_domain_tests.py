@@ -92,7 +92,7 @@ def main():
         print("E validation: actual library + original tests; product lockfile unchanged.", flush=True)
         if args.prepare_only:
             return 0
-        command = [base[0], "test", *base[1:], "--locked", "--tests", "--target-dir",
+        command = [base[0], "test", *base[1:], "--locked", "--no-fail-fast", "--tests", "--target-dir",
                    os.environ.get("CARGO_TARGET_DIR", str(repo / "target")), "--",
                    f"--test-threads={args.test_threads}"]
         if args.ignored:

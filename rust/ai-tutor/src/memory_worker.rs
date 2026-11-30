@@ -380,7 +380,10 @@ fn build_request(claim: &Value, mode: MemoryWorkerMode) -> Result<Value> {
             "未明确标记的来源不得进入合成模型检验"
         );
     }
-    let sources:Vec<_>=sources.iter().map(crate::store::model_source_projection).collect();
+    let sources: Vec<_> = sources
+        .iter()
+        .map(crate::store::model_source_projection)
+        .collect();
     let request = json!({"request_id":uid("memory_request"),"learner_id":job["learner_id"],"session_id":job["session_id"],
         "_memory_job_id":job["job_id"],"_memory_attempt":job["attempts"],
         "prompt_version":memory_contract::PROMPT_VERSION,"context":{"namespace":job["namespace"],

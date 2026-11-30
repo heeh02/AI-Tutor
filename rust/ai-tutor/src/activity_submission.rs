@@ -22,7 +22,8 @@ fn conflict(code: &'static str) -> anyhow::Error {
 impl Workstation {
     /// The PM-owned route maps this body to 409; invalid wire DTOs remain 400.
     pub(crate) fn learning_recovery_conflict(error: &anyhow::Error) -> Option<Value> {
-        error.downcast_ref::<RecoveryConflict>()
+        error
+            .downcast_ref::<RecoveryConflict>()
             .map(|e| json!({"schema_version":2,"code":e.0}))
             .or_else(|| Store::submission_conflict(error))
             .or_else(|| Store::selective_forget_repreview(error).cloned())
@@ -35,35 +36,54 @@ impl Workstation {
         identity: &AnswerIdentity,
         action: impl FnOnce(&Store) -> Result<T>,
     ) -> Result<T> {
-        ensure!(!self.shutting_down.load(Ordering::SeqCst), conflict("workstation_closing"));
-        ensure!(self.current.lock().unwrap().as_ref()
-            == Some(&(identity.namespace.clone(), identity.session_id.clone())),
-            conflict("submission_scope_unavailable"));
+        ensure!(
+            !self.shutting_down.load(Ordering::SeqCst),
+            conflict("workstation_closing")
+        );
+        ensure!(
+            self.current.lock().unwrap().as_ref()
+                == Some(&(identity.namespace.clone(), identity.session_id.clone())),
+            conflict("submission_scope_unavailable")
+        );
         let stores = self.stores.lock().unwrap();
-        let store = stores.get(&identity.namespace)
+        let store = stores
+            .get(&identity.namespace)
             .ok_or_else(|| conflict("submission_scope_unavailable"))?;
         store.tx(|| {
             // Status recovery must not depend on parsing unrelated checkpoints
             // or recalling old summaries. Resolve just the stable owner tuple.
-            ensure!(store.one(
-                "SELECT 1 FROM sessions s JOIN learners l ON l.learner_id=s.learner_id
+            ensure!(
+                store
+                    .one(
+                        "SELECT 1 FROM sessions s JOIN learners l ON l.learner_id=s.learner_id
                  WHERE s.session_id=? AND s.learner_id=? AND s.activity_id=? AND l.epoch=?",
-                rusqlite::params![identity.session_id, identity.learner_id,
-                    identity.activity_id, identity.learner_epoch],
-            )?.is_some(),
-                conflict("submission_scope_unavailable"));
+                        rusqlite::params![
+                            identity.session_id,
+                            identity.learner_id,
+                            identity.activity_id,
+                            identity.learner_epoch
+                        ],
+                    )?
+                    .is_some(),
+                conflict("submission_scope_unavailable")
+            );
             action(store)
         })
     }
 
     fn verified_submission_source(
-        &self, id: &AnswerIdentity, origin: &SubmissionOriginV2,
+        &self,
+        id: &AnswerIdentity,
+        origin: &SubmissionOriginV2,
     ) -> Result<ConfirmedInputSource> {
         let input = match origin {
             SubmissionOriginV2::Typed {} => recording::TurnInputOrigin::Typed {},
             SubmissionOriginV2::ReviewedText {} => recording::TurnInputOrigin::ReviewedText {},
-            SubmissionOriginV2::ConfirmedTranscript { receipt_id } =>
-                recording::TurnInputOrigin::ConfirmedTranscript { receipt_id: receipt_id.clone() },
+            SubmissionOriginV2::ConfirmedTranscript { receipt_id } => {
+                recording::TurnInputOrigin::ConfirmedTranscript {
+                    receipt_id: receipt_id.clone(),
+                }
+            }
         };
         self.confirmed_turn_source(&id.session_id, Some(&input))
             .map_err(|_| conflict("recording_receipt_unavailable"))
@@ -71,84 +91,128 @@ impl Workstation {
 
     pub(crate) async fn submission_status_v2(&self, lookup: &SubmissionLookupV2) -> Result<Value> {
         let _guard = self.control.lock().await;
-        Ok(self.with_recovery_evidence_store(&lookup.identity, |store| store.lookup_submission(lookup))?
-            .unwrap_or_else(|| json!({"schema_version":2,"status":"not_found",
-                "client_submission_id":lookup.client_submission_id})))
+        Ok(self
+            .with_recovery_evidence_store(&lookup.identity, |store| {
+                store.lookup_submission(lookup)
+            })?
+            .unwrap_or_else(|| {
+                json!({"schema_version":2,"status":"not_found",
+                "client_submission_id":lookup.client_submission_id})
+            }))
     }
 
     pub(crate) async fn submit_answer_v2(&self, intent: &AnswerSubmissionV2) -> Result<Value> {
         let _guard = self.control.lock().await;
-        if let Some(receipt) = self.with_recovery_evidence_store(&intent.identity,
-            |store| store.replay_answer_submission(intent))? {
+        if let Some(receipt) = self.with_recovery_evidence_store(&intent.identity, |store| {
+            store.replay_answer_submission(intent)
+        })? {
             return Ok(receipt);
         }
-        ensure!(self.audio.status()["recording"] != true, conflict("recording_in_progress"));
+        ensure!(
+            self.audio.status()["recording"] != true,
+            conflict("recording_in_progress")
+        );
         let source = self.verified_submission_source(&intent.identity, &intent.input_origin)?;
-        let result = self.with_recovery_evidence_store(&intent.identity,
-            |store| store.commit_answer_submission(intent, source))?;
+        let result = self.with_recovery_evidence_store(&intent.identity, |store| {
+            store.commit_answer_submission(intent, source)
+        })?;
         // A failed transaction keeps the review ticket. A successful answer
         // consumes only its recording ticket and never creates a teaching job.
-        if matches!(intent.input_origin, SubmissionOriginV2::ConfirmedTranscript { .. }) {
+        if matches!(
+            intent.input_origin,
+            SubmissionOriginV2::ConfirmedTranscript { .. }
+        ) {
             self.completed_transcript.lock().unwrap().take();
         }
         self.notify("state.changed");
         Ok(result)
     }
 
-    pub(crate) async fn apply_question_lifecycle_v2(&self, intent: &QuestionLifecycleV2) -> Result<Value> {
+    pub(crate) async fn apply_question_lifecycle_v2(
+        &self,
+        intent: &QuestionLifecycleV2,
+    ) -> Result<Value> {
         let _guard = self.control.lock().await;
-        let result = self.with_recovery_evidence_store(&intent.identity,
-            |store| store.apply_question_lifecycle(intent))?;
+        let result = self.with_recovery_evidence_store(&intent.identity, |store| {
+            store.apply_question_lifecycle(intent)
+        })?;
         self.notify("state.changed");
         Ok(result)
     }
 
     pub(crate) async fn question_history_v2(&self, query: &QuestionHistoryV2) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_recovery_evidence_store(&query.identity, |store| store.list_question_history(query))
+        self.with_recovery_evidence_store(&query.identity, |store| {
+            store.list_question_history(query)
+        })
     }
 
     pub(crate) async fn question_detail_v2(&self, query: &QuestionDetailV2) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_recovery_evidence_store(&query.identity, |store| store.learning_question_detail(query))
+        self.with_recovery_evidence_store(&query.identity, |store| {
+            store.learning_question_detail(query)
+        })
     }
 
-    pub(crate) async fn learning_evidence_v2(&self, query: &LearningEvidenceQueryV2) -> Result<Value> {
+    pub(crate) async fn learning_evidence_v2(
+        &self,
+        query: &LearningEvidenceQueryV2,
+    ) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_recovery_evidence_store(&query.identity, |store| store.learning_evidence_page(query))
+        self.with_recovery_evidence_store(&query.identity, |store| {
+            store.learning_evidence_page(query)
+        })
     }
 
-    pub(crate) async fn submit_turn_v2(self: &Arc<Self>, intent: &TurnSubmissionV2) -> Result<Value> {
+    pub(crate) async fn submit_turn_v2(
+        self: &Arc<Self>,
+        intent: &TurnSubmissionV2,
+    ) -> Result<Value> {
         let _guard = self.control.lock().await;
         // No cancellation, ticket consumption or external call on a retry.
-        if let Some(receipt) = self.with_recovery_evidence_store(&intent.identity,
-            |store| store.replay_turn_submission(intent))? {
+        if let Some(receipt) = self.with_recovery_evidence_store(&intent.identity, |store| {
+            store.replay_turn_submission(intent)
+        })? {
             return Ok(receipt);
         }
         let id = &intent.identity;
         let (namespace, session) = self.writable(&id.session_id)?;
-        ensure!(session["generation"] == id.generation, conflict("submission_generation_changed"));
-        ensure!(self.audio.status()["recording"] != true, conflict("recording_in_progress"));
+        ensure!(
+            session["generation"] == id.generation,
+            conflict("submission_generation_changed")
+        );
+        ensure!(
+            self.audio.status()["recording"] != true,
+            conflict("recording_in_progress")
+        );
         // Keep the established local forgetting intent out of model traffic.
         // v2 clients use the explicit preview/confirmation control for erasure.
-        ensure!(!regex::Regex::new(r"^\s*(请)?(忘记|忘掉|删除).+")?.is_match(&intent.text),
-            conflict("local_action_required"));
+        ensure!(
+            !regex::Regex::new(r"^\s*(请)?(忘记|忘掉|删除).+")?.is_match(&intent.text),
+            conflict("local_action_required")
+        );
         let source = self.verified_submission_source(id, &intent.input_origin)?;
-        ensure!(self.last_input.lock().unwrap().elapsed() > Duration::from_millis(1500),
-            conflict("submission_rate_limited"));
+        ensure!(
+            self.last_input.lock().unwrap().elapsed() > Duration::from_millis(1500),
+            conflict("submission_rate_limited")
+        );
         let foreground = self.memory_worker.foreground();
         self.cancel().await?;
         self.audio.discard_recording();
         let speech_epoch = (self.delivery_mode.segment_speech() && intent.auto_speak)
             .then(|| self.audio.reserve_speech_epoch());
         let (receipt, task) = self.with_recovery_evidence_store(id, |store| {
-            let after_cancel = store.session(&id.session_id)?["generation"].as_i64()
+            let after_cancel = store.session(&id.session_id)?["generation"]
+                .as_i64()
                 .ok_or_else(|| conflict("submission_generation_changed"))?;
             let receipt = store.commit_turn_submission(intent, Some(after_cancel), source)?;
-            if receipt["replayed"] == true { return Ok((receipt, None)); }
+            if receipt["replayed"] == true {
+                return Ok((receipt, None));
+            }
             let rid = s(&receipt, "request_id");
             let eid = s(&receipt, "event_id");
-            let generation = receipt["generation"].as_i64()
+            let generation = receipt["generation"]
+                .as_i64()
                 .ok_or_else(|| anyhow!("invalid_submission_receipt"))?;
             let learner = store.learner(&id.learner_id)?;
             let mut fast = store.session(&id.session_id)?["state"].clone();
@@ -160,23 +224,48 @@ impl Workstation {
             let context = build_context(store, &session, &learner, &intent.text, eid, &vision)?;
             let request = json!({"request_id":rid,"learner_id":id.learner_id,
                 "session_id":id.session_id,"generation":generation,"context":context});
-            store.start_run(rid, &id.learner_id, &id.session_id, request.to_string().chars().count())?;
+            store.start_run(
+                rid,
+                &id.learner_id,
+                &id.session_id,
+                request.to_string().chars().count(),
+            )?;
             if self.delivery_mode.segments() {
-                store.create_tutor_stream_with_speech(&id.session_id, rid, generation, id.learner_epoch,
-                    speech_epoch, Some(&intent.client_submission_id))?;
+                store.create_tutor_stream_with_speech(
+                    &id.session_id,
+                    rid,
+                    generation,
+                    id.learner_epoch,
+                    speech_epoch,
+                    Some(&intent.client_submission_id),
+                )?;
             }
-            let token = store.claim_teaching_task(rid)?
+            let token = store
+                .claim_teaching_task(rid)?
                 .ok_or_else(|| conflict("teaching_claim_unavailable"))?;
-            let retrieval = self.local_memory.enabled_for(&namespace).then(||
-                memory_retrieval::RetrievalBinding::capture(&namespace, &session, &learner,
-                    &intent.text, eid, vision));
-            let mut receipt = store.lookup_submission(&SubmissionLookupV2 {
-                schema_version: 2, identity: id.clone(), client_submission_id: intent.client_submission_id.clone(),
-            })?.ok_or_else(|| anyhow!("submission_receipt_missing"))?;
+            let retrieval = self.local_memory.enabled_for(&namespace).then(|| {
+                memory_retrieval::RetrievalBinding::capture(
+                    &namespace,
+                    &session,
+                    &learner,
+                    &intent.text,
+                    eid,
+                    vision,
+                )
+            });
+            let mut receipt = store
+                .lookup_submission(&SubmissionLookupV2 {
+                    schema_version: 2,
+                    identity: id.clone(),
+                    client_submission_id: intent.client_submission_id.clone(),
+                })?
+                .ok_or_else(|| anyhow!("submission_receipt_missing"))?;
             receipt["replayed"] = json!(false);
             Ok((receipt, Some((request, token, retrieval))))
         })?;
-        let Some((request, token, retrieval)) = task else { return Ok(receipt); };
+        let Some((request, token, retrieval)) = task else {
+            return Ok(receipt);
+        };
         *self.last_input.lock().unwrap() = Instant::now();
         if let Some(epoch) = speech_epoch {
             self.register_segment_speech_locked(&namespace, &request, id.learner_epoch, epoch);
@@ -190,20 +279,34 @@ impl Workstation {
         let (start, gate) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             if gate.await.is_ok() {
-                app.run_submission_task(namespace, sid, request, epoch, token, foreground, cancelled, retrieval).await;
+                app.run_submission_task(
+                    namespace, sid, request, epoch, token, foreground, cancelled, retrieval,
+                )
+                .await;
             }
         });
-        self.running.lock().unwrap().insert(rid, Running {
-            sid: id.session_id.clone(), _task: task, cancellation,
-        });
+        self.running.lock().unwrap().insert(
+            rid,
+            Running {
+                sid: id.session_id.clone(),
+                _task: task,
+                cancellation,
+            },
+        );
         let _ = start.send(());
         self.notify("tutor.started");
         Ok(receipt)
     }
 
     async fn run_submission_task(
-        self: Arc<Self>, ns: String, sid: String, request: Value, epoch: i64, token: String,
-        foreground: ForegroundGuard, mut cancellation: watch::Receiver<bool>,
+        self: Arc<Self>,
+        ns: String,
+        sid: String,
+        request: Value,
+        epoch: i64,
+        token: String,
+        foreground: ForegroundGuard,
+        mut cancellation: watch::Receiver<bool>,
         retrieval: Option<memory_retrieval::RetrievalBinding>,
     ) {
         let rid = s(&request, "request_id").to_owned();
@@ -211,25 +314,50 @@ impl Workstation {
         let ready = async {
             // The CAS binds the FINAL selected context, including optional
             // semantic retrieval, before the provider is allowed to run.
-            let prepared = self.prepare_memory_context(request, retrieval, &mut cancellation).await?;
+            let prepared = self
+                .prepare_memory_context(request, retrieval, &mut cancellation)
+                .await?;
             let _control = self.control.lock().await;
-            ensure!(!*cancellation.borrow() && !self.shutting_down.load(Ordering::SeqCst),
-                conflict("teaching_cancelled"));
-            ensure!(self.current.lock().unwrap().as_ref() == Some(&(ns.clone(), sid.clone())),
-                conflict("submission_scope_unavailable"));
+            ensure!(
+                !*cancellation.borrow() && !self.shutting_down.load(Ordering::SeqCst),
+                conflict("teaching_cancelled")
+            );
+            ensure!(
+                self.current.lock().unwrap().as_ref() == Some(&(ns.clone(), sid.clone())),
+                conflict("submission_scope_unavailable")
+            );
             self.stores.lock().unwrap()[&ns].begin_teaching_send(&prepared, &token)?;
             Ok::<_, anyhow::Error>(prepared)
-        }.await;
+        }
+        .await;
         match ready {
             Ok(prepared) => {
                 // Existing C policy, cancellation, delivery and speech owners
                 // remain authoritative. A second context check closes withdrawal
                 // between handoff and the provider call; it does not re-encode.
-                self.clone().generate(ns.clone(), sid, prepared, epoch, foreground, cancellation, None).await;
+                self.clone()
+                    .generate(
+                        ns.clone(),
+                        sid,
+                        prepared,
+                        epoch,
+                        foreground,
+                        cancellation,
+                        None,
+                    )
+                    .await;
                 let stores = self.stores.lock().unwrap();
                 let store = &stores[&ns];
-                let run = store.one("SELECT status FROM provider_runs WHERE request_id=?", [&rid]);
-                let outcome = match run.as_ref().ok().and_then(|r| r.as_ref()).map(|r| s(r, "status")) {
+                let run = store.one(
+                    "SELECT status FROM provider_runs WHERE request_id=?",
+                    [&rid],
+                );
+                let outcome = match run
+                    .as_ref()
+                    .ok()
+                    .and_then(|r| r.as_ref())
+                    .map(|r| s(r, "status"))
+                {
                     Some("completed") => "completed",
                     Some("cancelled") => "cancelled",
                     // The legacy provider result does not prove whether request
@@ -247,21 +375,35 @@ impl Workstation {
             }
             Err(error) => {
                 let _control = self.control.lock().await;
-                let phase = if *cancellation.borrow() { "cancelled" } else { "failed" };
+                let phase = if *cancellation.borrow() {
+                    "cancelled"
+                } else {
+                    "failed"
+                };
                 {
                     let stores = self.stores.lock().unwrap();
                     let store = &stores[&ns];
                     let _ = store.finish_teaching_task(&rid, &token, phase);
                     let _ = store.end_run(&rid, phase, 0);
-                    if store.session(&sid).is_ok_and(|s| s["generation"] == generation) {
-                        let _ = store.set_status(&sid, if phase == "failed" { "error" } else { "idle" });
+                    if store
+                        .session(&sid)
+                        .is_ok_and(|s| s["generation"] == generation)
+                    {
+                        let _ = store
+                            .set_status(&sid, if phase == "failed" { "error" } else { "idle" });
                     }
                     if self.delivery_mode.segments() {
-                        let _ = store.fail_tutor_stream(&sid, &rid, phase, "submission_context_changed");
+                        let _ = store.fail_tutor_stream(
+                            &sid,
+                            &rid,
+                            phase,
+                            "submission_context_changed",
+                        );
                     }
                 }
                 if self.delivery_mode.segments() {
-                    self.fail_segment_speech_locked(&ns, &sid, &rid, "context_changed").await;
+                    self.fail_segment_speech_locked(&ns, &sid, &rid, "context_changed")
+                        .await;
                 }
                 self.running.lock().unwrap().remove(&rid);
                 if phase == "failed" {

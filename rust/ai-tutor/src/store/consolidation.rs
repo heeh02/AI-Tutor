@@ -149,8 +149,13 @@ impl Store {
             .map(|row| s(row, "event_id").to_owned())
             .collect();
         let sources = self.source_events(lid, &ids)?;
-        ensure!(self.namespace == "simulator" || sources.iter().all(|source| source["content"]["synthetic_fixture"] != true),
-            "合成检验来源不能进入真实档案的后台整理");
+        ensure!(
+            self.namespace == "simulator"
+                || sources
+                    .iter()
+                    .all(|source| source["content"]["synthetic_fixture"] != true),
+            "合成检验来源不能进入真实档案的后台整理"
+        );
         ensure!(
             sources
                 .iter()

@@ -300,6 +300,42 @@ fn generated_shown_and_completed_updates_each_stale_consent_then_late_delivery_i
 }
 
 #[test]
+fn repeated_terminal_notifications_preserve_the_first_status_and_latency() -> Result<()> {
+    let f = Setup::new()?;
+    let sid = &f.id.session_id;
+    for rid in ["cancelled-first", "completed-first"] {
+        f.store.start_run(rid, &f.id.learner_id, sid, 0)?;
+    }
+
+    f.store.end_run("cancelled-first", "cancelled", 7)?;
+    assert!(
+        f.worker
+            .end_run("cancelled-first", "completed", 31)
+            .is_err()
+    );
+    f.worker.end_run("cancelled-first", "cancelled", 32)?;
+    f.worker.end_run("completed-first", "completed", 11)?;
+    f.store.end_run("completed-first", "completed", 33)?;
+    assert!(f.store.end_run("completed-first", "failed", 34).is_err());
+
+    for (rid, status, latency) in [
+        ("cancelled-first", "cancelled", 7),
+        ("completed-first", "completed", 11),
+    ] {
+        let saved = f
+            .store
+            .one(
+                "SELECT status,latency_ms FROM provider_runs WHERE request_id=?",
+                [rid],
+            )?
+            .unwrap();
+        assert_eq!(saved["status"], status);
+        assert_eq!(saved["latency_ms"], latency);
+    }
+    Ok(())
+}
+
+#[test]
 fn lost_submission_then_withdrawal_scrubs_the_receipt_and_all_three_precompletion_states()
 -> Result<()> {
     for state in ["pending", "claimed", "sending"] {

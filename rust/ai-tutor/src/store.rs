@@ -22,26 +22,30 @@ mod memory_comparison;
 mod memory_discovery;
 mod memory_policy;
 mod memory_review;
-mod request_context;
 mod question_lifecycle;
+mod request_context;
 mod selective_forget;
 mod submission_receipts;
 mod tutor_delivery;
 mod tutor_speech;
 pub use activity_selection::{ActivityStartIntent, ConfirmedInputSource};
 pub use consolidation::MemoryJobLimits;
-pub use forget_receipts::ForgetConfirmationIntentV2;
 pub use embeddings::{
     CandidateRanking, EligibleMemoryEmbedding, EmbeddingCoverage, EmbeddingExclusion,
     MemoryEmbeddingSnapshot, QueryEmbedding, RecallCandidate,
 };
+pub use forget_receipts::ForgetConfirmationIntentV2;
 pub use learner_answer::{
     AnswerIdentity, AnswerInput, AnswerIntent, AnswerRevision, AnswerSourceRef, HintReceiptRef,
     QuestionIntent,
 };
 pub use learning_projection::LearningEvidenceQueryV2;
-pub use question_lifecycle::{QuestionDetailV2, QuestionHistoryV2, QuestionLifecycleV2, QuestionOperationV2};
-pub use submission_receipts::{AnswerSubmissionV2, SubmissionLookupV2, SubmissionOriginV2, TurnSubmissionV2};
+pub use question_lifecycle::{
+    QuestionDetailV2, QuestionHistoryV2, QuestionLifecycleV2, QuestionOperationV2,
+};
+pub use submission_receipts::{
+    AnswerSubmissionV2, SubmissionLookupV2, SubmissionOriginV2, TurnSubmissionV2,
+};
 pub(crate) use tutor_speech::TutorSpeechWork;
 
 pub fn uid(prefix: &str) -> String {
@@ -1096,8 +1100,10 @@ impl Store {
         Ok(())
     }
     pub fn end_run(&self, rid: &str, status: &str, latency_ms: u64) -> Result<()> {
-        ensure!(matches!(status, "completed" | "cancelled" | "failed" | "interrupted"),
-            "教学请求终态无效");
+        ensure!(
+            matches!(status, "completed" | "cancelled" | "failed" | "interrupted"),
+            "教学请求终态无效"
+        );
         self.tx(|| {
             let changed = self.db.execute(
                 "UPDATE provider_runs SET status=?,latency_ms=? WHERE request_id=? AND status='running'",

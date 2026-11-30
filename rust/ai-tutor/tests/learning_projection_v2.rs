@@ -9,7 +9,7 @@ use ai_tutor::{
 use anyhow::{Context, Result};
 use rusqlite::params;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fs, path::Path};
 
 fn reference(row: &Value) -> AnswerSourceRef {
     AnswerSourceRef {
@@ -111,9 +111,14 @@ fn record<'a>(page: &'a Value, id: &str) -> Result<&'a Value> {
         .context("event in projection")
 }
 
-#[test]
-fn raw_answers_hint_revisions_and_transcript_edits_keep_distinct_evidence() -> Result<()> {
-    let lesson = Lesson::new("real")?;
+struct RecordedAnswers {
+    question_id: String,
+    original_id: String,
+    revised_id: String,
+    transcript_correction_id: String,
+}
+
+fn record_and_check_answer_sequence(lesson: &Lesson) -> Result<RecordedAnswers> {
     let empty = lesson.page()?;
     assert_eq!(empty["records"], json!([]));
     assert_eq!(empty["ability_assessment"], "not_inferred");
@@ -216,10 +221,22 @@ fn raw_answers_hint_revisions_and_transcript_edits_keep_distinct_evidence() -> R
     assert_eq!(correction["support_level"], "unknown");
     assert!(!current.to_string().contains("raw-ASR-fault-canary"));
 
-    lesson.withdraw(&question.event_id)?;
+    Ok(RecordedAnswers {
+        question_id: question.event_id,
+        original_id: s(&wrong, "event_id").into(),
+        revised_id: s(&right, "event_id").into(),
+        transcript_correction_id: s(&edit, "event_id").into(),
+    })
+}
+
+#[test]
+fn raw_answers_hint_revisions_and_transcript_edits_keep_distinct_evidence() -> Result<()> {
+    let lesson = Lesson::new("real")?;
+    let sequence = record_and_check_answer_sequence(&lesson)?;
+    lesson.withdraw(&sequence.question_id)?;
     let after = lesson.page()?;
-    for fact in [&wrong, &right] {
-        let survivor = record(&after, s(fact, "event_id"))?;
+    for eid in [&sequence.original_id, &sequence.revised_id] {
+        let survivor = record(&after, eid)?;
         assert_eq!(survivor["evidence_kind"], "answer_with_unavailable_context");
         assert_eq!(survivor["interpretation_status"], "dependency_unavailable");
         assert_eq!(survivor["support_level"], "unknown");
@@ -228,10 +245,10 @@ fn raw_answers_hint_revisions_and_transcript_edits_keep_distinct_evidence() -> R
     assert!(!after.to_string().contains("家长题目"));
     assert!(!after.to_string().contains("可见提示"));
     assert_eq!(
-        record(&after, s(&edit, "event_id"))?["evidence_kind"],
+        record(&after, &sequence.transcript_correction_id)?["evidence_kind"],
         "transcript_correction"
     );
-    lesson.withdraw(s(&wrong, "event_id"))?;
+    lesson.withdraw(&sequence.original_id)?;
     assert!(!lesson.page()?.to_string().contains(" 2/5 "));
     Ok(())
 }
@@ -503,5 +520,45 @@ fn historical_synthetic_predecessor_cannot_supply_a_verified_revision_or_expose_
     assert!(!p.to_string().contains("sealed-synthetic-answer-canary"));
     assert_eq!(real["interpretation_status"], "dependency_unavailable");
     assert_eq!(real["support_level"], "unknown");
+    Ok(())
+}
+
+#[test]
+#[ignore = "set AI_TUTOR_E12_PARENT_FIXTURE_DIR to a new directory to export the simulator profile"]
+fn export_parent_evidence_and_its_sqlite_sources_for_review() -> Result<()> {
+    let destination = std::env::var_os("AI_TUTOR_E12_PARENT_FIXTURE_DIR")
+        .context("set AI_TUTOR_E12_PARENT_FIXTURE_DIR")?;
+    let destination = Path::new(&destination);
+    fs::create_dir(destination).context("use a new output directory")?;
+    let lesson = Lesson::new("simulator")?;
+    record_and_check_answer_sequence(&lesson)?;
+    for when in ["2026-11-01T10:00:00Z", "2026-11-02T10:00:00Z"] {
+        let observation = lesson.source(
+            "observation",
+            json!({"text":"鲸鱼的尾巴向右。","synthetic_fixture":true}),
+        )?;
+        lesson.store.db.execute(
+            "UPDATE events SET created_at=? WHERE event_id=?",
+            [when, s(&observation, "event_id")],
+        )?;
+    }
+    let actual = lesson.page()?;
+    let records = actual["records"].as_array().context("parent records")?;
+    assert_eq!(records.len(), 7);
+    assert!(records.iter().all(|r| r["synthetic"] == true));
+    assert_eq!(
+        actual["repeated_observation_groups"][0]["interpretation"],
+        "repeated_wording_only"
+    );
+    let path = destination.join("parent-evidence.sqlite3");
+    lesson.store.db.execute(
+        "VACUUM INTO ?",
+        [path.to_str().context("UTF-8 fixture path")?],
+    )?;
+    let reopened = Store::open(&path, "simulator")?;
+    assert_eq!(page(&reopened, &lesson.id, None, 32)?, actual);
+    let mut bytes = serde_json::to_vec_pretty(&actual)?;
+    bytes.push(b'\n');
+    fs::write(destination.join("parent-evidence.json"), bytes)?;
     Ok(())
 }

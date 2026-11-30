@@ -66,4 +66,14 @@ cargo test --locked -p ai-tutor --test forget_receipts --test withdrawal_races -
 
 这四个目标执行实际 Store、文件型 SQLite 和生产上下文构建，夹具为合成文字与归一化向量。覆盖初次提交、不同编号争用同一预览、同编号并行、模拟回包丢失、只读文件连接、进程重开、注入事务失败、向量同键重写、后台认领/启动、模型完成、前端 shown、纯音频后补显、旧代次、拒收迟到写入、预算下的续做授权及超限。C 的提供方网络/停机、D 的浏览器本地存储行为、实体设备排空属于各自的集成验收。
 
-2026-11-30 在 Linux 本地执行当前测试产物，四个目标分别为 forget_receipts 4/4、withdrawal_races 10/10、selective_forget 13/13、request_context 5/5，合计 32/32，通过。该次联合 Cargo 编译了全部目标，随后前置的 E06 用例中断其默认执行队列，以上四个已编译测试二进制各自完整执行并退出 0。迟到终态拒收、缺失或矛盾的旧来源索引和仅单个异常长 ID 即可触发的字节上限均包含在此次结果中。
+仓库内的独立 runner 可同时执行 v1.1 原有的 16 个 E 测试目标和本轮新增的两个遗忘目标。
+
+```sh
+python rust/ai-tutor/tests/run_activity_domain_tests.py --test-threads 3 \
+  activity_continuation education_provenance product_workflow context_retrieval \
+  scoped_semantic_context memory_activity memory_embeddings semantic_preference_priority \
+  education_memory memory_pending_grounding learner_answer selective_forget \
+  memory_support_levels memory_jobs memory_worker request_context forget_receipts withdrawal_races
+```
+
+2026-11-30，Linux x86_64、Rust 1.100.1 上的独立 runner 执行以上 18 个目标，143/143 通过，无忽略项。其中文档起点已有的 16 个目标通过 128 项，两个新增目标 `forget_receipts`、`withdrawal_races` 分别通过 4、11 项。同批 `selective_forget` 通过 13 项，`request_context` 通过 5 项。这四个与遗忘直接相关的目标合计 33 项。两连接交错用例验证了取消后迟到的完成回调被拒、重复终态保留首次耗时，以及同一场次的其他请求仍可完成。运行前后 265 个源码、测试与构建输入的 SHA-256 聚合均为 `d6558b105bf25bd6dc756c8799ff48015a51393b2ec9fe6993ece75ee77ebb7d`。

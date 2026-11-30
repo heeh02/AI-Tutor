@@ -22,7 +22,8 @@ AI_TUTOR_E12_FIXTURE_DIR="$e12_export_parent/e12-synthetic-fixtures" \
 | 干净基线 `cargo test --locked -p ai-tutor --lib verified_final_receipt_binds_store_words_and_rejects_replaced_or_stale_recordings` | 1/1，测试用时 0.16 秒 |
 | 同一干净基线 `cargo test --locked -p ai-tutor --test learner_answer --test request_context --test selective_forget` | 分别 5/5、5/5、13/13 |
 | 候选 `e12_migration`、`e12_scale` 普通用例 | 4/4、1/1，通过用时 0.38 秒和 0.14 秒。两个显式用例单独执行 |
-| 候选显式导出、规模测量 | 1/1、1/1，分别 0.17 秒和 1.64 秒。标准输出 `E12_SCALE` 后附每次毫秒样本 |
+| 同批 `e12_context_consistency` 和 `learning_projection_v2` | 分别 4/4、6/6，包括撤回后提示/原答、同一瞬间的不同时区表示、真实档案的合成前驱及证据分页 |
+| 候选显式导出、规模测量 | 1/1、1/1，分别 0.27 秒和 1.26 秒。标准输出 `E12_SCALE` 后附每次毫秒样本 |
 
 ## 升级、损坏关系与恢复
 
@@ -32,25 +33,41 @@ AI_TUTOR_E12_FIXTURE_DIR="$e12_export_parent/e12-synthetic-fixtures" \
 | 迁移前放入一条无源问题，同时保留 generating 会话和 running 请求 | 连续两次打开均失败。迁移 DDL、事件元数据回填、会话代次和请求状态一起回滚。对隔离夹具移除这一条无源关系后再升级，旧请求中断、会话代次仅推进一次，再打开仍为同一代次 |
 | 旧摘要引用不存在的事件，再向关系表注入不同 namespace | 缺来源的边可查询为 `invalidated`，摘要不可作为证据或召回结果。仍活着的独立来源可读。混合命名空间文件以 `real` 或 `simulator` 打开都被拒绝 |
 | 另一连接在两次确认前固定 WAL 读快照 | `forget_summary` 保留独立原话并抑制原摘要的相同签名。`withdraw_source` 移除所选旧题。快照读者仍看到 0 份确认，结束读事务后看到 2 份。写者完成 `VACUUM INTO` 后，独立恢复并核对同意图的 `committed`、原 impact、现行问题、来源、摘要抑制和 `PRAGMA integrity_check` |
-| 尝试恢复确认之前的完整备份 | 相同两个意图均只读返回 `not_found`。恢复前应在隔离目录，以可信的已确认意图清单逐项核对，只有全部命中且完整性检查成功的候选才可接替当前库。此前的快照与单独的 DB 主文件均不能作为较晚的撤回证明。当前测试覆盖事后的一致快照和旧快照识别；跨存储的决定清单或自动恢复服务需另行部署 |
+| 尝试恢复确认之前的完整备份 | 相同两个意图均只读返回 `not_found`。恢复前应在隔离目录，以可信的已确认意图清单逐项核对，只有全部命中且完整性检查成功的候选才可接替当前库。此前的快照与单独的 DB 主文件均不能作为较晚的撤回证明。当前测试覆盖事后的一致快照和旧快照识别。跨会话或档案 epoch 改变后，原作用域回执也可能不可读，必须使用独立可信的决定清单与恢复流程。本例仅在原作用域内验证 |
 | 预览后对一个来源写入 4,097 个真实被引用的已显示回合 | 再预览与旧 digest 提交都返回 `impact_limit_exceeded`、`max_records=4096`、`preview=null`。来源仍在，全部 4,097 个回合仍在 |
 
+## E07 可人工核对的家长样例
+
+在新的临时目录中运行显式用例，会得到实际 `Store::learning_evidence_page` 响应 `parent-evidence.json` 和同源的 SQLite 快照 `parent-evidence.sqlite3`。夹具在 `simulator` 空间创建。用例重新打开导出的快照，再次调用 Store，逐值核对完整 JSON。
+
+```sh
+e12_parent_export=$(mktemp -d)
+AI_TUTOR_E12_PARENT_FIXTURE_DIR="$e12_parent_export/profile" \
+  python3 rust/ai-tutor/tests/run_activity_domain_tests.py --test-threads 1 --ignored learning_projection_v2
+```
+
+样例中共有 7 条记录。孩子报告 1 条，直接作答 2 条，已显示提示后的改答 1 条，转写订正 1 条，观察报告 2 条。两次观察的时间点不同，聚合结果为 `repeated_wording_only`、`independent_observation=unverified`、`learning_trend=unassessed`。原答 ` 2/5 ` 与改答 `5/6` 各自保留，改答指向已显示的“先通分”提示。合成语音作答与订正保存两份接受文本，原转写仅存在于本地模拟证据中。
+
+导出用例 1/1 通过（0.25 秒），提取共用夹具后原有 6 个行为用例再次 6/6 通过（1.07 秒）。SQLite 的 `integrity_check` 返回 `ok`。当次 JSON 为 11,192 字节，SHA-256 `1a4bfe558b4d576233bb21a4970be3cecbfdb97bc3d8357cd601e79e81c5880e`。数据库为 544,768 字节，SHA-256 `de5d014646fadc3ae6c115fd94b78531f9871e8e3b909a30d0b658cafe7deff8`。独立运行会创建新的事件 ID 和记录时间，使用上面的证据类别、引用关系和快照回读断言核对再生结果。
+
 ## 规模与查询
+
+本表采用 E2 完成最终请求依赖、历史缺边处理和 2 MiB 预览上限后的复验。`selective_forget.rs` 的 SHA-256 为 `9be3b241511015fa0124d22be61502bde0a104522dd1d80995ed1234fb59eb47`。
 
 固定构成是同一模拟学习者两个独立故事、4,096 个带事件类型的来源、4,096 个用户回合和 4,096 个助手回合。历史行通过 SQL 批量写入，启用实际表触发器。被测操作走生产 Store API。每次提交产生新事件和 outbox，随后用同意图回读。使用真实词法上下文建设和最终输入绑定，随后取消夹具中的提供方运行。对归档故事的一条摘要使用固定单位向量测量索引写回。当前故事的模型输入不得包含归档来源。
 
 | 生产操作 | 次数 | 中位数 ms | 最小–最大 ms |
 |---|---:|---:|---:|
-| 当前题 `current_learning_question` | 7 | 2.973 | 2.758–3.958 |
-| 普通提交 `commit_turn_submission` | 7 | 32.616 | 30.987–36.869 |
-| 同意图回读 `replay_turn_submission` | 7 | 0.395 | 0.350–0.541 |
-| 词法上下文 `build_context` | 7 | 13.333 | 13.067–17.608 |
-| 最终请求绑定 `bind_tutor_context` | 7 | 7.682 | 6.472–8.599 |
-| 固定向量索引 CAS `commit_memory_embedding` | 7 | 1.029 | 0.975–2.034 |
-| 撤回预览 `preview_selective_forget` | 7 | 39.781 | 33.145–57.541 |
-| 撤回事务 `commit_selective_forget` | 1 | 44.427 | 单次 |
+| 当前题 `current_learning_question` | 7 | 3.215 | 2.887–5.352 |
+| 普通提交 `commit_turn_submission` | 7 | 36.557 | 30.313–86.007 |
+| 同意图回读 `replay_turn_submission` | 7 | 0.522 | 0.359–2.046 |
+| 词法上下文 `build_context` | 7 | 20.173 | 13.173–25.279 |
+| 最终请求绑定 `bind_tutor_context` | 7 | 8.781 | 6.409–9.580 |
+| 固定向量索引 CAS `commit_memory_embedding` | 7 | 0.957 | 0.888–5.541 |
+| 撤回预览 `preview_selective_forget` | 7 | 46.629 | 29.741–65.766 |
+| 撤回事务 `commit_selective_forget` | 1 | 57.183 | 单次 |
 
-归档源的预览精确命中其两个回合和一个向量索引。撤回后该快照再写回被拒，当前故事的 7 份输入和 7 份最终上下文登记保留。WAL checkpoint 后 DB 主文件为 5,324,800 字节。以上是同机未优化测试构建的本地时延和容量；没有执行向量编码、模型推理、HTTP、浏览器或硬件。
+归档源的预览精确命中其两个回合和一个向量索引。撤回后该快照再写回被拒，当前故事的 7 份输入和 7 份最终上下文登记保留。WAL checkpoint 后 DB 主文件为 5,312,512 字节。以上是同机未优化测试构建的本地时延和容量。没有执行向量编码、模型推理、HTTP、浏览器或硬件。
 
 单独诊断 `Store::turns_using_source` 的 SQL 时，同一会话放入 4,096 个请求及其 8,192 个回合。对同一目标，两版按相同顺序均返回恰好两个 ID。基线的相关 `EXISTS` 对每个助手回合重新扫描该会话。取两版本完整查询，链接产品本次构建的 SQLite 3.50.2，以 `SQLITE_STMTSTATUS_VM_STEP` 核对，旧查询一次为 10,609.961 ms、285,666,437 条虚拟机指令。只将 `direct` CTE 设为 `AS MATERIALIZED`，五次为 12.859–13.532 ms，中位 13.142 ms，每次 408,904 条指令。`EXPLAIN QUERY PLAN` 显示新查询先算一次直接命中，随后按 role、session_id 和 request_id 检索。全流程预览耗时见上表。这次修复没有新建持久索引。
 
