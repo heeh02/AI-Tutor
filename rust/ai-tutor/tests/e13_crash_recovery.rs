@@ -11,7 +11,7 @@ use ai_tutor::{
 use anyhow::Result;
 use local_http::post_json as api;
 use rusqlite::{Connection, params};
-use serde_json::{Value, json};
+use serde_json::json;
 
 #[tokio::test]
 async fn process_death_and_two_exclusive_startups_preserve_only_proven_transitions() -> Result<()> {

@@ -3,10 +3,13 @@
 #[path = "support/e13_recovery_archive.rs"]
 mod archive;
 
-use ai_tutor::{context::build_context, store::Store};
-use anyhow::Result;
+use ai_tutor::{
+    context::build_context,
+    store::{AnswerIdentity, Store, SubmissionLookupV2},
+};
+use anyhow::{Context, Result};
 use archive::copy_published;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Value, json};
 
 const LID: &str = "fixture-learner";
@@ -33,6 +36,14 @@ fn legacy_scalar_or_audio_only_stays_out_and_existing_whole_display_survives_two
         let path = dir.path().join("legacy.sqlite3");
         copy_published("legacy.sqlite3", &path)?;
         let db = Connection::open(&path)?;
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name='submission_receipts_v2'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            0
+        );
         let hint = format!("{mode} 合成提示 ◇");
         let tid = "legacy-hint";
         if mode != "scalar" {
@@ -64,6 +75,13 @@ fn legacy_scalar_or_audio_only_stays_out_and_existing_whole_display_survives_two
         drop(db);
         for _ in 0..2 {
             let store = Store::open(&path, "real")?;
+            assert_eq!(
+                store
+                    .db
+                    .query_row("SELECT count(*) FROM submission_receipts_v2", [], |r| r
+                        .get::<_, i64>(0))?,
+                0
+            );
             let context = build_context(
                 &store,
                 &store.session(SID)?,
@@ -128,12 +146,37 @@ fn released_typed_answer_knowledge_revision_and_transcription_correction_retain_
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("existing-v2.sqlite3");
     copy_published("parent-evidence.sqlite3", &path)?;
-    let db = Connection::open(&path)?;
-    let original = facts(&db)?;
-    let (lid, sid): (String, String) =
-        db.query_row("SELECT learner_id,session_id FROM sessions", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
+    // Inspect the release's own rows before Store::open can migrate the copy.
+    let archived = Store {
+        db: Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+        namespace: "simulator".into(),
+    };
+    let db = &archived.db;
+    let original = facts(db)?;
+    let (lid, sid, activity): (String, String, String) = db.query_row(
+        "SELECT learner_id,session_id,activity_id FROM sessions",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let scope = AnswerIdentity {
+        namespace: archived.namespace.clone(),
+        learner_id: lid.clone(),
+        session_id: sid.clone(),
+        activity_id: activity,
+        learner_epoch: 0,
+        generation: 0,
+    };
+    let receipts_sql = "SELECT * FROM submission_receipts_v2 ORDER BY rowid";
+    let released_receipts = archived.rows(receipts_sql, [])?;
+    let teaching_sql = "SELECT (SELECT count(*) FROM teaching_outbox_v2) AS outbox,
+                        (SELECT count(*) FROM provider_runs) AS provider_runs";
+    let released_teaching = archived.rows(teaching_sql, [])?;
+    assert_eq!(
+        released_teaching,
+        vec![json!({"outbox":0,"provider_runs":0})]
+    );
+    let nonces = ["original", "knowledge", "spoken", "transcript"];
+    assert_eq!(released_receipts.len(), nonces.len());
     let old_words:Vec<(String,String,String)> = db.prepare(
         "SELECT a.answer_event_id,a.revision_kind,t.content FROM learner_answer_records a JOIN turns t USING(turn_id) ORDER BY a.rowid"
     )?.query_map([],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -154,11 +197,48 @@ fn released_typed_answer_knowledge_revision_and_transcription_correction_retain_
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    drop(db);
+    drop(archived);
     for _ in 0..2 {
         let store = Store::open(&path, "simulator")?;
         for (index, (eid, kind, words)) in old_words.iter().enumerate() {
             let evidence = store.learner_answer_evidence(&lid, &sid, eid)?;
+            let nonce = nonces[index];
+            let saved = &released_receipts[index];
+            assert_eq!(saved["client_submission_id"], nonce);
+            assert_eq!(saved["kind"], "answer");
+            assert_eq!(saved["status"], "accepted");
+            assert_eq!(saved["payload_digest"].as_str().map(str::len), Some(64));
+            assert_eq!(saved["event_id"], *eid);
+            assert_eq!(saved["turn_id"], evidence["turn_id"]);
+            assert_eq!(saved["event_version"], evidence["event_version"]);
+            assert_eq!(saved["generation"], evidence["generation"]);
+            assert_eq!(
+                saved["recording_digest"].as_str().map(str::len),
+                (nonce == "spoken").then_some(64)
+            );
+            let receipt = store
+                .lookup_submission(&SubmissionLookupV2 {
+                    schema_version: 2,
+                    identity: scope.clone(),
+                    client_submission_id: nonce.into(),
+                })?
+                .context("published answer receipt missing after upgrade")?;
+            for field in [
+                "submission_id",
+                "request_id",
+                "kind",
+                "payload_digest",
+                "original_generation",
+                "generation",
+                "event_id",
+                "turn_id",
+                "event_version",
+                "status",
+            ] {
+                assert_eq!(receipt[field], saved[field], "{nonce} / {field}");
+            }
+            assert_eq!(receipt["teaching"]["state"], "not_requested");
+            assert_eq!(receipt["replayed"], true);
             assert_eq!(evidence["answer_text"], *words);
             assert_eq!(evidence["revision_kind"], *kind);
             assert_eq!(evidence["event_version"], 1);
@@ -187,13 +267,8 @@ fn released_typed_answer_knowledge_revision_and_transcription_correction_retain_
             }
         }
         assert_eq!(facts(&store.db)?, original);
-        assert_eq!(
-            store
-                .db
-                .query_row("SELECT count(*) FROM submission_receipts_v2", [], |r| r
-                    .get::<_, i64>(0))?,
-            0
-        );
+        assert_eq!(store.rows(receipts_sql, [])?, released_receipts);
+        assert_eq!(store.rows(teaching_sql, [])?, released_teaching);
     }
     Ok(())
 }

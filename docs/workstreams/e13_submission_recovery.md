@@ -28,7 +28,7 @@
 
 `e13_legacy_migration` 分别打开空库、旧 v1 题目库和已有 v2 数据的发布夹具两次。数据库原始字符串与教育事件版本逐条核对。仅有旧 checkpoint、或只有 `speech_started` 的提示从教学上下文中排除。历史整段显示保留 turn ID。原答、知识改答、语音原答与转写订正均可回读原字串、原关系和相应提示。
 
-分段测试从发布的撤回前副本出发，加入两段尚未显示的合成回复，仅向正式 `/api/sessions/{sid}/streams/{rid}/display` 提交 sequence 0，随后通过 Store 的答案事务引用该段。两次重开核对 turn、代次、sequence 0 和文字。再人为污染复本的缓存，使它附带未显示的 sequence 1。新的显示查询将缓存与连续已显示段核对；原始缓存可供审查，隐藏尾文不进入教学输入。测试使用合成显示回报。最终产品页的浏览器可见性须在集中设备批次核验。
+完整工作台目标 `e13_crash_recovery` 中的分段测试从发布的撤回前副本出发，加入两段尚未显示的合成回复，仅向正式 `/api/sessions/{sid}/streams/{rid}/display` 提交 sequence 0，随后通过 Store 的答案事务引用该段。两次重开核对 turn、代次、sequence 0 和文字。再人为污染复本的缓存，使它附带未显示的 sequence 1。新的显示查询将缓存与连续已显示段核对；原始缓存可供审查，隐藏尾文不进入教学输入。测试使用合成显示回报。最终产品页的浏览器可见性须在集中设备批次核验。
 
 ## 可信后续决定
 
@@ -55,11 +55,37 @@
 | restore/after-withdrawal.sqlite3 | 544768 | `b078f0021c9fd377ab28306bc5f931cc421a4e25c4c741a1a55ab284509576e3` |
 | restore/expected.json | 1165 | `d7342bbae600533c5851592972f1a55daadf156bb3fe76ce462e5a948f8cebcd` |
 
+首次 Linux 执行发现，迁移测试错误地期望家长证据数据库内有零条回执。`legacy.sqlite3` 在升级前没有提交回执表。`parent-evidence.sqlite3` 已有 `original`、`knowledge`、`spoken`、`transcript` 四条已接受的作答回执，只有 `spoken` 带录音摘要，教学 outbox 和 provider run 都为空。修正后的测试先只读保存发布回执的全部 17 列，再逐一用原始身份及 nonce 查询。两次升级均须保留全部回执、原事件和原文。纯旧库升级后须保持零回执。
+
 `e13_restore` 在升级前数据库的副本中向实际迁移写入注入可辨认的 SQLite ABORT。两次失败后核对旧 schema、会话代次和 provider 状态；仅移除测试故障再两度启动，并检查 `PRAGMA integrity_check` 和未改动原件的 SHA-256。恢复前、恢复后两份已发布快照用独立的 expected.json 对账。续做链、独立活动、未知 epoch、目标被删除但另一确认 ID、重新出现的摘要均有反例。规模用例在发布副本上额外加入 4,096 个事件和 8,192 个回合，输出精确行数、查询计划、迁移与三次完整性及对账用时、无效来源关系数；时间不作通过阈值。
 
 ```sh
 cargo test --locked -p ai-tutor --test e13_submission_recovery --test e13_crash_recovery \
-    --test e13_legacy_migration --test e13_restore -- --nocapture --test-threads=1
+    --test e13_legacy_migration --test e13_store_crash --test e13_restore -- --nocapture --test-threads=1
 ```
 
 实际历史学习者私有备份、相应可信后续撤回、Windows 安装升级副本和正式浏览器录音/显示仍待配备这些原件和设备的环境复验。
+
+## 本轮本机证据
+
+在 SQLite 3.53.1 上，`e13_startup_sql.py` 分别从固定基线和本轮 Rust 源读取生成中会话的一条 SQL 和 outbox 的四条实际恢复 SQL。每种版本各以干净发布快照验证 pending/claimed 与有效/过期所有者的四种组合。每个组合按相同顺序执行两次。共 16 次完整性检查均为 `ok`，所有第二次结果与第一次一致，发布快照的原始 SHA-256 一致。
+
+| 恢复前 | 基线实际输出 | 本轮实际输出 |
+|---|---|---|
+| 有效 pending，generation 1 | generation 2，cancelled | generation 1，pending |
+| 有效 claimed，generation 1 | generation 2，cancelled | generation 1，pending |
+| pending/claimed，已被 generation 2 取代 | generation 2，cancelled | generation 2，cancelled |
+
+```sh
+python3 rust/ai-tutor/tests/e13_startup_sql.py --output e13-startup-sql.json
+python3 rust/ai-tutor/tests/run_e13_module_tests.py --prepare-only
+python3 rust/ai-tutor/tests/run_e13_module_tests.py --nocapture --manifest e13-module-results.json
+```
+
+默认从本地 Git 对象读取基线。已导出该基线的环境可传入 `--baseline-root`。JSON 含各源文件及五条 SQL 的 SHA-256、每次恢复后的状态、代次、状态版本和完整性结果。此执行覆盖数据库恢复语句；Rust 回执、真实进程死亡及工作台调用由相应 Rust 目标验证。
+
+`e13_store_crash` 与完整工作台套件共用 11 个子进程中断点和本机 HTTP 端点，单独使用实际 `Store::open`、`recover_teaching_outbox`、读快照和重放。在受限环境中，模块运行器从原始 crate root 选出 13 个生产模块，以原模块文件、资源和锁定依赖建立临时测试入口。它保留学习、上下文、任务和来源逻辑。每次执行可输出输入文件摘要、所选模块、测试方法和退出码。工作台 HTTP 及显示测试仍由完整产品 crate 运行。
+
+复核时发现，运行器原先漏记编译时引用的场景 JSON，且输入在运行途中变化后，清单仍可能保留先前的成功标志。现行清单对源码中的字面 `include!`、`include_str!`、`include_bytes!` 路径计算摘要，并在结束前复核。准备模式的夹具摘要变化反例产生 `runner_error` 和退出码 1。已完成的旧 Rust 元数据内嵌 v1.2 源码路径。本轮产品编译中断产生的候选元数据被 rustc 拒绝读取，错误码为 `E0786`。
+
+本机完整库与精简模块的 Rust 编译均被系统终止，测试二进制没有进入断言。此轮四个真实发布 SQLite 文件及后续决定清单的指纹核对、上述恢复 SQL 对照与运行器准备已完成。Rust 端的两次独占启动、规模样本实际耗时和浏览器可见性以相应候选的独立验收为准。

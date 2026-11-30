@@ -113,6 +113,7 @@ fn a_process_exit_before_and_after_consent_recovers_only_the_original_intent() -
         dir.path().join("consent.json"),
         serde_json::to_vec(&intent)?,
     )?;
+    drop(store);
     let run = |before: bool| -> Result<()> {
         let mut command = Command::new(std::env::current_exe()?);
         command

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -96,7 +97,15 @@ def inventory(repo, selected):
     files = set((product / "src").rglob("*.rs"))
     files.update(product / "tests" / (test + ".rs") for test in selected)
     files.update((product / "tests" / "support").rglob("*.rs"))
-    files.update((product / "tests" / "support" / "e13_recovery_fixtures").iterdir())
+    # Source-relative literal includes bind data to Rust at compile time, e.g.
+    # the versioned kinematic room used by all three demonstration tests.
+    includes = re.compile(r'\binclude(?:_str|_bytes)?!\s*\(\s*"([^"\\]+)"\s*\)')
+    for source in sorted(files):
+        for target in includes.findall(source.read_text(encoding="utf-8")):
+            files.add((source.parent / target).resolve(strict=True))
+    fixtures = product / "tests" / "support" / "e13_recovery_fixtures"
+    files.update(fixtures.glob("*.sqlite3"))
+    files.update((fixtures / "expected.json", fixtures / ".gitattributes"))
     files.update([repo / "Cargo.toml", repo / "Cargo.lock", product / "Cargo.toml",
                   repo / "docs/workstreams/e12_evidence/fixture-files.json",
                   repo / "prompts/memory_consolidation.md", repo / "scripts/final-asr/qwen-model.json",
@@ -150,10 +159,16 @@ def cli():
                 if args.ignored: build.append("--ignored")
                 evidence["command"]=[arg.replace(str(root),"<temporary-workspace>") for arg in build]
                 status=subprocess.run(build,cwd=repo,check=False).returncode
+                evidence["cargo_exit_code"]=status
                 evidence["result"]="passed" if status==0 else "command_failed"
-                if inventory(repo, selected)!=inputs:
-                    raise RuntimeError("Inputs changed while the module tests were running; repeat on a fixed snapshot")
+            if inventory(repo, selected)!=inputs:
+                raise RuntimeError("Inputs changed during this run; repeat on a fixed snapshot")
         return status
+    except Exception as error:
+        status=1
+        evidence["result"]="runner_error"
+        evidence["error"]=str(error)
+        raise
     finally:
         evidence["exit_code"]=status
         if args.manifest:

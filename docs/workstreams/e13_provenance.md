@@ -32,6 +32,12 @@ cargo test --locked -p ai-tutor --lib e13_policy_file_selects_only_one_namespace
 | e13_policy_file_selects_only_one_namespace_at_the_provider_boundary | 真实 Workstation 配置加载及自动调度，控制 provider 的调用入口；在缺少文件、disabled、仅 simulator shadow 三种情况下比较两个数据库内的 attempt 数。 |
 | 关联演示、只读 HTTP 和升级 | 演示证明见 e13_demonstration_lineage。HTTP 的读写连接隔离见 e13_status_http，旧副本中污染的流式回合见 e13_legacy_migration。真实模型、原生 Windows 和浏览器继续按固定候选及相应环境补验。 |
 
+### 首次 Linux CI 结果与复验状态
+
+提交 `c02b6e218a6512da76e15bf4f81482dbccf758fd` 的 Linux 后端检查通过 1,288 项、失败 2 项。`e13_memory_scope` 组内 4 项通过、1 项失败，失败用例为 `e13_memory_scope::same_activity_id_does_not_expand_a_review_and_only_retain_persists_the_candidate`。另一项后端失败属于 `e13_legacy_migration`。库测试通过 939 项、忽略 15 项、过滤 1 项，原有记忆测试全部通过。[GitHub Actions 运行 46514159651](https://github.com/heeh02/AI-Tutor/actions/runs/46514159651) · [E13 交接总表](e13_handoff.md)
+
+原用例让两个会话共用一个活动 ID，既要求只选当前会话的来源，又预期能把候选保留为该活动的长期记忆。此时会话足以限定发送的来源，但活动 ID 无法唯一确定长期记忆的归属。提交 `91c433f` 将两种情形拆成独立用例。`same_activity_id_does_not_expand_a_review_or_authorize_ambiguous_retention` 验证同活动 ID 跨会话时只发送所选来源，且拒绝保留范围不确定的候选。`explicit_retain_persists_a_candidate_with_an_unambiguous_activity` 验证活动归属唯一时，须显式 retain 才能写入长期记忆。两项均沿用现有生产规则，修正后的通过状态待新 CI 复验。
+
 ### 可执行的视图检查
 
 从仓库根运行本节的 Python 代码。它直接读取待测 Rust 源码中的生产视图定义，以 SQLite 的排序、文本与相关子查询语义检查正常前缀、未显示尾文、所有权及旧整段凭据。这个检查不启动 Workstation。

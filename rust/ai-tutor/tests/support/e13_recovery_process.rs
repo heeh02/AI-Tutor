@@ -122,6 +122,21 @@ fn db_state(db: &Connection) -> Result<(Option<String>, i64, i64, i64, i64)> {
     )?)
 }
 
+fn session_state(db: &Connection, intent: &TurnSubmissionV2) -> Result<(i64, String)> {
+    let id = &intent.identity;
+    Ok(db.query_row(
+        "SELECT s.generation,s.status FROM sessions s JOIN learners l ON l.learner_id=s.learner_id
+         WHERE s.session_id=? AND s.learner_id=? AND s.activity_id=? AND l.epoch=?",
+        params![
+            id.session_id,
+            id.learner_id,
+            id.activity_id,
+            id.learner_epoch
+        ],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
+}
+
 async fn interrupt(cut: &Cut, root: &Path) -> Result<()> {
     let intent: TurnSubmissionV2 = serde_json::from_slice(&fs::read(root.join("intent.json"))?)?;
     let id = &intent.identity;
@@ -290,6 +305,21 @@ where
         );
         let read = observer(&db)?;
         let facts = i64::from(cut.before.is_some());
+        let base = intent.identity.generation;
+        // A persisted receipt always projects the original input generations.
+        // Read the owner's live generation independently at every process boundary.
+        let (before_generation, before_status, recovered_generation) = match cut.after {
+            None => (base, "idle", base),
+            Some("pending") => (base + 1, "generating", base + 1),
+            Some("cancelled") => (base + 2, "idle", base + 2),
+            _ => (base + 1, "generating", base + 2),
+        };
+        assert_eq!(
+            session_state(&read, &intent)?,
+            (before_generation, before_status.into()),
+            "{} / after process exit",
+            cut.name
+        );
         assert_eq!(
             db_state(&read)?,
             (cut.before.map(str::to_string), facts, facts, facts, 0),
@@ -316,6 +346,12 @@ where
             let response = read_replay(root.to_path_buf(), intent.clone(), startup, cut).await?;
             // Observe the persisted effects after the startup/read/replay sequence on a true read-only SQLite connection.
             let read = observer(&db)?;
+            assert_eq!(
+                session_state(&read, &intent)?,
+                (recovered_generation, "idle".into()),
+                "{} / startup {startup}",
+                cut.name
+            );
             let expected = cut.after.map(str::to_string);
             assert_eq!(
                 db_state(&read)?,
