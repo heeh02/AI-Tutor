@@ -7,6 +7,7 @@ use web_sys::{Event, HtmlElement};
 use yew::Callback;
 
 const VERSION: &str = "b_renderer_v1";
+const OWNER_VERSION: &str = "b_motion_owner_v1";
 pub(super) const DEFAULT_PROFILE: &str = "xiaoyu_wave_v1";
 const UPPER_BODY_PROFILE: &str = "xiaoyu_upper_body_v2";
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
@@ -77,6 +78,13 @@ impl Profile {
             || (self == Self::UpperBody
                 && (action.is_null()
                     || matches!(action.as_str(), Some("rest" | "nod" | "listen" | "think"))))
+    }
+
+    fn contract(self) -> &'static str {
+        match self {
+            Self::Wave => "companion_motion_c1_v1",
+            Self::UpperBody => "companion_motion_c1_v2",
+        }
     }
 }
 
@@ -321,6 +329,7 @@ struct Gate {
     retired: Option<(String, u64)>,
     last_intent: u64,
     request: Option<Request>,
+    last_terminal: Option<Value>,
 }
 
 impl Gate {
@@ -350,6 +359,7 @@ impl Gate {
     }
 
     fn retire(&mut self) {
+        self.last_terminal = None;
         if let Some(binding) = self.binding.take() {
             self.retired = Some((binding.instance, binding.epoch));
         }
@@ -397,7 +407,28 @@ impl Gate {
             execution: None,
             sink,
         });
+        self.last_terminal = None;
         Ok(event)
+    }
+
+    fn accepts_state(&self, command: &Value, live: &Value) -> bool {
+        if self.request.is_some()
+            || !self.binding.as_ref().is_some_and(|binding| {
+                command["binding"] == binding.value() && binding.matches(live)
+            })
+        {
+            return false;
+        }
+        let state = &command["state"];
+        match state["phase"].as_str() {
+            Some("ready") => self.last_terminal.is_none(),
+            Some("terminal") => self.last_terminal.as_ref().is_some_and(|receipt| {
+                receipt["request_id"] == state["request_id"]
+                    && receipt["execution_id"] == state["execution_id"]
+                    && receipt["status"] == state["outcome"]
+            }),
+            _ => false,
+        }
     }
 
     fn authorize(
@@ -475,6 +506,7 @@ impl Gate {
         let sink = request.sink.clone();
         if terminal {
             self.request = None;
+            self.last_terminal = Some(receipt.clone());
         }
         Some((sink, json!({"kind":"receipt","receipt":receipt})))
     }
@@ -537,35 +569,137 @@ fn detail(event: &Event) -> Option<Value> {
 
 struct Mounted {
     node: HtmlElement,
+    owner: Rc<RefCell<Option<String>>>,
     _receipts: Listener,
     _changes: Listener,
+    _owner_changes: Listener,
+    _readiness: Listener,
 }
 
 impl Mounted {
     fn new(node: HtmlElement, gate: Rc<RefCell<Gate>>, changed: Callback<String>) -> Option<Self> {
+        let owner = Rc::new(RefCell::new(None::<String>));
+        let receipt_owner = owner.clone();
+        let receipt_node = node.clone();
         let receipts = Listener::new(&node, "motion-receipt", move |event| {
             // A synchronous terminal inside invalidateMotion must survive Yew teardown.
             let notification =
                 detail(&event).and_then(|receipt| gate.borrow_mut().receipt(receipt));
+            if let Some((_, value)) = &notification {
+                let receipt = &value["receipt"];
+                let started = receipt["status"] == "started";
+                let state = json!({"phase":if started {"executing"} else {"terminal"},
+                    "request_id":receipt["request_id"],"execution_id":receipt["execution_id"],
+                    "outcome":if started {Value::Null} else {json!("unknown")},"reason":receipt["reason"]});
+                let capability = receipt_owner.borrow().clone();
+                if let (Some(capability), Some(update), Ok(state)) = (
+                    capability,
+                    method(receipt_node.as_ref(), "updateMotionOwner"),
+                    JSON::parse(&state.to_string()),
+                ) {
+                    let _ = update.call2(receipt_node.as_ref(), &capability.into(), &state);
+                }
+            }
             emit(notification);
         })?;
+        let binding_changed = changed.clone();
         let changes = Listener::new(&node, "motion-binding-change", move |event| {
             let Some(value) = detail(&event) else { return };
-            changed.emit(
+            binding_changed.emit(
                 value["reason"]
                     .as_str()
                     .unwrap_or("binding_changed")
                     .to_owned(),
             );
         })?;
+        let owner_changed = changed.clone();
+        let owner_changes = Listener::new(&node, "motion-owner-state", move |event| {
+            if detail(&event).is_some() {
+                owner_changed.emit("owner_state".into());
+            }
+        })?;
+        let readiness = Listener::new(&node, "renderer-readiness", move |event| {
+            if detail(&event).is_some() {
+                changed.emit("renderer_readiness".into());
+            }
+        })?;
         Some(Self {
             node,
+            owner,
             _receipts: receipts,
             _changes: changes,
+            _owner_changes: owner_changes,
+            _readiness: readiness,
         })
     }
 
+    fn live_token(&self) -> Option<String> {
+        let token = self.owner.borrow().clone()?;
+        let node = self.node.as_ref();
+        method(node, "ownsMotionOwner")?
+            .call1(node, &token.clone().into())
+            .ok()?
+            .as_bool()
+            .filter(|owned| *owned)
+            .map(|_| token)
+    }
+
+    fn acquire(&self, binding: &Binding) -> Option<bool> {
+        if self.live_token().is_some() {
+            return Some(self.controller_binding().as_ref() == Some(&binding.value()));
+        }
+        self.owner.borrow_mut().take();
+        let node = self.node.as_ref();
+        let request = json!({"owner_version": OWNER_VERSION,
+            "owner_id": new_request_id()?, "contract_version": binding.profile.contract(),
+            "rig_version": binding.profile.name(), "binding": binding.value()});
+        let reply = json_value(
+            method(node, "acquireMotionOwner")?
+                .call1(node, &JSON::parse(&request.to_string()).ok()?)
+                .ok()?,
+        )?;
+        if reply["ok"] != true || reply["status"] != "bound" {
+            return Some(false);
+        }
+        // The acquisition event may synchronously retire the just-created owner.
+        // Its public binding is not a replacement for the private capability.
+        let acquired = token(&reply["token"])?.to_owned();
+        *self.owner.borrow_mut() = Some(acquired);
+        Some(
+            self.live_token().is_some()
+                && self.controller_binding().as_ref() == Some(&binding.value()),
+        )
+    }
+
+    fn release(&self, reason: &str) {
+        let token = self.owner.borrow_mut().take();
+        let Some(token) = token else { return };
+        let node = self.node.as_ref();
+        if let Some(release) = method(node, "releaseMotionOwner") {
+            let _ = release.call2(node, &token.into(), &reason.into());
+        }
+    }
+
+    fn update_owner(&self, state: &Value) -> Option<bool> {
+        let token = self.live_token()?;
+        let node = self.node.as_ref();
+        method(node, "updateMotionOwner")?
+            .call2(node, &token.into(), &JSON::parse(&state.to_string()).ok()?)
+            .ok()?
+            .as_bool()
+    }
+
+    fn read(&self, name: &str) -> Option<Value> {
+        let node = self.node.as_ref();
+        json_value(method(node, name)?.call0(node).ok()?)
+    }
+
     fn descriptor(&self) -> Option<Value> {
+        if self.owner.borrow().is_some() && self.live_token().is_none() {
+            // Lifecycle may already have retired this capability and made a
+            // fresh unbound epoch available in the same readiness event.
+            self.owner.borrow_mut().take();
+        }
         json_value(
             method(self.node.as_ref(), "getMotionBinding")?
                 .call0(self.node.as_ref())
@@ -583,8 +717,13 @@ impl Mounted {
 
     fn apply(&self, name: &str, arg: &Value, expected_status: &str) -> Option<bool> {
         let target = self.node.as_ref();
+        let token = self.live_token()?;
         let arg = JSON::parse(&arg.to_string()).ok()?;
-        let reply = json_value(method(target, name)?.call1(target, &arg).ok()?)?;
+        let reply = json_value(
+            method(target, name)?
+                .call2(target, &arg, &token.into())
+                .ok()?,
+        )?;
         match (reply["ok"].as_bool()?, reply["status"].as_str()?) {
             (true, status) if status == expected_status => Some(true),
             (false, "rejected") | (true, "duplicate") => Some(false),
@@ -594,17 +733,31 @@ impl Mounted {
 
     fn select_profile(&self, profile: Profile) -> Option<()> {
         let node = self.node.as_ref();
+        let token = self
+            .live_token()
+            .map(JsValue::from)
+            .unwrap_or(JsValue::UNDEFINED);
         let reply = method(node, "setMotionProfile")?
-            .call1(node, &profile.name().into())
+            .call2(node, &profile.name().into(), &token)
             .ok()?;
         (reply.as_bool() == Some(true)).then_some(())
     }
 
     fn stop(&self, name: &str, reason: &str) {
+        let Some(token) = self.live_token() else {
+            return;
+        };
         let target = self.node.as_ref();
         if let Some(f) = method(target, name) {
-            let _ = f.call1(target, &reason.into());
+            let _ = f.call2(target, &reason.into(), &token.into());
         }
+    }
+}
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        // Drop runs before the receipt listener's fields are released.
+        self.release("unmounted");
     }
 }
 
@@ -633,6 +786,23 @@ impl MotionBridge {
         self.mounted
             .as_ref()
             .and_then(Mounted::descriptor)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn renderer_state(&self) -> Value {
+        let diagnostics = self
+            .mounted
+            .as_ref()
+            .and_then(|m| m.read("getRendererDiagnostics"));
+        diagnostics
+            .map(|v| json!({"state":v["state"],"reason":v["reason"]}))
+            .unwrap_or_else(|| json!({"state":"loading","reason":null}))
+    }
+
+    pub(super) fn owner_state(&self) -> Value {
+        self.mounted
+            .as_ref()
+            .and_then(|m| m.read("getMotionOwnerState"))
             .unwrap_or_default()
     }
 
@@ -688,12 +858,22 @@ impl MotionBridge {
         let next = identity.and_then(|id| self.gate.borrow().candidate(&live, id));
         let current = self.gate.borrow().binding.clone();
         if next != current || current.as_ref().is_some_and(|b| !b.matches(&live)) {
+            if let Some(mount) = &self.mounted {
+                // A lost eligibility epoch must not leave an inaccessible capability
+                // holding the element forever. A stale release is harmless.
+                mount.release(reason);
+            }
             self.forget(reason);
+            // Releasing the previous capability rotates the actual epoch.
+            let live = identity
+                .and_then(|id| self.selected_descriptor(id, Profile::parse(profile)?))
+                .unwrap_or_default();
+            let next = identity.and_then(|id| self.gate.borrow().candidate(&live, id));
             if let (Some(binding), Some(mount)) = (next, &self.mounted) {
                 let may_bind = self.gate.borrow().may_bind(&binding);
                 let value = binding.value();
                 if may_bind
-                    && mount.apply("bindMotion", &value, "bound") == Some(true)
+                    && mount.acquire(&binding) == Some(true)
                     && mount.descriptor().is_some_and(|report| report == value)
                 {
                     self.gate.borrow_mut().binding = Some(binding);
@@ -728,6 +908,9 @@ impl MotionBridge {
 
     pub(super) fn invalidate(&mut self, reason: &str, sink: &Callback<Value>) {
         let event = self.stop("invalidateMotion", reason);
+        if let Some(mount) = &self.mounted {
+            mount.release(reason);
+        }
         self.gate.borrow_mut().retire();
         emit(event);
         if self.mounted.is_some() {
@@ -756,7 +939,14 @@ impl MotionBridge {
                     self.gate
                         .borrow_mut()
                         .begin(command, &live, now, new_request_id, sink.clone());
-                event.map(|value| sink.emit(value))
+                event.map(|value| {
+                    if let Some(mount) = &self.mounted {
+                        mount.update_owner(
+                            &json!({"phase":"planning","request_id":value["request_id"]}),
+                        );
+                    }
+                    sink.emit(value);
+                })
             }
             Some("authorize") => {
                 let grant = &command["grant"];
@@ -767,24 +957,48 @@ impl MotionBridge {
                         emit(cancel);
                         Err(reason)
                     }
-                    Ok(()) => match self
-                        .mounted
-                        .as_ref()
-                        .and_then(|m| m.apply("executeMotion", grant, "accepted"))
-                    {
-                        Some(true) => Ok(()),
-                        Some(false) => {
-                            let event = self.gate.borrow_mut().cancel("renderer_rejected");
-                            emit(event);
-                            Err("renderer_rejected")
+                    Ok(()) => {
+                        if let Some(mount) = &self.mounted {
+                            mount.update_owner(
+                                &json!({"phase":"claimed", "request_id":grant["request_id"],
+                                "execution_id":grant["execution_id"]}),
+                            );
                         }
-                        None => {
-                            // A method can throw after partial admission. Retire locally before
-                            // releasing its receipt listener or reporting the call failure.
-                            self.invalidate("renderer_error", sink);
-                            Err("renderer_error")
+                        match self
+                            .mounted
+                            .as_ref()
+                            .and_then(|m| m.apply("executeMotion", grant, "accepted"))
+                        {
+                            Some(true) => Ok(()),
+                            Some(false) => {
+                                let event = self.gate.borrow_mut().cancel("renderer_rejected");
+                                emit(event);
+                                Err("renderer_rejected")
+                            }
+                            None => {
+                                // A method can throw after partial admission. Retire locally before
+                                // releasing its receipt listener or reporting the call failure.
+                                self.invalidate("renderer_error", sink);
+                                Err("renderer_error")
+                            }
                         }
-                    },
+                    }
+                }
+            }
+            Some("state") => {
+                let live = self.descriptor();
+                let checked = self.gate.borrow().accepts_state(command, &live);
+                if !checked {
+                    Err("stale_binding")
+                } else if self
+                    .mounted
+                    .as_ref()
+                    .and_then(|m| m.update_owner(&command["state"]))
+                    == Some(true)
+                {
+                    Ok(())
+                } else {
+                    Err("owner_lost")
                 }
             }
             Some("cancel") => {
@@ -825,6 +1039,58 @@ impl MotionBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actual_three_joint_degrees_survive_rust_json_with_identical_ieee754_bits() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../frontend/tests/fixtures/b-v12-rig-coordinates.json"
+        ))
+        .unwrap();
+        assert_eq!(fixture["version"], "b_v12_measured_rig_v1");
+        let samples = fixture["samples"].as_array().unwrap();
+        assert_eq!(samples.len(), 4);
+        let mut checked = 0;
+        for sample in samples {
+            let coordinates = &sample["coordinates"];
+            assert_eq!(coordinates["space"], "parent_local");
+            assert_eq!(coordinates["euler_order"], "XYZ");
+            assert_eq!(coordinates["wire_angle_unit"], "degree");
+            let roundtrip: Value =
+                serde_json::from_str(&serde_json::to_string(coordinates).unwrap()).unwrap();
+            for (joint, axes) in sample["degree_bits"].as_object().unwrap() {
+                for (axis, bits) in axes.as_object().unwrap() {
+                    let expected = u64::from_str_radix(bits.as_str().unwrap(), 16).unwrap();
+                    let original = coordinates["joints"][joint][axis]["degrees"]
+                        .as_f64()
+                        .unwrap();
+                    let echoed = roundtrip["joints"][joint][axis]["degrees"]
+                        .as_f64()
+                        .unwrap();
+                    assert_eq!(
+                        original.to_bits(),
+                        expected,
+                        "{} {joint}.{axis}",
+                        sample["scene"]
+                    );
+                    assert_eq!(echoed.to_bits(), expected, "JSON echo {joint}.{axis}");
+                    assert!(original.is_finite());
+                    if original == 0.0 {
+                        assert_eq!(expected, 0, "Wire zero is canonical positive zero");
+                    }
+                    checked += 1;
+                }
+            }
+            let elbow = format!("elbow_{}", sample["side"].as_str().unwrap());
+            assert_eq!(
+                coordinates["joints"][&elbow]["bend"]["degrees"]
+                    .as_f64()
+                    .unwrap()
+                    .to_bits(),
+                2.0053522829578814_f64.to_bits()
+            );
+        }
+        assert_eq!(checked, 24);
+    }
 
     fn fixture() -> Value {
         serde_json::from_str(include_str!(
@@ -1354,6 +1620,40 @@ mod tests {
         );
         assert!(gate.receipt(receipt(&grant, "completed", 2)).is_none());
         assert!(gate.request.is_none());
+    }
+
+    #[test]
+    fn owner_confirmation_requires_the_actual_terminal_and_cannot_overwrite_a_new_request() {
+        let (mut gate, live, grant) = captured(Callback::default());
+        let confirmed = json!({"kind":"state","binding":live,
+            "state":{"phase":"terminal","request_id":grant["request_id"],
+                "execution_id":grant["execution_id"],"outcome":"completed","reason":null}});
+        let ready = json!({"kind":"state","binding":live,"state":{"phase":"ready"}});
+        assert!(!gate.accepts_state(&confirmed, &live));
+        assert!(!gate.accepts_state(&ready, &live));
+        assert!(gate.authorize(&grant, &live, 1001.0).is_ok());
+        assert!(gate.receipt(receipt(&grant, "started", 1)).is_some());
+        assert!(!gate.accepts_state(&confirmed, &live));
+        assert!(gate.receipt(receipt(&grant, "completed", 2)).is_some());
+        assert!(gate.accepts_state(&confirmed, &live));
+        assert!(!gate.accepts_state(&ready, &live));
+        let mut forged = confirmed.clone();
+        forged["state"]["execution_id"] = json!("another-execution");
+        assert!(!gate.accepts_state(&forged, &live));
+        forged = confirmed.clone();
+        forged["state"]["outcome"] = json!("interrupted");
+        assert!(!gate.accepts_state(&forged, &live));
+        let next = intent(2, &live);
+        assert!(gate
+            .begin(
+                &next,
+                &live,
+                2400.0,
+                || Some("next-request".into()),
+                Callback::default()
+            )
+            .is_ok());
+        assert!(!gate.accepts_state(&confirmed, &live));
     }
 
     #[test]

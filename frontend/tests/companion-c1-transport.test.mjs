@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CompanionC1Transport, C1_VERSION, c1InterruptionReason } from '../companion-c1-transport.js';
+import { advertisedC1Contract, CompanionC1Transport, C1_VERSION, C1_V1_CONTRACT_REVISION, c1InterruptionReason } from '../companion-c1-transport.js';
 import { CompanionExecutionBridge } from '../companion-execution-bridge.js';
 import { MotionExecutionController } from '../companion-motion-controller.js';
 import examples from './fixtures/b-c1-proposal-wave-v1.json' with { type: 'json' };
@@ -64,6 +64,8 @@ function setup(overrides = {}, { unbound = false } = {}) {
       observation_seq: body.observation_seq, position: body.position, yaw_deg: body.yaw_deg, age_ms: 0, fresh: true } };
     if (operation === 'claim') return { ...clone(examples.claim_response), ...envelope,
       request_id: body.request_id, execution_id: `wave-${body.renderer.execution_epoch}-${body.request_id}`, plan };
+    if (operation === 'status') return { ...envelope, request_id: body.request_id,
+      status: 'candidate_ready', executed: false, candidate_remaining_ms: 1000 };
     if (operation === 'receipt') {
       const id = body.execution_id.slice(`wave-${body.renderer.execution_epoch}-`.length);
       return { ...clone(examples.completed_response), ...envelope, request_id: id,
@@ -72,6 +74,7 @@ function setup(overrides = {}, { unbound = false } = {}) {
           receipt_seq: body.receipt_seq, status: body.status, reason: body.reason ?? null, age_ms: 0, fresh: true } };
     }
     if (operation === 'cancel') return { ...clone(examples.lifecycle_cancel_response), ...envelope,
+      execution_id: `wave-${body.renderer.execution_epoch}-${body.request_id}`,
       request_id: body.request_id, reason: body.reason,
       renderer_retired: ['hidden', 'unmounted', 'reduced_motion', 'context_lost', 'character_changed'].includes(body.reason) };
     throw new Error(`unexpected operation: ${operation}`);
@@ -404,4 +407,185 @@ test('profile changes and renderer errors retire the captured wire mount through
     assert.equal(s.controller.snapshot().active, null);
     bridge.dispose();
   }
+});
+
+function coordinator(s) {
+  let next = 0, admissions = 0;
+  const events = [], execute = s.robot.executeMotion;
+  s.robot.executeMotion = (...args) => { admissions++; return execute(...args); };
+  const bridge = new CompanionExecutionBridge({ robot: s.robot, transport: s.transport, contract: CONTRACT, clock: s.clock,
+    requestId: () => `user-${++next}`, schedule: s.schedule, unschedule: s.unschedule, onEvent: event => events.push(event) });
+  assert.equal(bridge.bind(s.identity).ok, true);
+  return { bridge, events, admissions: () => admissions, calls: op => s.calls.filter(call => call.operation === op) };
+}
+
+const ok = body => ({ status: 200, body });
+const offline = () => { throw new TypeError('fetch failed after dispatch'); };
+const statusView = ({ plan, replay, ...status }) => clone(status);
+
+test('only the installed frozen v1 document revision and renderer enable the product adapter', async () => {
+  const advertised = { available: true, contract_version: C1_VERSION, renderer_version: 'b_renderer_v1',
+    contract_revision: '1bc9998b301e8b92f8dd75f3c5e967f8395df936' };
+  const pin = advertisedC1Contract(advertised);
+  assert.deepEqual(pin, { version: C1_VERSION, contract_revision: C1_V1_CONTRACT_REVISION });
+  for (const patch of [{ available: false }, { available: 'true' }, { contract_revision: examples.producer_commit },
+    { renderer_version: 'other' }, { contract_version: 'companion_motion_c1_v2' }]) {
+    assert.equal(advertisedC1Contract({ ...advertised, ...patch }), null);
+  }
+  assert.equal(advertisedC1Contract(null), null);
+  const s = setup(), transport = new CompanionC1Transport({ robot: s.robot, send: offline, contract: pin });
+  assert.equal(await transport.reconcileRegistration({ contract: pin }), null);
+  assert.throws(() => new CompanionC1Transport({ robot: s.robot, send: offline,
+    contract: { ...pin, contract_revision: examples.producer_commit } }), /matching revision/);
+  assert.throws(() => transport.reconcileRegistration({ contract: { ...pin, commit_sha: '0'.repeat(40) } }), /contract_mismatch/);
+});
+
+test('lost register, observe and claim replies replay only the original bytes and admit exactly once', async () => {
+  let registrations = 0, observations = 0, claims = 0, stored;
+  const s = setup({
+    register(body, meta, reply) { return ++registrations === 1 ? offline() : ok({ ...reply, replay: true }); },
+    observe(body, meta, reply) { return ++observations === 1 ? offline() : ok({ ...reply, replay: true }); },
+    claim(body, meta, reply) {
+      if (++claims === 1) { stored = statusView(reply); return offline(); }
+      return ok({ ...reply, replay: true });
+    },
+    status: () => ok(stored),
+  }, { unbound: true });
+  const c = coordinator(s);
+  const result = await c.bridge.requestWave();
+  assert.equal(result.status, 'accepted');
+  assert.deepEqual(s.calls.map(call => call.operation), ['register', 'register', 'plan', 'observe', 'observe', 'claim', 'status', 'claim']);
+  for (const op of ['register', 'observe', 'claim']) assert.deepEqual(c.calls(op)[0].body, c.calls(op)[1].body);
+  assert.deepEqual(c.calls('status')[0].body, c.calls('claim')[0].body);
+  assert.equal(c.admissions(), 1);
+  assert.equal((await c.bridge.requestWave()).reason, 'busy');
+  for (let i = 0; i < 12; i++) { s.advance(100); s.present(); }
+  await c.bridge.flushReceipts();
+  assert.deepEqual(s.receipts.map(r => r.status), ['started', 'completed']);
+  assert.equal(c.bridge.snapshot().owner_state.outcome, 'completed');
+  assert.equal(c.calls('plan').length, 1);
+  c.bridge.dispose();
+});
+
+test('a lost claim and absent, foreign, historical or expired status never starts a motion', async () => {
+  for (const view of [
+    (saved, candidate) => candidate,
+    saved => ({ ...saved, renderer: { ...saved.renderer, execution_epoch: 9 } }),
+    saved => ({ ...saved, status: 'started', receipt_seq: 1, source: 'browser_renderer_report' }),
+    saved => ({ ...saved, status: 'expired_unconfirmed', source: 'server_lease_expiry' }),
+    saved => ({ ...saved, lease_remaining_ms: 100 }),
+  ]) {
+    let stored;
+    const s = setup({ claim(body, meta, reply) { stored = statusView(reply); return offline(); },
+      status(body, meta, reply) { return ok(view(stored, reply)); } }, { unbound: true });
+    const c = coordinator(s);
+    assert.equal((await c.bridge.requestWave()).ok, false);
+    s.advance(91_000); await drain();
+    assert.deepEqual([c.calls('claim').length, c.calls('status').length, c.calls('plan').length, c.admissions()], [1, 1, 1, 0]);
+    assert.equal(s.receipts.length, 0);
+    assert.ok(!c.events.some(e => e.kind === 'owner_state' && e.outcome === 'completed'));
+    c.bridge.dispose();
+  }
+});
+
+test('explicit C1 operations distinguish authentication, request rejection, and an unknown outcome', async () => {
+  for (const op of ['register', 'observe', 'claim']) {
+    for (const [status, detail, feedback] of [[401, 'motion_renderer_mismatch', 'authentication_required'],
+      [400, 'motion_identity_mismatch', 'request_rejected'], [409, 'motion_renderer_mismatch', 'request_rejected'],
+      [503, 'motion_renderer_mismatch', 'unconfirmed']]) {
+      const s = setup({ [op]: () => ({ status, body: { detail } }), status: offline }, { unbound: true });
+      const c = coordinator(s);
+      assert.equal((await c.bridge.requestWave()).reason, feedback, `${op}/${status}`);
+      await drain();
+      assert.equal(c.admissions(), 0);
+      const events = c.events.filter(e => e.kind === 'transport_issue');
+      assert.equal(events.length, 1);
+      assert.equal(events[0].operation, status === 503 && op === 'claim' ? 'status' : op);
+      assert.equal(events[0].status, feedback);
+      const attempts = status === 503 && op !== 'claim' ? 2 : 1;
+      assert.equal(c.calls(op).length, attempts, `${op}/${status} is bounded`);
+      assert.equal(c.calls('status').length, status === 503 && op === 'claim' ? 1 : 0);
+      c.bridge.dispose();
+    }
+  }
+});
+
+test('a matching status confirms a lost terminal report without rendering or uploading it again', async () => {
+  let stored;
+  const s = setup({ receipt(body, meta, reply) {
+    if (body.status === 'completed') { stored = statusView(reply); return offline(); }
+    return ok(reply);
+  }, status: () => ok(stored) }, { unbound: true });
+  const c = coordinator(s);
+  await c.bridge.requestWave();
+  for (let i = 0; i < 12; i++) { s.advance(100); s.present(); }
+  await c.bridge.flushReceipts();
+  assert.deepEqual(c.calls('receipt').map(call => call.body.status), ['started', 'completed']);
+  assert.equal(c.calls('status').length, 1);
+  assert.equal(c.bridge.snapshot().owner_state.outcome, 'completed');
+  assert.equal(c.admissions(), 1);
+  assert.equal(c.events.filter(e => e.kind === 'receipt_delivery' && e.status === 'acknowledged').length, 2);
+  c.bridge.dispose();
+});
+
+test('historical started on status read acknowledges only that fact and stops the live local owner', async () => {
+  let stored;
+  const s = setup({ receipt(body, meta, reply) {
+    if (body.status === 'started') {
+      stored = { ...statusView(reply), status: 'revoked_unconfirmed', source: 'server_revocation', reason: 'preempted' };
+      return offline();
+    }
+    return ok(reply);
+  }, status: () => ok(stored) }, { unbound: true });
+  const c = coordinator(s);
+  await c.bridge.requestWave();
+  s.advance(100); s.present();
+  await c.bridge.flushReceipts();
+  assert.deepEqual(s.receipts.map(r => r.status), ['started', 'interrupted']);
+  assert.equal(s.controller.snapshot().active, null);
+  assert.deepEqual(c.calls('receipt').map(call => call.body.status), ['started', 'interrupted']);
+  assert.equal(c.calls('status').length, 1);
+  assert.equal(c.events.find(e => e.kind === 'receipt_delivery' && e.receipt_seq === 1).status, 'acknowledged');
+  c.bridge.dispose();
+});
+
+test('exhausted report recovery clears its bounded queue as unknown without an online replay', async () => {
+  const s = setup({ receipt: offline, status: offline }, { unbound: true });
+  const c = coordinator(s);
+  await c.bridge.requestWave();
+  for (let i = 0; i < 12; i++) { s.advance(100); s.present(); }
+  await c.bridge.flushReceipts();
+  assert.deepEqual(c.calls('receipt').map(call => call.body.receipt_seq), [1, 1, 2, 2]);
+  assert.equal(c.calls('status').length, 2);
+  assert.equal(c.bridge.snapshot().pending_receipts, 0);
+  assert.equal(c.bridge.snapshot().owner_state.outcome, 'unknown');
+  assert.deepEqual(c.events.filter(e => e.kind === 'receipt_delivery').map(e => e.status), ['unconfirmed', 'unconfirmed']);
+  const requests = s.calls.length;
+  s.advance(180_000); await c.bridge.flushReceipts();
+  assert.equal(s.calls.length, requests);
+  assert.equal(c.admissions(), 1);
+  c.bridge.dispose();
+});
+
+test('old cancel retries keep their original identity and server epoch after a new binding runs', async () => {
+  const sent = deferred(), response = deferred();
+  let attempts = 0;
+  const s = setup({ cancel(body, meta, reply) {
+    if (++attempts === 1) { sent.resolve(); return response.promise; }
+    return ok(reply);
+  } }, { unbound: true });
+  const c = coordinator(s);
+  await c.bridge.requestWave();
+  c.bridge.cancel('hidden');
+  await sent.promise;
+  assert.equal(c.bridge.bind({ ...s.identity, generation: s.identity.generation + 1 }).ok, true);
+  assert.equal((await c.bridge.requestWave()).status, 'accepted');
+  response.reject(new Error('old reply lost'));
+  await drain();
+  assert.deepEqual(c.calls('cancel')[0].body, c.calls('cancel')[1].body);
+  assert.notDeepEqual(c.calls('cancel')[1].body.renderer, c.calls('claim').at(-1).body.renderer);
+  assert.equal(c.calls('register').at(-1).body.replaces_renderer, undefined, 'predecessor is scoped to the complete identity');
+  assert.equal(s.controller.snapshot().active.request_id, 'user-2');
+  assert.equal(c.bridge.snapshot().owner_state.request_id, 'user-2');
+  c.bridge.dispose();
 });

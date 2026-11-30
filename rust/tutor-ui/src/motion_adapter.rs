@@ -223,6 +223,10 @@ impl RendererBinding {
     pub fn value(&self) -> Value {
         self.wire.clone()
     }
+    /// Local tuple for the same confirmed registration; never substitute the wire epoch.
+    pub(crate) fn local_value(&self) -> Value {
+        self.local.clone()
+    }
     /// Pass this to the existing RobotCompanion motion_command prop at the explicit click.
     pub fn request_command(&self, intent_id: u64) -> Option<Value> {
         (1..=MAX_SAFE_INTEGER)

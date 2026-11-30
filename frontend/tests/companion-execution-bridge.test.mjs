@@ -83,13 +83,16 @@ test('reentrant bind cannot adopt a new coordinator after cancelling the old ide
 test('stale event detail cannot erase the coordinator bound by an earlier listener', () => {
   const robot = new RendererPort(() => 1000);
   let replacement;
+  const attempts = [];
   robot.addEventListener('motion-binding-change', () => {
-    if (replacement) assert.equal(replacement.bind(IDENTITY).ok, true);
+    attempts.push(replacement.bind(IDENTITY));
   });
   replacement = new CompanionExecutionBridge({ robot });
   robot.dispatchEvent(new CustomEvent('motion-binding-change', { detail: { binding: null, reason: 'visible' } }));
   assert.deepEqual(replacement.snapshot().binding, robot.controller.snapshot().binding);
   replacement.dispose();
+  assert.deepEqual(attempts.map(result => result.ok ? result.status : result.reason), ['bound', 'disposed']);
+  assert.equal(robot.controller.snapshot().binding, null, 'teardown cannot rebind in its synchronous event');
 });
 
 test('dispose cancels actual held execution even before the hidden renderer callback runs', async () => {
@@ -265,14 +268,15 @@ class RendererPort extends EventTarget {
   invalidateMotion(reason) { this.cancelMotion(reason); }
 }
 
-function setup(overrides = {}, profile = 'xiaoyu_wave_v1') {
+function setup(overrides = {}, profile = 'xiaoyu_wave_v1', configure = () => {}) {
   let time = 1000, nextId = 0;
   const timers = new Map();
   let nextTimer = 0;
-  const calls = { plan: [], claim: [], cancel: [], receipt: [] };
+  const calls = { register: [], plan: [], claim: [], cancel: [], receipt: [] };
   const events = [];
   const clock = () => time;
   const robot = new RendererPort(clock, profile);
+  configure(robot);
   const grant = request => ({
     bridge_version: 'b_renderer_v1', status: 'authorized', identity: request.identity,
     renderer_instance_id: request.renderer_instance_id, execution_epoch: request.execution_epoch,
@@ -632,5 +636,111 @@ test('returning from a retired admission cannot authorize it or erase a replacem
   assert.equal((await replacement).status, 'accepted');
   assert.equal(s.robot.controller.snapshot().active.request_id, 'request-2');
   assert.deepEqual(s.events.filter(e => e.kind === 'authorized').map(e => e.request_id), ['request-2']);
+  s.bridge.dispose();
+});
+
+// Instrument the element contract around the real motion controller. The
+// component and Chromium suites exercise its production implementation.
+function managedPort(robot) {
+  let held = null, state = null, sequence = 0;
+  const update = change => {
+    state = { ...state, ...structuredClone(change) };
+    robot.dispatchEvent(new CustomEvent('motion-owner-state', { detail: structuredClone(state) }));
+  };
+  robot.getMotionOwnerState = () => structuredClone(state);
+  robot.ownsMotionOwner = token => held !== null && held === token;
+  robot.acquireMotionOwner = input => {
+    if (held || robot.getMotionBinding().identity !== null) return { ok: false, reason: 'binding_owned' };
+    assert.equal(input.owner_version, 'b_motion_owner_v1');
+    assert.equal(input.rig_version, input.binding.rig_version);
+    assert.equal(robot.bindMotion(input.binding).ok, true);
+    const token = held = `test-capability-${++sequence}`;
+    update({ owner_version: input.owner_version, contract_version: input.contract_version, binding: input.binding,
+      rig_version: input.rig_version, phase: 'registering', request_id: null, execution_id: null, outcome: null, reason: null });
+    return { ok: true, status: 'bound', token };
+  };
+  robot.updateMotionOwner = (token, change) => {
+    if (!robot.ownsMotionOwner(token)) return false;
+    update(change);
+    return robot.ownsMotionOwner(token);
+  };
+  robot.releaseMotionOwner = (token, reason) => {
+    if (!robot.ownsMotionOwner(token)) return false;
+    held = null;
+    update({ phase: 'retired', reason });
+    robot.cancelMotion(reason);
+    return true;
+  };
+  const execute = robot.executeMotion.bind(robot);
+  robot.executeMotion = (grant, token) => robot.ownsMotionOwner(token)
+    ? execute(grant) : { ok: false, status: 'rejected', reason: 'binding_owned' };
+}
+
+test('managed owner phases distinguish Core registration, claim, actual draw and confirmed terminal', async () => {
+  const s = setup({ register: async request => ({ status: 'registered', binding: request }) }, 'xiaoyu_wave_v1', managedPort);
+  const tuple = s.bridge.snapshot().binding;
+  const other = new CompanionExecutionBridge({ robot: s.robot });
+  assert.equal(other.bind(IDENTITY).reason, 'binding_owned');
+  assert.equal(s.bridge.bind(IDENTITY).status, 'bound');
+  assert.equal(s.calls.register.length, 0, 'passive binding cannot displace a remote mount');
+  const result = await s.bridge.requestWave();
+  assert.equal(result.status, 'accepted');
+  assert.equal(s.bridge.bind(IDENTITY).status, 'bound');
+  assert.equal((await s.bridge.requestWave()).reason, 'busy');
+  assert.deepEqual([s.calls.register.length, s.calls.plan.length, s.calls.claim.length, s.robot.executeCalls], [1, 1, 1, 1]);
+  const capability = s.calls.claim[0].owner_token;
+  assert.equal(s.robot.ownsMotionOwner(capability), true);
+  assert.equal(s.bridge.snapshot().owner_state.phase, 'claimed');
+  s.robot.present();
+  assert.equal(s.bridge.snapshot().owner_state.phase, 'claimed', 'zero progress is not started');
+  for (let i = 0; i < 12; i++) s.advance(100, true);
+  await s.bridge.flushReceipts();
+  const states = s.events.filter(event => event.kind === 'owner_state');
+  assert.deepEqual(states.map(e => e.phase), ['registering', 'ready', 'planning', 'claimed', 'executing', 'terminal', 'terminal']);
+  assert.deepEqual(states.slice(-2).map(e => e.outcome), ['unknown', 'completed']);
+  assert.ok(states.every(e => JSON.stringify(e.binding) === JSON.stringify(tuple)));
+  assert.ok(!JSON.stringify([s.bridge.snapshot(), s.events]).includes(capability));
+  other.dispose();
+  assert.equal(s.robot.ownsMotionOwner(capability), true);
+  s.bridge.dispose();
+  assert.equal(s.bridge.snapshot().owner_state.phase, 'retired');
+  assert.equal(s.robot.ownsMotionOwner(capability), false);
+});
+
+test('disposal during atomic acquisition or a claimed-state event cannot leak ownership or admit a grant', async () => {
+  const robot = new RendererPort(() => 1000);
+  managedPort(robot);
+  const bridge = new CompanionExecutionBridge({ robot });
+  robot.addEventListener('motion-owner-state', () => bridge.dispose(), { once: true });
+  assert.equal(bridge.bind(IDENTITY).reason, 'disposed');
+  assert.equal(robot.controller.snapshot().binding, null);
+  assert.equal(robot.getMotionOwnerState().phase, 'retired');
+
+  const s = setup({}, 'xiaoyu_wave_v1', managedPort);
+  s.robot.addEventListener('motion-owner-state', event => {
+    if (event.detail.phase === 'claimed') s.bridge.dispose();
+  });
+  assert.equal((await s.bridge.requestWave()).reason, 'disposed');
+  assert.equal(s.robot.executeCalls, 0);
+  assert.equal(s.robot.controller.snapshot().binding, null);
+  assert.equal(s.bridge.snapshot().owner_state.phase, 'retired');
+});
+
+test('delayed terminal ACK for an older click cannot rewrite a new claim on the same live owner', async () => {
+  const terminal = deferred();
+  const s = setup({ receipt: async value => value.request_id === 'request-1' && value.status === 'completed'
+    ? terminal.promise : { ...value, accepted: true } }, 'xiaoyu_wave_v1', managedPort);
+  await s.bridge.requestWave();
+  for (let i = 0; i < 12; i++) s.advance(100, true);
+  await drain();
+  const oldReceipt = s.calls.receipt.at(-1);
+  assert.equal(oldReceipt.status, 'completed');
+  assert.equal(s.bridge.snapshot().owner_state.outcome, 'unknown');
+  assert.equal((await s.bridge.requestWave()).request_id, 'request-2');
+  terminal.resolve({ ...oldReceipt, accepted: true });
+  await s.bridge.flushReceipts();
+  assert.deepEqual([s.bridge.snapshot().owner_state.phase, s.bridge.snapshot().owner_state.request_id], ['claimed', 'request-2']);
+  assert.equal(s.events.some(event => event.kind === 'receipt_delivery' && event.request_id === 'request-1'
+    && event.receipt_seq === 2 && event.status === 'acknowledged'), true);
   s.bridge.dispose();
 });
