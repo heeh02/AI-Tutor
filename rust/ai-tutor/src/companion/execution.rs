@@ -1545,6 +1545,35 @@ impl MotionExecutionKernel {
             "lease_barrier_active":!barrier.is_zero(),"lease_barrier_remaining_ms":barrier.as_nanos().div_ceil(1_000_000)})
     }
 
+    /// Cross-kernel resource barrier. A scene adapter may start after an uncertain
+    /// C1 lease only from a scene sample accepted at or after this original deadline.
+    /// The caller validates the current identity/binding before using an exception.
+    pub fn original_execution_deadline(&self, except_request_id: Option<&str>) -> Option<Instant> {
+        let replaced = self
+            .replaced_grant
+            .and_then(|(granted, lease)| granted.checked_add(lease));
+        let current = self
+            .mount
+            .iter()
+            .flat_map(|mount| mount.requests.iter())
+            .filter_map(|(id, request)| {
+                if Some(id.as_str()) == except_request_id {
+                    return None;
+                }
+                let Request::Claimed(execution) = request else {
+                    return None;
+                };
+                if matches!(
+                    execution.outcome,
+                    Outcome::Completed | Outcome::Interrupted(_)
+                ) {
+                    return None;
+                }
+                execution.granted.checked_add(execution.lease)
+            });
+        replaced.into_iter().chain(current).max()
+    }
+
     /// Process diagnostics for an operator. A learner-facing projection requires a matching owner.
     pub fn diagnostics_projection(&self, now: Instant) -> Value {
         self.diagnostics

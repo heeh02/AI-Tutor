@@ -486,3 +486,9 @@ mod v12_tests;
 
 #[path = "companion_motion_priority_tests.rs"]
 mod priority_tests;
+
+#[path = "companion_motion_pm_wiring_tests.rs"]
+mod pm_wiring_tests;
+
+#[path = "companion_scene_api_tests.rs"]
+mod scene_api_tests;

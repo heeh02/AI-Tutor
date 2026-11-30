@@ -548,13 +548,39 @@ impl Workstation {
         registry: &Mutex<MotionSequenceRegistry>,
         data: &Value,
     ) -> Result<Value> {
+        self.claim_companion_sequence_inner(runtime, registry, None, data)
+            .await
+    }
+
+    pub(in crate::server) async fn claim_companion_sequence_with_scene(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        registry: &Mutex<MotionSequenceRegistry>,
+        scenes: &Mutex<crate::companion::SceneRuntime>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.claim_companion_sequence_inner(runtime, registry, Some(scenes), data)
+            .await
+    }
+
+    async fn claim_companion_sequence_inner(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        registry: &Mutex<MotionSequenceRegistry>,
+        scenes: Option<&Mutex<crate::companion::SceneRuntime>>,
+        data: &Value,
+    ) -> Result<Value> {
         let envelope = Envelope::parse(data, &["segment_index"])?;
         let index = data["segment_index"]
             .as_u64()
             .filter(|index| *index < MAX_SEQUENCE_NODES as u64)
             .ok_or_else(|| anyhow!("motion_sequence_segment_order"))? as usize;
         let _control = self.control.lock().await;
-        let current = envelope.require_current(self)?;
+        let (current, activity) = self.companion_motion_scope()?;
+        ensure!(
+            current.matches(&envelope.owner.identity),
+            "motion_identity_mismatch"
+        );
         self.ensure_companion_motion_capture_idle()?;
         let mut kernel = runtime.lock().unwrap();
         let world = crate::companion::planning_world_with_execution(
@@ -563,6 +589,12 @@ impl Workstation {
             &mut kernel,
             Instant::now(),
         );
+        if let Some(scenes) = scenes {
+            let mut scenes = scenes.lock().unwrap();
+            let now = Instant::now();
+            scenes.reconcile_context(&current, &activity, &mut kernel, now)?;
+            scenes.check_sequence_admission(&mut kernel, now)?;
+        }
         let mut registry = registry.lock().unwrap();
         let entry = registry.entry(&envelope.owner, &envelope.id)?;
         let Phase::Ready(sequence) = &mut entry.phase else {
@@ -683,13 +715,40 @@ impl Workstation {
         registry: &Mutex<MotionSequenceRegistry>,
         data: &Value,
     ) -> Result<Value> {
+        self.receipt_companion_motion_inner(runtime, registry, None, data)
+            .await
+    }
+
+    pub(in crate::server) async fn receipt_companion_motion_with_scenes_and_sequences(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        registry: &Mutex<MotionSequenceRegistry>,
+        scenes: &Mutex<crate::companion::SceneRuntime>,
+        data: &Value,
+    ) -> Result<Value> {
+        self.receipt_companion_motion_inner(runtime, registry, Some(scenes), data)
+            .await
+    }
+
+    async fn receipt_companion_motion_inner(
+        &self,
+        runtime: &Mutex<MotionExecutionKernel>,
+        registry: &Mutex<MotionSequenceRegistry>,
+        scenes: Option<&Mutex<crate::companion::SceneRuntime>>,
+        data: &Value,
+    ) -> Result<Value> {
         let _control = self.control.lock().await;
-        let current = self.companion_motion_identity()?;
+        let (current, activity) = self.companion_motion_scope()?;
         let mut kernel = runtime.lock().unwrap();
+        let mut scenes = scenes.map(|runtime| runtime.lock().unwrap());
         let now = Instant::now();
-        let response = kernel.receipt(&current, data, now)?;
+        let response = if let Some(scenes) = &mut scenes {
+            scenes.accept_c1_receipt(&current, &activity, &mut kernel, data, now)?
+        } else {
+            kernel.receipt(&current, data, now)?
+        };
         let owner = SequenceOwner {
-            identity: current,
+            identity: current.clone(),
             renderer: RendererBinding::from_wire(&response["renderer"])?,
         };
         registry.lock().unwrap().reconcile_receipt(

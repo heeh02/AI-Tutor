@@ -8,6 +8,10 @@ mod motion;
 mod motion_compiler;
 mod planner;
 mod rig;
+mod scene_contract;
+mod scene_runtime;
+mod scene_skill;
+mod scene_task;
 mod sequence;
 mod trajectory;
 mod world;
@@ -34,3 +38,18 @@ pub use trajectory::{
     PoseBinding, ReportedJointPose, StartPoseSnapshot, validate_arm_plan, validate_arm_start,
 };
 pub use world::{planning_world_with_execution, world_snapshot, world_snapshot_with_execution};
+
+pub use scene_contract::{
+    BackendKind, EntityKind, SCENE_SNAPSHOT_VERSION, SCENE_TASK_VERSION, SceneBackend, SceneEntity,
+    SceneGoal, SceneOwner, SceneRobot, SceneSnapshot, SceneTaskIntent, SceneTaskKey,
+};
+pub use scene_skill::{
+    SceneEffects, SceneSkill, SceneSkillKind, compile_next_skill, scene_effects,
+};
+pub use scene_task::{SceneResource, SceneTaskKernel};
+
+#[cfg(test)]
+#[path = "scene_integration_tests.rs"]
+mod scene_integration_tests;
+
+pub use scene_runtime::SceneRuntime;

@@ -1,6 +1,8 @@
 //! Session-bound planning and admission of candidates for a registered virtual renderer.
 #[path = "companion_motion_api.rs"]
 mod execution_api;
+#[path = "companion_scene_api.rs"]
+mod scene_api;
 #[path = "companion_motion_sequence_api.rs"]
 mod sequence_api;
 pub(in crate::server) use sequence_api::MotionSequenceRegistry;
@@ -177,6 +179,12 @@ impl Workstation {
     // Call with control held so a profile/session transition cannot race the
     // identity read, provider registration or final stale-result check.
     fn companion_motion_identity(&self) -> Result<CompanionIdentity> {
+        self.companion_motion_scope().map(|(identity, _)| identity)
+    }
+
+    // Identity and activity scope are read from the same accepted session. Legacy
+    // C1 clients may still use a migrated session without a scene activity ID.
+    fn companion_motion_scope(&self) -> Result<(CompanionIdentity, String)> {
         ensure!(!self.shutting_down.load(Ordering::SeqCst), "应用正在关闭");
         let (namespace, sid) = self
             .current
@@ -189,7 +197,10 @@ impl Workstation {
         let session = store.session(&sid)?;
         ensure!(s(&session, "status") != "finished", "当前活动已经结束");
         let learner = store.learner(s(&session, "learner_id"))?;
-        CompanionIdentity::from_session(&namespace, &session, &learner)
+        Ok((
+            CompanionIdentity::from_session(&namespace, &session, &learner)?,
+            s(&session, "activity_id").to_owned(),
+        ))
     }
 
     // Called with control held, so a validated recording start cannot race
