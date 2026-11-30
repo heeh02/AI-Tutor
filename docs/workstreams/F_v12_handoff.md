@@ -135,6 +135,22 @@ B 的四个新场景文件已在固定 B+F 隔离树上验证 36 件实物、21 
 
 这些后续源码修改需要新的候选和独立摘要；393 的已运行证据不继承给新提交。最终中央计数和最新候选状态以 PR 的固定运行链接与公开索引为准。
 
+## 第六批 17f1514f 与后续实现
+
+`17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216` 的 Linux 软件聚合为后端 1,086 通过、11 忽略、14 项具名前提排除；UI 285、Node 191、Python 270（另 5 跳过）、SIM 20/7 场景通过。实际 WASM 和 32 资产正式 UI 构建通过。C1 HTTP/WebGL、D/E 故事链已通过，产品语音页挥手仍在 `companion-product-wave.browser.mjs:52:39` 失败。134 条命令确认清理，强停和监督错误为零。[固定运行](https://github.com/heeh02/AI-Tutor/actions/runs/46457873460)
+
+Windows 原生后端实际为 1,132 通过、1 失败、30 忽略、15 项明确环境排除。四个 Kimi I/O 用例已执行通过。唯一 A 的未来姿态失败已由独立 Windows 小程序定位：1 ns 未来时刻严格较大，但 Windows 标准库对该机位 100 ns 内的反向差返回零。已交 [A/PM 最小补丁与原始 1 ns 用例复验要求](F_v12_windows_instant_handoff.md)，未改 A 生产代码。正式包的四个 AMD64 程序、九文件 Omni、32 UI 及 1,091 源输入已独立复核，68 文件安装和 HTTP 32/32 通过；详见 [构建证据](F_v12_build.md)。
+
+[17f 两版本运行](https://github.com/heeh02/AI-Tutor/actions/runs/46457856936)三个作业、upgrade/rollback/recovery 三场景全部成功；实际核验 12 程序文件、7 UI 的退役备份，五次安装器中断及两次在线替换。两版本真包与中央正式包分别保存摘要，详见 [原件绑定及边界](F_v12_upgrade_ci.md)。
+
+17f Windows 软件夹具原结果为 271 通过、1 ERROR、3 跳过。错误来自把 `RUNNER~1` 与 `runneradmin` 两种真实路径拼写直接比较。后续先拒绝重解析点再统一实体路径，保留源码/包/证据目录边界；[独立 Windows 回归](https://github.com/heeh02/AI-Tutor/actions/runs/46461747285/job/141999552776)20/20 通过。实际包没有借此获授新的完整准入。
+
+本轮继续新增真正的程序卸载入口：绑定冻结包两摘要，逐文件移入自己的事务备份，提交前中断恢复、提交后保留移除、幂等重复、未知文件和用户数据保护、实际运行实例所有权核对，以及独立公开证据导出。它不改变既有安装和中央 31 项语义。Linux PowerShell 用实际 17f 的 68 个发行文件跑通两种中断，八类保护对象摘要不变。完整发布 Python 整合为 **287 项发现、278 通过、9 平台跳过、退出 0**，147.873 秒；原日志 SHA-256 `35dca547c40a567a1cfeabbacdea8db477ccc2663bd28a0713f8fcc93c48bf79`。命令为 `python -B -m unittest discover -s scripts/validation -p 'test_release*.py' -v`，PATH 含实际 PowerShell 7.4.6。
+
+[冻结实现的 Windows 专项作业](https://github.com/heeh02/AI-Tutor/actions/runs/46466161313/job/142015291569)实际使用 Windows PowerShell 5.1：46 份合成安装事务回执、四项共享锁检查、安装/卸载 Python 29/29 均通过且无跳过；同作业 portable 20/20、导出器 15/15。真实 8.3、NTFS junction、所选解释器路径与卸载占用回滚均已测试。该作业使用合成发行字节；下一份真实候选的双实例卸载与新版公开收据仍由正式工作流单独执行。当前源码和 bindgen 的中文/空格路径也已接入下一次两版本构建。
+
+上述新增源码需要新的候选摘要。17f 中央批次及后续候选的最终计数，以 PR 内对应精确运行和公开索引为准；任何新提交都不能沿用旧标签。
+
 ## 集中批次与具体缺项
 
 中央场景的直接操作、C6 配置、机位预约和脱敏导出见 [证据交接](F_v12_evidence.md)。正式批次必须固定源码、候选清单和 native build 报告；同一运行中缺环境记 NOT_RUN，实际断言失败记 FAIL。
