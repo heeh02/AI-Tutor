@@ -150,3 +150,40 @@ diagnostics without reading internal JS fields.
 D retains App, views, and `api.rs`; F retains dependencies, locks, build and
 asset lists; A retains Core; PM retains top-level routing and shared wire
 freezes. Cross-owner changes are delivered as precise applicable patches.
+
+## Optional graphics hint for D / PM
+
+The robot publishes the local presentation hint `data-graphics-quality` with
+one of `standard`, `low`, `economy`, or `minimal`. This is a read-only quality
+projection of the measured renderer budget. It is separate from the frozen
+C1 advertisement, identity, pose proof, and execution authority. Missing or
+unrecognized values leave surrounding product styles unchanged.
+
+The corresponding fields of `getRendererDiagnostics()` are additive to
+`b_renderer_diagnostics_v1`. For example, an economy projection may contain:
+
+```json
+{
+  "version": "b_renderer_diagnostics_v1",
+  "state": "warming",
+  "reason": "stabilizing",
+  "graphics_quality": "economy",
+  "motion_target_hz": 20,
+  "shadow_map_size": 0,
+  "buffer_width": 370,
+  "buffer_height": 216
+}
+```
+
+The buffer dimensions are actual observations and the cadence is a scheduling
+target, not measured FPS. No consumer may infer `ready`, authorize a motion,
+or synthesize a completion from the quality field. Changing the DOM attribute
+externally changes no controller policy or capability.
+
+`B_V12_D_COMPOSITOR.patch` proposes a D / PM-owned use: only an economy/minimal
+element in the App removes costly decorative backdrop filters and replaces
+moving blurred background orbs with a static gradient. `standard`, `low`, a
+missing robot, and unknown future hints keep the existing styles. It adds no
+module or network dependency. The patch is delivered separately from B's
+production code; its trial results must not be counted as an unpatched
+candidate passing the default product path.
