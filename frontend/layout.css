@@ -21,6 +21,11 @@ html {
   scroll-padding-top: calc(var(--layout-header-block) + 16px);
 }
 
+/* Both home canvases use viewport units and share a centre in the content area. */
+html:has(main.home-view) {
+  scrollbar-gutter: stable;
+}
+
 .app-shell {
   position: relative;
   z-index: 1;
