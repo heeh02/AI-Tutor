@@ -1,0 +1,87 @@
+{
+  "schema": "simulation_lab_validation_v1",
+  "executed_at": "2026-11-30T19:18:55.790266+08:00",
+  "source_base_commit": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "scope": "standalone_node_planar_kinematics_and_goal_state_machine",
+  "node_version": "v24.22.3",
+  "commands": [
+    {
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "scripts/simulation-lab/world.test.mjs",
+        "scripts/simulation-lab/task.test.mjs",
+        "scripts/simulation-lab/acceptance.test.mjs"
+      ],
+      "exit_code": 0,
+      "stdout": "test-output.txt",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "node",
+        "scripts/simulation-lab/demo.mjs"
+      ],
+      "exit_code": 0,
+      "stdout": "demo-output.json",
+      "stderr": ""
+    }
+  ],
+  "test_counts": {
+    "tests": 20,
+    "pass": 20,
+    "fail": 0,
+    "skipped": 0
+  },
+  "tested_files_sha256": {
+    "scripts/simulation-lab/acceptance.test.mjs": "b0c4bf758df03992b3d5f4739369136bf1ff3b2abab58a5938f70f20f4b8496d",
+    "scripts/simulation-lab/demo.mjs": "98ae9ef5e91ba91c93b2e8d2ed0c9b83513060c846589fc29b9aa9373b45c74a",
+    "scripts/simulation-lab/task.mjs": "4589ced927c1269d76c8c24c0fc943a4bb125a776e49c88309533fc172e4e449",
+    "scripts/simulation-lab/task.test.mjs": "3e2a5359444d65de38010b4fb9f8bc3c15ee096a0cd504c53baa3122613e4581",
+    "scripts/simulation-lab/world.mjs": "4c453a361716c925fe5b8c988593ba5b0f121ea122a74ca9cc7a15d9758266c0",
+    "scripts/simulation-lab/world.test.mjs": "3c2c1abefa6f61df7e989c50adc4f32d222ee1be4cea673595c3508600ea7b11"
+  },
+  "scenario_results": [
+    {
+      "scenario": "target_moved_during_approach",
+      "status": "completed",
+      "task_ticks": 38,
+      "replans": 1
+    },
+    {
+      "scenario": "last_passage_closed",
+      "status": "blocked",
+      "task_ticks": 6,
+      "replans": 1
+    },
+    {
+      "scenario": "target_removed",
+      "status": "target_missing",
+      "task_ticks": 6,
+      "replans": 0
+    },
+    {
+      "scenario": "user_stopped_during_approach",
+      "status": "stopped",
+      "task_ticks": 5,
+      "replans": 0
+    }
+  ],
+  "gesture_evidence_source": "scripted_adapter",
+  "integration_evidence": {
+    "production_core": "NOT_RUN",
+    "product_webgl_renderer": "NOT_RUN",
+    "language_model": "NOT_RUN",
+    "rapier": "NOT_RUN",
+    "mujoco": "NOT_RUN",
+    "windows_release": "NOT_RUN",
+    "physical_robot": "NOT_RUN"
+  },
+  "limits": [
+    "Finite-grid conservative navigation; blocked is not a continuous-space impossibility proof.",
+    "Discrete scene edits and planar kinematics; no contact forces, arm IK, grasping or physical dynamics.",
+    "Logical tick budgets; host owns activity cancellation and single-world scheduling.",
+    "Scripted gesture receipts demonstrate correlation only; no actual presentation."
+  ]
+}
