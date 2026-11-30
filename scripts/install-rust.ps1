@@ -5,12 +5,13 @@ param(
     [Parameter(ParameterSetName='Functions')][switch]$FunctionsOnly,
     [Parameter(ParameterSetName='Install')][switch]$VerifyKimi,
     [Parameter(Mandatory,ParameterSetName='Recover')][switch]$RecoverOnly,
-    [Parameter(ParameterSetName='Recover')][Parameter(Mandatory,ParameterSetName='Bundle')][string]$ProjectRoot,
-    [Parameter(Mandatory,ParameterSetName='Bundle')][string]$BundleDirectory,
-    [Parameter(Mandatory,ParameterSetName='Bundle')][string]$SourceCheckout,
-    [Parameter(Mandatory,ParameterSetName='Bundle')][ValidatePattern('^[a-f0-9]{64}$')][string]$CandidateManifestSha256,
-    [Parameter(Mandatory,ParameterSetName='Bundle')][ValidatePattern('^[a-f0-9]{64}$')][string]$BuildReportSha256,
-    [Parameter(ParameterSetName='Bundle')][string]$PythonExecutable
+    [Parameter(Mandatory,ParameterSetName='Uninstall')][switch]$UninstallProgram,
+    [Parameter(ParameterSetName='Recover')][Parameter(Mandatory,ParameterSetName='Bundle')][Parameter(Mandatory,ParameterSetName='Uninstall')][string]$ProjectRoot,
+    [Parameter(Mandatory,ParameterSetName='Bundle')][Parameter(Mandatory,ParameterSetName='Uninstall')][string]$BundleDirectory,
+    [Parameter(Mandatory,ParameterSetName='Bundle')][Parameter(Mandatory,ParameterSetName='Uninstall')][string]$SourceCheckout,
+    [Parameter(Mandatory,ParameterSetName='Bundle')][Parameter(Mandatory,ParameterSetName='Uninstall')][ValidatePattern('^[a-f0-9]{64}$')][string]$CandidateManifestSha256,
+    [Parameter(Mandatory,ParameterSetName='Bundle')][Parameter(Mandatory,ParameterSetName='Uninstall')][ValidatePattern('^[a-f0-9]{64}$')][string]$BuildReportSha256,
+    [Parameter(ParameterSetName='Bundle')][Parameter(ParameterSetName='Uninstall')][string]$PythonExecutable
 )
 $ErrorActionPreference = 'Stop'
 # The caller can pass another PowerShell edition's module search path. Source
@@ -364,8 +365,14 @@ function Get-InstallParentNames([string]$Name) {
 
 function Write-InstallPlan($Transaction, [object[]]$Entries) {
     $items = foreach ($entry in $Entries) {
+        $old = Get-InstallFingerprint $entry.Destination $entry.UiTree
+        if ($entry.ExpectedOld -and $old -cne $entry.ExpectedOld) {
+            $errorState = [IO.IOException]::new('Installed bytes changed before program removal.')
+            $errorState.Data['install_phase'] = 'preflight'
+            throw $errorState
+        }
         [ordered]@{ relative=$entry.Relative; ui_tree=$entry.UiTree; remove=$entry.Remove;
-            old=(Get-InstallFingerprint $entry.Destination $entry.UiTree); new=(Get-InstallFingerprint $entry.Staged $entry.UiTree) }
+            old=$old; new=(Get-InstallFingerprint $entry.Staged $entry.UiTree) }
     }
     $missing = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($entry in $Entries) {
@@ -468,7 +475,7 @@ function Repair-ProjectInstall([string]$Root, $Recovery) {
     finally { if ($serviceLease) { $serviceLease.Dispose() } }
 }
 
-function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$BeforeReplace, [string]$SourceRoot=$Root, [ValidateSet(0,1,2)][int]$OmniBundleVersion=2) {
+function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$BeforeReplace, [string]$SourceRoot=$Root, [ValidateSet(0,1,2)][int]$OmniBundleVersion=2, [switch]$Uninstall) {
     if (-not $Files -or $Files.Count -eq 0) { throw 'No update files were provided.' }
     if (Get-InstallTransaction $Root) { throw 'An unfinished install needs recovery before publishing another build.' }
     $id = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N')
@@ -486,7 +493,11 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
         $source = $null
         $destination = Get-ProjectPath $Root $name
         $uiFiles = @()
-        if ($remove) {
+        if ($Uninstall) {
+            if (-not $remove -or $uiTree -or $file.Hash -cnotmatch '^[0-9a-f]{64}$') {
+                throw 'Program removal requires an individual pinned file.'
+            }
+        } elseif ($remove) {
             if ($uiTree -or (@(Get-ManagedProgramFiles | ForEach-Object { $_.Relative.Replace('\','/') }) -cnotcontains $name)) {
                 throw 'Only separately managed programs retired by a frozen bundle may be moved to backup.'
             }
@@ -496,7 +507,8 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
             if (Test-Path -LiteralPath $destination) { Get-PlainUiFiles $destination | Out-Null }
         } elseif (-not $remove -and -not (Test-Path -LiteralPath $source -PathType Leaf)) { throw 'A built update file is missing.' }
         $taskEntries += [PSCustomObject]@{ Source=$source; Relative=$name; Destination=$destination; Staged=(Get-ProjectPath $stage $name);
-            Previous=(Get-ProjectPath $backup $name); UiTree=$uiTree; UiFiles=$uiFiles; Hash=$file.Hash; Remove=$remove }
+            Previous=(Get-ProjectPath $backup $name); UiTree=$uiTree; UiFiles=$uiFiles; Hash=$file.Hash; Remove=$remove;
+            ExpectedOld=$(if ($Uninstall) { $file.Hash }) }
     }
     if ($seen.Contains('frontend/dist') -and @($seen | Where-Object { $_.StartsWith('frontend/dist/') }).Count) { throw 'An individual file overlaps the UI directory replacement.' }
     $omni = @($taskEntries | Where-Object { -not $_.Remove -and $_.Relative.StartsWith('bin/omni-service/') } | ForEach-Object { $_.Relative })
@@ -528,6 +540,14 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
             }
             if (-not $entry.Remove) { Move-InstallPath $entry.Staged $entry.Destination $entry.UiTree }
         }
+        if ($Uninstall) {
+            foreach ($entry in $taskEntries) {
+                if ((Get-InstallFingerprint $entry.Previous $false) -cne $entry.ExpectedOld -or
+                    $null -ne (Get-InstallPathAttributes $entry.Destination)) {
+                    throw 'Removed program backup differs from the pinned candidate.'
+                }
+            }
+        }
         Set-InstallPhase $transaction 'committed'
     } catch {
         if ($transaction.Phase -eq 'staging') {
@@ -537,7 +557,8 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
         $failure = [IO.IOException]::new('Could not replace the program files.', $_.Exception)
         $failure.Data['install_phase'] = 'replace'
         try {
-            if (Restore-InstallTransaction $Root $transaction) { $failure.Data['install_status'] = 'rolled_back' }
+            $restored = Restore-InstallTransaction $Root $transaction
+            if ($restored -or $Uninstall) { $failure.Data['install_status'] = 'rolled_back' }
             Clear-InstallTransaction $transaction
         } catch {
             $failure = [IO.IOException]::new(('Recovery required: ' + $_.Exception.Message), $failure)
@@ -855,23 +876,152 @@ function Get-BuiltProjectFiles([string]$taskRoot) {
     } finally { Pop-Location }
 }
 
-function Install-FrozenBundle([string]$Root, [string]$Bundle, [string]$Checkout, [string]$ManifestPin, [string]$BuildPin, [string]$Python) {
-    $receipt = New-InstallReceipt $false
-    $receipt.installation.phase = 'candidate_validation'
+function Get-UninstallPresentCount([string]$Root, [object[]]$Files) {
+    $present = 0
+    foreach ($file in $Files) {
+        $path = Get-ProjectPath $Root (Get-InstallDestination $file.Relative $false)
+        $digest = Get-InstallFingerprint $path $false
+        if ($null -eq $digest) { continue }
+        if ($digest -cne $file.Hash) { throw 'Installed program bytes differ from the selected release.' }
+        $present++
+    }
+    if ($present -and $present -ne $Files.Count) { throw 'The selected release is partially absent.' }
+    return $present
+}
+
+function Remove-FrozenProgram([string]$Root, [object[]]$Files, $Receipt) {
+    $action = $Receipt.uninstallation
+    $lock = $null
+    $serviceLease = $null
     try {
-        $Root = [IO.Path]::GetFullPath($Root)
-        $Bundle = [IO.Path]::GetFullPath($Bundle)
-        $Checkout = [IO.Path]::GetFullPath($Checkout)
+        $action.phase = 'lock'
+        $action.reason = 'install_locked'
+        $lockPath = Get-ProjectPath $Root 'runtime/program-install.lock'
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($lockPath)) | Out-Null
+        $lock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $action.phase = 'recovery'
+        $action.reason = 'recovery_required'
+        try { Repair-ProjectInstall $Root $Receipt.recovery }
+        catch { $Receipt.recovery.status = 'blocked'; throw }
+        $action.phase = 'preflight'
+        $action.reason = 'inventory_mismatch'
+        $present = Get-UninstallPresentCount $Root $Files
+        if ($present) {
+            # The publisher checks each old fingerprint again after normal
+            # shutdown and the service lease, before the first backup rename.
+            $action.backup = Publish-ProjectFiles $Root $Files -Uninstall -BeforeReplace { Stop-ProjectInstances $Root }
+            $action.status = 'removed'
+            $action.removed_files = $present
+        } else {
+            $action.phase = 'normal_stop'
+            $action.reason = 'service_busy'
+            $serviceLease = Open-InstallServiceLease $Root
+            $action.phase = 'preflight'
+            $action.reason = 'inventory_mismatch'
+            if ((Get-UninstallPresentCount $Root $Files) -ne 0) { throw 'Program appeared during removal.' }
+            $action.status = 'already_absent'
+        }
+        $action.phase = 'complete'
+        $action.reason = $null
+        $Receipt.exit_code = 0
+    } catch {
+        $failure = $_.Exception
+        if ($failure.Data['install_phase']) { $action.phase = $failure.Data['install_phase'] }
+        if ($failure.Data['install_status']) { $action.status = $failure.Data['install_status'] }
+        if ($failure.Data['backup']) { $action.backup = $failure.Data['backup'] }
+        if ($action.phase -eq 'normal_stop') { $action.reason = 'service_busy' }
+        if ($action.phase -eq 'replace') {
+            $action.reason = if ($action.status -eq 'rollback_incomplete') { 'recovery_required' } else { 'replace_failed' }
+        }
+        $action.detail = $failure.Message
+    } finally {
+        if ($serviceLease) { $serviceLease.Dispose() }
+        if ($lock) { $lock.Dispose() }
+    }
+    return $Receipt
+}
+
+function Get-FrozenPhysicalPath([string]$Path, [ValidateSet('target','directory','python')][string]$Kind, [int]$Links=0) {
+    $windows = [IO.Path]::DirectorySeparatorChar -eq '\'
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($windows -and $full.StartsWith('\\?\UNC\', [StringComparison]::OrdinalIgnoreCase)) { $full = '\\' + $full.Substring(8) }
+    elseif ($windows -and $full -match '^\\\\\?\\[a-zA-Z]:\\') { $full = $full.Substring(4) }
+    elseif ($windows -and ($full.StartsWith('\\?\') -or $full.StartsWith('\\.\'))) { throw 'Use a filesystem drive or UNC path.' }
+
+    $attributes = Get-InstallPathAttributes $full
+    if ($Kind -ne 'target' -and $null -eq $attributes) { throw 'A required release input does not exist.' }
+    if ($null -ne $attributes -and [bool]($attributes -band [IO.FileAttributes]::Directory) -ne ($Kind -ne 'python')) {
+        throw 'A release path has the wrong file type.'
+    }
+    $existing = $null
+    $cursor = $full
+    while ($cursor) {
+        $item = Get-InstallPathAttributes $cursor
+        if ($item -band [IO.FileAttributes]::ReparsePoint) {
+            if ($windows -or $Kind -ne 'python' -or $Links -ge 32) { throw 'Release paths must not cross a reparse point.' }
+            # Unix Python installations commonly expose the interpreter through
+            # a symlink. Resolve it without running it, then check the real path.
+            $real = (Get-Item -LiteralPath $cursor -Force).ResolveLinkTarget($true)
+            if (-not $real) { throw 'The selected Python link has no target.' }
+            $suffix = $full.Substring($cursor.Length).TrimStart([IO.Path]::DirectorySeparatorChar)
+            return Get-FrozenPhysicalPath ([IO.Path]::Combine($real.FullName, $suffix)) $Kind ($Links + 1)
+        }
+        if ($item -band [IO.FileAttributes]::Device) { throw 'A release path refers to a device.' }
+        if ($null -ne $item -and -not $existing) {
+            $existing = $cursor
+            if ($cursor -ne $full -and -not ($item -band [IO.FileAttributes]::Directory)) { throw 'Expected a directory for the new installation.' }
+        }
+        $cursor = [IO.Path]::GetDirectoryName($cursor)
+    }
+    if (-not $existing) { throw 'A release path has no existing filesystem ancestor.' }
+    if (-not $windows) { return $full }
+    if (-not ('AiTutorInstallerPath' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+using System.Text;
+public static class AiTutorInstallerPath {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    public static extern uint GetLongPathNameW(string path, StringBuilder output, uint size);
+}
+'@
+    }
+    $buffer = [Text.StringBuilder]::new(32768)
+    $length = [AiTutorInstallerPath]::GetLongPathNameW($existing, $buffer, [uint32]$buffer.Capacity)
+    if ($length -eq 0 -or $length -ge $buffer.Capacity) { throw 'Cannot identify the existing Windows filesystem path.' }
+    $suffix = $full.Substring($existing.Length).TrimStart([IO.Path]::DirectorySeparatorChar)
+    return [IO.Path]::Combine($buffer.ToString(), $suffix)
+}
+
+function Install-FrozenBundle([string]$Root, [string]$Bundle, [string]$Checkout, [string]$ManifestPin, [string]$BuildPin, [string]$Python, [switch]$UninstallProgram) {
+    if ($UninstallProgram) {
+        $receipt = [PSCustomObject]@{
+            uninstall_result_version=1; exit_code=1
+            bundle=[PSCustomObject]@{candidate_manifest_sha256=$ManifestPin;build_report_sha256=$BuildPin}
+            uninstallation=[PSCustomObject]@{status='not_removed';phase='candidate_validation';reason='invalid_bundle';removed_files=0;backup=$null;detail=$null}
+            recovery=[PSCustomObject]@{schema_version=1;status='none';transaction_id=$null}
+        }
+    } else {
+        $receipt = New-InstallReceipt $false
+        $receipt.installation.phase = 'candidate_validation'
+    }
+    try {
+        $Root = Get-FrozenPhysicalPath $Root 'target'
+        $Bundle = Get-FrozenPhysicalPath $Bundle 'directory'
+        $Checkout = Get-FrozenPhysicalPath $Checkout 'directory'
         if (-not $Python) {
             $command = Get-Command -Name python,python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $command) { throw 'A trusted Python 3 interpreter is required to verify both frozen manifests.' }
             $Python = $command.Source
         }
         if (-not [IO.Path]::IsPathRooted($Python) -or -not [IO.File]::Exists($Python)) { throw 'Use an absolute path to the Python 3 interpreter.' }
-        $Python = [IO.Path]::GetFullPath($Python)
+        $requestedPython = [IO.Path]::GetFullPath($Python)
+        $Python = Get-FrozenPhysicalPath $requestedPython 'python'
         foreach ($path in @($Root,$Bundle,$Checkout)) {
             $prefix = $path.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-            if ($Python.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Use a trusted Python interpreter outside the install, checkout and bundle directories.' }
+            if ($Python.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or
+                $requestedPython.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                throw 'Use a trusted Python interpreter outside the install, checkout and bundle directories.'
+            }
         }
         # Execute only this installer's validator. The bundle and archived
         # checkout are data. Independent pins are mandatory even for a rollback.
@@ -890,6 +1040,18 @@ function Install-FrozenBundle([string]$Root, [string]$Bundle, [string]$Checkout,
         if (-not $plan.historical_inventory -and ($expected.Count -ne $plan.programs.Count -or @($expected | Where-Object { $plan.programs -cnotcontains $_ }).Count)) {
             throw 'The frozen bundle differs from the supported managed program inventory.'
         }
+        if ($UninstallProgram) {
+            $removals = foreach ($item in $plan.files) {
+                if ($item.UiTree) {
+                    foreach ($asset in (Get-InstallUiInventory (Get-ProjectPath $Bundle $item.Source) $item.Hash)) {
+                        [PSCustomObject]@{Relative=('frontend/dist/'+$asset.Relative);Hash=$asset.Hash.ToLowerInvariant();Remove=$true}
+                    }
+                } else {
+                    [PSCustomObject]@{Relative=$item.Relative;Hash=$item.Hash;Remove=$true}
+                }
+            }
+            return Remove-FrozenProgram $Root @($removals) $receipt
+        }
         $files = @($plan.files)
         # An older bundle may predate a known program or the three teaching
         # resources. Keep its old set coherent and preserve superseded bytes in
@@ -899,16 +1061,21 @@ function Install-FrozenBundle([string]$Root, [string]$Bundle, [string]$Checkout,
         $receipt = Invoke-ProjectInstall -Root $Root -SourceRoot $Bundle -Files $files -OmniBundleVersion $plan.omni_bundle_version
         $receipt | Add-Member NoteProperty bundle ([PSCustomObject]@{candidate_manifest_sha256=$ManifestPin;build_report_sha256=$BuildPin;
             git=$plan.git;source_input_attestation=$plan.source_input_attestation;retired_managed_destinations=$retired})
-    } catch { $receipt.installation.detail = $_.Exception.Message }
+    } catch {
+        if ($UninstallProgram) { $receipt.uninstallation.detail = $_.Exception.Message }
+        else { $receipt.installation.detail = $_.Exception.Message }
+    }
     return $receipt
 }
 
 if ($FunctionsOnly) { return }
 if (-not $ProjectRoot) { $ProjectRoot = Split-Path -Parent $PSScriptRoot }
-$taskResult = if ($PSCmdlet.ParameterSetName -eq 'Bundle') {
-    Install-FrozenBundle $ProjectRoot $BundleDirectory $SourceCheckout $CandidateManifestSha256 $BuildReportSha256 $PythonExecutable
+$taskResult = if ($PSCmdlet.ParameterSetName -in @('Bundle','Uninstall')) {
+    Install-FrozenBundle $ProjectRoot $BundleDirectory $SourceCheckout $CandidateManifestSha256 $BuildReportSha256 $PythonExecutable -UninstallProgram:$UninstallProgram
 } else { Invoke-ProjectInstall $ProjectRoot -VerifyKimi:$VerifyKimi -RecoverOnly:$RecoverOnly }
-if ($RecoverOnly) {
+if ($UninstallProgram) {
+    Write-Host ('Program removal {0}. {1}' -f $taskResult.uninstallation.status, $taskResult.uninstallation.detail)
+} elseif ($RecoverOnly) {
     Write-Host ('Recovery {0}. {1}' -f $taskResult.recovery.status, $taskResult.installation.detail)
 } else {
     Write-Host ('Program files {0}. Teaching provider {1}. Verification {2} ({3}).' -f $taskResult.installation.status, $taskResult.selected_provider, $taskResult.verification.status, $taskResult.verification.reason)

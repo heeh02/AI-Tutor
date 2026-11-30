@@ -256,7 +256,8 @@ def invoke_driver(powershell, root, fixture, nonce, label, locked):
 def interrupt_driver(args, env, fixture, nonce, fault):
     points = {"crash_staging": "copied_first_payload", "crash_backup": "old_second_executable_moved_to_backup",
               "crash_omni": "new_omni_engine_installed", "crash_restore": "old_second_executable_restored",
-              "crash_committed": "committed_before_cleanup"}
+              "crash_committed": "committed_before_cleanup", "uninstall_replacing": "first_uninstall_file_backed_up",
+              "uninstall_committed": "uninstall_committed_before_cleanup"}
     marker = fixture / ("paused-"+fault+".json")
     ensure(not marker.exists(), "Reused interruption marker")
     with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
@@ -430,6 +431,159 @@ def backup_names(project):
     return {entry.name for entry in checked_path(parent, directory=True).iterdir()} if os.path.lexists(parent) else set()
 
 
+def observed_managed(project, bundle):
+    return {name: hash_file(checked_path(project/name)) for name in bundle.expected if os.path.lexists(project/name)}
+
+
+def public_program_command(powershell, control, account, project, bundle, operation):
+    command = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+               str(checked_path(control/"scripts/install-rust.ps1")), "-ProjectRoot", str(project)]
+    if operation == "recover":
+        command.append("-RecoverOnly")
+    else:
+        command += ["-SourceCheckout", str(bundle.root), "-BundleDirectory", str(bundle.directory),
+                    "-CandidateManifestSha256", bundle.manifest_sha256, "-BuildReportSha256", bundle.build_sha256,
+                    "-PythonExecutable", sys.executable]
+        if operation == "uninstall":
+            command.append("-UninstallProgram")
+    result = subprocess.run(command, env={**os.environ, "LOCALAPPDATA": str(account)}, stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=180, check=False)
+    receipt = read_install_receipt(result.stdout)
+    product(receipt.get("exit_code") == result.returncode, "Public program command returned inconsistent exit codes")
+    return receipt
+
+
+def removal_backup(project, before, value, expected):
+    backup = checked_path(Path(value), directory=True).resolve(strict=True)
+    parent = checked_path(project/"runtime/program-backups", directory=True).resolve(strict=True)
+    product(backup.parent == parent and re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{32}", backup.name)
+            and backup_names(project)-before == {backup.name}, "Uninstall backup is outside its own new transaction")
+    observed = files_under(backup)
+    product(observed == expected, "Uninstall backup differs from the complete candidate")
+    return observed
+
+
+def check_live_uninstall(bundle, control, fixture, account, powershell, live):
+    from database_compatibility_smoke import OwnedWorkstation, SmokeFailure, isolated_environment
+
+    project, witness_root = fixture/"live project", fixture/"other live project"
+    for root in (project, witness_root):
+        receipt = public_program_command(powershell, control, account, root, bundle, "install")
+        product(receipt["exit_code"] == 0 and observed_managed(root, bundle) == bundle.expected, "Live fixture installation failed")
+    exe = "bin/ai-tutor.exe"
+    live["witness"] = {"executable_sha256": hash_file(witness_root/exe)}
+    live["owner"] = {"executable_sha256": hash_file(project/exe)}
+    witness = OwnedWorkstation(witness_root/exe, witness_root, isolated_environment(witness_root), live["witness"])
+    try:
+        witness.ready()
+        owner = OwnedWorkstation(project/exe, project, isolated_environment(project), live["owner"])
+        try:
+            owner.ready()
+            before = backup_names(project)
+            receipt = public_program_command(powershell, control, account, project, bundle, "uninstall")
+            action = receipt["uninstallation"]
+            live["receipt"] = receipt
+            product(receipt["exit_code"] == 0 and action["status"] == "removed" and action["removed_files"] == len(bundle.expected),
+                    "Live uninstall did not remove the pinned release")
+            product(owner.process.poll() == 0 and not owner.descriptor.exists(), "Uninstaller did not normally stop its own target")
+            live["owner"].update(exited_during_uninstall=True, descriptor_removed_before_cleanup=True)
+            live["remaining"] = observed_managed(project, bundle)
+            product(not live["remaining"], "A managed file remains in the live project")
+            live["backup"] = removal_backup(project, before, action["backup"], bundle.expected)
+            witness.call("GET", "/api/state")
+            info = json.loads(witness.descriptor.read_bytes())
+            product(witness.process.poll() is None and info["pid"] == witness.process.pid != owner.process.pid
+                    and info["port"] == witness.port != owner.port, "Uninstall affected the independent running instance")
+            live["witness"].update(responded_after_uninstall=True, serving_pid_after_uninstall=info["pid"],
+                                   serving_port_after_uninstall=info["port"])
+        finally:
+            owner.stop()
+    except SmokeFailure as exc:
+        raise InstallAssertion("Live uninstall process check failed: "+str(exc)) from exc
+    finally:
+        witness.stop()
+    product(all(s["owned_process_reaped"] and not s["forced_owned_process_stop"] and s["exit_code"] == 0
+                for s in (live["witness"], live["owner"])) and live["witness"]["shutdown_http_accepted"],
+            "Live uninstall process cleanup was incomplete")
+
+
+def exercise_uninstall(bundle, report, powershell, *, control=None, launch_installed=True):
+    control = control or bundle.root
+    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
+    fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-uninstall-", dir=temp_root))
+    project, account = fixture/"cold project", fixture/"synthetic profile"
+    nonce = uuid.uuid4().hex
+    sequence = []
+    obs = report["uninstall"] = {"sequence": sequence}
+    try:
+        (fixture/"owner.txt").write_text(nonce, encoding="ascii")
+        protected = seed_protected(project, account)
+        installed = public_program_command(powershell, control, account, project, bundle, "install")
+        obs["managed_before"] = observed_managed(project, bundle)
+        product(installed["exit_code"] == 0 and obs["managed_before"] == bundle.expected, "Uninstall fixture installation failed")
+        sequence.append("installed")
+        for label, name in {"unknown_bin": "bin/local-speech/user-extension.py", "unknown_ui": "frontend/dist/user-note.txt",
+                            "model": "models/user-local/weights.bin", "log": "runtime/logs/user.log",
+                            "prior_backup": "runtime/program-backups/older-backup/user-file"}.items():
+            dest = project/name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with dest.open("xb") as handle:
+                handle.write(("retained synthetic "+label).encode("ascii"))
+            protected[label] = dest
+        obs["protected_before"] = retained_snapshot(protected)
+        (fixture/"uninstall-input.json").write_text(json.dumps({"bundle": str(bundle.directory), "checkout": str(bundle.root),
+            "manifest": bundle.manifest_sha256, "build": bundle.build_sha256, "python": sys.executable}), encoding="utf-8")
+        env = {**os.environ, "LOCALAPPDATA": str(account), "TMP": str(temp_root), "TEMP": str(temp_root), "TMPDIR": str(temp_root)}
+        for label, fault, phase, recovered in (("precommit", "uninstall_replacing", "replacing", "rolled_back"),
+                                              ("committed", "uninstall_committed", "committed", "committed")):
+            before = backup_names(project)
+            command = [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                       str(checked_path(control/"scripts/test-install-rust.ps1")), "-Fixture", str(fixture), "-Nonce", nonce,
+                       "-PauseUninstall", fault]
+            row = obs[label] = {"interruption": interrupt_driver(command, env, fixture, nonce, fault)["interruption"],
+                                "remaining": observed_managed(project, bundle)}
+            expected = {k: v for k, v in bundle.expected.items() if k != "bin/ai-tutor.exe"} if phase == "replacing" else {}
+            product(row["remaining"] == expected, "Uninstall stopped outside its declared file boundary")
+            sequence.append("interrupted_"+phase)
+            receipt = public_program_command(powershell, control, account, project, bundle, "recover")
+            row["recovery"] = receipt["recovery"]
+            tid = row["recovery"]["transaction_id"]
+            product(receipt["exit_code"] == 0 and row["recovery"]["status"] == recovered and isinstance(tid, str)
+                    and re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{32}", tid), "Uninstall recovery decision differs")
+            product(not any((project/"runtime/program-install-journals").iterdir()),
+                    "Uninstall recovery left an active transaction")
+            if phase == "replacing":
+                row["restored"] = observed_managed(project, bundle)
+                product(row["restored"] == bundle.expected, "Interrupted removal lost installed bytes")
+                sequence.append("recovered_rollback")
+            else:
+                row["backup"] = removal_backup(project, before, project/"runtime/program-backups"/tid, bundle.expected)
+                product(not observed_managed(project, bundle), "Committed removal restored a released program")
+                sequence.append("recovered_commit")
+            product(retained_snapshot(protected) == obs["protected_before"], "Uninstall recovery changed protected data")
+        before = backup_names(project)
+        obs["repeated"] = public_program_command(powershell, control, account, project, bundle, "uninstall")
+        repeated = obs["repeated"]["uninstallation"]
+        product(obs["repeated"]["exit_code"] == 0 and repeated["status"] == "already_absent" and
+                repeated["removed_files"] == 0 and repeated["backup"] is None and before == backup_names(project),
+                "Repeated removal did not leave the existing backups untouched")
+        sequence.append("already_absent")
+        obs["protected_after"] = retained_snapshot(protected)
+        product(obs["protected_before"] == obs["protected_after"], "Removal changed protected files")
+        if launch_installed:
+            obs["live"] = {}
+            check_live_uninstall(bundle, control, fixture, account, powershell, obs["live"])
+            sequence.append("live_removed")
+    finally:
+        live = obs.get("live", {})
+        reaped = all(stage.get("owned_process_reaped") is True for key in ("owner", "witness")
+                     if (stage := live.get(key, {})) and "pid" in stage)
+        report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
+        ensure(reaped, "Uninstall process cleanup was not confirmed")
+        shutil.rmtree(fixture)
+        report["cleanup"].update(confirmed=not fixture.exists(), fixture_removed=not fixture.exists())
+
+
 def verify_live_install_files(project, current, outgoing, incoming, receipt, backups_before):
     """Verify published programs, the complete UI, and the outgoing bytes retired into this backup."""
     plan = receipt["bundle"]
@@ -581,6 +735,16 @@ def exercise_recovery(perform, project, before, current, previous, report, start
     start_installed(current, "committed_current")
 
 
+def canonical_project_path(path):
+    """Resolve a real, checked ancestor before appending an as-yet missing directory."""
+    path = Path(os.path.abspath(path))
+    ancestor = path
+    while not os.path.lexists(ancestor) and ancestor != ancestor.parent:
+        ancestor = ancestor.parent
+    verified = checked_path(ancestor, directory=True).resolve(strict=True)
+    return verified/path.relative_to(ancestor)
+
+
 def bundle_install_plan(argv):
     cli = argparse.ArgumentParser(description="Validate independent bundle pins and emit a program-only install plan.")
     for name in ("root", "bundle", "install-root"):
@@ -588,15 +752,9 @@ def bundle_install_plan(argv):
     for name in ("manifest-sha256", "build-report-sha256"):
         cli.add_argument("--"+name, required=True)
     args = cli.parse_args(argv)
-    root = checked_path(args.root, directory=True)
-    bundle = checked_path(args.bundle, directory=True)
-    target = Path(os.path.abspath(args.install_root))
-    # A fresh destination may not exist. Check the nearest existing ancestor
-    # for redirection before returning any plan to the mutating PowerShell entry.
-    ancestor = target
-    while not ancestor.exists() and not ancestor.is_symlink():
-        ancestor = ancestor.parent
-    checked_path(ancestor, directory=True)
+    root = checked_path(args.root, directory=True).resolve(strict=True)
+    bundle = checked_path(args.bundle, directory=True).resolve(strict=True)
+    target = canonical_project_path(args.install_root)
     for source in (root, bundle):
         ensure(not target.is_relative_to(source) and not source.is_relative_to(target),
                "Installation root must be independent of the bundle and source checkout")
@@ -630,15 +788,20 @@ def previous_spec(args):
 
 
 def output_paths(root, bundle, output, report):
+    root = checked_path(root, directory=True).resolve(strict=True)
+    bundle = checked_path(bundle, directory=True).resolve(strict=True)
     output = Path(os.path.abspath(output))
+    ensure(not os.path.lexists(output), "Installation evidence output must be a fresh directory")
+    output = checked_path(output.parent, directory=True).resolve(strict=True)/output.name
     report = Path(os.path.abspath(report)) if report else output/"report.json"
-    checked_path(output.parent, directory=True)
-    ensure(not output.exists() and not output.is_symlink(), "Installation evidence output must be a fresh directory")
+    ensure(not os.path.lexists(report), "Receipt must be a new output file in the case evidence directory")
+    report = canonical_project_path(report.parent)/report.name
     ensure(not output.is_relative_to(bundle) and not bundle.is_relative_to(output), "Evidence output overlaps the candidate")
     ensure(not output.is_relative_to(root) or output.is_relative_to(root/"target"), "Keep evidence outside the checkout or under its target directory")
-    ensure(report.parent in (output, output.parent) and not report.exists() and not report.is_symlink() and report != output,
+    ensure(report.parent in (output, output.parent) and report != output,
            "Receipt must be a new output file in the case evidence directory")
     ensure(not report.is_relative_to(bundle), "Receipt overlaps the candidate")
+    ensure(not report.is_relative_to(root) or report.is_relative_to(root/"target"), "Keep the receipt outside the checkout or under its target directory")
     output.mkdir()
     return output, report
 
@@ -655,7 +818,8 @@ def run(args):
               "executable_sha256": None, "git": None, "status": "NOT_RUN", "reason": "EXECUTOR_ERROR",
               "scope": "same-host disposable project directory", "clean_machine_observed": False,
               "prior_source": {"fresh": "empty_directory", "upgrade": "separately_frozen_release",
-                               "rollback": "synthetic_old_files", "recovery": "separately_frozen_release"}[args.scenario],
+                               "rollback": "synthetic_old_files", "recovery": "separately_frozen_release",
+                               "uninstall": "installed_current_release"}[args.scenario],
               "fault": "second_installed_executable_open_without_delete_sharing" if args.scenario == "rollback" else None,
               "stages": [], "cleanup": {"confirmed": True, "fixture_created": False}}
     code = 3
@@ -678,7 +842,10 @@ def run(args):
                                   "candidate_manifest_sha256": prior.manifest_sha256, "build_report_sha256": prior.build_sha256}
         report["cleanup"] = {"confirmed": False}
         try:
-            exercise(current, prior, args.scenario, report, powershell, launch_installed=args.scenario != "rollback")
+            if args.scenario == "uninstall":
+                exercise_uninstall(current, report, powershell)
+            else:
+                exercise(current, prior, args.scenario, report, powershell, launch_installed=args.scenario != "rollback")
         finally:
             # A replaced input also invalidates a failing installation observation.
             verify_bundle(root, directory, args.manifest_sha256, args.build_report_sha256)
@@ -707,7 +874,7 @@ def parser():
         cli.add_argument("--"+name, type=Path, required=True)
     for name in ("manifest-sha256", "build-report-sha256"):
         cli.add_argument("--"+name, required=True)
-    cli.add_argument("--scenario", choices=("fresh", "upgrade", "rollback", "recovery"), required=True)
+    cli.add_argument("--scenario", choices=("fresh", "upgrade", "rollback", "recovery", "uninstall"), required=True)
     for name in ("report", "previous-spec", "previous-root", "previous-bundle", "powershell"):
         cli.add_argument("--"+name, type=Path)
     for name in ("previous-manifest-sha256", "previous-build-sha256"):

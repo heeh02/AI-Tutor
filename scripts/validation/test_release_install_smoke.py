@@ -511,6 +511,73 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
             smoke.output_paths(b.root, b.directory, b.directory/"logs", None)
         self.assertFalse((b.directory/"logs").exists())
 
+    def test_independent_missing_project_and_evidence_paths_are_checked_before_creation(self):
+        bundle = self.current
+        def plan(target):
+            return smoke.bundle_install_plan(["--root", str(bundle.root), "--bundle", str(bundle.directory),
+                "--install-root", str(target), "--manifest-sha256", bundle.manifest_sha256, "--build-report-sha256", bundle.build_sha256])
+        for unsafe in (bundle.root/"still missing"/"install", bundle.directory/"not created", bundle.root.parent):
+            with self.subTest(path=unsafe), self.assertRaisesRegex(ValueError, "independent"):
+                plan(unsafe)
+        fresh = self.work/"absent parent"/"new workstation"
+        self.assertEqual(plan(fresh)["manifest_sha256"], bundle.manifest_sha256)
+        self.assertFalse(fresh.parent.exists())
+        self.assertEqual(smoke.canonical_project_path(fresh), self.work.resolve()/"absent parent"/"new workstation")
+        with self.assertRaisesRegex(ValueError, "receipt outside"):
+            smoke.output_paths(bundle.root, bundle.directory, bundle.root/"target", bundle.root/"would-touch-source.json")
+        self.assertFalse((bundle.root/"would-touch-source.json").exists())
+
+    @unittest.skipUnless(os.name == "nt", "An actual Windows drive with distinct short names is required")
+    def test_windows_short_paths_cannot_overlap_frozen_install_and_evidence_roots(self):
+        import ctypes
+        from ctypes import wintypes
+        short = ctypes.windll.kernel32.GetShortPathNameW
+        short.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        short.restype = wintypes.DWORD
+        def alias(path):
+            full = path.resolve(strict=True)
+            buf = ctypes.create_unicode_buffer(32768)
+            length = short(str(full), buf, len(buf))
+            if not 0 < length < len(buf) or Path(buf.value) == full:
+                self.skipTest("Volume did not provide a distinct short pathname")
+            self.assertTrue(os.path.samefile(full, buf.value))
+            return Path(buf.value)
+        bundle = self.current
+        for actual in (bundle.root, bundle.directory):
+            short_root = alias(actual)
+            for target in (short_root, short_root/"not created"/"new installation", alias(actual.parent)):
+                with self.subTest(target=target), self.assertRaisesRegex(ValueError, "independent"):
+                    smoke.bundle_install_plan(["--root", str(bundle.root.resolve()), "--bundle", str(bundle.directory.resolve()),
+                        "--install-root", str(target), "--manifest-sha256", bundle.manifest_sha256, "--build-report-sha256", bundle.build_sha256])
+            with self.assertRaisesRegex(ValueError, "overlaps|outside the checkout"):
+                smoke.output_paths(bundle.root.resolve(), bundle.directory.resolve(), short_root/"would-report", None)
+            self.assertFalse((actual/"would-report").exists())
+        output, receipt = smoke.output_paths(bundle.root, bundle.directory, alias(self.work)/"new audit", self.work/"receipt.json")
+        self.assertEqual(output, self.work.resolve()/"new audit")
+        self.assertEqual(receipt, self.work.resolve()/"receipt.json")
+        if not POWERSHELL:
+            self.skipTest("Windows PowerShell required for the interpreter boundary")
+        destination = self.work/"target workstation long name"
+        destination.mkdir()
+        for base in (destination, bundle.directory, bundle.root):
+            fake = base/"inside interpreter.exe"
+            fake.write_bytes(b"fixture marker, never an executable")
+            try:
+                command = [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(ROOT/"scripts/install-rust.ps1"),
+                           "-UninstallProgram", "-ProjectRoot", str(destination), "-SourceCheckout", str(bundle.root),
+                           "-BundleDirectory", str(bundle.directory), "-CandidateManifestSha256", bundle.manifest_sha256,
+                           "-BuildReportSha256", bundle.build_sha256, "-PythonExecutable", str(alias(fake))]
+                call = subprocess.run(command, capture_output=True, timeout=45)
+                result = smoke.read_install_receipt(call.stdout)
+                self.assertEqual(call.returncode, 1)
+                self.assertEqual(result["uninstallation"]["reason"], "invalid_bundle")
+                self.assertIn("trusted Python interpreter outside", result["uninstallation"]["detail"])
+                self.assertFalse((destination/"runtime").exists())
+            finally:
+                fake.unlink()
+        success = smoke.public_program_command(POWERSHELL, ROOT, self.work/"account", alias(destination), bundle, "uninstall")
+        self.assertEqual((success["exit_code"], success["uninstallation"]["status"]), (0, "already_absent"))
+
     def test_product_failure_and_unsupported_child_are_distinct(self):
         def changed_policy(pwsh, root, fixture, nonce, label, locked):
             (fixture/smoke.PROJECT_NAME/"runtime/teaching-provider-policy.json").write_text("{}")
@@ -585,6 +652,123 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
             with self.subTest(scenario=scenario), patch.object(smoke, "run_installed", side_effect=observe):
                 smoke.exercise(self.current, prior, scenario, receipt, POWERSHELL, launch_installed=True)
                 self.assertEqual([row["label"] for row in receipt["post_install_smokes"]], labels)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell needed for process-kill recovery")
+    def test_uninstall_recovers_real_renames_and_preserves_unregistered_files(self):
+        report = {}
+        smoke.exercise_uninstall(self.current, report, POWERSHELL, control=ROOT, launch_installed=False)
+        observed = report["uninstall"]
+        self.assertEqual(observed["precommit"]["restored"], self.current.expected)
+        self.assertEqual(observed["committed"]["backup"], self.current.expected)
+        self.assertEqual(observed["committed"]["remaining"], {})
+        self.assertEqual(observed["protected_before"], observed["protected_after"])
+        self.assertEqual(len(observed["protected_after"]["sha256"]), 8)
+        self.assertEqual(observed["repeated"]["uninstallation"]["status"], "already_absent")
+        self.assertEqual(report["cleanup"]["confirmed"], True)
+        self.assertNotIn("live", observed)
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell required for frozen uninstall")
+    def test_public_uninstall_is_bound_to_all_pins_and_refuses_partial_or_modified_program(self):
+        bundle = self.current
+        root, account = self.work/"工坊 A released", self.work/"private account"
+        private = smoke.seed_protected(root, account)
+        def call(operation):
+            return smoke.public_program_command(POWERSHELL, ROOT, account, root, bundle, operation)
+        self.assertEqual(call("install")["exit_code"], 0)
+        sentinel = root/"frontend/dist"/"user-notes.txt"
+        sentinel.write_bytes(b"keep")
+        protected = smoke.retained_snapshot(private)
+        fake = root/"bin/foreign interpreter.exe"
+        fake.write_bytes(b"untrusted fixture marker, never executable")
+        spellings = [fake]
+        if os.name != "nt":
+            outside_link = self.work/"external-looking interpreter"
+            outside_link.symlink_to(fake)
+            spellings.append(outside_link)
+        for spelling in spellings:
+            with self.subTest(interpreter=spelling), patch.object(smoke.sys, "executable", str(spelling)):
+                blocked = call("uninstall")
+                self.assertEqual(blocked["uninstallation"]["reason"], "invalid_bundle")
+                self.assertIn("trusted Python interpreter outside", blocked["uninstallation"]["detail"])
+                self.assertEqual(smoke.observed_managed(root, bundle), bundle.expected)
+        for field in ("manifest_sha256", "build_sha256"):
+            with self.subTest(pin=field), patch.object(bundle, field, "0"*64):
+                result = call("uninstall")
+                self.assertEqual((result["exit_code"], result["uninstallation"]["reason"]), (1, "invalid_bundle"))
+                self.assertEqual(smoke.observed_managed(root, bundle), bundle.expected)
+        target = root/"bin/tutorctl.exe"
+        original = target.read_bytes()
+        for damage in ("missing", "modified"):
+            with self.subTest(damage=damage):
+                if damage == "missing":
+                    target.unlink()
+                else:
+                    target.write_bytes(b"not candidate")
+                before = smoke.observed_managed(root, bundle)
+                result = call("uninstall")
+                self.assertEqual((result["exit_code"], result["uninstallation"]["status"], result["uninstallation"]["reason"]),
+                                 (1, "not_removed", "inventory_mismatch"))
+                self.assertEqual(smoke.observed_managed(root, bundle), before)
+                target.write_bytes(original)
+        # Redirect a complete managed subtree to exact bytes outside the root.
+        # Windows directory junctions are available on the hosted test account.
+        vendor = root/"bin/omni-service/vendor"
+        external = self.work/"external vendor"
+        vendor.rename(external)
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(vendor), str(external)],
+                           capture_output=True, check=True)
+        else:
+            vendor.symlink_to(external, target_is_directory=True)
+        try:
+            rejected = call("uninstall")
+            self.assertEqual((rejected["exit_code"], rejected["uninstallation"]["reason"]), (1, "inventory_mismatch"))
+            self.assertEqual((root/"bin/tutorctl.exe").read_bytes(), original)
+            self.assertEqual({f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in external.iterdir()},
+                             {Path(n).name: bundle.programs[n] for n in smoke.OMNI_VENDOR})
+        finally:
+            if os.name == "nt":
+                vendor.rmdir()
+            else:
+                vendor.unlink()
+            external.rename(vendor)
+        backups = smoke.backup_names(root)
+        receipt = call("uninstall")
+        action = receipt["uninstallation"]
+        self.assertEqual((receipt["exit_code"], action["status"], action["removed_files"]), (0, "removed", len(bundle.expected)))
+        self.assertEqual(smoke.removal_backup(root, backups, action["backup"], bundle.expected), bundle.expected)
+        self.assertEqual(smoke.observed_managed(root, bundle), {})
+        self.assertEqual(fake.read_bytes(), b"untrusted fixture marker, never executable")
+        self.assertEqual(sentinel.read_bytes(), b"keep")
+        self.assertEqual(smoke.retained_snapshot(private), protected)
+
+    @unittest.skipUnless(os.name == "nt" and POWERSHELL, "Actual NTFS delete-sharing lock required for removal")
+    def test_public_uninstall_rolls_back_on_real_locked_executable(self):
+        import ctypes
+        from ctypes import wintypes
+
+        bundle = self.current
+        project, profile = self.work/"locked uninstall", self.work/"private synthetic account"
+        protected = smoke.seed_protected(project, profile)
+        before = smoke.retained_snapshot(protected)
+        self.assertEqual(smoke.public_program_command(POWERSHELL, ROOT, profile, project, bundle, "install")["exit_code"], 0)
+        native = ctypes.WinDLL("kernel32", use_last_error=True)
+        native.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        native.CreateFileW.restype = wintypes.HANDLE
+        native.CloseHandle.argtypes = [wintypes.HANDLE]
+        native.CloseHandle.restype = wintypes.BOOL
+        # Open for read, share reads only and deny the rename of this later target.
+        held = native.CreateFileW(str(project/"bin/ptz-read-probe.exe"), 0x80000000, 1, None, 3, 0x80, None)
+        self.assertNotEqual(held, ctypes.c_void_p(-1).value, ctypes.get_last_error())
+        try:
+            failed = smoke.public_program_command(POWERSHELL, ROOT, profile, project, bundle, "uninstall")
+        finally:
+            self.assertTrue(native.CloseHandle(held), ctypes.get_last_error())
+        self.assertEqual((failed["exit_code"], failed["uninstallation"]["status"], failed["uninstallation"]["reason"]),
+                         (1, "rolled_back", "replace_failed"))
+        self.assertEqual(smoke.observed_managed(project, bundle), bundle.expected)
+        self.assertEqual(smoke.retained_snapshot(protected), before)
 
     @unittest.skipUnless(POWERSHELL, "PowerShell needed for process-kill recovery")
     def test_actual_installer_process_death_across_commit_and_rollback(self):

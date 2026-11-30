@@ -37,3 +37,12 @@ jobs:
         env:
           PYTHONPATH: scripts/validation
         run: python -B -m unittest -v test_release_ci_export
+
+      - name: Exercise the public installer and native Windows file transactions
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
+      - name: Exercise installer and uninstaller path and interruption contracts
+        shell: pwsh
+        env:
+          PYTHONPATH: scripts/validation
+        run: python -B -m unittest -v test_release_install_smoke
