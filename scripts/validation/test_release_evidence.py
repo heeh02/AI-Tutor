@@ -10,6 +10,59 @@ import release_evidence as evidence
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_scene_projection_requires_reopened_failure_and_preserves_all_three_categories(self):
+        pin = 'a'*64
+        secret = 'PRIVATE_SCENE_TEXT_TOKEN_AND_PATH'
+        cid = 'sim.webgl'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root/'cases'/cid/'result.json'
+            path.parent.mkdir(parents=True)
+            definition = {'result_format':'receipt_v1','argv':['scripts/validation/release_simulation.py']}
+            freeze = {'catalog_sha256':pin,'ui_manifest_sha256':pin,'wasm_sha256':pin,
+                      'cases':{cid:{'definition':definition}}}
+            diagnostic = {'schema_version':1,'category':'PRODUCT_ASSERTION','code':'scene_driver_product_assertion',
+                'driver_exit_code':1,'report_sha256':pin,'driver_lines':[147],
+                'completed_cases':['direct'],'last_case':'moved'}
+            observed = {'simulation_layer_rechecked':'webgl','scene_failure_rechecked':diagnostic,
+                        'detail':{'candidate_executed':True,'scene_failure':diagnostic,'private':secret}}
+            row = {'reason':'PRODUCT_ASSERTION','probe_started':True,'executed':True,'observed':observed,
+                   'cleanup':{'confirmed':True},'binding':{'case_snapshot_sha256':pin},'evidence':{}}
+            summary = {key:pin for key in ('run_id','run_sha256','freeze_sha256','source_sha',
+                        'candidate_manifest_sha256','executable_sha256')}
+            summary.update(integrity_errors=[],runner_errors=[])
+            def export(status='FAIL', exit_code=1):
+                path.write_text(json.dumps(row),encoding='utf-8')
+                summary.update(outcome='PRODUCT_FAILED' if status=='FAIL' else 'INCOMPLETE',
+                               exit_code=exit_code,counts={status:1})
+                summary['cases'] = [{'case_id':cid,'status':status,'required':True,
+                                    'receipt_sha256':hashlib.sha256(path.read_bytes()).hexdigest()}]
+                result = evidence.public_index(root,freeze,summary)['cases'][0]
+                self.assertNotIn(secret,json.dumps(result))
+                return result
+            for category,code,status,exit_code in (
+                ('PRODUCT_ASSERTION','scene_driver_product_assertion','FAIL',1),
+                ('ENV_REQUIRED','scene_driver_runtime_unavailable','NOT_RUN',2),
+                ('EXECUTOR_ERROR','scene_driver_setup_failed','NOT_RUN',3)):
+                with self.subTest(category=category):
+                    diagnostic.update(category=category,code=code)
+                    row.update(reason=category,executed=status=='FAIL')
+                    public = export(status,exit_code)
+                    self.assertEqual(public['scene_failure'],diagnostic)
+                    self.assertEqual((public['status'],public['reason']),(status,category))
+            # Raw producer data alone must not acquire a public classification proof.
+            observed.pop('scene_failure_rechecked')
+            self.assertNotIn('scene_failure',export('NOT_RUN',3))
+            observed['scene_failure_rechecked'] = diagnostic
+            diagnostic['category'] = 'PRODUCT_ASSERTION'
+            self.assertNotIn('scene_failure',export('NOT_RUN',3))
+            diagnostic['category'] = 'EXECUTOR_ERROR'
+            diagnostic['driver_exit_code'] = True
+            self.assertNotIn('scene_failure',export('NOT_RUN',3))
+            diagnostic['driver_exit_code'] = 1
+            definition['argv'] = ['unregistered_fixture.py']
+            self.assertNotIn('scene_failure',export('NOT_RUN',3))
+
     def test_named_wave_projection_requires_rechecked_assertions_and_discards_private_fields(self):
         pin = "a"*64
         cid = "ab.m1.wave_stay"

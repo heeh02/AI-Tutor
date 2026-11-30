@@ -2,6 +2,7 @@
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 from types import SimpleNamespace
@@ -18,6 +19,95 @@ FIXTURE = 'docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json'
 DRIVERS = tuple('frontend/tests/'+f for f in ('companion-scene-product.browser.mjs',
                 'companion-v12-browser-evidence.mjs','companion-webgl-fixture.mjs'))
 MODES = ('direct','moved','detour','blocked','stop')
+FAILURE_CATEGORIES = {'scene_driver_setup_failed':'EXECUTOR_ERROR','scene_driver_runtime_unavailable':'ENV_REQUIRED',
+                      'scene_driver_product_assertion':'PRODUCT_ASSERTION','scene_driver_unclassified_failure':'EXECUTOR_ERROR',
+                      'scene_recheck_assertion':'PRODUCT_ASSERTION'}
+# Reviewed B entry point with LF and CRLF working copies. Unknown revisions can still run and pass.
+# A stack location alone cannot turn an unreviewed driver change into a product failure.
+REVIEWED_MAIN = {'643ebafe96955d7ec80d568e87ba6ca32109b7aece024afd91988c9c56c93d1e',
+                 '0f51c53bc477b8fcd958caff179b0f08fe7a591e0defebd43058a5df079d58fc'}
+PRODUCT_WAITS = {48,49,51,55,58,90,92,93,95,141,142}
+PRODUCT_ASSERTIONS = {70,71,102,103,108,109,111,116,125,126,127,128,130,131,132,133,135,137,140,143,
+                      145,146,147,148,149,150,151,153,159,160}
+
+
+def public_scene_failure(value):
+    fields = {'schema_version','category','code','driver_exit_code','report_sha256','driver_lines','completed_cases','last_case'}
+    if not isinstance(value,dict) or set(value) != fields:
+        return None
+    code, lines, completed, last = (value[k] for k in ('code','driver_lines','completed_cases','last_case'))
+    if not (type(value['schema_version']) is int and value['schema_version'] == 1 and isinstance(code,str) and code in FAILURE_CATEGORIES
+            and value['category'] == FAILURE_CATEGORIES[code] and type(value['driver_exit_code']) is int
+            and isinstance(value['report_sha256'],str) and re.fullmatch(r'[0-9a-f]{64}',value['report_sha256'])
+            and isinstance(lines,list) and len(lines) <= 8 and all(type(n) is int and 1 <= n <= 10000 for n in lines)
+            and len(set(lines)) == len(lines) and isinstance(completed,list) and completed == [mode for mode in MODES if mode in completed]
+            and (last is None or last in MODES) and (not completed or last is not None and MODES.index(last) >= MODES.index(completed[-1]))):
+        return None
+    if code == 'scene_driver_product_assertion' and (not lines or value['driver_exit_code'] == 0):
+        return None
+    if code == 'scene_recheck_assertion' and value['driver_exit_code'] != 0:
+        return None
+    return {**value,'driver_lines':list(lines),'completed_cases':list(completed)}
+
+
+def scene_identity_matches(raw, source, candidate):
+    assets, inputs = raw.get('assets'), raw.get('inputs')
+    return (isinstance(assets,dict) and isinstance(inputs,dict) and assets.get('git') == source['git']
+            and assets.get('mode') == 'pinned_dist' and assets.get('manifest_sha256') == candidate['ui_manifest_sha256']
+            and inputs.get('driver_sha256') == {Path(n).name:source['inputs'][n]['sha256'] for n in DRIVERS})
+
+
+def checked_scene_result(raw, source, candidate, driver_exit, pin):
+    """Share the exact retained-report interpretation between production, audit and export."""
+    integrity(isinstance(raw,dict) and raw.get('source') == 'authenticated_core_yew_webgl'
+              and raw.get('status') == ('FAIL' if driver_exit else 'PASS'), 'scene_driver_report_mismatch')
+    error = raw.get('error')
+    error = error[:16384] if isinstance(error,str) else ''
+    first = error.partition('\n')[0]
+    # Only actual JS stack frames in the registered main file, excluding quoted messages and other files.
+    lines = []
+    for frame in error.replace('\\','/').splitlines()[1:]:
+        found = re.fullmatch(r'\s+at [^\r\n]*/frontend/tests/companion-scene-product\.browser\.mjs:([0-9]{1,5}):[0-9]+\)?\s*',frame)
+        if found and 1 <= (line := int(found.group(1))) <= 10000 and line not in lines and len(lines) < 8:
+            lines.append(line)
+    cases = raw.get('cases')
+    modes, completed = [], []
+    if isinstance(cases,list) and len(cases) <= len(MODES):
+        for i, row in enumerate(cases):
+            if (len(completed) != i or not isinstance(row,dict) or row.get('mode') != MODES[i]
+                    or row.get('status') not in ('PASS','FAIL')):
+                break
+            modes.append(MODES[i])
+            if row['status'] == 'PASS':
+                completed.append(MODES[i])
+    bound = scene_identity_matches(raw,source,candidate)
+    if not driver_exit:
+        try:
+            return scene_result(raw,source,candidate)
+        except ProbeIssue as exc:
+            code = {'PRODUCT_ASSERTION':'scene_recheck_assertion','ENV_REQUIRED':'scene_driver_runtime_unavailable',
+                    'EXECUTOR_ERROR':'scene_driver_setup_failed'}[exc.reason]
+        except (KeyError,TypeError,IndexError,AttributeError):
+            code = 'scene_driver_unclassified_failure'
+    elif (bound and not raw.get('browser') and any(msg in error[:4096] for msg in (
+            "Executable doesn't exist",'error while loading shared libraries','Missing X server'))):
+        code = 'scene_driver_runtime_unavailable'
+    elif (not bound or not raw.get('browser') or any(msg in first.lower() for msg in (
+            'targetclosed','has been closed','target crashed','page crashed','eexist','enoent','eacces','err_module_not_found'))):
+        code = 'scene_driver_setup_failed'
+    else:
+        reviewed = source['inputs'][DRIVERS[0]]['sha256'] in REVIEWED_MAIN
+        product = (lines and ((lines[0] in PRODUCT_ASSERTIONS and first.startswith('AssertionError [ERR_ASSERTION]'))
+                   or (lines[0] in PRODUCT_WAITS and re.match(r'^(?:locator|page)\.[A-Za-z]+: Timeout [0-9]+ms exceeded\.?$',first))))
+        proved = (reviewed and product and isinstance(raw.get('browser'),str) and bool(raw['browser'])
+                  and isinstance(raw.get('responses'),list) and isinstance(cases,list) and len(modes) == len(cases))
+        code = 'scene_driver_product_assertion' if proved else 'scene_driver_unclassified_failure'
+    fact = {'schema_version':1,'category':FAILURE_CATEGORIES[code],'code':code,'driver_exit_code':driver_exit,
+            'report_sha256':pin,'driver_lines':lines,'completed_cases':completed,'last_case':modes[-1] if modes else None}
+    integrity(public_scene_failure(fact) is not None,'scene_invalid_failure_projection')
+    issue = ProbeIssue(fact['category'],code)
+    issue.scene_failure = fact
+    raise issue
 
 
 def assertion(ok, why):
@@ -113,9 +203,7 @@ def replay_core(root, records):
 
 def scene_result(raw, source, candidate):
     """Independently check the retained B report before a zero process exit can earn this layer."""
-    integrity(raw.get('source') == 'authenticated_core_yew_webgl' and raw.get('assets',{}).get('git') == source['git']
-              and raw['assets'].get('mode') == 'pinned_dist' and raw['assets'].get('manifest_sha256') == candidate['ui_manifest_sha256']
-              and raw.get('inputs',{}).get('driver_sha256') == {Path(n).name:source['inputs'][n]['sha256'] for n in DRIVERS},
+    integrity(raw.get('source') == 'authenticated_core_yew_webgl' and scene_identity_matches(raw,source,candidate),
               'scene_driver_or_ui_mismatch')
     cases = raw.get('cases')
     assertion(raw.get('status') == 'PASS' and raw.get('errors') == [] and isinstance(cases,list)
@@ -184,13 +272,7 @@ def scene_browser(args, fixture, output, source, candidate, origin, artifacts, c
     integrity(len(files) == 1 and 0 < file_record(files[0])['bytes'] <= 8*1024*1024,'scene_driver_report_missing')
     raw, pin = read_json(files[0])
     artifacts[files[0].relative_to(output).as_posix()] = pin
-    if code != 0:
-        problem = str(raw.get('error',''))[:4096]
-        if not raw.get('browser') and any(msg in problem for msg in ('Cannot load Playwright','Playwright is required',
-                        "Executable doesn't exist",'error while loading shared libraries','Missing X server')):
-            raise ProbeIssue('ENV_REQUIRED','scene_browser_runtime_unavailable')
-        assertion(False,'scene_product_driver_failed')
-    result = scene_result(raw,source,candidate)
+    result = checked_scene_result(raw,source,candidate,code,pin)
     integrity(raw.get('screenshot') == 'terminal.png', 'scene_image_receipt_missing')
     shot = files[0].with_name('terminal.png')
     integrity(file_record(shot)['sha256'] == raw.get('screenshot_sha256',{}).get('terminal.png'), 'scene_image_digest_mismatch')

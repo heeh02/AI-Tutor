@@ -308,6 +308,17 @@ def recheck_native(root, output, read, summary, row, source):
                        r'[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}Z-[0-9]{1,12}/report\.json',p)]
             require(len(reports) == 1, 'missing or ambiguous original B Scene report')
             raw = read(reports[0])
+            if 'scene_failure' in row:
+                try:
+                    scene.checked_scene_result(raw,source,candidate,browser['exit_code'],pins[reports[0]])
+                except scene.ProbeIssue as exc:
+                    fact = getattr(exc,'scene_failure',None)
+                    require(fact is not None and scene.public_scene_failure(row['scene_failure']) == fact
+                            and row['scene_failure'] == fact and row['detail'] == exc.code and row['reason'] == exc.reason
+                            and code == {'PRODUCT_ASSERTION':1,'ENV_REQUIRED':2,'EXECUTOR_ERROR':3}[exc.reason],
+                            'original Scene failure differs from the receipt or exit')
+                    return fact
+                raise ValueError('claimed Scene failure has a passing original')
             if browser['exit_code'] != 0:
                 require(code == 1 and row['detail'] == 'scene_product_driver_failed' and raw.get('status') == 'FAIL'
                         and raw.get('source') == 'authenticated_core_yew_webgl' and bool(raw.get('error')),
@@ -330,13 +341,19 @@ def recheck_native(root, output, read, summary, row, source):
 
 def recheck_receipt(case, work, report, code, *, source_root=None):
     """Re-open a completed official simulation assertion without starting a new process or product action."""
-    if code not in (0,1):
-        return {}
     argv = case['argv']
     key = 'scripts/validation/release_simulation.py'
     if not any(arg in (key,'{root}/'+key) for arg in argv):
         return {}
     level = case['level']
+    detail = report.get('observation')
+    marked = isinstance(detail,dict) and 'scene_failure' in detail
+    if not marked and code not in (0,1):
+        return {}
+    if marked:
+        from release_scene_probe import public_scene_failure
+        require(level == 'webgl' and type(code) is int and code in (1,2,3)
+                and public_scene_failure(detail['scene_failure']) is not None, 'invalid Scene failure marker')
     require(level in ('headless','core','webgl') and case['case_id'] == report.get('case_id') == 'sim.'+level
             and argv.count('--layer') == 1 and argv.index('--layer') + 1 < len(argv) and argv[argv.index('--layer')+1] == level
             and report.get('test_type') == 'release_simulation_supplement', 'wrong simulation layer or report type')
@@ -355,14 +372,16 @@ def recheck_receipt(case, work, report, code, *, source_root=None):
             and files == {'probe/public-summary.json':files['probe/public-summary.json'],
                           **{'probe/'+safe_name(name):pin for name,pin in pins.items()}}
             and all(file_record(output/name)['sha256'] == pin for name,pin in pins.items()), 'simulation evidence inventory mismatch')
-    expected_status, reason = ('PASS',None) if code == 0 else ('FAIL','PRODUCT_ASSERTION')
+    expected_status, reason = (('PASS',None),('FAIL','PRODUCT_ASSERTION'),('NOT_RUN','ENV_REQUIRED'),
+                               ('NOT_RUN','EXECUTOR_ERROR'))[code]
     candidate = summary['candidate']
     identity_keys = {'candidate_manifest_sha256','build_report_sha256','executable_sha256','ui_manifest_sha256',
                      'freeze_sha256','case_snapshot_sha256'}
     require(summary.get('schema_version') == 1 and summary.get('kind') == 'simulation_engineering_evidence'
             and summary['run_id'] == report['run_id'] and re.fullmatch(r'[0-9a-f]{32}',summary['run_id'])
             and summary['selected_layers'] == [level] and summary['exit_code'] == code and summary['release_admission'] is False
-            and summary['status'] == report['status'] == expected_status and report['reason'] == reason
+            and summary['status'] == ('PASS','FAIL','INCOMPLETE','EXECUTOR_ERROR')[code]
+            and report['status'] == expected_status and report['reason'] == reason
             and report['cleanup']['confirmed'] is True and set(candidate) == identity_keys
             and all(candidate[k] == report[k] and SHA.fullmatch(candidate[k]) for k in identity_keys), 'unbound simulation summary')
     require(source['git'] == report['git'] and source['git']['dirty'] is False and source['git']['sha'] == summary['source_sha']
@@ -375,14 +394,21 @@ def recheck_receipt(case, work, report, code, *, source_root=None):
             and all(r['status'] == 'NOT_RUN' and r['reason'] == 'NOT_SELECTED' and r['executed'] is False
                     for r in rows if r['layer'] != level), 'invalid simulation six-layer selection')
     row = rows[LAYERS.index(level)]
-    require(row['executed'] is True and (row['status'], row['reason']) == (expected_status,reason)
-            and type(summary['candidate_executed']) is bool and report['observation'] == {'layer':level,'detail':row.get('detail'),
-            'candidate_executed':summary['candidate_executed'],'release_admission':False}, 'unwitnessed simulation layer')
+    expected_observation = {'layer':level,'detail':row.get('detail'),'candidate_executed':summary['candidate_executed'],
+                            'release_admission':False}
+    if 'scene_failure' in row:
+        expected_observation['scene_failure'] = row['scene_failure']
+    require(row['executed'] is (code in (0,1)) and (row['status'], row['reason']) == (expected_status,reason)
+            and type(summary['candidate_executed']) is bool and detail == expected_observation, 'unwitnessed simulation layer')
+    facts = {'simulation_layer_rechecked':level}
     if level == 'headless':
         recheck_headless(root, output, read, summary, row, source)
     else:
-        recheck_native(root, output, read, summary, row, source)
-    return {'simulation_layer_rechecked':level}
+        diagnostic = recheck_native(root, output, read, summary, row, source)
+        if marked:
+            require(diagnostic is not None, 'Scene failure evidence was not rechecked')
+            facts['scene_failure_rechecked'] = diagnostic
+    return facts
 
 
 def run(args):
@@ -425,6 +451,8 @@ def run(args):
                         try:
                             observed = run_scene_layer(level, args, output, source, binding, artifacts, commands)
                         except ProbeIssue as issue:
+                            if getattr(issue,'scene_failure',None) is not None:
+                                entry['scene_failure'] = issue.scene_failure
                             status = "FAIL" if issue.reason == "PRODUCT_ASSERTION" else "NOT_RUN"
                             code = {"PRODUCT_ASSERTION":1, "ENV_REQUIRED":2, "EXECUTOR_ERROR":3}[issue.reason]
                             raise Observation(status, issue.reason, code, issue.code) from issue
@@ -449,10 +477,12 @@ def run(args):
     new_file(output/"public-summary.json", summary)
     if args.report:
         row = chosen[0]
+        observed = {"layer":row["layer"], "detail":row.get("detail"), "candidate_executed":ran_candidate, "release_admission":False}
+        if "scene_failure" in row:
+            observed["scene_failure"] = row["scene_failure"]
         new_file(args.report, {"schema_version": 1, "test_type": "release_simulation_supplement",
                  "run_id": run_id, "case_id": row["case_id"], **candidate, "git": source["git"], "status": row["status"],
-                 "reason": row["reason"], "observation": {"layer": row["layer"], "detail": row.get("detail"),
-                 "candidate_executed": ran_candidate, "release_admission": False},
+                 "reason": row["reason"], "observation": observed,
                  "cleanup": {"confirmed": all(c["cleanup_confirmed"] for c in commands)},
                  "evidence_files": {output.name+"/"+key: pin for key, pin in
                                     {**artifacts, "public-summary.json":hash_file(output/"public-summary.json")}.items()}})

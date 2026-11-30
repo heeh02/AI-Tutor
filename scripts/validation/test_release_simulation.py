@@ -194,6 +194,134 @@ class SimulationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'assertions'):
             verify()
 
+    def test_scene_failure_requires_a_reviewed_product_frame_and_matching_ui(self):
+        original,source,candidate = self.scene_driver_fixture()
+        main = scene.DRIVERS[0]
+        main_pin = hash_file(self.root/main)
+        source['inputs'][main]['sha256'] = original['inputs']['driver_sha256'][Path(main).name] = main_pin
+        original.update(status='FAIL',browser='145.0',cases=[{'mode':'direct','status':'PASS'},{'mode':'moved','status':'FAIL'}])
+        private = 'unreleased-synthetic-text'
+        for message,line,mutate,reason,code in (
+            ('Error: EEXIST: file already exists, cp',17,None,'EXECUTOR_ERROR','scene_driver_setup_failed'),
+            ('AssertionError [ERR_ASSERTION]: Wrong UI build manifest digest',19,'ui','EXECUTOR_ERROR','scene_driver_setup_failed'),
+            ('TargetClosedError: Target page, context or browser has been closed',55,None,'EXECUTOR_ERROR','scene_driver_setup_failed'),
+            ('Error: Cannot load Playwright',20,'no_browser','EXECUTOR_ERROR','scene_driver_setup_failed'),
+            ("browserType.launch: Executable doesn't exist",21,'no_browser','ENV_REQUIRED','scene_driver_runtime_unavailable'),
+            ('AssertionError [ERR_ASSERTION]: '+private,145,None,'PRODUCT_ASSERTION','scene_driver_product_assertion'),
+            ('locator.inputValue: Timeout 14000ms exceeded.',55,None,'PRODUCT_ASSERTION','scene_driver_product_assertion'),
+            ('locator.inputValue: Timeout 14000ms exceeded.',55,'driver','EXECUTOR_ERROR','scene_driver_setup_failed'),
+            ('locator.inputValue: Timeout 14000ms exceeded.',55,'cases','EXECUTOR_ERROR','scene_driver_unclassified_failure'),
+            ('AssertionError [ERR_ASSERTION]: '+private,9999,None,'EXECUTOR_ERROR','scene_driver_unclassified_failure'),
+            ('TypeError: '+private,145,None,'EXECUTOR_ERROR','scene_driver_unclassified_failure')):
+            with self.subTest(message=message,line=line,mutate=mutate):
+                raw = deepcopy(original)
+                if mutate == 'ui':
+                    raw['assets']['manifest_sha256'] = '0'*64
+                elif mutate == 'driver':
+                    raw['inputs']['driver_sha256'][Path(main).name] = '0'*64
+                elif mutate == 'no_browser':
+                    raw.pop('browser')
+                elif mutate == 'cases':
+                    raw['cases'].reverse()
+                raw['error'] = message+'\n    at file:///host/'+main+':'+str(line)+':1\n    at file:///private:59:1'
+                with self.assertRaises(scene.ProbeIssue) as caught:
+                    scene.checked_scene_result(raw,source,candidate,1,'a'*64)
+                fact = caught.exception.scene_failure
+                self.assertEqual((caught.exception.reason,caught.exception.code),(reason,code))
+                self.assertEqual(scene.public_scene_failure(fact),fact)
+                self.assertEqual(fact['driver_lines'],[line])
+                if mutate != 'cases':
+                    self.assertEqual((fact['last_case'],fact['completed_cases']),('moved',['direct']))
+                self.assertNotIn(private,json.dumps(fact))
+                for change in ({'extra':private},{'driver_lines':[10001]},{'driver_lines':[True]},
+                               {'completed_cases':['moved','direct']},{'completed_cases':['direct','direct']},
+                               {'category':'unreviewed'},{'driver_exit_code':True},{'report_sha256':'unregistered'}):
+                    self.assertIsNone(scene.public_scene_failure({**fact,**change}))
+
+    def test_real_producer_and_reviewer_keep_scene_product_environment_and_executor_failures_separate(self):
+        import sys
+        from release_evidence import capture
+        level,case = 'webgl',simulation.catalog(self.root)['webgl']
+        candidate = {k:'a'*64 for k in ('executable_sha256','ui_manifest_sha256','build_report_sha256',
+                     'candidate_manifest_sha256','case_snapshot_sha256','freeze_sha256')}
+        exe = self.work/'bin/ai-tutor.exe'
+        exe.parent.mkdir()
+        exe.write_bytes(b'synthetic fixture, never executed')
+        @contextlib.contextmanager
+        def owned(args,fixture,audit,on_ready):
+            audit['owned_port'] = 4181
+            audit['cleanup'].update(server_started=True,shutdown_accepted=True,server_exit_code=0,descriptor_removed=True,port_released=True)
+            on_ready(None,None,4181)
+            yield 'http://127.0.0.1:4181', '', {}
+        def witness(descriptor,process,exe,pin,port,audit):
+            audit['observed'] = {'workstation_provenance':{'candidate_sha256':pin,'descriptor_pid_port_matched':True,
+                                  'verified_connections':1,'peer_check':'established_server_socket_owner'}}
+            return SimpleNamespace(request=lambda *a:SimpleNamespace(ok=lambda:{'capabilities':{}}))
+        for label,expected,line,error in (
+              ('product',1,145,'AssertionError [ERR_ASSERTION]: wrong outcome'),
+              ('runtime',2,21,"browserType.launch: Executable doesn't exist"),
+              ('setup',3,17,'Error: EEXIST: file already exists, cp'),
+              ('foreign',3,145,'TargetClosedError: Target page, context or browser has been closed'),
+              ('recheck',1,0,None)):
+            with self.subTest(label=label):
+                work = self.work/label
+                work.mkdir()
+                output, report = work/'probe',work/'probe-report.json'
+                raw,_,_ = self.scene_driver_fixture()
+                main = scene.DRIVERS[0]
+                raw['assets'].update(git={'sha':self.sha,'dirty':False},manifest_sha256=candidate['ui_manifest_sha256'])
+                raw['inputs']['driver_sha256'] = {Path(n).name:hash_file(self.root/n) for n in scene.DRIVERS}
+                if label == 'recheck':
+                    raw['cases'].pop()
+                else:
+                    raw.update(status='FAIL',cases=[{'mode':'direct','status':'FAIL'}],browser='145.0',
+                               error=error+'\n    at file:///frozen/'+main+':'+str(line)+':2')
+                    if label in ('runtime','setup'):
+                        raw.pop('browser')
+                def launch(argv,root,env,timeout,log):
+                    with capture(log) as sink:
+                        sink.write(b'controlled driver result\n')
+                    directory = Path(env['B_RENDERER_EVIDENCE_DIR'])/'product-scene-2026-11-30T21-00-00.000Z-123'
+                    directory.mkdir(parents=True)
+                    (directory/'report.json').write_text(json.dumps(raw))
+                    return (0 if label == 'recheck' else 1),{'confirmed':True,'forced':False},None
+                args = SimpleNamespace(root=self.root,output=output,report=report,manifest=self.work/'candidate-manifest.json',
+                                       chromium=Path(sys.executable),expect_source=self.sha,layer=level)
+                with patch.object(scene,'os',SimpleNamespace(name='nt',environ=os.environ)), patch.object(scene,'owned_server',owned), \
+                     patch.object(scene,'verified_client',witness), patch.object(scene,'launch',launch), \
+                     patch.object(simulation,'candidate_binding',return_value=candidate), patch.dict(os.environ,{'AI_TUTOR_ACCEPTANCE_RUN_ID':'b'*32}):
+                    self.assertEqual(simulation.run(args)['exit_code'],expected)
+                receipt,_ = read_json(report)
+                fact = receipt['observation']['scene_failure']
+                def review(r,code=expected):
+                    return simulation.recheck_receipt(case,work,r,code,source_root=self.root)
+                self.assertEqual(review(receipt)['scene_failure_rechecked'],fact)
+                self.assertEqual(fact['category'],receipt['reason'])
+                original = next(p for p in receipt['evidence_files'] if p.endswith('/report.json'))
+                self.assertEqual(fact['report_sha256'],receipt['evidence_files'][original])
+                forged = deepcopy(receipt)
+                forged['observation']['scene_failure']['driver_lines'] = [88]
+                with self.assertRaises(ValueError):
+                    review(forged)
+                if label == 'product':
+                    del forged['evidence_files'][original]
+                    with self.assertRaises(ValueError):
+                        review(forged)
+                if label == 'setup':
+                    # Re-sign all attachment digests after changing the raw stack; the old projection must still fail.
+                    raw['error'] = 'Error: EEXIST\n    at file:///frozen/'+main+':18:2'
+                    path = work/original
+                    path.write_text(json.dumps(raw))
+                    psource = output/'public-summary.json'
+                    saved,_ = read_json(psource)
+                    saved['evidence_sha256'][path.relative_to(output).as_posix()] = hash_file(path)
+                    psource.write_text(json.dumps(saved))
+                    forged = deepcopy(receipt)
+                    forged['evidence_files'][original] = hash_file(path)
+                    forged['evidence_files']['probe/public-summary.json'] = hash_file(psource)
+                    with self.assertRaises(ValueError):
+                        review(forged)
+
     def test_missing_node_is_wait_env_and_incomplete_tap_is_rejected(self):
         locate = shutil.which
         with patch("release_simulation.shutil.which", side_effect=lambda name, **kw: None if name == "node" else locate(name, **kw)):

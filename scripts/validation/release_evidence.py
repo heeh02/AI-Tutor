@@ -233,6 +233,11 @@ def public_index(directory, freeze, summary):
             detail = observed.get('detail')
             entry.update(simulation_layer_rechecked=layer,
                          candidate_process_verified=isinstance(detail, dict) and detail.get('candidate_executed') is True)
+            if layer == 'webgl' and observed.get('scene_failure_rechecked') is not None:
+                from release_scene_probe import public_scene_failure
+                failure = public_scene_failure(observed['scene_failure_rechecked'])
+                if failure and failure['category'] == reason:
+                    entry['scene_failure'] = failure
         if case in MODEL_DEVICE_SCOPES:
             from release_model_batch import DEPENDENCIES, SELECTED
             detail = row["observed"].get("detail")
