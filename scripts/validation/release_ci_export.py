@@ -1,9 +1,9 @@
-"""Export the verified Windows distribution and a publishable fresh-install receipt."""
+"""Export a verified Windows distribution or independent program-removal evidence."""
 import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
@@ -17,6 +17,10 @@ from release_install_smoke import NATIVE, copy_checked, files_under, verify_bund
 RECEIPT_LIMIT = 16 * 1024 * 1024
 FORMAL_MANIFESTS = ("candidate-manifest.json", "release-build.json")
 CASES = {"manual_install_fresh", "f.windows.frozen_install"}
+UNINSTALL_SEQUENCE = ["installed", "interrupted_replacing", "recovered_rollback", "interrupted_committed",
+                      "recovered_commit", "already_absent", "live_removed"]
+PROTECTED_UNINSTALL_FILES = {"database", "policy", "credential", "unknown_bin", "unknown_ui", "model", "log", "prior_backup"}
+TRANSACTION_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{32}\Z")
 
 
 class ExportRejected(ValueError):
@@ -142,6 +146,125 @@ def public_receipt(receipt, receipt_digest, bundle):
                         "verified_ui_files": len(served)}]}
 
 
+def uninstall_object(record, key):
+    value = record.get(key)
+    require(isinstance(value, dict), "Uninstall evidence lacks a required measurement object")
+    return value
+
+
+def interrupted_removal(stage, point, recovery_status):
+    interruption, recovered = uninstall_object(stage, "interruption"), uninstall_object(stage, "recovery")
+    require(interruption.get("point") == point and type(interruption.get("owned_driver_pid")) is int
+            and 0 < interruption["owned_driver_pid"] <= 0xffffffff and interruption.get("owned_driver_reaped") is True
+            and type(interruption.get("exit_code")) is int and interruption["exit_code"] != 0,
+            "The removal driver interruption was not observed")
+    transaction = recovered.get("transaction_id")
+    require(type(recovered.get("schema_version")) is int and recovered["schema_version"] == 1
+            and recovered.get("status") == recovery_status and isinstance(transaction, str)
+            and TRANSACTION_ID.fullmatch(transaction), "Removal recovery did not identify the expected transaction")
+    return transaction
+
+
+def removal_result(raw, status, count, bundle):
+    identity = uninstall_object(raw, "bundle")
+    require(type(raw.get("uninstall_result_version")) is int and raw["uninstall_result_version"] == 1
+            and zero(raw.get("exit_code")) and identity.get("candidate_manifest_sha256") == bundle.manifest_sha256
+            and identity.get("build_report_sha256") == bundle.build_sha256, "Public uninstall command or pins differ")
+    recovered = uninstall_object(raw, "recovery")
+    require(type(recovered.get("schema_version")) is int and recovered["schema_version"] == 1
+            and recovered.get("status") == "none" and "transaction_id" in recovered and recovered["transaction_id"] is None,
+            "The uninstall command encountered a different pending recovery")
+    removal = uninstall_object(raw, "uninstallation")
+    require(removal.get("status") == status and removal.get("phase") == "complete"
+            and "reason" in removal and removal["reason"] is None and type(removal.get("removed_files")) is int
+            and removal["removed_files"] == count and "backup" in removal, "The uninstall command did not complete its measured removal")
+    if status == "already_absent":
+        require(removal["backup"] is None, "Repeated uninstall unexpectedly created a backup")
+        return None
+    backup = removal["backup"]
+    require(isinstance(backup, str) and 0 < len(backup) <= 32767, "Missing the private removal backup identity")
+    path = PureWindowsPath(backup)
+    require(path.is_absolute() and ".." not in path.parts and path.parent.name.casefold() == "program-backups"
+            and path.parent.parent.name.casefold() == "runtime" and TRANSACTION_ID.fullmatch(path.name),
+            "Private backup does not identify a removal transaction")
+    return path.name
+
+
+def removal_processes(live, exe_pin):
+    owner, witness = uninstall_object(live, "owner"), uninstall_object(live, "witness")
+    for process in (owner, witness):
+        require(process.get("executable_sha256") == exe_pin and process.get("descriptor_bound") is True
+                and type(process.get("pid")) is int and 0 < process["pid"] <= 0xffffffff
+                and type(process.get("port")) is int and 0 < process["port"] <= 65535
+                and process.get("owned_process_reaped") is True and process.get("forced_owned_process_stop") is False
+                and zero(process.get("exit_code")), "Uninstall process identity or cleanup was not verified")
+    require(owner["pid"] != witness["pid"] and owner["port"] != witness["port"]
+            and owner.get("exited_during_uninstall") is True and owner.get("descriptor_removed_before_cleanup") is True,
+            "Uninstall did not prove a normal exit for the selected instance")
+    require(witness.get("responded_after_uninstall") is True and witness.get("shutdown_http_accepted") is True
+            and type(witness.get("serving_pid_after_uninstall")) is int and witness["serving_pid_after_uninstall"] == witness["pid"]
+            and type(witness.get("serving_port_after_uninstall")) is int and witness["serving_port_after_uninstall"] == witness["port"],
+            "The independent installed instance was not still serving")
+
+
+def public_uninstall(receipt, receipt_digest, bundle):
+    candidate, expected = bundle.candidate, bundle.expected
+    require(type(receipt.get("schema_version")) is int and receipt["schema_version"] == 1
+            and receipt.get("test_type") == "frozen_release_install" and receipt.get("scenario") == "uninstall"
+            and receipt.get("scope") == "same-host disposable project directory"
+            and receipt.get("case_id") == "manual_install_uninstall" and receipt.get("status") == "PASS"
+            and "reason" in receipt and receipt["reason"] is None and receipt.get("prior_source") == "installed_current_release"
+            and receipt.get("clean_machine_observed") is False and "fault" in receipt and receipt["fault"] is None
+            and isinstance(receipt.get("run_id"), str) and re.fullmatch("[0-9a-f]{32}", receipt["run_id"]),
+            "A successful independent uninstall receipt is required")
+    git = uninstall_object(receipt, "git")
+    require(git == candidate["git"] and git.get("dirty") is False
+            and receipt.get("candidate_manifest_sha256") == bundle.manifest_sha256 and receipt.get("build_report_sha256") == bundle.build_sha256
+            and receipt.get("executable_sha256") == candidate["executable"]["sha256"]
+            and receipt.get("source_input_attestation") == bundle.source_input_attestation == "MATCHED",
+            "Uninstall receipt refers to a different release")
+    cleanup = uninstall_object(receipt, "cleanup")
+    require(all(cleanup.get(key) is True for key in ("confirmed", "fixture_removed", "owned_product_processes_reaped")),
+            "Uninstall fixture cleanup is unconfirmed")
+    data = uninstall_object(receipt, "uninstall")
+    require(data.get("sequence") == UNINSTALL_SEQUENCE and data.get("managed_before") == expected,
+            "Uninstall sequence or installed input bytes differ")
+    before, after = uninstall_object(data, "protected_before"), uninstall_object(data, "protected_after")
+    for protected in (before, after):
+        hashes = uninstall_object(protected, "sha256")
+        require(protected.get("sqlite_integrity") == "ok" and type(protected.get("synthetic_rows")) is int
+                and protected["synthetic_rows"] == 1 and isinstance(hashes, dict) and set(hashes) == PROTECTED_UNINSTALL_FILES
+                and all(isinstance(pin, str) and re.fullmatch("[0-9a-f]{64}", pin) for pin in hashes.values()),
+                "Protected uninstall state is missing or unverified")
+    require(before == after, "Uninstall changed protected fixture state")
+    pre, committed, live = (uninstall_object(data, key) for key in ("precommit", "committed", "live"))
+    rolled_back = interrupted_removal(pre, "first_uninstall_file_backed_up", "rolled_back")
+    kept = interrupted_removal(committed, "uninstall_committed_before_cleanup", "committed")
+    first = {name: pin for name, pin in expected.items() if name != "bin/ai-tutor.exe"}
+    require(pre.get("remaining") == first and pre.get("restored") == expected and committed.get("remaining") == {}
+            and committed.get("backup") == expected, "Removal recovery differs from the pinned per-file inventory")
+    removal_result(uninstall_object(data, "repeated"), "already_absent", 0, bundle)
+    transaction = removal_result(uninstall_object(live, "receipt"), "removed", len(expected), bundle)
+    require(len({rolled_back, kept, transaction}) == 3 and live.get("remaining") == {} and live.get("backup") == expected,
+            "Live removal could not verify its own complete backup and empty managed inventory")
+    removal_processes(live, candidate["executable"]["sha256"])
+    inventory = json.dumps(expected, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return {"schema_version": 1, "kind": "public_program_uninstall", "scenario": "uninstall", "status": "PASS",
+            "run_id": receipt["run_id"], "case_id": "manual_install_uninstall", "source_sha": candidate["git"]["sha"],
+            "source_input_attestation": "MATCHED", "source_inputs_sha256": candidate["ui_build"]["source_inputs_sha256"],
+            "candidate_manifest_sha256": bundle.manifest_sha256, "build_report_sha256": bundle.build_sha256,
+            "executable_sha256": candidate["executable"]["sha256"], "ui_manifest_sha256": candidate["ui_manifest_sha256"],
+            "uninstall_report_sha256": receipt_digest, "managed_inventory_sha256": hashlib.sha256(inventory).hexdigest(),
+            "clean_machine_observed": False, "cleanup_confirmed": True, "protected_files_verified": len(after["sha256"]),
+            "stages": [{"operation": "recover_uncommitted_removal", "status": "rolled_back",
+                        "interrupted_after_files": len(expected) - len(pre["remaining"]), "restored_files": len(pre["restored"])},
+                       {"operation": "recover_committed_removal", "status": "committed",
+                        "remaining_files": len(committed["remaining"]), "backup_files_verified": len(committed["backup"])},
+                       {"operation": "repeat_uninstall", "status": "already_absent", "removed_files": 0},
+                       {"operation": "live_uninstall", "status": "removed", "removed_files": len(expected) - len(live["remaining"]),
+                        "backup_files_verified": len(live["backup"]), "owned_instances_stopped": 1, "other_instances_still_serving": 1}]}
+
+
 def distribution_pins(bundle):
     files = {"bin/"+name: bundle.expected["bin/"+name] for name in NATIVE}
     files.update({"program-files/"+name: digest for name, digest in bundle.programs.items()})
@@ -157,9 +280,11 @@ def distribution_pins(bundle):
     return files
 
 
-def export(root, directory, manifest_pin, build_pin, install_report, output):
-    root, directory, output = (Path(os.path.abspath(path)) for path in (root, directory, output))
-    checked_path(output.parent, directory=True)
+def export(root, directory, manifest_pin, build_pin, install_report, output, *, uninstall=False):
+    root, directory = (checked_path(path, directory=True).resolve(strict=True) for path in (root, directory))
+    output = Path(os.path.abspath(output))
+    # Resolve 8.3 aliases only after all existing components pass the no-reparse check.
+    output = checked_path(output.parent, directory=True).resolve(strict=True) / output.name
     require(not os.path.lexists(output), "Export directory already exists")
     require(not output.is_relative_to(directory) and not directory.is_relative_to(output), "Export overlaps the candidate")
     require(not output.is_relative_to(root) or output.is_relative_to(root/"target"),
@@ -168,28 +293,30 @@ def export(root, directory, manifest_pin, build_pin, install_report, output):
     require(receipt_path.stat().st_size <= RECEIPT_LIMIT, "Installation receipt exceeds its size limit")
     bundle = matched_bundle(root, directory, manifest_pin, build_pin)
     receipt, receipt_digest = read_json(receipt_path)
-    public = public_receipt(receipt, receipt_digest, bundle)
-    pins = distribution_pins(bundle)
+    public = public_uninstall(receipt, receipt_digest, bundle) if uninstall else public_receipt(receipt, receipt_digest, bundle)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp_dir:
         staged = Path(temp_dir)
         dist = staged/"distributable"
-        for name, digest in sorted(pins.items()):
-            copy_checked(directory/name, dist/name, digest)
-        for name in FORMAL_MANIFESTS:
-            sidecar = Path(name).with_suffix(".sha256").name
-            data = (pins[name]+"  "+name+"\n").encode("ascii")
-            with (dist/sidecar).open("xb") as side:
-                side.write(data)
-            pins[sidecar] = hashlib.sha256(data).hexdigest()
-        require(files_under(dist) == pins, "Staged distribution file set or hashes changed")
+        if not uninstall:
+            pins = distribution_pins(bundle)
+            for name, digest in sorted(pins.items()):
+                copy_checked(directory/name, dist/name, digest)
+            for name in FORMAL_MANIFESTS:
+                sidecar = Path(name).with_suffix(".sha256").name
+                data = (pins[name]+"  "+name+"\n").encode("ascii")
+                with (dist/sidecar).open("xb") as side:
+                    side.write(data)
+                pins[sidecar] = hashlib.sha256(data).hexdigest()
+            require(files_under(dist) == pins, "Staged distribution file set or hashes changed")
         # Verify both independently pinned source manifests and the private receipt again after the copy.
         matched_bundle(root, directory, manifest_pin, build_pin)
         require(hash_file(receipt_path) == receipt_digest, "Install receipt changed during export")
-        public_file = staged/"public-install.json"
+        public_file = staged/("public-uninstall.json" if uninstall else "public-install.json")
         public_file.write_text(json.dumps(public, indent=2, sort_keys=True)+"\n", encoding="utf-8")
         output.mkdir(mode=0o700)
         try:
-            dist.rename(output/dist.name)
+            if not uninstall:
+                dist.rename(output/dist.name)
             public_file.rename(output/public_file.name)  # publish the success marker last
         except BaseException:
             shutil.rmtree(output)
@@ -199,14 +326,17 @@ def export(root, directory, manifest_pin, build_pin, install_report, output):
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
-    for name in ("root", "bundle", "install-report", "output"):
+    for name in ("root", "bundle", "output"):
         cli.add_argument("--"+name, type=Path, required=True)
+    receipts = cli.add_mutually_exclusive_group(required=True)
+    for name in ("install-report", "uninstall-report"):
+        receipts.add_argument("--"+name, type=Path)
     for name in ("manifest-sha256", "build-report-sha256"):
         cli.add_argument("--"+name, required=True)
     args = cli.parse_args(argv)
     try:
         public = export(args.root, args.bundle, args.manifest_sha256, args.build_report_sha256,
-                        args.install_report, args.output)
+                        args.uninstall_report or args.install_report, args.output, uninstall=args.uninstall_report is not None)
     except ExportRejected as error:
         print(str(error), file=sys.stderr)
         return 3
