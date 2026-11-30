@@ -110,3 +110,15 @@ node --test --test-reporter=tap frontend/tests/companion-*.test.mjs frontend/tes
 flush Promise 尚未释放锁。旧实现仅上传了 `started`。当前实现于队列排空的同一轮
 释放锁，定向回归观察到 `started, completed`。同步终态监听器在同一元素发起下一次
 点击、取消回包迟到、第二次获取令牌和首帧在状态回读前已撤权均有独立断言。
+
+## 固定产物与网络故障证据复核
+
+本次在 Node v24.22.3 复核 B3 的验收脚本，并用第一功能检查点的固定产物单独验证了以下边界。
+
+| 边界 | 复核结果 |
+| --- | --- |
+| 固定产物与实际响应 | 源码 `3321f9e4c70d06fc08134d30f5b075461e4badfc`、manifest SHA-256 `564bb4bb69af08a9bb9b02ba4f5a5e7ce73060bf2cb32cc02356f6807619e659` 对应 32 个文件，逐项哈希通过。错误源码、错误 manifest、仅给源码三组输入均被拒绝。在一次性副本中单独调用浏览器脚本的实际 HTTP 文件服务，原文件 GET 返回 200。预检后改动、此前从未访问的模块在首次 GET 返回 409 和空响应，报告记录了预期与实得哈希。 |
+| 失败证据 | C1 子报告按选择名预列全部用例。某项断言失败时保留既有 PASS、当前 FAIL 和尚未执行的 NOT_RUN。总入口也会读取失败子进程留下的报告。实际用错误 manifest 启动 C1 报告入口，整组为 FAIL，三项指定用例全部记录 `NOT_RUN / SETUP_FAILED`。 |
+| 丢响应与回读 | 脚本分别核对原始 Core 响应、原 bridge 收到的确认以及独立 Core 状态。register/observe 核 200 与原请求重放，claim 核同一授权。terminal 核原执行的第 2 条回执已获 `acknowledged`、队列已空且本地 owner 收到完成结果。cancel 核原请求的 `cancel_delivery` 为 `sent`。这些是本次代码复核覆盖的断言。 |
+
+此处实际执行的是产物核验、HTTP 文件服务探针和前置失败报告探针。新候选在 Chromium 与鉴权 Core 上的场景结果由相应候选运行记录提供，见 [B3 浏览器验证](B_V12_BROWSER.md)。

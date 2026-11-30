@@ -33,7 +33,7 @@ Named actions and sparse tracks sample the existing 120 Hz absolute timeline. Th
 | --- | --- |
 | Constructing the scene | `loading` |
 | Intersection pending, GPU fence pending, or cadence still being observed | `warming` |
-| At least 1200 ms and six successful draws at the execution cadence, with no gap over 250 ms, after an opening GPU fence | A second WebGL2 fence must complete within 250 ms at the end of this window. The element then reports `ready` when the rig and lifecycle gates allow execution |
+| At least 1200 ms and six observed GPU-completed draws at the execution cadence, with neither a submission gap nor a GPU completion interval or wait over 250 ms | The element reports `ready` when the rig and lifecycle gates allow execution |
 | Two measured draw gaps or completed GPU waits exceeded 250 ms during warming | Once per mount, lower pixel ratio to at most 0.8, directional shadow size from 1024 to 512 and motion target cadence from 60 to 24 Hz. Begin a new measured window with the same rig, camera and speed limit |
 | Warming cannot meet these conditions for 10 s | `unavailable / slow_renderer`. Future eligible draws can establish a fresh stable window |
 | A gap exceeds 250 ms during execution | Interrupt and retire. A new stable window, binding and user intent are required |
@@ -42,11 +42,11 @@ Named actions and sparse tracks sample the existing 120 Hz absolute timeline. Th
 | Speaking/listening/thinking or offline greeting | Retire conflicting managed motion. The relevant independent presentation can continue |
 | WebGL creation or render failure | `unavailable / renderer_error` and localized canvas fallback |
 
-The warm-up polls at most one GPU sync handle per element without blocking. A long outstanding GPU wait drops to ordinary presentation cadence while awaiting the driver. Frame diagnostics use a 120-entry ring. `first_draw_ms` and `first_ready_ms` are relative to the most recent mount's monotonic clock. `frame_count`, `last_gap_ms`, `max_gap_ms`, `stable_draws`, `stable_ms` and `frame_gaps_ms` refer to actual scene draws. `long_draw_gaps`, `gpu_wait_ms`, `slow_gpu_samples`, `graphics_quality`, `motion_target_hz`, `pixel_ratio` and `shadow_map_size` expose the measurements and quality setting. A cadence target describes scheduling, not achieved FPS.
+The renderer puts a WebGL2 fence after each visible Xiao Yu submission, including the first scene, warm-up, idle and execution. While the previous fence is pending, RAF polls once with zero wait and submits no further work. Those polls cannot advance the pose, controller or receipts. The same GPU workload budget applies on both sides of readiness. Frame diagnostics use a 120-entry ring. `first_draw_ms` and `first_ready_ms` are relative to the most recent mount's monotonic clock. `frame_count`, `last_gap_ms`, `max_gap_ms` and `frame_gaps_ms` count scene submissions. `gpu_completed_draws`, `stable_draws`, `stable_ms` and `gpu_wait_ms` record observed GPU completions. Polling supplies an upper bound on GPU duration. `long_draw_gaps`, `slow_gpu_samples`, `graphics_quality`, `motion_target_hz`, `pixel_ratio` and `shadow_map_size` expose the measurements and quality setting.
 
 `resources` counts component-owned listeners, observers, timers, pending RAF and GPU fences, plus the renderer's geometry, texture, program and last draw-call counts. Detached elements remain inspectable. `last_release` retains one scalar snapshot of the retired renderer's own geometry, texture and program counters and observed context loss after disposal. Missing instrumentation yields null. The alternate whale fallback, GLB and textures load only when that character is selected. Superseded RAF callbacks, observers, asset decodes and execution tokens cannot update the replacement scene.
 
-The element checks the canvas's actual CSS visibility and ancestor opacity at admission and on presentation. A single mutation observer watches only class, style and hidden changes on the stage ancestry, including the host. A deeply nested embed uses one document-subtree observation in addition to the nearest 32 nodes. Visibility restoration, transitions and viewport changes can wake a paused renderer without a hidden RAF loop. Engines without native `checkVisibility` cache their computed-style ancestry check between lifecycle changes.
+The element checks the canvas's actual CSS visibility and ancestor opacity at admission and on presentation. A single mutation observer watches only class, style and hidden changes on the stage ancestry, including the host. A deeply nested embed uses one document-subtree observation in addition to the nearest 32 nodes. Visibility restoration, transitions and viewport changes can wake a paused renderer. A foreground element suspended solely by CSS also checks visibility once per second for a CSSOM or media-rule change that emits no DOM event. That timer performs no drawing and is released on backgrounding, restoration or unmount. Engines without native `checkVisibility` cache their computed-style ancestry check between these events.
 
 ## Reproduction
 
@@ -56,4 +56,15 @@ Run from the repository root with Node 24.
 node --test --test-reporter=tap frontend/tests/robot-companion.test.mjs frontend/tests/companion-motion-controller.test.mjs frontend/tests/companion-pose-guard.test.mjs
 ```
 
-The targeted command passed 114 tests on Node 24.22.3, including both sides' binary64 fixtures, all seven v2 trajectories on irregular 17–231 ms draw intervals, competing coordinators, stale acknowledgements, opacity/visibility suspension, late RAF and GPU fence teardown. These tests use real Three.js scene objects and a renderer sink with a controlled clock and GPU-fence statuses. The production browser runner and authenticated HTTP evidence belong to B3. SwiftShader measurements, native desktop background behavior, hardware GPU and Windows results are reported separately in the browser handoff.
+The targeted command passed 117 tests on Node 24.22.3, including both sides' binary64 fixtures, all seven v2 trajectories on irregular 17–231 ms draw intervals, competing coordinators, stale acknowledgements, opacity/visibility suspension, late RAF and GPU fence teardown. These tests use real Three.js scene objects and a renderer sink with a controlled clock and GPU-fence statuses. The production browser runner and authenticated HTTP evidence belong to B3. SwiftShader measurements, native desktop background behavior, hardware GPU and Windows results are reported separately in the browser handoff.
+
+
+## Actual shadow-program teardown
+
+An isolated Chromium 158.0.8127.0 / ANGLE SwiftShader run mounted the production 700 × 400 Xiao Yu element at DPR 1, saved the eight WebGL program handles from the first draw and detached the element. The original r180 directional shadow depth material lives inside the renderer. Its program survived scene-material disposal and the renderer's public `dispose()`. Explicit context loss invalidated all native handles but left that depth entry in Three.js's cache. The fixed component tracks the actual depth material supplied to `onBeforeShadow`, calls its public `dispose()`, and unbinds the last current program using `renderer.resetState()`. All eight handles returned false from `gl.isProgram` and the program cache was empty **before** forcing context loss. The final geometry and texture counters were also zero.
+
+The two raw before/after records under `B_V12_RIG_EVIDENCE/` contain the exact production renderer blobs and the observed shader types, live handles and context state at each edge. The repeatable browser resource scenarios exercise the same production disposal:
+
+```sh
+B_RENDERER_CASES=cold-disposal,resource-cycles CHROME_BIN=/path/to/chrome-headless-shell node frontend/tests/companion-motion.browser.mjs
+```

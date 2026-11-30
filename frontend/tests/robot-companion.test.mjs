@@ -2280,8 +2280,10 @@ test('cold and expired rendering require a completed GPU fence and a new uninter
   let signaled = false, deleted = 0;
   t.mock.method(gl, 'clientWaitSync', () => signaled ? gl.CONDITION_SATISFIED : gl.TIMEOUT_EXPIRED);
   t.mock.method(gl, 'deleteSync', () => deleted++);
+  const initialCount = robot.getRendererDiagnostics().frame_count;
   advanceFrames(clock, 12, 100);
   assert.equal(robot.getRendererDiagnostics().resources.gpu_fences, 1);
+  assert.equal(robot.getRendererDiagnostics().frame_count, initialCount, 'the pending cold draw is the only GPU submission');
   assert.equal(robot.getMotionBinding(), null);
   signaled = true;
   advanceFrames(clock, 5, 100);
@@ -2294,9 +2296,10 @@ test('cold and expired rendering require a completed GPU fence and a new uninter
   warmRenderer(robot);
   const healthy = robot.getRendererDiagnostics();
   assert.equal(healthy.first_ready_ms, clock.now - waveFixture.now_ms);
-  assert.equal(healthy.max_gap_ms, 549);
-  assert.equal(healthy.resources.gpu_fences, 0);
-  assert.equal(deleted, 3); // first GPU draw and both ends of the new quality window
+  assert.equal(healthy.max_gap_ms, 1300);
+  assert.ok(healthy.frame_gaps_ms.includes(549));
+  assert.ok(healthy.resources.gpu_fences <= 1);
+  assert.ok(deleted >= healthy.stable_draws && healthy.gpu_completed_draws >= healthy.stable_draws);
   assert.deepEqual(events.filter(e => e[0] === 'ready'), [['ready', null, true]]);
   assert.ok(events.some(e => e[0] === 'loading') && events.some(e => e[0] === 'warming'));
   assert.ok(events.filter(e => e[0] !== 'ready').every(e => !e[2]));
@@ -2536,4 +2539,92 @@ test('a terminal owner status can only confirm the matching actual endpoint and 
   assert.equal(robot.updateMotionOwner(token, { phase: 'planning', request_id: 'next-intention' }), true);
   assert.equal(robot.updateMotionOwner(token, terminal), false);
   assert.equal(robot.getMotionOwnerState().request_id, 'next-intention');
+});
+
+test('a busy GPU receives no additional scene, pose step or receipt at either end of an admitted wave', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(false), gl = robot._renderer.getContext(), receipts = [];
+  const grant = grantFor(registerMotion(robot));
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail));
+  assert.equal(robot.executeMotion(grant).ok, true);
+  let free = false;
+  t.mock.method(gl, 'clientWaitSync', () => free ? gl.CONDITION_SATISFIED : gl.TIMEOUT_EXPIRED);
+  const first = robot.getRendererDiagnostics().frame_count;
+  const initial = drawnJoints(robot);
+  advanceFrames(clock, 3, 50);
+  assert.equal(robot.getRendererDiagnostics().frame_count, first);
+  assert.deepEqual(drawnJoints(robot), initial);
+  assert.deepEqual(receipts, []);
+  free = true;
+  advanceFrames(clock, 1, 25);
+  assert.deepEqual(receipts.map(r => r.status), ['started']);
+  advanceFrames(clock, 9, 100);
+  const prior = robot.getMotionSnapshot().active.elapsed_ms;
+  const submitted = robot.getRendererDiagnostics().frame_count;
+  free = false;
+  advanceFrames(clock, 3, 50);
+  assert.equal(robot.getRendererDiagnostics().frame_count, submitted);
+  assert.equal(robot.getMotionSnapshot().active.elapsed_ms, prior);
+  assert.deepEqual(receipts.map(r => r.status), ['started']);
+  free = true;
+  advanceFrames(clock, 1, 25);
+  assert.equal(robot.getRendererDiagnostics().frame_count, submitted + 1);
+  assert.deepEqual(receipts.map(r => r.status), ['started', 'completed']);
+  assert.equal(receipts.at(-1).elapsed_ms, 1200);
+});
+
+test('a foreground media-rule change can wake a CSS-hidden element while background documents have no probe', t => {
+  const { clock } = motionHarness(t);
+  const robot = visibleRobot(false), canvas = robot._renderer.domElement;
+  let css = false;
+  canvas.checkVisibility = () => css;
+  const timers = new Set();
+  t.mock.method(globalThis, 'setTimeout', (fire, delay) => {
+    const timer = { fire, delay };
+    timers.add(timer);
+    return timer;
+  });
+  t.mock.method(globalThis, 'clearTimeout', timer => timers.delete(timer));
+  advanceFrames(clock, 1, 100);
+  assert.equal(robot.getRendererDiagnostics().reason, 'element_hidden');
+  assert.equal(robot.getRendererDiagnostics().resources.raf_pending, 0);
+  const [old] = timers;
+  assert.equal(old.delay, 1000);
+  hidden(true);
+  assert.equal(timers.size, 0);
+  assert.equal(robot.getRendererDiagnostics().resources.timers, 0);
+  old.fire();
+  assert.equal(timers.size, 0);
+  hidden(false);
+  const [probe] = timers;
+  css = true;
+  timers.delete(probe);
+  probe.fire();
+  assert.equal(timers.size, 0);
+  assert.equal(robot.getRendererDiagnostics().state, 'warming');
+  warmRenderer(robot);
+  assert.ok(robot.getMotionBinding());
+});
+
+test('the actual shared shadow depth material is disposed once, preserving custom mesh shadow hooks', t => {
+  motionHarness(t);
+  const robot = createSceneRobot(false), mesh = robot._torso;
+  const shared = new THREE.MeshDepthMaterial(), specialized = new THREE.MeshDepthMaterial();
+  const counts = new Map();
+  for (const mat of [shared, specialized]) mat.addEventListener('dispose', () => counts.set(mat, (counts.get(mat) ?? 0) + 1));
+  mesh.onBeforeShadow(robot._renderer, mesh, robot._camera, null, mesh.geometry, shared, null);
+  mesh.onBeforeShadow(robot._renderer, mesh, robot._camera, null, mesh.geometry, shared, null);
+  const custom = new THREE.Mesh();
+  custom.castShadow = true;
+  let originalCalls = 0;
+  custom.onBeforeShadow = function () { assert.equal(this, custom); originalCalls++; };
+  robot._trackShadowMaterials(custom);
+  custom.onBeforeShadow(robot._renderer, custom, robot._camera, null, custom.geometry, specialized, null);
+  assert.equal(originalCalls, 1);
+  specialized.dispose();
+  robot.disconnectedCallback();
+  assert.equal(counts.get(shared), 1);
+  assert.equal(counts.get(specialized), 1);
+  custom.geometry.dispose();
+  custom.material.dispose();
 });

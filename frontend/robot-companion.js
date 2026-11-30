@@ -64,6 +64,7 @@ class PresentationReadiness {
   constructor(mountedAt) {
     this.mountedAt = mountedAt;
     this.count = 0;
+    this.completedDraws = 0;
     this.firstDraw = null;
     this.firstReady = null;
     this.lastGap = null;
@@ -78,11 +79,10 @@ class PresentationReadiness {
 
   reset() {
     this.clearFence();
-    this.gpuReady = false;
-    this.closingFence = false;
     this.ready = false;
     this.previousDraw = null;
     this.warmingSince = null;
+    this.lastComplete = null;
     this.stableSince = null;
     this.stableDraws = 0;
     this.reason = 'gpu_pending';
@@ -94,69 +94,83 @@ class PresentationReadiness {
     this.gl = null;
   }
 
-  pollFence(now, renderer) {
-    if (!this.fence) {
+  stale(now) {
+    return this.ready && (now < this.previousDraw || now - this.previousDraw > MAX_PRESENTATION_GAP_MS);
+  }
+
+  restartWindow(now) {
+    if (this.ready) this.warmingSince = now;
+    this.ready = false;
+    this.stableSince = null;
+    this.stableDraws = 0;
+  }
+
+  // Poll BEFORE submitting more scene work, including during execution. A
+  // slow driver has at most one scene awaiting GPU acknowledgement. An empty
+  // RAF does not update the rig, its presentation timestamp, or any receipt.
+  poll(now) {
+    if (!this.fence) return true;
+    const gl = this.gl;
+    const result = gl.clientWaitSync(this.fence, 0, 0);
+    if (result === gl.WAIT_FAILED) throw new Error('WebGL scene fence failed');
+    const wait = now - this.fenceAt;
+    const late = wait < 0 || wait > MAX_PRESENTATION_GAP_MS;
+    if (late && !this.fenceLate) {
+      this.fenceLate = true;
+      this.slowGpuSamples++;
+      this.restartWindow(now);
+    }
+    const complete = result === gl.ALREADY_SIGNALED || result === gl.CONDITION_SATISFIED;
+    if (complete) {
+      this.clearFence();
+      this.lastGpuWait = wait;
+      this.completedDraws++;
+      if (this.fenceEligible) {
+        if (this.lastComplete !== null && (now < this.lastComplete || now - this.lastComplete > MAX_PRESENTATION_GAP_MS)) {
+          this.restartWindow(now);
+        }
+        this.lastComplete = now;
+        if (!late) {
+          this.stableSince ??= now;
+          this.stableDraws++;
+          this.ready = this.stableDraws >= 6 && now - this.stableSince >= STABLE_PRESENTATION_MS;
+        }
+      }
+    }
+    this.reason = this.ready ? null : this.warmingSince !== null && now - this.warmingSince >= SLOW_RENDERER_MS
+      ? 'slow_renderer' : this.stableDraws ? 'stabilizing' : 'gpu_pending';
+    return complete;
+  }
+
+  draw(now, renderer, pace, eligible = pace) {
+    const previous = this.previousDraw;
+    const gap = previous === null ? null : now - previous;
+    const interrupted = this.stale(now);
+    if (gap !== null) {
+      this.lastGap = gap;
+      this.maxGap = Math.max(this.maxGap, gap);
+      this.gaps[this.gapCount++ % GAP_HISTORY] = gap;
+      if (eligible && (gap < 0 || gap > MAX_PRESENTATION_GAP_MS)) {
+        this.longGaps++;
+        this.restartWindow(now);
+        this.reason = 'gpu_pending';
+      }
+    }
+    this.previousDraw = now;
+    this.count++;
+    this.firstDraw ??= now - this.mountedAt;
+    if (pace) {
+      if (this.fence) throw new Error('Previous WebGL scene is still pending');
       const gl = renderer.getContext();
       this.gl = gl;
       this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!this.fence) throw new Error('WebGL could not fence the visible scene');
       this.fenceAt = now;
+      this.fenceLate = false;
+      this.fenceEligible = eligible;
+      this.warmingSince ??= now;
       gl.flush();
-      return false;
     }
-    const gl = this.gl;
-    const result = gl.clientWaitSync(this.fence, 0, 0);
-    if (result === gl.WAIT_FAILED) throw new Error('WebGL scene fence failed');
-    if (result !== gl.ALREADY_SIGNALED && result !== gl.CONDITION_SATISFIED) return false;
-    this.lastGpuWait = now - this.fenceAt;
-    if (this.lastGpuWait > MAX_PRESENTATION_GAP_MS) this.slowGpuSamples++;
-    this.clearFence();
-    return true;
-  }
-
-  stale(now) {
-    return this.ready && (now < this.previousDraw || now - this.previousDraw > MAX_PRESENTATION_GAP_MS);
-  }
-
-  draw(now, renderer, eligible) {
-    const previous = this.previousDraw;
-    const gap = previous === null ? null : now - previous;
-    if (gap !== null) {
-      this.lastGap = gap;
-      this.maxGap = Math.max(this.maxGap, gap);
-      this.gaps[this.gapCount++ % GAP_HISTORY] = gap;
-      if (eligible && gap > MAX_PRESENTATION_GAP_MS) this.longGaps++;
-    }
-    const interrupted = this.stale(now);
-    if (interrupted) this.reset();
-    this.previousDraw = now;
-    this.count++;
-    this.firstDraw ??= now - this.mountedAt;
-    if (!eligible || this.ready) return interrupted;
-    this.warmingSince ??= now;
-    if (!this.gpuReady) this.gpuReady = this.pollFence(now, renderer);
-    if (this.gpuReady) {
-      if (gap === null || gap <= 0 || gap > MAX_PRESENTATION_GAP_MS) {
-        this.clearFence();
-        this.closingFence = false;
-        this.stableSince = null;
-        this.stableDraws = 0;
-      }
-      this.stableSince ??= now;
-      this.stableDraws++;
-      if (this.stableDraws >= 6 && now - this.stableSince >= STABLE_PRESENTATION_MS) {
-        // Queuing fast CPU submissions cannot prove the GPU has caught up.
-        // Close the observed window with a recent, completed GPU submission.
-        this.closingFence = true;
-        if (this.pollFence(now, renderer)) {
-          this.closingFence = false;
-          this.ready = this.lastGpuWait <= MAX_PRESENTATION_GAP_MS;
-          if (!this.ready) { this.stableSince = now; this.stableDraws = 1; }
-        }
-      }
-    }
-    this.reason = this.ready ? null : now - this.warmingSince >= SLOW_RENDERER_MS ? 'slow_renderer'
-      : this.gpuReady && !this.closingFence ? 'stabilizing' : 'gpu_pending';
     return interrupted;
   }
 
@@ -166,7 +180,7 @@ class PresentationReadiness {
     return {
       frame_count: this.count, first_draw_ms: this.firstDraw, first_ready_ms: this.firstReady,
       last_gap_ms: this.lastGap, max_gap_ms: this.maxGap, stable_draws: this.stableDraws,
-      stable_ms: this.stableSince === null ? 0 : this.previousDraw - this.stableSince,
+      stable_ms: this.stableSince === null ? 0 : this.lastComplete - this.stableSince, gpu_completed_draws: this.completedDraws,
       long_draw_gaps: this.longGaps, gpu_wait_ms: this.lastGpuWait, slow_gpu_samples: this.slowGpuSamples,
       frame_gaps_ms: Array.from({ length }, (_, i) => this.gaps[(first + i) % GAP_HISTORY]),
     };
@@ -437,7 +451,8 @@ class AiTutorRobot extends HTMLElement {
         }
         this._lastRenderEnd = performance.now();
         this._motionRig?.rememberPresentation();
-        this._presentation.draw(this._lastRenderEnd, this._renderer, false);
+        this._presentation.draw(this._lastRenderEnd, this._renderer,
+          Boolean(this._motionRig) && this._character === 'robot' && !this._reducedMotion, false);
       }
       this._fallback.hidden = true;
       this.dataset.renderState = 'ready';
@@ -474,6 +489,8 @@ class AiTutorRobot extends HTMLElement {
     this._resizeObserver?.disconnect();
     this._intersectionObserver?.disconnect();
     this._styleObserver?.disconnect();
+    clearTimeout(this._styleRecoveryTimer);
+    this._styleRecoveryTimer = null;
     for (const remove of this._listeners.splice(0)) remove();
     this._resizeObserver = null;
     this._intersectionObserver = null;
@@ -557,7 +574,7 @@ class AiTutorRobot extends HTMLElement {
       last_release: this._lastRelease ?? null,
       resources: { listeners: this._listeners.length,
         observers: [this._resizeObserver, this._intersectionObserver, this._styleObserver].filter(Boolean).length,
-        timers: Number(this._poseHold?.timer != null), raf_pending: Number(Boolean(this._frame)),
+        timers: Number(this._poseHold?.timer != null) + Number(this._styleRecoveryTimer != null), raf_pending: Number(Boolean(this._frame)),
         geometries: info?.memory?.geometries ?? 0, textures: info?.memory?.textures ?? 0,
         programs: info?.programs?.length ?? 0, draw_calls: info?.render?.calls ?? 0,
         gpu_fences: Number(Boolean(this._presentation.fence)) } };
@@ -763,7 +780,10 @@ class AiTutorRobot extends HTMLElement {
     }
     const block = this._motionBlockReason();
     if (block && !this._motionBlock && !this._retiringMotion) {
-      if (block === 'frame_gap') this._presentation.reset();
+      if (block === 'frame_gap') {
+        this._presentation.restartWindow(performance.now());
+        this._presentation.reason = 'gpu_pending';
+      }
       this._refreshMotionAvailability(block === 'unsupported_rig' ? 'rig_unavailable' : block);
     }
     return block ?? (this._retiringMotion ? 'unavailable' : null);
@@ -1062,6 +1082,18 @@ class AiTutorRobot extends HTMLElement {
   _buildScene(renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })) {
     this._scene = new THREE.Scene();
     this._scene.name = 'companion_scene';
+    this._shadowMaterials = new Set();
+    const shadows = this._shadowMaterials;
+    const forgetShadow = event => {
+      shadows.delete(event.target);
+      event.target.removeEventListener('dispose', forgetShadow);
+    };
+    this._rememberShadow = (_renderer, _object, _viewCamera, _shadowCamera, _geometry, material) => {
+      if (!shadows.has(material)) {
+        shadows.add(material);
+        material.addEventListener('dispose', forgetShadow);
+      }
+    };
     const inRoom = Boolean(this.closest('.home-robot-scene.has-room'));
     this._camera = inRoom
       ? new THREE.PerspectiveCamera(36, 1, 0.1, 60)
@@ -1336,6 +1368,7 @@ class AiTutorRobot extends HTMLElement {
     shadow.castShadow = false;
     shadow.receiveShadow = false;
     this._contactShadow = shadow;
+    this._trackShadowMaterials(this._scene);
     this._setCharacter(this._character);
     this._updateCamera();
   }
@@ -1366,6 +1399,7 @@ class AiTutorRobot extends HTMLElement {
     if (!this._characters) return;
     if (character === 'whale' && !this._characters.whale) {
       this._characters.whale = this._buildWhaleCharacter();
+      this._trackShadowMaterials(this._characters.whale.root);
       this._loadWhaleCharacter();
     }
     for (const [name, refs] of Object.entries(this._characters)) refs.root.visible = name === character;
@@ -1542,6 +1576,22 @@ class AiTutorRobot extends HTMLElement {
     for (const geometry of geometries) geometry.dispose();
   }
 
+  _trackShadowMaterials(root) {
+    // r180 creates the directional light's default depth material inside
+    // WebGLShadowMap. It is absent from scene.traverse(material) at teardown.
+    // The public shadow hook supplies the exact material actually submitted,
+    // including a GLB's specialized depth pass.
+    const remember = this._rememberShadow;
+    root.traverse(node => {
+      if (!node.isMesh || !node.castShadow || node.onBeforeShadow === remember) return;
+      const original = node.onBeforeShadow;
+      node.onBeforeShadow = original === THREE.Object3D.prototype.onBeforeShadow ? remember : function (...args) {
+        remember(...args);
+        original.apply(this, args);
+      };
+    });
+  }
+
   async _loadWhaleCharacter() {
     // A remount can start another request for the same URL while the previous
     // GLB is still decoding. Each mount owns its fetches and decoded objects.
@@ -1639,6 +1689,7 @@ class AiTutorRobot extends HTMLElement {
     };
     this._scene.add(root);
     this._scene.remove(fallback.root);
+    this._trackShadowMaterials(root);
     this._disposeObject(fallback.root);
     if (this._character === 'whale') this._setCharacter('whale');
     else root.visible = false;
@@ -1774,6 +1825,7 @@ class AiTutorRobot extends HTMLElement {
     this._listen(canvas, 'webglcontextlost', event => {
       event.preventDefault();
       this._renderBlock = 'context_lost';
+      for (const material of this._shadowMaterials ?? []) material.dispose();
       this._updateVisibility();
       if (this._renderer?.domElement === canvas) this._showError('webgl-context-lost', new Error('The graphics context was lost.'));
     });
@@ -1911,8 +1963,28 @@ class AiTutorRobot extends HTMLElement {
     this._updateVisibility();
   }
 
+  _syncStyleRecovery() {
+    // CSSOM edits and media queries can change opacity without an attribute,
+    // intersection or resize notification. In a visible document only, probe a
+    // CSS-suspended element once per second. This never submits WebGL work.
+    const needed = !this._disposed && !document.hidden && !this._renderBlock && this._visible && this._hasArea && !this._cssVisible;
+    if (!needed) {
+      clearTimeout(this._styleRecoveryTimer);
+      this._styleRecoveryTimer = null;
+    } else if (this._styleRecoveryTimer == null) {
+      const timer = setTimeout(() => {
+        if (this._styleRecoveryTimer !== timer) return;
+        this._styleRecoveryTimer = null;
+        this._refreshCssVisibility();
+        this._syncStyleRecovery();
+      }, 1000);
+      this._styleRecoveryTimer = timer;
+    }
+  }
+
   _updateVisibility() {
     const generation = this._mountGeneration;
+    this._syncStyleRecovery();
     if (document.hidden || !this._visible || !this._cssVisible || !this._hasArea || this._renderBlock) {
       this._presentation.reset();
       this._gesture = null;
@@ -2216,18 +2288,46 @@ class AiTutorRobot extends HTMLElement {
     this._animateImportedCharacter(elapsed, wave, animationDelta);
   }
 
+  _pollPresentation(now) {
+    const meter = this._presentation;
+    const wasReady = meter.ready;
+    const previousReason = meter.reason;
+    if (this._poseHold) this._poseGuard.expire(now);
+    const free = meter.poll(now);
+    if (free && !this._lowGraphics && !meter.ready && !this._motionRig?.motion
+        && meter.longGaps + meter.slowGpuSamples >= 2) this._reduceGraphics();
+    if (wasReady !== meter.ready || previousReason !== meter.reason) {
+      this._refreshMotionAvailability(wasReady && !meter.ready ? 'frame_gap' : meter.reason ?? 'renderer_ready');
+    }
+    return free;
+  }
+
+  _renderFailure(renderer, error) {
+    if (renderer !== this._renderer || this._disposed) return;
+    const lost = renderer.getContext?.()?.isContextLost?.();
+    this._renderBlock = lost ? 'context_lost' : 'renderer_error';
+    this._updateVisibility();
+    if (renderer === this._renderer) this._showError(lost ? 'webgl-context-lost' : 'webgl-render-failed', error);
+  }
+
   _tick(timestamp) {
     this._frame = 0;
     if (this._disposed || !this._renderer) return;
     if (this._renderBlock || document.hidden || !this._visible || !this._hasArea) { this._updateVisibility(); return; }
+    const renderer = this._renderer;
+    const tick = this._boundTick;
+    try {
+      const free = this._pollPresentation(performance.now());
+      if (renderer !== this._renderer || tick !== this._boundTick || this._disposed) return;
+      if (!free) { this._requestFrame(); return; }
+    } catch (error) { this._renderFailure(renderer, error); return; }
     // Idle animation uses fewer frames; interaction and speech stay responsive.
     const delta = this._lastFrame ? Math.min((timestamp - this._lastFrame) / 1000, 0.1) : 0;
     const engaged = this._roaming?.activity === 'walking' || this._roaming?.activity === 'turning'
       || this._mood !== 'idle' || this._gesture || this._pointer
       || this._gazeTarget.x !== 0 || this._gazeTarget.y !== 0;
     const executing = Boolean(this._motionRig?.motion);
-    const pendingGpu = this._presentation.fence && performance.now() - this._presentation.fenceAt > MAX_PRESENTATION_GAP_MS;
-    const exercisingCadence = !this._presentation.ready && !pendingGpu && this._intersectionKnown && !this._reducedMotion
+    const exercisingCadence = !this._presentation.ready && this._intersectionKnown && !this._reducedMotion
       && this._character === 'robot' && !this._motionBarriers.size;
     const motionHz = this._lowGraphics ? 24 : 60;
     const frameInterval = 1 / (executing || this._motionRig?.recovering || exercisingCadence ? motionHz : engaged ? 24 : 12);
@@ -2252,8 +2352,6 @@ class AiTutorRobot extends HTMLElement {
     }
     const frame = executing ? this._motion.advance(now) : null;
     const rig = this._motionRig;
-    const renderer = this._renderer;
-    const tick = this._boundTick;
     try {
       this._drawing = true;
       const secondsSinceRender = this._lastRenderEnd === null ? 0 : Math.max(0, now - this._lastRenderEnd) / 1000;
@@ -2283,9 +2381,8 @@ class AiTutorRobot extends HTMLElement {
       const eligible = this._intersectionKnown && this._visible && this._hasArea && !document.hidden
         && !this._reducedMotion && !this._renderBlock && !this._motionBarriers.size && this._character === 'robot'
         && Boolean(rig);
-      const gap = this._presentation.draw(confirmedAt, renderer, eligible);
-      if (eligible && !this._lowGraphics && !this._presentation.ready && !rig?.motion
-          && this._presentation.longGaps + this._presentation.slowGpuSamples >= 2) this._reduceGraphics();
+      const pace = Boolean(rig) && this._character === 'robot' && !this._reducedMotion && !this._motionBarriers.size;
+      const gap = this._presentation.draw(confirmedAt, renderer, pace, eligible);
       if (gap || this._motionBlock !== this._motionBlockReason()) {
         const reason = this._motionBlockReason();
         this._refreshMotionAvailability(gap ? 'frame_gap' : reason === 'unsupported_rig' ? 'rig_unavailable' : reason ?? 'renderer_ready');
@@ -2308,11 +2405,7 @@ class AiTutorRobot extends HTMLElement {
       if (this._poseHold) this._poseGuard.expire(confirmedAt);
     } catch (error) {
       this._drawing = false;
-      if (renderer !== this._renderer || this._disposed) return;
-      const lost = renderer.getContext?.()?.isContextLost?.();
-      this._renderBlock = lost ? 'context_lost' : 'renderer_error';
-      this._updateVisibility();
-      if (renderer === this._renderer) this._showError(lost ? 'webgl-context-lost' : 'webgl-render-failed', error);
+      this._renderFailure(renderer, error);
       return;
     }
     if (!this._reducedMotion && !this._motionBarriers.size) this._requestFrame();
@@ -2328,9 +2421,14 @@ class AiTutorRobot extends HTMLElement {
 
   _disposeScene() {
     if (this._scene) this._disposeObject(this._scene, this._replacedWhaleTextures ?? new Set());
+    for (const material of this._shadowMaterials ?? []) material.dispose();
+    this._shadowMaterials = null;
+    this._rememberShadow = null;
     this._replacedWhaleTextures = null;
     this._environment?.dispose();
     if (this._renderer) {
+      // WebGL defers deleting its currently bound program until it is unbound.
+      if (!this._renderer.getContext?.()?.isContextLost?.()) this._renderer.resetState?.();
       this._renderer.dispose();
       this._renderer.forceContextLoss();
       const info = this._renderer.info;
