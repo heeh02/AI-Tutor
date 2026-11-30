@@ -38,10 +38,12 @@ foreach ($name in @('ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-cali
     $files += [PSCustomObject]@{Source=($prefix+'bin/'+$name);Relative=('bin/'+$name)}
 }
 foreach ($relative in $programs) {
-    if ($relative -cnotmatch '^bin/(local-speech|local-asr|final-asr|local-memory|omni-service)/[A-Za-z0-9][A-Za-z0-9_.-]*$' -or $relative.Contains('..')) {
+    if (-not (Test-ManagedProgramDestination $relative)) {
         throw 'Unexpected managed program path.'
     }
-    $files += [PSCustomObject]@{Source=($prefix+'program-files/'+$relative);Relative=$relative}
+    $pin = $plan.sha256.PSObject.Properties[$relative].Value
+    if ($pin -cnotmatch '^[0-9a-f]{64}$') { throw 'Missing staged program digest.' }
+    $files += [PSCustomObject]@{Source=($prefix+'program-files/'+$relative);Relative=$relative;Hash=$pin}
 }
 $files += [PSCustomObject]@{Source=($prefix+'ui');Relative='frontend/dist';UiTree=$true}
 # No program needs to run in these new isolated roots. Keep any accidental

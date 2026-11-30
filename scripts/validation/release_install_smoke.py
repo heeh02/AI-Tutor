@@ -14,12 +14,13 @@ import tempfile
 import uuid
 
 from release_artifacts import (ArtifactError, check_hash, checked_path, checkout_git, hash_file,
-                               read_json, safe_name, verify_candidate)
+                               read_json, safe_name, teaching_file_names, verify_candidate)
 from release_acceptance import native_provenance
 
 
 NATIVE = {"ai-tutor.exe", "ptz-read-probe.exe", "tutorctl.exe", "ptz-calibrate-probe.exe"}
 MANAGED = {"local-speech", "local-asr", "final-asr", "local-memory", "omni-service"}
+TEACHING = frozenset(teaching_file_names(Path(__file__).resolve().parents[2]))
 
 
 class InstallAssertion(AssertionError):
@@ -69,7 +70,7 @@ class Bundle:
     expected: dict
 
 
-def verify_bundle(root, directory, manifest_pin, build_pin):
+def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
     root, directory = Path(root).absolute(), Path(directory).absolute()
     manifest = directory / "candidate-manifest.json"
     build_report = directory / "release-build.json"
@@ -87,13 +88,19 @@ def verify_bundle(root, directory, manifest_pin, build_pin):
         check_hash(name, pin, observed_native[name])
     programs = build.get("program_files")
     ensure(isinstance(programs, dict) and programs, "Missing frozen managed program inventory")
+    # Earlier frozen versions may predate the separately installed teaching assets.
+    if not previous or TEACHING.intersection(programs):
+        ensure(TEACHING.issubset(programs), "Incomplete frozen teaching runtime assets")
     for name in programs:
         parts = safe_name(name).split("/")
-        ensure(len(parts) == 3 and parts[0] == "bin" and parts[1] in MANAGED, "Unexpected managed program destination")
+        ensure(name in TEACHING or (len(parts) == 3 and parts[0] == "bin" and parts[1] in MANAGED),
+               "Unexpected managed program destination")
     actual = files_under(directory / "program-files")
     ensure(set(actual) == set(programs), "Managed program bundle file set differs from release-build.json")
     for name, pin in programs.items():
         check_hash(name, pin, actual[name])
+        if name in TEACHING:
+            check_hash(name, pin, hash_file(root/name))
     expected = {"bin/" + name: digest for name, digest in natives.items()}
     expected.update(programs)
     expected.update({"frontend/dist/" + name: digest for name, digest in record["files"].items()})
@@ -119,7 +126,8 @@ def stage_bundle(project, label, bundle):
         else:
             rel = Path(name)
         copy_checked(bundle.directory / rel, destination / rel, digest)
-    (destination / "program.json").write_text(json.dumps({"program_files": sorted(bundle.programs)}), encoding="utf-8")
+    (destination / "program.json").write_text(json.dumps({"program_files": sorted(bundle.programs),
+                                                          "sha256": bundle.programs}), encoding="utf-8")
 
 
 def installed_files(project):
@@ -128,6 +136,9 @@ def installed_files(project):
         directory = project / relative
         if directory.exists():
             files.update({relative+"/"+name: digest for name, digest in files_under(directory).items()})
+    for relative in TEACHING:
+        if (project/relative).exists():
+            files[relative] = hash_file(project/relative)
     return files
 
 
@@ -286,7 +297,7 @@ def previous_spec(args):
     ensure(Path(old_root).is_absolute() and Path(old_bundle).is_absolute(), "Previous release paths must be absolute")
     if not Path(old_root).is_dir() or not Path(old_bundle).is_dir():
         raise MissingEnvironment("Previous source checkout or previous bundle is unavailable")
-    return verify_bundle(old_root, old_bundle, old_manifest, old_build)
+    return verify_bundle(old_root, old_bundle, old_manifest, old_build, previous=True)
 
 
 def output_paths(root, bundle, output, report):
@@ -342,7 +353,7 @@ def run(args):
             # A replaced input also invalidates a failing installation observation.
             verify_bundle(root, directory, args.manifest_sha256, args.build_report_sha256)
             if prior:
-                verify_bundle(prior.root, prior.directory, prior.manifest_sha256, prior.build_sha256)
+                verify_bundle(prior.root, prior.directory, prior.manifest_sha256, prior.build_sha256, previous=True)
         report.update(status="PASS", reason=None, observation="Observed installed hashes, real transaction receipts and retained SQLite state")
         code = 0
     except MissingEnvironment as error:

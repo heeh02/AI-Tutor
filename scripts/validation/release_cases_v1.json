@@ -60,7 +60,11 @@
         "scripts/test-install-rust.ps1"
       ],
       "input_files": [
-        "rust/ai-tutor/src/foreground_provider.rs"
+        "rust/ai-tutor/src/foreground_provider.rs",
+        "scripts/teaching-runtime-files.txt",
+        "prompts/tutor-agent.md",
+        "prompts/tutor_core.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
       ],
       "argv": [
         "{powershell}",
@@ -132,7 +136,11 @@
         "scripts/speech-lab/start_qwen_omni.sh",
         "scripts/speech-lab/start_cosy_omni.sh",
         "rust/ai-tutor/src/vision.rs",
-        "rust/ai-tutor/Cargo.toml"
+        "rust/ai-tutor/Cargo.toml",
+        "scripts/teaching-runtime-files.txt",
+        "prompts/tutor-agent.md",
+        "prompts/tutor_core.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
       ],
       "argv": [
         "{python}",
@@ -606,7 +614,11 @@
       "input_files": [
         "frontend/release_assets.json",
         "models/companion/whale-child.json",
-        "scripts/build-release-candidate.ps1"
+        "scripts/build-release-candidate.ps1",
+        "scripts/teaching-runtime-files.txt",
+        "prompts/tutor-agent.md",
+        "prompts/tutor_core.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
       ],
       "argv": [
         "{python}",
@@ -710,7 +722,11 @@
       "input_files": [
         "frontend/release_assets.json",
         "models/companion/whale-child.json",
-        "scripts/build-release-candidate.ps1"
+        "scripts/build-release-candidate.ps1",
+        "scripts/teaching-runtime-files.txt",
+        "prompts/tutor-agent.md",
+        "prompts/tutor_core.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
       ],
       "argv": [
         "{python}",
@@ -772,7 +788,11 @@
       "input_files": [
         "frontend/release_assets.json",
         "models/companion/whale-child.json",
-        "scripts/build-release-candidate.ps1"
+        "scripts/build-release-candidate.ps1",
+        "scripts/teaching-runtime-files.txt",
+        "prompts/tutor-agent.md",
+        "prompts/tutor_core.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
       ],
       "argv": [
         "{python}",
@@ -842,7 +862,11 @@
       ],
       "input_files": [
         "frontend/release_assets.json",
-        "models/companion/whale-child.json"
+        "models/companion/whale-child.json",
+        "scripts/teaching-runtime-files.txt",
+        "prompts/tutor-agent.md",
+        "prompts/tutor_core.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
       ],
       "argv": [
         "{python}",
@@ -906,7 +930,11 @@
       ],
       "input_files": [
         "frontend/release_assets.json",
-        "models/companion/whale-child.json"
+        "models/companion/whale-child.json",
+        "scripts/teaching-runtime-files.txt",
+        "prompts/tutor-agent.md",
+        "prompts/tutor_core.md",
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
       ],
       "argv": [
         "{python}",
@@ -944,8 +972,8 @@
       "implementation_commit": "candidate",
       "required": true,
       "level": "test_process_real_browser",
-      "scenario": "Source libtest serves the production Workstation route, scripts the model, and launches Chromium onto a renderer fixture. The independent release WebGL case checks packaged UI bytes.",
-      "expected": "Authenticated Rust handlers register, plan, claim and retire named wave/nod and both arm trajectories. Actual presented WebGL joints and original root/epochs are observed. The browser loads production renderer JS on a fixture page.",
+      "scenario": "Exercise the authenticated renderer fixture, then open the frozen Yew Home and Voice pages in Chromium, request a virtual wave, and observe its Core registration, execution and rendered result. Both runs use a scripted model.",
+      "expected": "Both named tests execute. The renderer checks its frame/terminal facts. The product page retires the exact predecessor on navigation, gets one plan and observes the visible renderer complete on the accepted binding.",
       "requirements": {
         "platform": "any",
         "tools": [
@@ -973,7 +1001,12 @@
         "frontend/companion-c1-transport.js",
         "frontend/companion-upper-body-rig.js",
         "frontend/companion-wave-rig.js",
-        "frontend/robot-companion.js"
+        "frontend/robot-companion.js",
+        "rust/ai-tutor/src/companion_motion_tests.rs",
+        "frontend/tests/companion-product-wave.browser.mjs",
+        "rust/tutor-ui/src/api.rs",
+        "rust/tutor-ui/src/motion_session.rs",
+        "rust/tutor-ui/src/motion_adapter.rs"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1243,7 +1276,8 @@
         "rust/ai-tutor/src/segment_speech.rs",
         "prompts/tutor_core.md",
         "prompts/tutor-agent.md",
-        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
+        "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json",
+        "scripts/teaching-runtime-files.txt"
       ],
       "input_files": [
         "Cargo.lock",

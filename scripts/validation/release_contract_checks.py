@@ -24,8 +24,9 @@ CASES = {
         C1+"extended_tests::v2_arm_claim_checks_fresh_owned_angles_and_reacquires_after_preemption",
         C1+"http_tests::measured_virtual_elbow_survives_authenticated_http_json_exactly",
     ]},
-    "ab.m1.wave_stay": {LIB: [C1+"http_tests::authenticated_http_c1_webgl_renderer"]},
-    "de.m1.story": {LIB: ["server::activity_evidence::tests::browser_story_to_visible_receipt_and_selective_forget"]},
+    "ab.m1.wave_stay": {LIB: [C1+"http_tests::authenticated_http_c1_webgl_renderer",
+                              C1+"product_voice_wave_reaches_the_core_and_the_visible_renderer"]},
+    "de.m1.story": {LIB: ["server::activity_history::evidence::tests::browser_story_to_visible_receipt_and_selective_forget"]},
     "c.capability_evidence": {LIB: [
         "companion::capabilities::tests::missing_each_omni_shard_and_wrong_size_are_reported_by_fixed_name",
         "companion::capabilities::tests::complete_selected_omni_is_not_loaded_and_polls_do_not_hash_weights",
@@ -33,6 +34,7 @@ CASES = {
         "companion::capabilities::tests::whisper_requires_its_owner_to_report_a_loaded_context_and_successful_inference",
     ]},
     "c.teaching_fallback": {LIB: [
+        ROUTE+"cold_candidate_prepares_real_teaching_prompts_from_only_its_runtime_inventory",
         ROUTE+"teaching_permitted_fallback_pins_request_agent_and_policy_across_both_formats",
         ROUTE+"teaching_cancel_revoke_or_late_primary_receipt_discards_inflight_fallback",
         ROUTE+"teaching_strict_local_failure_after_upstream_handoff_preserves_prefix_without_retry",

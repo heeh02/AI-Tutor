@@ -1,8 +1,6 @@
 // CHROME_BIN=/path/to/chrome node scripts/workstreams/d-provider-evidence-browser.mjs --legacy /path/to/default/dist
-// CHROME_BIN=/path/to/chrome node scripts/workstreams/d-provider-evidence-browser.mjs --enabled /path/to/test-pinned/dist
-// --legacy is the default. --enabled expects a separately built WASM with equal,
-// full 40-hex AI_TUTOR_C4_PM_CONTRACT_SHA and AI_TUTOR_INSTALLED_CONTRACT_SHA.
-// A synthetic nonzero pin in a test build does not represent a PM freeze.
+// CHROME_BIN=/path/to/chrome node scripts/workstreams/d-provider-evidence-browser.mjs --enabled /path/to/default/dist
+// Both modes run the same build; the enabled service advertises the pinned evidence contract.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -84,6 +82,8 @@ function snapshot(scenario, latency) {
     ...(historical ? { last_request: { succeeded: true, metrics: { transport: "deepseek_http", reported_model: "deepseek-flash" } } } : {}),
   };
   return {
+    capabilities: enabled ? {model_evidence: {available:true,contract_version:"model_evidence_v1",
+      contract_revision:"ef88b8ee20a1015640db6923bbe5675971d6c755"}} : {},
     learners: [], session: null, teaching, ui_preferences: { ui_language: "en" }, camera: { state: "closed" },
     audio: { state: "idle", sapi_available: true, tts_provider: "Windows SAPI" },
     tutor_delivery: { mode: "whole_reply", automatic_speech: false },

@@ -426,3 +426,58 @@ mod extended_tests;
 
 #[path = "companion_motion_http_tests.rs"]
 mod http_tests;
+
+#[tokio::test]
+#[ignore = "requires built tutor-ui, Node and a WebGL2-capable Chromium"]
+async fn product_voice_wave_reaches_the_core_and_the_visible_renderer() -> Result<()> {
+    let (dir, mut app, _, _) = fixture()?;
+    let mut calls = transport!(app);
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dist = std::env::var_os("AI_TUTOR_TEST_WEB_DIST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo.join("frontend/dist"));
+    ensure!(
+        dist.join("assets/tutor_ui_bg.wasm").is_file(),
+        "built tutor-ui required"
+    );
+    let local = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let origin = format!("http://{}", local.local_addr()?);
+    let routes = router(app.clone());
+    let server = tokio::spawn(async move { axum::serve(local, routes).await });
+    let mut cmd = tokio::process::Command::new("node");
+    cmd.arg(repo.join("frontend/tests/companion-product-wave.browser.mjs"))
+        .arg(origin)
+        .arg(dist)
+        .arg(dir.path().join("frontend/dist"))
+        .kill_on_drop(true);
+    let model = async {
+        let call = calls
+            .recv()
+            .await
+            .ok_or_else(|| anyhow!("missing model call"))?;
+        let prompt: Value = serde_json::from_str(&call.user)?;
+        ensure!(call.provider == "qwen_omni");
+        ensure!(
+            prompt["instruction"]
+                == "Plan a virtual wave while staying in place for 1200 milliseconds."
+        );
+        let plan = json!({"protocol_version":1,"plan_id":prompt["request_id"],"duration_ms":1200,
+            "action":"wave","root_motion":{"kind":"stay"},"keyframes":[]});
+        call.response
+            .send(Ok(plan.to_string()))
+            .map_err(|_| anyhow!("model result dropped"))?;
+        Ok::<_, anyhow::Error>(())
+    };
+    let browser = async {
+        ensure!(cmd.status().await?.success(), "product wave browser failed");
+        Ok(())
+    };
+    let result = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::try_join!(model, browser)
+    })
+    .await;
+    server.abort();
+    app.close().await;
+    result??;
+    Ok(())
+}

@@ -75,12 +75,26 @@ function Get-OmniProgramFiles {
     }
 }
 
+function Get-TeachingRuntimeFiles {
+    # Exact project-relative names reviewed alongside the readers in TeachingPrompts.
+    foreach ($relative in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'teaching-runtime-files.txt'))) {
+        [PSCustomObject]@{Source=$relative;Relative=$relative}
+    }
+}
+
+function Test-ManagedProgramDestination([string]$Relative) {
+    if ($Relative.Contains('..') -or $Relative.Contains(':') -or $Relative.Contains('\')) { return $false }
+    if ($Relative -cmatch '^bin/(local-speech|local-asr|final-asr|local-memory|omni-service)/[A-Za-z0-9][A-Za-z0-9_.-]*$') { return $true }
+    return (@((Get-TeachingRuntimeFiles).Relative) -ccontains $Relative)
+}
+
 function Get-ManagedProgramFiles {
     Get-LocalSpeechProgramFiles
     Get-LocalAsrProgramFiles
     Get-FinalAsrProgramFiles
     Get-LocalMemoryProgramFiles
     Get-OmniProgramFiles
+    Get-TeachingRuntimeFiles
 }
 
 function Stop-ProjectInstances([string]$Root) {
@@ -174,6 +188,10 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
     # Reject the entire input manifest before copying, stopping, or publishing.
     foreach ($taskFile in $Files) {
         $taskDestination = Get-ProjectPath $Root $taskFile.Relative
+        $relative = $taskDestination.Substring([IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar).Length + 1).Replace('\','/')
+        if (($relative -match '^(prompts|implementation-package)/') -and -not (Test-ManagedProgramDestination $relative)) {
+            throw 'Unexpected teaching runtime destination.'
+        }
         if ($taskSeen.ContainsKey($taskDestination)) { throw 'Duplicate update destination.' }
         $taskSeen[$taskDestination] = $true
         $taskSource = Get-ProjectPath $Root $taskFile.Source
@@ -185,9 +203,14 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
             $uiFiles = @(Get-InstallUiInventory $taskSource)
             if (Test-Path -LiteralPath $uiDestination) { Get-PlainUiFiles $uiDestination | Out-Null }
         } elseif (-not (Test-Path -LiteralPath $taskSource -PathType Leaf)) { throw 'A built update file is missing. The installed program was not changed.' }
+        elseif (([IO.File]::GetAttributes($taskSource) -band [IO.FileAttributes]::ReparsePoint) -or
+                ((Test-Path -LiteralPath $taskDestination) -and ([IO.File]::GetAttributes($taskDestination) -band [IO.FileAttributes]::ReparsePoint))) {
+            throw 'Program files must not redirect outside the project.'
+        }
+        $taskPin = if ($taskFile.PSObject.Properties['Hash']) { $taskFile.Hash } else { $null }
         $taskStaged = Get-ProjectPath $Root ('runtime\program-updates\' + $taskUpdateId + '\' + $taskFile.Relative)
         $taskPrevious = Get-ProjectPath $Root ('runtime\program-backups\' + $taskUpdateId + '\' + $taskFile.Relative)
-        $taskEntries += [PSCustomObject]@{ Source=$taskSource; Destination=$taskDestination; Staged=$taskStaged; Previous=$taskPrevious; HadOld=$false; NewInstalled=$false; UiTree=$uiTree; UiFiles=$uiFiles }
+        $taskEntries += [PSCustomObject]@{ Source=$taskSource; Destination=$taskDestination; Staged=$taskStaged; Previous=$taskPrevious; HadOld=$false; NewInstalled=$false; UiTree=$uiTree; UiFiles=$uiFiles; Hash=$taskPin }
     }
     if ($uiDestination) {
         $uiPrefix = $uiDestination + [IO.Path]::DirectorySeparatorChar
@@ -201,7 +224,7 @@ function Publish-ProjectFiles([string]$Root, [object[]]$Files, [scriptblock]$Bef
                 foreach ($asset in $taskEntry.UiFiles) {
                     Copy-InstallFile $asset.Source (Get-ProjectPath $taskEntry.Staged $asset.Relative) $asset.Hash
                 }
-            } else { Copy-InstallFile $taskEntry.Source $taskEntry.Staged }
+            } else { Copy-InstallFile $taskEntry.Source $taskEntry.Staged $taskEntry.Hash }
         }
         # The normal stop happens only after every staged copy is ready and verified.
         if ($BeforeReplace) {

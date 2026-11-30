@@ -76,6 +76,7 @@ pub(crate) async fn request(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionApiError {
     Unknown,
+    PredecessorChanged,
     OwnerLost,
     Revoked,
     Expired,
@@ -88,6 +89,9 @@ impl MotionApiError {
             return Self::Unknown;
         }
         match body["detail"].as_str() {
+            Some("motion_renderer_replace_required" | "motion_renderer_replace_mismatch") => {
+                Self::PredecessorChanged
+            }
             Some(
                 "motion_execution_revoked" | "motion_start_pose_stale" | "motion_start_pose_epoch",
             ) => Self::Revoked,
@@ -111,8 +115,13 @@ pub(crate) async fn motion_api(
     if !request.path.starts_with("/api/companion/") || timeout_ms == 0 {
         return Err(MotionApiError::Unknown);
     }
-    let budget = timeout_ms.min(request_timeout_ms(request.path, "POST"));
-    let (status, data) = request_with_timeout(request.path, "POST", Some(request.body), budget)
+    let (method, body) = if request.path == crate::motion_adapter::WORLD_PATH {
+        ("GET", None)
+    } else {
+        ("POST", Some(request.body))
+    };
+    let budget = timeout_ms.min(request_timeout_ms(request.path, method));
+    let (status, data) = request_with_timeout(request.path, method, body, budget)
         .await
         .map_err(|_| MotionApiError::Unknown)?;
     if !(200..300).contains(&status) {

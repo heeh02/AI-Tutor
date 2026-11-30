@@ -114,6 +114,12 @@ async function exercise(browser, url, f) {
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
+  await browser.call("Target.activateTarget", { targetId });
+  await page("Page.addScriptToEvaluateOnNewDocument", {source: `
+    window.testErrors = [];
+    window.addEventListener('error', e => window.testErrors.push(e.message));
+    window.addEventListener('unhandledrejection', e => window.testErrors.push(String(e.reason)));
+  `});
   const has = selector => run(`!!document.querySelector(${JSON.stringify(selector)})`);
   const click = (selector, twice = false) => run(`(() => {
     const n = document.querySelector(${JSON.stringify(selector)});
@@ -143,7 +149,16 @@ async function exercise(browser, url, f) {
     await ready();
     assert.equal(await run("document.querySelector('.forget-root').textContent"), "Original x");
   };
-  const nextPoll = async change => { const before = f.reads; change(); await until(() => f.reads >= before + 2, "new owner or capability consumed"); };
+  const showOwner = async id => {
+    f.learner = id;
+    try {
+      await until(() => run(`Array.from(document.querySelectorAll('.teacher-panel select option')).some(option => option.selected && option.value === ${JSON.stringify(id)})`), `render of learner ${id}`);
+    } catch (error) {
+      const diagnostics = await run(`({ owner: document.querySelector('.teacher-panel select')?.value,
+        hidden: document.hidden, errors: window.testErrors })`);
+      throw new Error(`${error.message} ${JSON.stringify(diagnostics)}`);
+    }
+  };
   const reset = () => { f.records = new Set(["A", "B", "C"]); f.version = 1; };
 
   await visit("legacy");
@@ -157,7 +172,7 @@ async function exercise(browser, url, f) {
   assert.equal(f.confirms.length, 0);
   checks.push("missing capability kept the existing DELETE wire");
 
-  await nextPoll(() => { f.enabled = true; });
+  f.enabled = true;
   await visit("summary");
   f.stateUnavailable = true;
   try {
@@ -241,8 +256,8 @@ async function exercise(browser, url, f) {
   try {
     await click(row("A") + " .memory-actions .danger");
     await until(() => f.previews.length > before, "in-flight preview for original learner");
-    await nextPoll(() => { f.learner = "l2"; });
-    await nextPoll(() => { f.learner = "l1"; });
+    await showOwner("l2");
+    await showOwner("l1");
     release();
     await delay(500);
     assert.equal(await has("#forget-confirm:not(:disabled)"), false);

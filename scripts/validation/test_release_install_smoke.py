@@ -24,8 +24,10 @@ def write(path, data):
     path.write_bytes(data if isinstance(data, bytes) else (json.dumps(data)+"\n").encode("utf-8"))
 
 
-def synthetic_bundle(base, version, program_names, extra_ui=()):
+def synthetic_bundle(base, version, program_names, extra_ui=(), *, previous=False):
     root, bundle = base/"source checkout", base/"candidate bundle"
+    if not previous:
+        program_names = sorted(set(program_names) | smoke.TEACHING)
     payload = version.encode("ascii")
     whale = b"synthetic companion "+payload
     write(root/"models/companion/whale-child.glb", whale)
@@ -37,7 +39,10 @@ def synthetic_bundle(base, version, program_names, extra_ui=()):
         write(root/"frontend"/name, b"synthetic previous UI "+payload)
     write(root/"frontend/release_assets.json", {"schema_version": 1, "static": ["index.html", *extra_ui],
           "vendor_sha256": {}, "generated": ["tutor_ui.js", "tutor_ui_bg.wasm"], "companion": ["whale-child.glb"]})
-    for name in ("scripts/install-rust.ps1", "scripts/validation/release_install_driver.ps1", "scripts/build-release-candidate.ps1"):
+    scripts = ["scripts/install-rust.ps1", "scripts/validation/release_install_driver.ps1", "scripts/build-release-candidate.ps1"]
+    if not previous:
+        scripts.extend(["scripts/teaching-runtime-files.txt", *smoke.TEACHING])
+    for name in scripts:
         target = root/name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT/name, target)
@@ -56,7 +61,8 @@ def synthetic_bundle(base, version, program_names, extra_ui=()):
     for name in smoke.NATIVE:
         write(bundle/"bin"/name, b"MZ synthetic file, never executable "+payload+name.encode("ascii"))
     for name in program_names:
-        write(bundle/"program-files"/name, b"synthetic managed program "+payload+name.encode("ascii"))
+        data = (root/name).read_bytes() if name in smoke.TEACHING else b"synthetic managed program "+payload+name.encode("ascii")
+        write(bundle/"program-files"/name, data)
     manifest = bundle/"candidate-manifest.json"
     artifacts.create_candidate(root, bundle/"bin/ai-tutor.exe", ui, manifest)
     manifest_pin = artifacts.hash_file(manifest)
@@ -71,7 +77,7 @@ def synthetic_bundle(base, version, program_names, extra_ui=()):
                                {"exit_code": 0, "arguments": [str(root/"frontend/build.ps1"), "-OutputDirectory", str(ui)]},
                                {"exit_code": 0, "arguments": [str(root/"scripts/validation/release_artifacts.py"),
                                 "create", "--exe", str(bundle/"bin/ai-tutor.exe"), "--ui", str(ui), "--manifest", str(manifest)]}]})
-    return smoke.verify_bundle(root, bundle, manifest_pin, artifacts.hash_file(build))
+    return smoke.verify_bundle(root, bundle, manifest_pin, artifacts.hash_file(build), previous=previous)
 
 
 class InstallSmokeTests(unittest.TestCase):
@@ -80,7 +86,7 @@ class InstallSmokeTests(unittest.TestCase):
         cls.storage = tempfile.TemporaryDirectory(prefix="frozen install fixtures ")
         cls.addClassCleanup(cls.storage.cleanup)
         cls.base = Path(cls.storage.name)
-        programs = ["bin/local-speech/managed_tts.py"]
+        programs = ["bin/local-speech/managed_tts.py", *sorted(smoke.TEACHING)]
         if POWERSHELL:
             expression = """. $env:AI_TUTOR_FIXTURE_INSTALL_SOURCE -FunctionsOnly
 $items = @(Get-ManagedProgramFiles)
@@ -90,11 +96,11 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
                                     env={**os.environ, "AI_TUTOR_FIXTURE_INSTALL_SOURCE": str(ROOT/"scripts/install-rust.ps1")},
                                     capture_output=True, text=True, check=True)
             programs = result.stdout.strip().splitlines()
-            if len(programs) != 24:
+            if len(programs) != 27:
                 raise AssertionError("Expected the current production managed asset set")
         cls.current = synthetic_bundle(cls.base/"new", "v2", programs)
-        cls.previous = synthetic_bundle(cls.base/"old", "v1", [*programs, "bin/local-speech/previous-program.py"],
-                                        extra_ui=["previous-ui.js"])
+        cls.previous = synthetic_bundle(cls.base/"old", "v1", [*sorted(set(programs)-smoke.TEACHING), "bin/local-speech/previous-program.py"],
+                                        extra_ui=["previous-ui.js"], previous=True)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=self.base)
@@ -134,6 +140,38 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
         write(build, value)
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             smoke.verify_bundle(b.root, location, b.manifest_sha256, b.build_sha256)
+
+    def test_cold_teaching_assets_are_exact_complete_and_bound_to_source_and_staging(self):
+        b = self.current
+        self.assertEqual(len(smoke.TEACHING), 3)
+        self.assertEqual(set(b.candidate["teaching_runtime_files"]), smoke.TEACHING)
+        self.assertNotIn("teaching_runtime_files", self.previous.candidate)
+        smoke.stage_bundle(self.work, "current", b)
+        staging = self.work/"inputs/current"
+        pins = json.loads((staging/"program.json").read_bytes())["sha256"]
+        for name in smoke.TEACHING:
+            self.assertEqual((staging/"program-files"/name).read_bytes(), (ROOT/name).read_bytes())
+            self.assertEqual(pins[name], artifacts.hash_file(ROOT/name))
+        for scenario in ("omitted", "different_file", "unknown_destination"):
+            location = self.work/scenario
+            shutil.copytree(b.directory, location)
+            build = location/"release-build.json"
+            report = json.loads(build.read_bytes())
+            name = "prompts/tutor_core.md"
+            asset = location/"program-files"/name
+            if scenario == "omitted":
+                del report["program_files"][name]
+                asset.unlink()
+            elif scenario == "different_file":
+                asset.write_bytes(b"other policy")
+                report["program_files"][name] = artifacts.hash_file(asset)
+            else:
+                other = "prompts/private-policy.md"
+                write(location/"program-files"/other, b"unmanaged")
+                report["program_files"][other] = artifacts.hash_file(location/"program-files"/other)
+            write(build, report)
+            with self.subTest(scenario=scenario), self.assertRaises(artifacts.ArtifactError):
+                smoke.verify_bundle(b.root, location, b.manifest_sha256, artifacts.hash_file(build))
 
     def test_nonwindows_receipt_is_not_a_pass_and_starts_no_driver(self):
         args = self.args()

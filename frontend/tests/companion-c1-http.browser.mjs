@@ -84,8 +84,8 @@ try {
         && c.reply.request_id === id && c.reply.status === 'started'), id);
       if (interrupt) await page.evaluate(() => c1.bridge.cancel('explicit_cancel'));
       const outcome = interrupt ? 'interrupted' : 'completed';
-      await page.waitForFunction(([id, outcome]) => c1.calls.some(c => c.op === 'receipt'
-        && c.reply.request_id === id && c.reply.status === outcome), [id, outcome]);
+      await page.waitForFunction(id => c1.calls.some(c => c.op === 'receipt'
+        && c.reply.request_id === id && ['completed', 'interrupted'].includes(c.reply.status)), id);
       const trace = await page.evaluate(async id => {
         const grant = c1.calls.find(c => c.op === 'claim' && c.body.request_id === id);
         const observation = c1.calls.slice(0, c1.calls.indexOf(grant)).findLast(c => c.op === 'observe');
@@ -95,7 +95,8 @@ try {
         return { grant: grant.reply, status, observation, reports, current: c1.robot.getMotionSnapshot().active };
       }, id);
       assert.equal(trace.status.status, 200);
-      assert.equal(trace.status.body.status, outcome);
+      assert.equal(trace.status.body.status, outcome, JSON.stringify({ instruction, outcome: trace.status.body.status,
+        reason: trace.status.body.reason, reports: trace.reports }));
       assert.equal(trace.status.body.source, 'browser_renderer_report');
       assert.equal(trace.status.body.actuator_execution, false);
       assert.equal(trace.current, null);

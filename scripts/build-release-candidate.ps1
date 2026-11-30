@@ -67,7 +67,10 @@ function Get-CandidateProgramAssets([string]$SourceRoot) {
     # Use the production installer's reviewed bundle list; never package weights,
     # local policies, reference recordings or credentials alongside program code.
     . (Join-Path $SourceRoot 'scripts\install-rust.ps1') -FunctionsOnly
-    @(Get-ManagedProgramFiles)
+    foreach ($asset in @(Get-ManagedProgramFiles)) {
+        if (-not (Test-ManagedProgramDestination $asset.Relative.Replace('\','/'))) { throw 'Unexpected managed asset destination.' }
+        $asset
+    }
 }
 try {
     Assert-CandidateDirectoryPath $taskRoot
@@ -122,9 +125,7 @@ try {
     $taskReport.program_files = [ordered]@{}
     foreach ($taskAsset in @(Get-CandidateProgramAssets $taskRoot)) {
         $taskRelative = $taskAsset.Relative.Replace('\','/')
-        if (-not $taskRelative.StartsWith('bin/', [StringComparison]::Ordinal) -or
-            $taskRelative.Contains('..') -or $taskRelative.Contains(':') -or
-            $taskReport.program_files.Contains($taskRelative)) {
+        if ($taskReport.program_files.Contains($taskRelative)) {
             throw 'Invalid or duplicate program bundle destination.'
         }
         $taskSource = Join-Path $taskRoot $taskAsset.Source

@@ -21,7 +21,7 @@ from urllib.parse import quote
 import uuid
 
 from database_compatibility_smoke import isolated_environment
-from release_artifacts import create_candidate, hash_file, verify_candidate
+from release_artifacts import check_hash, create_candidate, hash_file, teaching_asset_source, verify_candidate
 
 
 class SmokeFailure(RuntimeError):
@@ -368,6 +368,16 @@ def run_smoke(args):
                       ui_manifest_sha256=candidate["ui_manifest_sha256"],
                       expected_files=candidate["files"])
         shutil.copytree(ui, fixture / "frontend/dist")
+        pins = candidate.get("teaching_runtime_files", {})
+        if pins:
+            program_source = teaching_asset_source(root, executable)
+            for name, digest in pins.items():
+                target = fixture/name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(program_source/name, target)
+                check_hash(name, digest, hash_file(target))
+            report["installed_teaching_files"] = pins
+            report["teaching_file_origin"] = "frozen_bundle" if program_source != root else "source_checkout"
         verify_candidate(root, executable, fixture / "frontend/dist", candidate_path,
                          expected_manifest_sha256=manifest_digest)
         report["candidate_verified"] = True

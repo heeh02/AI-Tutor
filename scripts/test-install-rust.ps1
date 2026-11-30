@@ -358,9 +358,57 @@ function Test-InstallationReceipt([string]$Base, [bool]$WindowsLocks) {
     }
 }
 
+function Test-TeachingAssetTransaction([string]$Fixture) {
+    $source = Split-Path -Parent $PSScriptRoot
+    $files = @()
+    $old = @{}
+    $assets = @(Get-TeachingRuntimeFiles)
+    Assert-Install ($assets.Count -eq 3) 'Expected the three runtime teaching inputs.'
+    foreach ($asset in $assets) {
+        $relative = $asset.Relative
+        $from = 'inputs/program-files/' + $relative
+        $incoming = Get-ProjectPath $Fixture $from
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($incoming)) | Out-Null
+        [IO.File]::Copy((Get-ProjectPath $source $asset.Source), $incoming)
+        $files += [PSCustomObject]@{ Source=$from; Relative=$relative; Hash=(Get-TestFileDigest $incoming) }
+        if ($old.Count -lt 2) {
+            $before = Get-ProjectPath $Fixture $relative
+            Write-TestFile $before ('old-' + $relative)
+            $old[$relative] = Get-TestFileDigest $before
+        }
+    }
+    $custom = Get-ProjectPath $Fixture 'prompts/custom.md'
+    Write-TestFile $custom 'operator-owned extra file'
+    $customPin = Get-TestFileDigest $custom
+    Write-TestFile (Get-ProjectPath $Fixture 'bin/obstruction') 'regular file blocks a later publish'
+    $late = [PSCustomObject]@{Source=$files[0].Source;Relative='bin/obstruction/end'}
+    $failed = $false
+    try { Publish-ProjectFiles $Fixture ($files + @($late)) | Out-Null }
+    catch { $failed = $_.Exception.Data['install_status'] -eq 'rolled_back' }
+    Assert-Install $failed 'Expected the late fault to revert the teaching assets.'
+    foreach ($asset in $assets) {
+        $target = Get-ProjectPath $Fixture $asset.Relative
+        if ($old.ContainsKey($asset.Relative)) {
+            Assert-Install ((Get-TestFileDigest $target) -ceq $old[$asset.Relative]) 'Rollback lost an earlier teaching asset.'
+        } else { Assert-Install (-not (Test-Path -LiteralPath $target)) 'Rollback left a newly added teaching asset.' }
+    }
+    $backup = Publish-ProjectFiles $Fixture $files
+    foreach ($file in $files) {
+        Assert-Install ((Get-TestFileDigest (Get-ProjectPath $Fixture $file.Relative)) -ceq $file.Hash) 'Teaching asset differs after publish.'
+        if ($old.ContainsKey($file.Relative)) {
+            Assert-Install ((Get-TestFileDigest (Get-ProjectPath $backup $file.Relative)) -ceq $old[$file.Relative]) 'Previous teaching asset missing from backup.'
+        }
+    }
+    $unreviewed = [PSCustomObject]@{ Source=$files[0].Source; Relative='prompts/custom.md' }
+    $rejected = $false
+    try { Publish-ProjectFiles $Fixture @($unreviewed) | Out-Null } catch { $rejected = $true }
+    Assert-Install ($rejected -and (Get-TestFileDigest $custom) -ceq $customPin) 'An unlisted custom prompt entered the publication.'
+}
+
 $taskTestRoot = Join-Path ([IO.Path]::GetTempPath()) ('ai-tutor-install-test-' + [Guid]::NewGuid().ToString('N') + ' with spaces')
 New-Item -ItemType Directory -Path $taskTestRoot | Out-Null
 try {
+    Test-TeachingAssetTransaction (Join-Path $taskTestRoot 'cold teaching install')
     $taskWindowsLocks = [IO.Path]::DirectorySeparatorChar -eq '\'
     $fixturePython = (Get-Command -Name python,python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (-not $fixturePython) { throw 'Install Python 3 with its standard sqlite3 module to run installation fixtures.' }

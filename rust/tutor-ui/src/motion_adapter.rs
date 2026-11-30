@@ -10,6 +10,7 @@ use wasm_bindgen::JsCast;
 pub const PLAN_PATH: &str = "/api/companion/motion/plan";
 pub const PLAN_CANCEL_PATH: &str = "/api/companion/motion/cancel";
 pub const C1_VERSION: &str = "companion_motion_c1_v1";
+pub(crate) const WORLD_PATH: &str = "/api/companion/world";
 const REGISTER_PATH: &str = "/api/companion/renderer/register";
 const OBSERVE_PATH: &str = "/api/companion/renderer/observe";
 const RECEIPT_PATH: &str = "/api/companion/motion/receipt";
@@ -172,6 +173,16 @@ impl WaveRegistration {
             path: REGISTER_PATH,
             body,
         }
+    }
+    pub(crate) fn against_world(&self, local: &Value, world: &Value) -> Option<Self> {
+        let state = &world["virtual"];
+        if local != &self.local
+            || world["identity"] != local["identity"]
+            || !matches!(state["mount_state"].as_str(), Some("active" | "retired"))
+        {
+            return None;
+        }
+        Self::capture(local, &self.wire_id, Some(&state["renderer_binding"]))
     }
     pub fn accept(&self, current_local: &Value, reply: &Value) -> Option<RendererBinding> {
         let wire = &reply["renderer"];

@@ -737,15 +737,27 @@ async fn browser_story_to_visible_receipt_and_selective_forget() -> Result<()> {
         assert_eq!(after["activity_kind"], "story");
         assert_ne!(sid, f.selected.session_id);
         assert_ne!(after["activity_id"], f.selected.activity_id);
+        let turns = after["turns"].as_array().unwrap();
         assert_eq!(
-            after["turns"]
-                .as_array()
-                .unwrap()
+            turns
                 .iter()
-                .filter(|t| t["role"] == "user")
+                .filter(|t| t["role"] == "user" && t["request_id"] == rid)
                 .count(),
             1
         );
+        assert_eq!(turns.iter().filter(|t| t["role"] == "user").count(), 3);
+        let identity = AnswerIdentity {
+            session_id: sid.clone(),
+            activity_id: s(&after, "activity_id").into(),
+            generation: after["generation"].as_i64().unwrap(),
+            learner_epoch: store.learner(lid)?["epoch"].as_i64().unwrap(),
+            ..f.selected.clone()
+        };
+        let history = store.current_learning_question(&identity)?;
+        assert_eq!(history["attempts"][0]["answer_text"], " 2/5 ");
+        assert_eq!(history["attempts"][1]["answer_text"], "5/6");
+        assert_eq!(history["attempts"][1]["previous_answer"]["text"], " 2/5 ");
+        assert_eq!(history["attempts"][1]["assessment"], "ungraded");
     }
     f.app.close().await;
     Ok(())

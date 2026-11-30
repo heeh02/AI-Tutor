@@ -3,7 +3,7 @@
 use crate::api::MotionApiError;
 use crate::motion_adapter::{
     new_request_id, CoreMotionEnd, MotionGrant, MotionPost, RendererBinding, WaveRegistration,
-    C1_VERSION,
+    C1_VERSION, WORLD_PATH,
 };
 use crate::motion_intent::{
     MotionCancelReason, MotionCancellation, MotionIntent, MotionPhase, MotionProtocol, MotionScope,
@@ -113,6 +113,10 @@ struct Timed<T> {
     value: T,
 }
 enum Primary {
+    ReadPredecessor {
+        capture: WaveRegistration,
+        started_at: u64,
+    },
     Register {
         capture: WaveRegistration,
         retry: bool,
@@ -304,7 +308,10 @@ impl MotionSession {
     }
     fn start_primary(&mut self, op: Primary, request: MotionPost, now: u64, timeout: u64) {
         let nominal = now.saturating_add(timeout);
-        let until = if matches!(&op, Primary::Register { .. }) {
+        let until = if matches!(
+            &op,
+            Primary::Register { .. } | Primary::ReadPredecessor { .. }
+        ) {
             nominal
         } else {
             self.intent
@@ -344,6 +351,18 @@ impl MotionSession {
         if self.owner == owner {
             return;
         }
+        // A recent registration ACK precedes the next periodic state poll. Carry
+        // that exact wire predecessor across navigation within the same identity.
+        let same_identity = self
+            .owner
+            .as_ref()
+            .zip(owner.as_ref())
+            .is_some_and(|(old, new)| old.identity == new.identity);
+        let predecessor = if same_identity {
+            self.predecessor.take().or_else(|| predecessor.cloned())
+        } else {
+            predecessor.cloned()
+        };
         if self.owner.is_some() {
             self.stop_owned(MotionCancelReason::Unmounted, now, false);
         }
@@ -351,12 +370,14 @@ impl MotionSession {
         self.click_feedback = None;
         self.registered_at = None;
         self.latest_world_poll = None;
-        self.explicit_registration = false;
+        // A page that already knows about another wire mount waits for the
+        // user's click. Rendering or navigating alone cannot displace it.
+        self.explicit_registration = predecessor.is_some();
         self.owner = owner;
         self.local = None;
         self.binding = None;
         self.primary = None;
-        self.predecessor = predecessor.cloned();
+        self.predecessor = predecessor;
         self.observation_seq = 0;
         self.intent = MotionIntent::default();
     }
@@ -642,10 +663,12 @@ impl MotionSession {
         }
         self.status_at = None;
         let pending_click = self.click.take().is_some();
-        let registering = self
-            .primary
-            .as_ref()
-            .is_some_and(|p| matches!(&p.value, Primary::Register { .. }));
+        let registering = self.primary.as_ref().is_some_and(|p| {
+            matches!(
+                &p.value,
+                Primary::Register { .. } | Primary::ReadPredecessor { .. }
+            )
+        });
         if registering {
             self.primary = None;
         }
@@ -800,6 +823,30 @@ impl MotionSession {
             self.report_reply(reply, now);
         } else if self.primary.as_ref().is_some_and(|p| p.job == job) {
             let op = self.primary.take().expect("matched main request").value;
+            if let (Primary::Register { capture, retry }, Err(MotionApiError::PredecessorChanged)) =
+                (&op, reply)
+            {
+                self.explicit_registration = true;
+                if *retry && self.click.is_some() {
+                    // Only a live user click may recover a conflict. A delayed passive
+                    // registration must never look up and replace another page's owner.
+                    self.start_primary(
+                        Primary::ReadPredecessor {
+                            capture: capture.clone(),
+                            started_at: now,
+                        },
+                        MotionPost {
+                            path: WORLD_PATH,
+                            body: Value::Null,
+                        },
+                        now,
+                        CONTROL_MS,
+                    );
+                } else if self.click.take().is_some() {
+                    self.click_feedback = Some(MotionPhase::Unconfirmed);
+                }
+                return;
+            }
             if let (Primary::Status(ticket), Err(error)) = (&op, reply) {
                 if let Some(end) = self
                     .grants
@@ -815,11 +862,44 @@ impl MotionSession {
     }
     fn primary_reply(&mut self, op: Primary, reply: Option<&Value>, now: u64) {
         match op {
+            Primary::ReadPredecessor {
+                capture: original,
+                started_at,
+            } => {
+                if self.click.is_none() {
+                    return;
+                }
+                let capture = reply
+                    .filter(|world| {
+                        self.latest_world_poll.is_none_or(|at| at <= started_at)
+                            || self.predecessor.as_ref() == world["virtual"].get("renderer_binding")
+                    })
+                    .and_then(|world| original.against_world(self.local.as_ref()?, world));
+                if let Some(capture) = capture {
+                    let post = capture.request();
+                    self.predecessor = Some(post.body["replaces_renderer"].clone());
+                    self.latest_world_poll =
+                        Some(started_at.max(self.latest_world_poll.unwrap_or(0)));
+                    self.start_primary(
+                        Primary::Register {
+                            capture,
+                            retry: false,
+                        },
+                        post,
+                        now,
+                        CONTROL_MS,
+                    );
+                } else {
+                    self.click = None;
+                    self.click_feedback = Some(MotionPhase::Unconfirmed);
+                }
+            }
             Primary::Register { capture, retry } => {
                 if let Some(local) = &self.local {
                     self.binding = reply.and_then(|v| capture.accept(local, v));
                     if let Some(binding) = &self.binding {
                         self.predecessor = Some(binding.value());
+                        self.explicit_registration = false;
                         self.registered_at = Some(now);
                         if let Some(click) = self.click.as_mut() {
                             click.until = now.saturating_add(CONTROL_MS);
@@ -1115,7 +1195,7 @@ impl MotionSession {
 
 fn rejected_grant(grant: &MotionGrant, error: MotionApiError) -> Option<CoreMotionEnd> {
     let phase = match error {
-        MotionApiError::Unknown => return None,
+        MotionApiError::Unknown | MotionApiError::PredecessorChanged => return None,
         MotionApiError::OwnerLost => MotionPhase::Unconfirmed,
         MotionApiError::Revoked => MotionPhase::RevokedUnconfirmed,
         MotionApiError::Expired => MotionPhase::ExpiredUnconfirmed,
@@ -1573,6 +1653,65 @@ mod tests {
     }
     fn world(wire: &Value, state: &str) -> Value {
         json!({"identity":scope("page").identity.value(),"virtual":{"renderer_binding":wire,"mount_state":state}})
+    }
+    #[test]
+    fn home_to_voice_keeps_the_acknowledged_predecessor_only_for_the_same_identity() {
+        let mut s = setup();
+        s.stop(MotionCancelReason::Unmounted, 10);
+        take(&mut s, CANCEL);
+        s.set_context(Some(scope("voice")), None, 11);
+        let mut next = local();
+        next["renderer_instance_id"] = json!("voice-robot");
+        s.binding_event(
+            &scope("voice"),
+            &json!({"kind":"binding","binding":next}),
+            Some(&next),
+            12,
+        );
+        assert!(s.take_effects().is_empty() && s.can_start());
+        s.make_id = || Some("voice-wire".into());
+        assert!(s.start("wave", 13));
+        let (_, register) = take(&mut s, REGISTER);
+        assert_eq!(register.body["replaces_renderer"], wire());
+        let mut foreign = scope("other-session");
+        foreign.identity.generation += 1;
+        s.set_context(Some(foreign), None, 14);
+        assert!(s.predecessor.is_none());
+    }
+    #[test]
+    fn only_a_current_explicit_click_can_read_and_replace_the_authoritative_predecessor() {
+        let mut s = enabled();
+        let here = scope("voice");
+        s.set_context(Some(here.clone()), None, 1);
+        s.binding_event(
+            &here,
+            &json!({"kind":"binding","binding":local()}),
+            Some(&local()),
+            2,
+        );
+        let (passive, _) = take(&mut s, REGISTER);
+        s.http_result(passive, Err(MotionApiError::PredecessorChanged), 3);
+        assert!(s.take_effects().is_empty());
+        s.make_id = || Some("voice-wire".into());
+        assert!(s.start("wave", 4));
+        let (register, _) = take(&mut s, REGISTER);
+        s.http_result(register, Err(MotionApiError::PredecessorChanged), 5);
+        let (read, _) = take(&mut s, WORLD_PATH);
+        s.http_result(read, Ok(&world(&wire(), "retired")), 6);
+        let (retry, post) = take(&mut s, REGISTER);
+        assert_eq!(post.body["replaces_renderer"], wire());
+        assert_eq!(post.body["renderer_instance_id"], "voice-wire");
+        s.http_result(retry, Err(MotionApiError::PredecessorChanged), 7);
+        assert!(s.take_effects().is_empty() && s.can_start());
+        assert_eq!(s.phase(), MotionPhase::Unconfirmed);
+
+        assert!(s.start("wave", 8));
+        let (register, _) = take(&mut s, REGISTER);
+        s.http_result(register, Err(MotionApiError::PredecessorChanged), 9);
+        let (old, _) = take(&mut s, WORLD_PATH);
+        s.set_context(Some(scope("other-page")), None, 10);
+        s.http_result(old, Ok(&world(&wire(), "active")), 11);
+        assert!(s.take_effects().is_empty() && s.binding.is_none());
     }
     #[test]
     fn only_a_new_authoritative_world_can_revoke_the_mount_and_never_auto_reclaim_it() {

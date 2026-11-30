@@ -151,6 +151,34 @@ fn request() -> Value {
         "context":{"evidence":[]}, "input":"PRIVATE_TEACHING_PROMPT", "_owner":"PRIVATE_INTERNAL_FIELD"})
 }
 
+#[test]
+fn cold_candidate_prepares_real_teaching_prompts_from_only_its_runtime_inventory() -> Result<()> {
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cold = tempfile::tempdir()?;
+    let inventory = include_str!("../../../scripts/teaching-runtime-files.txt");
+    let names: Vec<_> = inventory.lines().collect();
+    assert_eq!(names.len(), 3);
+    // Build the same published layout without falling back to the source checkout.
+    for name in &names {
+        let dest = cold.path().join(name);
+        fs::create_dir_all(dest.parent().unwrap())?;
+        fs::copy(checkout.join(name), dest)?;
+    }
+    let prompts = TeachingPrompts::load(cold.path())?;
+    let input = request();
+    assert!(!prompts.system.is_empty());
+    assert!(prompts.complete(&input)?.contains("teaching-test"));
+    let metadata = prompts.metadata(&input)?;
+    assert!(metadata.contains("final_metadata") && metadata.contains("teaching-test"));
+    for name in names {
+        let path = cold.path().join(name);
+        fs::remove_file(&path)?;
+        assert!(TeachingPrompts::load(cold.path()).is_err(), "{name}");
+        fs::copy(checkout.join(name), path)?;
+    }
+    Ok(())
+}
+
 fn valid_reply() -> Value {
     json!({"schema_version":"1.0","request_id":"teaching-test","reply_text":"Observe the pattern.",
         "teaching_move":"give_hint","task_update_candidates":[],"memory_candidates":[],"used_evidence_ids":[],"needs_clarification":false})

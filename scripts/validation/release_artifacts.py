@@ -301,6 +301,24 @@ def compare_files(label, recorded, actual):
         check_hash(name, recorded[name], digest)
 
 
+def teaching_file_names(root):
+    inventory = Path(root)/"scripts/teaching-runtime-files.txt"
+    if not inventory.exists():
+        return ()  # Source revisions predating packaged teaching files.
+    names = tuple(safe_name(line) for line in checked_path(inventory).read_text(encoding="utf-8").splitlines())
+    if not names or len(set(names)) != len(names):
+        raise ArtifactError("Empty or duplicate teaching runtime inventory")
+    return names
+
+
+def teaching_asset_source(root, exe):
+    exe = Path(exe)
+    bundle = exe.parent.parent
+    if exe.parent.name == "bin" and (bundle/"ui"/BUILD_MANIFEST).is_file():
+        return bundle/"program-files"
+    return Path(root)
+
+
 def _candidate(root, exe, ui, require_source_match):
     root, ui = Path(root), Path(ui)
     exe = checked_path(exe)
@@ -319,13 +337,22 @@ def _candidate(root, exe, ui, require_source_match):
         for name, asset in assets.items():
             if asset.source and not asset.pin:
                 check_hash(name, hash_file(root / asset.source), files[name])
-    return {
+    candidate = {
         "schema_version": 1,
         "git": git,
         "executable": {"name": safe_name(exe.name), "sha256": hash_file(exe)},
         "ui_manifest_sha256": build_sha,
         "files": files,
     }
+    names = teaching_file_names(root)
+    if names:
+        source = teaching_asset_source(root, exe)
+        pins = {name: hash_file(source/name) for name in names}
+        if require_source_match:
+            for name, pin in pins.items():
+                check_hash(name, hash_file(root/name), pin)
+        candidate["teaching_runtime_files"] = pins
+    return candidate
 
 
 def external_manifest(ui, manifest):
@@ -376,6 +403,8 @@ def verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=None):
     check_hash(binary["name"], binary["sha256"], actual["executable"]["sha256"])
     check_hash(BUILD_MANIFEST, record["ui_manifest_sha256"], actual["ui_manifest_sha256"])
     compare_files("candidate files", record["files"], actual["files"])
+    if "teaching_runtime_files" in actual:
+        compare_files("teaching runtime files", record["teaching_runtime_files"], actual["teaching_runtime_files"])
     return record
 
 
