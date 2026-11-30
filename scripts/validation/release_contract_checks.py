@@ -289,7 +289,7 @@ def run(args):
               "status": "NOT_RUN", "reason": "EXECUTOR_ERROR", "cleanup": {"confirmed": True}, "observation": {"targets": []}}
     code = 3
     compiler_records = []
-    wave_files = {}
+    driver_files = {}
     failed_test_output = None
     with logpath.open("xb") as log:
         try:
@@ -312,11 +312,14 @@ def run(args):
                 result["observation"]["targets"].append({"package": package, "target": target, "artifact_sha256": pin, "tests": rows})
                 d12 = None
                 if args.case in D12 and not failed:
-                    d12 = d12_evidence(root, args.case, Path(browser_env['D12_OUTPUT']))
+                    directory = Path(browser_env['D12_OUTPUT'])
+                    d12 = d12_evidence(root, args.case, directory)
                     result['observation']['browser_scenario'] = d12
+                    for name, key in (('browser.json', 'browser_sha256'), ('rust.json', 'core_sha256')):
+                        driver_files[(directory/name).relative_to(report.parent).as_posix()] = d12[key]
                 if failed or (d12 is not None and not d12['passed']):
                     if args.case == "ab.m1.wave_stay":
-                        result["observation"]["wave_failure"], wave_files = collect_wave_failure(report, failed)
+                        result["observation"]["wave_failure"], driver_files = collect_wave_failure(report, failed)
                     failed_test_output = (test_output_start, log.tell())
                     result.update(status="FAIL", reason="PRODUCT_ASSERTION")
                     code = 1
@@ -346,7 +349,7 @@ def run(args):
             result['observation']['failure_locations'] = []
             result['observation']['diagnostic_log_too_large'] = True
     result["evidence_files"] = {logpath.name: hash_file(logpath) if logpath.stat().st_size else hashlib.sha256(b"").hexdigest()}
-    result["evidence_files"].update(wave_files)
+    result["evidence_files"].update(driver_files)
     if compiler_records:
         result['observation']['compiler_lifecycles'] = compiler_records
         result['evidence_files'].update({row['file']: row['sha256'] for row in compiler_records})

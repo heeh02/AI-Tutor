@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from release_artifacts import checked_path, hash_file, read_json
+from release_artifacts import ArtifactError, checked_path, hash_file, read_json, verify_candidate
 from release_install_smoke import NATIVE, copy_checked, files_under, verify_bundle
 
 
@@ -45,6 +45,9 @@ def matched_bundle(root, directory, manifest_pin, build_pin):
     # Do not project paths, filenames from unexpected inputs, or tool output into CI logs.
     try:
         bundle = verify_bundle(root, directory, manifest_pin, build_pin)
+        verify_candidate(Path(root), Path(directory)/"bin/ai-tutor.exe", Path(directory)/"ui",
+                         Path(directory)/"candidate-manifest.json", expected_manifest_sha256=manifest_pin,
+                         recheck_source_inputs=True)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         raise ExportRejected("Candidate or build report failed pinned verification") from error
     require(bundle.source_input_attestation == "MATCHED", "Native and UI release source attestations must match")
@@ -248,6 +251,14 @@ def public_uninstall(receipt, receipt_digest, bundle):
     require(len({rolled_back, kept, transaction}) == 3 and live.get("remaining") == {} and live.get("backup") == expected,
             "Live removal could not verify its own complete backup and empty managed inventory")
     removal_processes(live, candidate["executable"]["sha256"])
+    checks = {}
+    extra_fields = {"protected_at_interruption", "protected_after_recovery", "backup_at_interruption", "transaction_id"}
+    if "inventory_refusals" in data or "backup" in pre or any(extra_fields.intersection(row) for row in (pre, committed)):
+        from release_install_smoke import InstallAssertion, verify_inventory_refusals
+        try:
+            checks = {"v13_checks": verify_inventory_refusals(data, bundle)}
+        except (InstallAssertion, ArtifactError) as error:
+            raise ExportRejected(str(error)) from None
     inventory = json.dumps(expected, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return {"schema_version": 1, "kind": "public_program_uninstall", "scenario": "uninstall", "status": "PASS",
             "run_id": receipt["run_id"], "case_id": "manual_install_uninstall", "source_sha": candidate["git"]["sha"],
@@ -255,7 +266,7 @@ def public_uninstall(receipt, receipt_digest, bundle):
             "candidate_manifest_sha256": bundle.manifest_sha256, "build_report_sha256": bundle.build_sha256,
             "executable_sha256": candidate["executable"]["sha256"], "ui_manifest_sha256": candidate["ui_manifest_sha256"],
             "uninstall_report_sha256": receipt_digest, "managed_inventory_sha256": hashlib.sha256(inventory).hexdigest(),
-            "clean_machine_observed": False, "cleanup_confirmed": True, "protected_files_verified": len(after["sha256"]),
+            "clean_machine_observed": False, "cleanup_confirmed": True, "protected_files_verified": len(after["sha256"]), **checks,
             "stages": [{"operation": "recover_uncommitted_removal", "status": "rolled_back",
                         "interrupted_after_files": len(expected) - len(pre["remaining"]), "restored_files": len(pre["restored"])},
                        {"operation": "recover_committed_removal", "status": "committed",
@@ -280,7 +291,7 @@ def distribution_pins(bundle):
     return files
 
 
-def export(root, directory, manifest_pin, build_pin, install_report, output, *, uninstall=False):
+def export(root, directory, manifest_pin, build_pin, install_report, output, *, uninstall=False, receipt_pin=None):
     root, directory = (checked_path(path, directory=True).resolve(strict=True) for path in (root, directory))
     output = Path(os.path.abspath(output))
     # Resolve 8.3 aliases only after all existing components pass the no-reparse check.
@@ -292,7 +303,7 @@ def export(root, directory, manifest_pin, build_pin, install_report, output, *, 
     receipt_path = checked_path(install_report)
     require(receipt_path.stat().st_size <= RECEIPT_LIMIT, "Installation receipt exceeds its size limit")
     bundle = matched_bundle(root, directory, manifest_pin, build_pin)
-    receipt, receipt_digest = read_json(receipt_path)
+    receipt, receipt_digest = read_json(receipt_path, receipt_pin)
     public = public_uninstall(receipt, receipt_digest, bundle) if uninstall else public_receipt(receipt, receipt_digest, bundle)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp_dir:
         staged = Path(temp_dir)
@@ -333,10 +344,11 @@ def main(argv=None):
         receipts.add_argument("--"+name, type=Path)
     for name in ("manifest-sha256", "build-report-sha256"):
         cli.add_argument("--"+name, required=True)
+    cli.add_argument("--receipt-sha256", help="independent producer hash of the selected private receipt")
     args = cli.parse_args(argv)
     try:
         public = export(args.root, args.bundle, args.manifest_sha256, args.build_report_sha256,
-                        args.uninstall_report or args.install_report, args.output, uninstall=args.uninstall_report is not None)
+                        args.uninstall_report or args.install_report, args.output, uninstall=args.uninstall_report is not None, receipt_pin=args.receipt_sha256)
     except ExportRejected as error:
         print(str(error), file=sys.stderr)
         return 3

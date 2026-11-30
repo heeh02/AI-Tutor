@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from c_probe_common import ProbeError as ProvenanceError
 from c_release_provenance import verified_client
-from release_acceptance import launch, new_file
+from release_acceptance import digest, launch, new_file
 from release_artifacts import checked_path, hash_file, read_json, verify_candidate
 from release_browser_smoke import ProbeIssue, owned_server
 from release_evidence import captured_log, file_record
@@ -34,7 +34,7 @@ def core_contract(client, identity, root, records):
     # This peer supplies one synthetic scene observation. It never presents a renderer completion.
     def call(op, data, *, reject=None):
         status, result = client.request('POST','/api/companion/'+op,data)
-        records.append({'operation':op, 'http':status, 'reply':result})
+        records.append({'operation':op, 'request_sha256':digest(data), 'http':status, 'reply':result})
         if reject:
             assertion(status in (400,409) and isinstance(result, dict) and result.get('detail') == reject,
                       'scene_wrong_owner_not_rejected')
@@ -42,11 +42,21 @@ def core_contract(client, identity, root, records):
             assertion(status == 200 and isinstance(result, dict), 'scene_core_http_rejected')
         return result
     vectors = read_json(root/FIXTURE)[0]
-    state = client.api('GET','/api/state')
+    status, state = client.request('GET','/api/state')
+    # Retain exactly the state fields consumed here, never the full session or provider state.
+    state = state if isinstance(state,dict) else {}
+    capabilities, session = state.get('capabilities'), state.get('session')
+    capability = capabilities.get('companion_scene') if isinstance(capabilities,dict) else None
+    expected_capability = {'available':True,'contract_version':'companion_scene_task_v1','backend_id':'kinematic_v1',
+                           'snapshot_version':'companion_scene_snapshot_room_v1','virtual_only':True,'actuator_execution':False}
+    state = {'capabilities':{'companion_scene':{k:capability.get(k) for k in expected_capability}
+                             if isinstance(capability,dict) else None},
+             'session':{'activity_id':session.get('activity_id') if isinstance(session,dict) else None}}
+    records.append({'operation':'state','http':status,'reply':state,'expected_identity':identity})
+    assertion(status == 200 and isinstance(state['capabilities']['companion_scene'],dict)
+              and isinstance(state['session']['activity_id'],str), 'scene_capability_mismatch')
     capability = state['capabilities']['companion_scene']
-    assertion(all(capability.get(k) == v for k,v in {'available':True, 'contract_version':'companion_scene_task_v1',
-              'backend_id':'kinematic_v1', 'snapshot_version':'companion_scene_snapshot_room_v1',
-              'virtual_only':True,'actuator_execution':False}.items()), 'scene_capability_mismatch')
+    assertion(capability == expected_capability, 'scene_capability_mismatch')
     registered = call('renderer/register', {'contract_version':'companion_motion_c1_v2','expected_identity':identity,
           'renderer_instance_id':'release-scene-peer','rig':{'rig_id':'xiaoyu_lite','rig_version':'upper_limb_v1',
           'named_actions':['wave'],'keyframes':{'kind':'single_arm_v1','sides':['left']}}})
@@ -81,6 +91,24 @@ def core_contract(client, identity, root, records):
                   v['actuator_execution'] is False for v in (stopped,final)), 'scene_unconfirmed_step_revived')
     return {'substitution':'synthetic_renderer_observation','stale_generation_rejected':True,
             'foreign_activity_rejected':True,'late_step_rejected':True,'steps_issued':1,'completed_steps':0, 'final_status':'cancelled'}
+
+
+def replay_core(root, records):
+    """Consume the actual recorded HTTP replies using the live contract's same requests and assertions."""
+    integrity(isinstance(records,list) and 0 < len(records) <= 13, 'scene_core_originals_missing')
+    consumed = []
+    class RecordedPeer:
+        def request(self, method, path, data=None):
+            position = len(consumed)
+            integrity(position < len(records), 'scene_core_operation_missing')
+            row = records[position]
+            op = 'state' if (method,path) == ('GET','/api/state') else path.removeprefix('/api/companion/')
+            integrity(row.get('operation') == op and (op == 'state' or
+                      (method == 'POST' and row.get('request_sha256') == digest(data))), 'scene_core_operation_changed')
+            return row['http'],row['reply']
+    observed = core_contract(RecordedPeer(),records[0]['expected_identity'],root,consumed)
+    integrity(consumed == records,'scene_core_originals_differ')
+    return observed
 
 
 def scene_result(raw, source, candidate):
@@ -208,8 +236,18 @@ def run_scene_layer(level, args, output, source, binding, artifacts, commands):
         clean = (not cleanup.get('server_started') or
                  (cleanup.get('shutdown_accepted') is True and cleanup.get('server_exit_code') == 0
                   and cleanup.get('descriptor_removed') and cleanup.get('port_released') and not cleanup.get('forced_stop')))
+        witness = audit.get('observed',{}).get('workstation_provenance',{})
+        original = {'schema_version':1,'kind':'scene_native_lifecycle','layer':level,'candidate_sha256':expected,
+                    'descriptor_pid_port_matched':witness.get('descriptor_pid_port_matched') is True,
+                    'peer_check':witness.get('peer_check'),'verified_connections':witness.get('verified_connections',0),
+                    'server_started':cleanup.get('server_started') is True,'shutdown_accepted':cleanup.get('shutdown_accepted') is True,
+                    'exit_code':cleanup.get('server_exit_code'),'descriptor_removed':cleanup.get('descriptor_removed') is True,
+                    'port_released':cleanup.get('port_released') is True,'forced_stop':cleanup.get('forced_stop') is True}
+        path = output/'scene-native.json'
+        new_file(path,original)
+        artifacts[path.name] = hash_file(path)
         commands.append({'operation':'scene-native-'+level,'candidate_sha256':expected,
-                         'process_image_verified':bool(audit.get('observed',{}).get('workstation_provenance',{}).get('verified_connections')),
+                         'process_image_verified':bool(witness.get('verified_connections')),
                          'exit_code':cleanup.get('server_exit_code'),'cleanup_confirmed':bool(clean)})
         if records:
             path = output/'core-http.json'

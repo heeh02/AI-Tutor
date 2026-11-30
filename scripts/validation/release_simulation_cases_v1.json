@@ -76,14 +76,10 @@
       "level": "core",
       "expected": "Bind each step to an owner; lost claims and old generations cannot duplicate or revive execution.",
       "requirements": {
-        "platform": "any",
+        "platform": "windows_x64",
         "tools": [
           "python",
-          "git",
-          "node"
-        ],
-        "dependencies": [
-          "sim_a_core_task_permissions_and_result_lookup"
+          "git"
         ]
       },
       "resources": [],
@@ -98,9 +94,18 @@
         "scripts/validation/release_install_smoke.py",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_scene_probe.py",
+        "scripts/validation/release_browser_smoke.py",
+        "scripts/validation/release_http_smoke.py",
+        "scripts/validation/database_compatibility_smoke.py",
+        "scripts/validation/c_release_provenance.py",
+        "scripts/validation/c_probe_common.py",
+        "scripts/validation/release_graphics_diagnostics.py"
       ],
-      "input_files": [],
+      "input_files": [
+        "docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json"
+      ],
       "argv": [
         "{python}",
         "-B",
@@ -126,7 +131,7 @@
       ],
       "result_format": "receipt_v1",
       "timeout_seconds": 150,
-      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+      "cleanup": "Stop only the owned candidate Core process and browser; retain independent lifecycle and exact bundle-input evidence."
     },
     {
       "case_id": "sim.webgl",
@@ -137,14 +142,13 @@
       "level": "webgl",
       "expected": "Observe the installed scene's entity-to-mesh mapping, root and joint effects after moving, blocking and stopping.",
       "requirements": {
-        "platform": "any",
+        "platform": "windows_x64",
         "tools": [
           "python",
           "git",
-          "node"
-        ],
-        "dependencies": [
-          "sim_bd_shared_world_product_renderer_and_activity"
+          "node",
+          "chromium",
+          "node_playwright"
         ]
       },
       "resources": [],
@@ -159,7 +163,17 @@
         "scripts/validation/release_install_smoke.py",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_scene_probe.py",
+        "scripts/validation/release_browser_smoke.py",
+        "scripts/validation/release_http_smoke.py",
+        "scripts/validation/database_compatibility_smoke.py",
+        "scripts/validation/c_release_provenance.py",
+        "scripts/validation/c_probe_common.py",
+        "scripts/validation/release_graphics_diagnostics.py",
+        "frontend/tests/companion-scene-product.browser.mjs",
+        "frontend/tests/companion-v12-browser-evidence.mjs",
+        "frontend/tests/companion-webgl-fixture.mjs"
       ],
       "input_files": [],
       "argv": [
@@ -183,11 +197,13 @@
         "--build-report-sha256",
         "{build_report_sha256}",
         "--report",
-        "{report}"
+        "{report}",
+        "--chromium",
+        "{chromium}"
       ],
       "result_format": "receipt_v1",
-      "timeout_seconds": 150,
-      "cleanup": "Reap owned Node child processes; no product model, renderer, device or physics service is started."
+      "timeout_seconds": 240,
+      "cleanup": "Stop only the owned candidate Core process and browser; retain independent lifecycle and exact bundle-input evidence."
     },
     {
       "case_id": "sim.scripted_model",

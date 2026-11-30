@@ -99,7 +99,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(report["commands"], [])
 
 
-    def test_actual_yew_scene_report_requires_all_modes_and_unbroken_core_and_gpu_evidence(self):
+    def scene_driver_fixture(self):
         sha = '2'*64
         source = {'git':{'sha':'a'*40,'dirty':False},'inputs':{n:{'sha256':sha} for n in scene.DRIVERS}}
         raw = {'status':'PASS','errors':[],'source':'authenticated_core_yew_webgl','inputs':{
@@ -122,6 +122,10 @@ class SimulationTests(unittest.TestCase):
                     'source':'browser_renderer_report','actuator_execution':False,'receipt_seq':n,'status':s}}
                     for n,s in ((1,'started'),(2,'completed')))
         candidate = {'ui_manifest_sha256':sha}
+        return raw, source, candidate
+
+    def test_actual_yew_scene_report_requires_all_modes_and_unbroken_core_and_gpu_evidence(self):
+        raw,source,candidate = self.scene_driver_fixture()
         self.assertEqual(len(scene.scene_result(raw,source,candidate)['cases']),5)
         for fault in ('missing_step','reused_step','missing_case','missing_gpu','missing_receipt','wrong_execution','moved_while_blocked'):
             with self.subTest(fault=fault):
@@ -144,6 +148,52 @@ class SimulationTests(unittest.TestCase):
                     scene.scene_result(bad,source,candidate)
                 self.assertEqual(error.exception.reason,'PRODUCT_ASSERTION')
 
+    def test_webgl_reaudit_reopens_the_driver_response_and_registered_terminal_png(self):
+        from release_evidence import capture, captured_log
+        from test_release_artifacts import png
+        raw, source, candidate = self.scene_driver_fixture()
+        candidate['executable_sha256'] = 'a'*64
+        output = self.work/'probe'
+        base = 'b-scene/driver/product-scene-2026-12-01T12-23-45.001Z-72/'
+        report, shot = base+'report.json',base+'terminal.png'
+        path = output/shot
+        path.parent.mkdir(parents=True)
+        path.write_bytes(png((7,8,9,255)))
+        raw.update(screenshot='terminal.png',screenshot_sha256={'terminal.png':hash_file(path)})
+        (output/report).write_text(json.dumps(raw))
+        log = output/'b-scene/output.log'
+        with capture(log) as stream:
+            stream.write(b'unit Scene driver result\n')
+        logs = captured_log(log)
+        native = {'schema_version':1,'kind':'scene_native_lifecycle','layer':'webgl','candidate_sha256':candidate['executable_sha256'],
+                  'descriptor_pid_port_matched':True,'peer_check':'established_server_socket_owner','verified_connections':1,
+                  'server_started':True,'shutdown_accepted':True,'exit_code':0,'descriptor_removed':True,'port_released':True,'forced_stop':False}
+        (output/'scene-native.json').write_text(json.dumps(native))
+        pins = {report:hash_file(output/report),shot:hash_file(path),'scene-native.json':hash_file(output/'scene-native.json'),
+                'b-scene/output.log':logs['stored_sha256'],'b-scene/probe-log-capture.json':logs['capture_receipt_sha256']}
+        commands = [{'operation':'scene-browser','node_sha256':'e'*64,'chromium_sha256':'f'*64,'exit_code':0,'cleanup_confirmed':True},
+                    {'operation':'scene-native-webgl','candidate_sha256':candidate['executable_sha256'],'exit_code':0,
+                     'cleanup_confirmed':True,'process_image_verified':True}]
+        row = {'layer':'webgl','observation':scene.scene_result(raw,source,candidate)}
+        summary = {'candidate':candidate,'candidate_executed':True,'execution_scope':'candidate_scene_layers',
+                   'evidence_sha256':pins,'exit_code':0,'commands':commands}
+        def verify():
+            simulation.recheck_native(self.root,output,lambda name:read_json(output/name,pins[name])[0],summary,row,source)
+        verify()
+        old = path.read_bytes()
+        path.write_bytes(png((9,8,7,255)))
+        self.assertEqual(len(old),path.stat().st_size)
+        pins[shot] = hash_file(path)
+        with self.assertRaisesRegex(ValueError,'terminal image'):
+            verify()
+        path.write_bytes(old)
+        pins[shot] = hash_file(path)
+        raw['cases'].pop()
+        (output/report).write_text(json.dumps(raw))
+        pins[report] = hash_file(output/report)
+        with self.assertRaisesRegex(ValueError,'assertions'):
+            verify()
+
     def test_missing_node_is_wait_env_and_incomplete_tap_is_rejected(self):
         locate = shutil.which
         with patch("release_simulation.shutil.which", side_effect=lambda name, **kw: None if name == "node" else locate(name, **kw)):
@@ -154,6 +204,126 @@ class SimulationTests(unittest.TestCase):
                           ("ok 1 - named # SKIP\n# tests 1\n# pass 0\n# skipped 1\n", 0)):
             with self.assertRaises(ValueError):
                 simulation.check_tap(raw, code, {"named"})
+
+    def test_empty_simulation_pass_and_reference_labeled_as_native_are_rejected(self):
+        cases = simulation.catalog(self.root)
+        for level in ('headless','core','webgl','scripted_model','real_model','device'):
+            with self.subTest(layer=level):
+                case = cases[level]
+                blank = {'case_id':case['case_id'],'test_type':'release_simulation_supplement',
+                         'status':'PASS','cleanup':{'confirmed':True}}
+                with self.assertRaises(ValueError):
+                    simulation.recheck_receipt(case,self.work,blank,0,source_root=self.root)
+                self.assertEqual(simulation.recheck_receipt(case,self.work,blank,2,source_root=self.root),{})
+        core = cases['core']
+        with self.assertRaises(ValueError):
+            simulation.recheck_receipt({**core,'argv':[s if s != 'core' else 'headless' for s in core['argv']]},
+                                       self.work,{'case_id':'sim.core'},0)
+
+    def test_core_reaudit_reopens_real_contract_sequence_peer_and_shutdown_witness(self):
+        level, case = 'core', simulation.catalog(self.root)['core']
+        candidate = {k:'1'*64 for k in ('executable_sha256','ui_manifest_sha256','build_report_sha256',
+                     'candidate_manifest_sha256','case_snapshot_sha256','freeze_sha256')}
+        identity = {'namespace':'simulator','generation':2,'session_id':'fixture-session','learner_id':'fixture-learner'}
+        class Peer:
+            def request(self, method, path, data=None):
+                base = {'steps_issued':1,'completed_prefix':[],'step':{'step_id':'one','kind':'approach_entity'}}
+                if path == '/api/state':
+                    return 200,{'session':{'activity_id':'fixture-activity'},'capabilities':{'companion_scene':{
+                        'available':True,'contract_version':'companion_scene_task_v1','backend_id':'kinematic_v1',
+                        'snapshot_version':'companion_scene_snapshot_room_v1','virtual_only':True,'actuator_execution':False}}}
+                op = path.removeprefix('/api/companion/')
+                if op == 'renderer/register':
+                    return 200,{'renderer':{'renderer_instance_id':data['renderer_instance_id']},'identity':identity}
+                if op == 'scene/bind':
+                    return 200,{'scope':data['scope'],'backend':data['backend']}
+                if op == 'scene/create':
+                    return 200,{'status':'queued','task_id':data['task_id']}
+                if op == 'scene/claim' and data['expected_identity'] != identity:
+                    return 409,{'detail':'motion_identity_mismatch'}
+                if op == 'scene/claim' and data['scope']['activity_id'] != 'fixture-activity':
+                    return 409,{'detail':'scene_activity_mismatch'}
+                if op == 'scene/finish':
+                    return 409,{'detail':'scene_task_terminal'}
+                if op == 'scene/cancel':
+                    self.stopped = True
+                if getattr(self,'stopped',False):
+                    return 200,{**base,'step':None,'status':'cancelled','unconfirmed_step':{'step_id':'one'},'actuator_execution':False}
+                return 200,base
+        @contextlib.contextmanager
+        def owned(args,fixture,audit,on_ready):
+            audit['owned_port'] = 4181
+            audit['cleanup'].update(server_started=True,shutdown_accepted=True,server_exit_code=0,descriptor_removed=True,port_released=True)
+            on_ready(None,None,4181)
+            yield '', '', identity
+        def witness(descriptor,process,exe,pin,port,audit):
+            audit['observed'] = {'workstation_provenance':{'candidate_sha256':pin,'descriptor_pid_port_matched':True,
+                                 'verified_connections':1,'peer_check':'established_server_socket_owner'}}
+            return SimpleNamespace(request=lambda *a:SimpleNamespace(ok=lambda:{'capabilities':{}}))
+        output, report = self.work/'probe',self.work/'probe-report.json'
+        exe = self.work/'bin/ai-tutor.exe'
+        exe.parent.mkdir()
+        exe.write_bytes(b'unit fixture, never executed')
+        env = {'AI_TUTOR_ACCEPTANCE_RUN_ID':'a'*32}
+        args = SimpleNamespace(root=self.root,output=output,report=report,manifest=self.work/'candidate-manifest.json',
+                               expect_source=self.sha,layer=level)
+        with patch.object(scene,'os',SimpleNamespace(name='nt')), patch.object(scene,'owned_server',owned), \
+             patch.object(scene,'verified_client',witness), patch.object(scene,'HttpClient',return_value=Peer()), \
+             patch.object(simulation,'candidate_binding',return_value=candidate), patch.dict(os.environ,env):
+            self.assertEqual(simulation.run(args)['exit_code'],0)
+        receipt, _ = read_json(report)
+        summary, _ = read_json(output/'public-summary.json')
+        native, _ = read_json(output/'scene-native.json')
+        history, _ = read_json(output/'core-http.json')
+        self.assertEqual(len(history['requests']),13)
+        self.assertNotIn('fixture-session',json.dumps(native))
+        def verify(value=receipt,code=0):
+            return simulation.recheck_receipt(case,self.work,value,code,source_root=self.root)
+        self.assertEqual(verify(),{'simulation_layer_rechecked':'core'})
+        def resign(name, doc, outcome=0, detail=None):
+            value, saved = deepcopy(receipt),deepcopy(summary)
+            path = output/name
+            path.write_text(json.dumps(doc))
+            pin = hash_file(path)
+            value['evidence_files']['probe/'+name] = saved['evidence_sha256'][name] = pin
+            if outcome:
+                row = saved['layers'][1]
+                row.pop('observation')
+                value['status'] = saved['status'] = row['status'] = 'FAIL'
+                value['reason'] = row['reason'] = 'PRODUCT_ASSERTION'
+                value['observation']['detail'] = row['detail'] = detail
+                saved['exit_code'] = outcome
+            s = output/'public-summary.json'
+            s.write_text(json.dumps(saved))
+            value['evidence_files']['probe/public-summary.json'] = hash_file(s)
+            return value
+        risk = deepcopy(history)
+        risk['requests'][4]['reply']['detail'] = 'unexpected_product_response'
+        failed = resign('core-http.json',risk,1,'scene_wrong_owner_not_rejected')
+        self.assertEqual(verify(failed,1),{'simulation_layer_rechecked':'core'})
+        for fault in ('omit_http','request_changed','same_length_wrong_bytes','fake_peer','forced_shutdown'):
+            with self.subTest(fault=fault):
+                # Rebuild each receipt from the original pair; all hashes may be rewritten by a faulty producer.
+                (output/'core-http.json').write_text(json.dumps(history,ensure_ascii=True,sort_keys=True,indent=2)+'\n')
+                (output/'scene-native.json').write_text(json.dumps(native,ensure_ascii=True,sort_keys=True,indent=2)+'\n')
+                if fault in ('omit_http','request_changed','same_length_wrong_bytes'):
+                    damaged = deepcopy(history)
+                    if fault == 'omit_http':
+                        damaged['requests'].pop(4)
+                    elif fault == 'request_changed':
+                        damaged['requests'][4]['request_sha256'] = '0'*64
+                    else:
+                        damaged['requests'][9]['reply']['step']['step_id'] = 'two'
+                    forged = resign('core-http.json',damaged)
+                else:
+                    damaged = dict(native)
+                    if fault == 'fake_peer':
+                        damaged['peer_check'] = 'process_was_running'
+                    else:
+                        damaged['forced_stop'] = True
+                    forged = resign('scene-native.json',damaged)
+                with self.assertRaises(ValueError):
+                    verify(forged)
 
     def test_candidate_fields_are_checked_against_verified_bundle_and_original_central_context(self):
         manifest = self.work/"candidate-manifest.json"

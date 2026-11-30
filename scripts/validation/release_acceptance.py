@@ -172,7 +172,7 @@ def prior_install_spec(path):
 
 def frozen_state(paths, pin, build_pin=None):
     root, exe, ui, manifest, catalog = (Path(paths[k]) for k in ("root", "exe", "ui", "manifest", "catalog"))
-    record = verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=pin)
+    record = verify_candidate(root, exe, ui, manifest, expected_manifest_sha256=pin, recheck_source_inputs=True)
     require(record["git"] == checkout_git(root) and not record["git"]["dirty"],
             "central acceptance requires a clean source checkout matching the frozen UI Git revision")
     spec, catalog_sha, cases = catalog_at(catalog)
@@ -981,7 +981,7 @@ def exit_observation(case, work, code):
 
 
 def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_identity=None, bounded=True,
-                microphone_pin=None, legacy_capture=False):
+                microphone_pin=None, legacy_capture=False, source_root=None):
     import release_evidence as logs
     preflight.validate_model_device_case(case)
     fmt = case["result_format"]
@@ -1069,6 +1069,15 @@ def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_i
     else:
         require(fmt == "receipt_v1" and data.get("freeze_sha256") == binding["freeze_sha256"],
                 "unknown or stale acceptance probe receipt")
+        if any(arg in ("scripts/validation/release_contract_checks.py", "{root}/scripts/validation/release_contract_checks.py")
+               for arg in case["argv"]):
+            from release_contract_evidence import recheck
+            stage.update(recheck(case, work, data, code, source_root=source_root))
+        if "scripts/validation/release_simulation.py" in case["argv"]:
+            from release_simulation import recheck_receipt
+            require(all(data.get(key) == binding.get(key) for key in
+                    ("case_snapshot_sha256", "ui_manifest_sha256", "build_report_sha256")), "scene receipt uses other frozen inputs")
+            stage.update(recheck_receipt(case, work, data, code, source_root=source_root))
     if case["case_id"] in preflight.MODEL_DEVICE_SCOPES:
         from release_model_batch import recheck_receipt
         require(snapshot is not None and window, "missing central model/device run context")
@@ -1105,6 +1114,9 @@ def binding_for(freeze, sha, run_id, cid):
             "executable_sha256": freeze["executable_sha256"],
             "candidate_manifest_sha256": freeze["candidate_manifest_sha256"],
             "case_snapshot_sha256": digest(freeze["cases"][cid])}
+    if "scripts/validation/release_simulation.py" in freeze["cases"][cid]["definition"].get("argv", ()):
+        binding.update(ui_manifest_sha256=freeze["ui_manifest_sha256"],
+                       build_report_sha256=freeze["native_provenance"]["sha256"])
     if freeze.get("observations") and cid in freeze["observations"]["receipt_sha256"]:
         binding["observation_sha256"] = freeze["observations"]["receipt_sha256"][cid]
         binding["ui_manifest_sha256"] = freeze["ui_manifest_sha256"]
@@ -1204,7 +1216,7 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
                 row["evidence"][raw_name] = evidence_digest(work, raw_name)
         if row["probe_started"] and code is not None and not error:
             status, reason, observed, probe_clean, evidence = parse_probe(case, work, binding, code,
-                snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
+                source_root=freeze["paths"]["root"], snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
                 site_identity=preflight.model_site_identity(context.get("model_batch")),
                 microphone_pin=context.get(preflight.MICROPHONE_PIN))
             row.update(status=status, reason=reason, executed=status in {"PASS", "FAIL"},
@@ -1297,7 +1309,7 @@ def audit_run(directory, freeze, sha, expected_run=None):
                 require(set(case["requirements"].get("authorizations", ())) <= set(environment.get("authorizations", ())),
                         "case executed without its recorded authorization")
                 outcome, expected_reason, observation, clean, expected_evidence = parse_probe(case, work, binding, row["exit_code"],
-                    snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
+                    source_root=freeze["paths"]["root"], snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
                     site_identity=environment.get("model_site"), bounded=bounded,
                     microphone_pin=environment.get(preflight.MICROPHONE_PIN),
                     legacy_capture=preflight.MICROPHONE_PIN not in environment)

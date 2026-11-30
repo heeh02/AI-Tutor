@@ -46,7 +46,7 @@ F1 的 `release_artifacts.verify_candidate` 增加仅关键词参数 `recheck_so
 }
 ```
 
-实际完整列表取固定候选 `CASES` 声明。父 F 的 `release_contract_evidence.py` 重开已绑定摘要的测试日志，核对目标次序、精确具名结果和退出状态。PASS 必须包含全部声明目标/测试；FAIL 可以保留实际已执行的前缀与失败，不能把尚未执行的后缀写成通过。空目标、零测试、重复结果、全部 ignored、无原始日志或仅 aggregate PASS 均拒绝。
+实际完整列表取固定候选 `CASES` 声明。父 F 的 `release_contract_evidence.py` 重开已绑定摘要的测试日志，核对目标次序、精确具名结果和退出状态。PASS 必须包含全部声明目标/测试；FAIL 可以保留实际已执行的前缀与失败，不能把尚未执行的后缀写成通过。空目标、零测试、重复结果、全部 ignored、无原始日志或仅 aggregate PASS 均拒绝。D12 具名 Rust 全部通过时，还须重开同次 `browser.json` 与 `rust.json`，以冻结源驱动复核后置条件，核对两个原件的登记摘要和 `browser_scenario`。后置断言 false 保留 FAIL，缺原件为执行证据错误；Rust 已先失败则保留其原始 FAIL。
 
 ## 3. Windows wave 的有界失败定位
 
@@ -60,7 +60,7 @@ F3 从实际失败 suite 的原件投影到 `observation.wave_failure`。不输�
       "suite": "product_wave",
       "stage": "renderer_frames",
       "control_disabled": false,
-      "phase": "running",
+      "phase": "started",
       "posts": {"plan": 1, "claim": 1, "receipt": 2},
       "http": {"claim:200": 1, "receipt:200": 2},
       "authorized": true,
@@ -72,7 +72,7 @@ F3 从实际失败 suite 的原件投影到 `observation.wave_failure`。不输�
 }
 ```
 
-`suites` 仅有 `c1_http` 或 `product_wave`，各至多一次，并且必须对应本次具名失败。stage 枚举为 `driver_missing/control/request/permission/receipt/renderer_frames/driver_assertion`。缺少原件时保留 FAIL，stage 为 `driver_missing`，其余观测项为 null。缺少部分观测时按其实际可得项处理，不补测量值。
+`suites` 仅有 `c1_http` 或 `product_wave`，各至多一次，并且必须对应本次具名失败。stage 枚举为 `driver_missing/control/request/permission/receipt/renderer_frames/driver_assertion/host_after_browser`。浏览器原件已 PASS 而 Rust 宿主断言失败时标 `host_after_browser`，不误归为 JS 断言失败。缺少原件时保留 FAIL，stage 为 `driver_missing`，其余观测项为 null。缺少部分观测时按其实际可得项处理，不补测量值。
 
 `release_wave_diagnostics.public_wave_failure(value)` 负责严格重投影。未知键、任意 phase/文本、动态 URL、非法状态码、非有限数值以及 bool 冒充计数都不进入公开结果。这个诊断不改变 250 ms 前提、原控件点击、请求数或回执断言。
 
@@ -112,7 +112,7 @@ F2 在已有私有完整卸载回执中增加 `uninstall.inventory_refusals`，�
 
 此为缩略结构样例。实际 receipt 继续包含现有两枚候选摘要；before/after 是完整实际受管文件地图，protected 必须等于原有八项保护快照。缺失负例只少所选路径，修改负例保留该路径但字节为固定合成变更；两者均须拒绝、零移除、无新备份、无残留活动日志，且前后地图完全一致。
 
-原 precommit/committed 阶段增加 `protected_at_interruption`、`protected_after_recovery`、`backup_at_interruption` 和 `transaction_id`。提交前搬走第一件的备份图与提交后完整图分别核验，恢复 ID 必须相同。
+原 precommit/committed 阶段增加 `protected_at_interruption`、`protected_after_recovery`、`backup_at_interruption` 和 `transaction_id`。提交前搬走第一件的备份图与提交后完整图分别核验，恢复 ID 必须相同。`precommit.backup` 是真实 RecoverOnly 后再次测量的程序文件图，必须为空对象；`committed.backup` 保持完整图。所有 SQLite 行计数均要求非负整数，拒绝 bool 冒充。
 
 F2 提供位于 `release_install_smoke.py` 的独立严格检查器供父 F 导出调用。旧完整收据仍可按原版本复审；没有这些新字段不授予本轮新增覆盖。新字段存在时缺任一必需证明或任一摘要、状态、保护对象不符则拒绝，不能静默降级成旧版 PASS。
 
@@ -123,3 +123,16 @@ F2 提供位于 `release_install_smoke.py` 的独立严格检查器供父 F 导�
 父 F 将正式当前包、独立前版包的身份接入升级/中央输入，避免把相同 Git SHA 下另一构建的 EXE 结果混用。构建失败或前提缺失不触发后续依赖步骤。代码候选固定后再集中验证；后续证据文档提交可标明被测源码，不能手改产物 SHA。
 
 后台隐藏必须来自可观测的真实窗口/页面状态；合成 visibility 事件不授予现场覆盖。模型、麦克风、GPU、摄像头与 PTZ 沿用现有显式现场上下文及实际 producer 证据。缺设备、权重或来源原件只影响具体行；已执行断言失败保留 FAIL。
+
+
+## 7. 仿真补充目录独立批次
+
+父 F 的 `release_ci_batch.py` 增加 `--catalog simulation`，默认仍为 `central`。两者使用同一固定源码与双 pin 包，并分别冻结、执行、重开原件及导出；central 仍严格 31 项并执行两个准入策略，simulation 严格六层且不产生中央准入结论。JSON 回执继续 `kind=release_ci_batch`，补充目录以 `catalog=simulation`、`case_count=6`、`decisions={}` 识别；PASS/FAIL/NOT_RUN 与进程退出码规则相同。仿真三项跨组依赖不因其余层通过而变成已执行。
+
+前版构建固定为 `17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216`：其 Core、Omni 和 32 项 UI 与本轮 37 项基线存在真实生产内容差异。开发共同基线仍为 `c0080c3`；两份包仍分别验明独立摘要和可执行身份。若没有退役路径，计数保留零，不把增加文件解释为退役。
+
+CI producer 另留存各安装原件的 SHA256/字节数；`release_ci_export.py --receipt-sha256` 可显式核对这枚独立摘要，旧调用兼容。本轮 CI 导出前强制传入，不允许在消费者阶段现场重算来冒充 producer 的原始 pin。仅剩 `precommit.backup` 也视为新版标记，必须复核全部新版证明。
+
+仿真正式入口的中央复审由 `release_simulation.recheck_receipt(case, work, report, code)` 提供：要求 `test_type=release_simulation_supplement`，重开已登记的单层摘要和原件；绑定同一候选、层、运行及退出码。已执行的 core/webgl 必须有实际候选进程身份与清理，PASS 必须包含本层独立断言；headless 是参考实验，不能报告候选程序已执行。无原件、空观察、零测试或只有绑定与 cleanup 的空 PASS 一律拒绝。
+
+候选场景的独立私有原件 `scene-native.json` 保存候选 SHA、descriptor 与进程/端口匹配布尔值、固定 peer_check 枚举、实际 verified_connections 计数，以及 shutdown/exit/port/descriptor/forced_stop 事实；不保存 PID、端口、令牌或任意正文。该文件登记入同次 evidence_files，中央复审从原件核验进程身份和正常清理，不能仅信 summary 的单个 true。

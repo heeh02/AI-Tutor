@@ -32,16 +32,19 @@ WEBGL_FAILURE_CODES = {
         rendered_footsteps_visually_identical required_browser_assets_not_loaded restore_frame_not_observed
         robot_not_visible robot_switch_back_failed same_mount_after_navigation synthetic_session_unavailable
         unauthenticated_state uncaught_browser_exception unexpected_network_operation unexpected_websocket
-        workbench_dom_or_render_timeout workbench_webgl_not_rendered'''.split()),
+        workbench_dom_or_render_timeout workbench_webgl_not_rendered
+        natural_whale_media_response_missing trusted_visibility_event_missing'''.split()),
     'EXECUTOR_ERROR': frozenset('''
         candidate_or_evidence_integrity chromium_launch_failed http_evidence_from_another_run http_evidence_incomplete
         http_evidence_mismatch incomplete_network_receipts incomplete_scenario_receipts missing_screenshot_receipts
         normal_server_shutdown_not_confirmed output_inside_candidate owned_cleanup_unconfirmed owned_server_descriptor_mismatch
         navigation_playback_stop_receipt_unavailable
-        probe_incomplete screenshot_digest_mismatch unsafe_report_path'''.split()),
+        probe_incomplete screenshot_digest_mismatch unsafe_report_path
+        media_request_limit duplicate_media_request browser_page_crashed browser_disconnected'''.split()),
     'ENV_REQUIRED': frozenset('''
         python_playwright_unavailable chromium_executable_unavailable chromium_could_not_launch_on_this_host
-        webgl2_context_unavailable_on_blank_page browser_did_not_hide_background_tab'''.split()),
+        webgl2_context_unavailable_on_blank_page browser_did_not_hide_background_tab
+        native_window_requires_headed_desktop native_window_visibility_unavailable requested_webgl_backend_unavailable'''.split()),
 }
 WEBGL_PARAMETER_CODES = {
     'PRODUCT_ASSERTION': {'browser_asset_http_status'},
@@ -58,7 +61,7 @@ WEBGL_FAILURE_STAGES = frozenset("""
     remount_home_navigation remount_robot_visible remount_textures robot_switch_back robot_switch_recovery
     narrow_viewport narrow_robot_visible narrow_layout narrow_capture component_errors
     distributed_execution_bridge distributed_c1_transport network_receipts scenario_receipts
-    candidate_reverification owned_cleanup
+    candidate_reverification owned_cleanup window_preflight home_media_responses remount_media_responses
 """.split())
 
 
@@ -211,6 +214,25 @@ def public_index(directory, freeze, summary):
         definition = freeze["cases"][case]["definition"]
         if case=='f.release.webgl' and definition.get('result_format')=='browser_v1':
             entry.update(public_webgl_failure(row, item['status']))
+        observed = row.get('observed', {})
+        named = observed.get('named_assertions_rechecked') if isinstance(observed, dict) else None
+        if (any(arg in ('scripts/validation/release_contract_checks.py', '{root}/scripts/validation/release_contract_checks.py')
+                for arg in definition.get('argv', ())) and type(named) is int and 0 < named <= 10000):
+            pin = observed.get('named_test_log_sha256')
+            if isinstance(pin, str) and re.fullmatch('[0-9a-f]{64}', pin):
+                entry.update(named_assertions_rechecked=named, named_test_log_sha256=pin)
+                if case == 'ab.m1.wave_stay' and (item['status'], reason) == ('FAIL', 'PRODUCT_ASSERTION'):
+                    from release_wave_diagnostics import public_wave_failure
+                    detail = observed.get('detail')
+                    projected = public_wave_failure(detail.get('wave_failure')) if isinstance(detail, dict) else None
+                    if projected:
+                        entry['wave_failure'] = projected
+        layer = observed.get('simulation_layer_rechecked') if isinstance(observed, dict) else None
+        if (layer in ('headless', 'core', 'webgl') and case == 'sim.'+layer
+                and 'scripts/validation/release_simulation.py' in definition.get('argv', ())):
+            detail = observed.get('detail')
+            entry.update(simulation_layer_rechecked=layer,
+                         candidate_process_verified=isinstance(detail, dict) and detail.get('candidate_executed') is True)
         if case in MODEL_DEVICE_SCOPES:
             from release_model_batch import DEPENDENCIES, SELECTED
             detail = row["observed"].get("detail")

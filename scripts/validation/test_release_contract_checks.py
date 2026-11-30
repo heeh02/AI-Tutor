@@ -195,6 +195,43 @@ class NamedChecks(unittest.TestCase):
                 with self.assertRaisesRegex(ArtifactError, 'SHA-256 mismatch'):
                     checks.browser_environment(args, source, True)
 
+    def test_d12_producer_registers_originals_for_pass_and_postcondition_failure(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp)/'synthetic-executable'
+            executable.write_bytes(b'unit-test fixture')
+            for case, rust_ok, recovery_ok, expected in (
+                    ('complete', True, True, 0), ('postcondition', True, False, 1), ('rust-failure', False, False, 1)):
+                with self.subTest(case=case):
+                    work = Path(tmp)/case
+                    work.mkdir()
+                    report = work/'probe-report.json'
+                    originals = checks.d12_directory(report)
+                    if rust_ok:
+                        originals.mkdir()
+                        (originals/'browser.json').write_text(json.dumps({
+                            'case':'forget','status':'PASS','durable_readback':'PASS','confirmation_status_reads':1,
+                            'original_target_missing_before_reload':recovery_ok,'extra_previews_after_reload':0,
+                            'automatically_repeated_commits':0}))
+                        (originals/'rust.json').write_text(json.dumps({
+                            'case':'forget','teaching_model_requests':0,'motion_model_requests':0,'capture_opens':0,
+                            'capture_stops':0,'asr_requests':0,'asr_finals':0}))
+                    name = checks.D12_TEST
+                    outcome = ({name:'ok'}, []) if rust_ok else ({name:'FAILED'}, [name])
+                    args = SimpleNamespace(root=root, report=report, case='de.forget')
+                    with patch.dict(os.environ, {}, clear=True), redirect_stdout(io.StringIO()), \
+                         patch.object(checks, 'checkout_git', return_value={'sha':'a'*40,'dirty':False}), \
+                         patch.object(checks.shutil, 'which', return_value='cargo'), \
+                         patch.object(checks, 'browser_environment', return_value={'D12_OUTPUT':str(originals)}), \
+                         patch.object(checks, 'build', return_value=executable), \
+                         patch.object(checks, 'execute_named_tests', return_value=outcome), \
+                         patch.object(checks, 'indexed_files', return_value={}):
+                        self.assertEqual(checks.run(args), expected)
+                    registered = json.loads(report.read_text())['evidence_files']
+                    self.assertEqual(registered.pop('probe-report.log'), checks.hashlib.sha256(b'').hexdigest())
+                    self.assertEqual(registered, {p.relative_to(work).as_posix():checks.hash_file(p)
+                                                  for p in originals.glob('*.json')})
+
     def test_failure_locations_exclude_the_successful_compiler_warning_output(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

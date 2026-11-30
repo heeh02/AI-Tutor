@@ -209,6 +209,57 @@ class ExportTests(unittest.TestCase):
         options.update(changes)
         return exporter.export(**options)
 
+    def test_independent_producer_pin_rejects_replaced_semantically_valid_receipt(self):
+        original_pin = assets.hash_file(self.receipt)
+        original = json.loads(self.receipt.read_text())
+        # A different successful run must not inherit the producer's retained identity.
+        original["run_id"] = "f" * 32
+        write(self.receipt, original)
+        with self.assertRaises(ValueError):
+            self.export(receipt_pin=original_pin)
+        self.assertFalse(self.output.exists())
+
+    def test_complete_new_checkpoints_export_only_verified_coverage_counts(self):
+        raw = uninstall_receipt(self.bundle)
+        data = raw["uninstall"]
+        protected = data["protected_before"]
+        for label in ("precommit", "committed"):
+            row = data[label]
+            row.update(protected_at_interruption=protected, protected_after_recovery=protected,
+                       transaction_id=row["recovery"]["transaction_id"],
+                       backup_at_interruption=({"bin/ai-tutor.exe": self.bundle.expected["bin/ai-tutor.exe"]}
+                                               if label=="precommit" else self.bundle.expected))
+        data["precommit"]["backup"] = {}
+        data["inventory_refusals"] = {}
+        for label in ("missing", "modified"):
+            measured = self.bundle.expected.copy()
+            measured.pop(install.REFUSAL_TARGET)
+            if label == "modified": measured[install.REFUSAL_TARGET] = hashlib.sha256(install.MODIFIED_PROGRAM).hexdigest()
+            receipt = json.loads(json.dumps(data["repeated"]))
+            receipt["exit_code"] = 1
+            receipt["uninstallation"].update(status="not_removed", phase="preflight", reason="inventory_mismatch")
+            data["inventory_refusals"][label] = {"target":install.REFUSAL_TARGET, "before":measured, "after":measured,
+                "receipt":receipt, "protected":protected, "backup_names_before":["older-backup"],
+                "backup_names_after":["older-backup"], "active_journals":[]}
+        public = exporter.public_uninstall(raw, "a"*64, self.bundle)
+        self.assertEqual(public["v13_checks"], {"inventory_refusals_verified":2, "interruption_backups_verified":2,
+                                             "protected_checkpoints_verified":6, "protected_files_per_checkpoint":8})
+        self.assertNotIn(CANARY, json.dumps(public))
+        data["precommit"]["backup"] = {"bin/ai-tutor.exe":self.bundle.expected["bin/ai-tutor.exe"]}
+        with self.assertRaises(exporter.ExportRejected):
+            exporter.public_uninstall(raw,"a"*64,self.bundle)
+
+    def test_partial_new_uninstall_record_cannot_downgrade_to_legacy_success(self):
+        for mutate in (lambda d: d["precommit"].update(backup={}),
+                       lambda d: d.update(inventory_refusals={}),
+                       lambda d: d["committed"].update(protected_after_recovery=d["protected_after"])):
+            raw = uninstall_receipt(self.bundle)
+            mutate(raw["uninstall"])
+            with self.subTest(raw=raw["uninstall"].keys()), self.assertRaises(exporter.ExportRejected):
+                exporter.public_uninstall(raw, "a"*64, self.bundle)
+        legacy = exporter.public_uninstall(uninstall_receipt(self.bundle), "a"*64, self.bundle)
+        self.assertNotIn("v13_checks", legacy)
+
     def test_uninstall_export_rechecks_pinned_files_and_only_publishes_counts_and_package_identity(self):
         raw = uninstall_receipt(self.bundle)
         raw["private_observation"] = CANARY

@@ -10,6 +10,42 @@ import release_evidence as evidence
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_named_wave_projection_requires_rechecked_assertions_and_discards_private_fields(self):
+        pin = "a"*64
+        cid = "ab.m1.wave_stay"
+        secret = "PRIVATE_CHILD_TEXT_AND_URL"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root/"cases"/cid/"result.json"
+            path.parent.mkdir(parents=True)
+            definition = {"result_format":"receipt_v1", "argv":["scripts/validation/release_contract_checks.py"]}
+            freeze = {"catalog_sha256":pin,"ui_manifest_sha256":pin,"wasm_sha256":pin,
+                      "cases":{cid:{"definition":definition}}}
+            observed = {"named_assertions_rechecked":2,"named_test_log_sha256":pin,
+                "detail":{"wave_failure":{"schema_version":1,"suites":[{"suite":"product_wave",
+                    "stage":"renderer_frames","report_sha256":pin,"phase":secret,"url":secret,
+                    "posts":{"plan":1,secret:5},"frame":{"frame_count":37,"max_gap_ms":276.5,"private":secret}}]}}}
+            row = {"reason":"PRODUCT_ASSERTION","probe_started":True,"executed":True,"observed":observed,
+                   "cleanup":{"confirmed":True},"binding":{"case_snapshot_sha256":pin},"evidence":{}}
+            summary = {key:pin for key in ("run_id","run_sha256","freeze_sha256","source_sha",
+                        "candidate_manifest_sha256","executable_sha256")}
+            summary.update(outcome="PRODUCT_FAILED",exit_code=1,counts={"PASS":0,"FAIL":1,"NOT_RUN":0},
+                           integrity_errors=[],runner_errors=[])
+            def export():
+                path.write_text(json.dumps(row))
+                summary["cases"] = [{"case_id":cid,"status":"FAIL","required":True,
+                                     "receipt_sha256":hashlib.sha256(path.read_bytes()).hexdigest()}]
+                return evidence.public_index(root,freeze,summary)["cases"][0]
+            public = export()
+            self.assertEqual(public["status"], "FAIL")
+            self.assertEqual(public["wave_failure"]["suites"][0]["frame"]["frame_count"],37)
+            self.assertNotIn(secret,json.dumps(public))
+            observed["named_assertions_rechecked"] = True
+            self.assertNotIn("wave_failure",export())
+            observed["named_assertions_rechecked"] = 2
+            definition["argv"] = ["unregistered_fixture.py"]
+            self.assertNotIn("named_assertions_rechecked",export())
+
     def test_webgl_projection_only_exports_known_codes_in_their_actual_receipt_channel(self):
         secret = 'PRIVATE_TOKEN_未公开网址_and_runtime_path'
         product = {'reason':'PRODUCT_ASSERTION','probe_started':True}
