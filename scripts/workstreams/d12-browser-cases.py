@@ -645,7 +645,9 @@ def question_voice(c, page):
                 rechecking = lambda url: urlsplit(url).path == status_path
                 page.route(rechecking, while_disconnected)
                 page.route(lambda url: urlsplit(url).path == ANSWER, lose_voice_receipt, times=1)
-                card.locator("[data-question-confirm]").click()
+                with page.expect_event("requestfailed", predicate=lambda request:
+                                       request.method == "POST" and urlsplit(request.url).path == ANSWER):
+                    card.locator("[data-question-confirm]").click()
                 expect(card.get_by_text("The submission is unverified.", exact=False)).to_be_visible()
                 assert len(upstream) == 1 and len(c.sent(ANSWER)) == 1
                 saved = upstream[0]
