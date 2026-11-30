@@ -159,6 +159,7 @@ def run(args):
               "status": "NOT_RUN", "reason": "EXECUTOR_ERROR", "cleanup": {"confirmed": True}, "observation": {"targets": []}}
     code = 3
     compiler_records = []
+    failed_test_output = None
     with logpath.open("xb") as log:
         try:
             cargo = shutil.which("cargo")
@@ -171,10 +172,12 @@ def run(args):
                 if args.case in BROWSER:
                     env.update(CHROME_BIN=args.chromium, B_RENDERER_CHROMIUM_EXECUTABLE=args.chromium, AI_TUTOR_TEST_PYTHON=sys.executable,
                                AI_TUTOR_TEST_WEB_DIST=str(Path(args.ui).absolute()))
+                test_output_start = log.tell()
                 rows, failed = execute_named_tests(executable, names, root/"rust"/package, env, args.case in BROWSER, log)
                 require(hash_file(executable) == pin, "Libtest binary changed during execution")
                 result["observation"]["targets"].append({"package": package, "target": target, "artifact_sha256": pin, "tests": rows})
                 if failed:
+                    failed_test_output = (test_output_start, log.tell())
                     result.update(status="FAIL", reason="PRODUCT_ASSERTION")
                     code = 1
                     break
@@ -192,9 +195,13 @@ def run(args):
             result["observation"]["detail"] = "Checkout changed during named checks"
             code = 3
     if result['status'] == 'FAIL':
-        if logpath.stat().st_size <= 16*1024*1024:
+        start, end = failed_test_output
+        if end-start <= 16*1024*1024:
+            with logpath.open('rb') as stream:
+                stream.seek(start)
+                text = stream.read(end-start).decode('utf-8', 'replace')
             result['observation']['failure_locations'] = code_locations(
-                logpath.read_text(encoding='utf-8', errors='replace'), root, root/'rust'/'ai-tutor', indexed_files(root, False))
+                text, root, root/'rust'/package, indexed_files(root, False))
         else:
             result['observation']['failure_locations'] = []
             result['observation']['diagnostic_log_too_large'] = True

@@ -123,6 +123,21 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
             "--build-report-sha256", b.build_sha256, "--output", str(self.work/"new result"),
             "--report", str(self.work/"receipt.json"), "--scenario", mode])
 
+    def test_relative_unicode_transfer_root_has_the_same_bounded_inventory(self):
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.work)
+        root = Path("工坊 A")/"transfer/distributable"
+        contents = {"candidate-manifest.json": b"{}", "ui/notes.txt": "课堂资产".encode("utf-8")}
+        for name, data in contents.items():
+            write(root/name, data)
+        write(root.parent/"outside.txt", b"sibling")
+        expected = {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()}
+        self.assertEqual(smoke.files_under(root), expected)
+        self.assertEqual(smoke.files_under(root.absolute()), expected)
+        write(root/"ui/课堂.txt", b"unregistered filename")
+        with self.assertRaisesRegex(artifacts.ArtifactError, "unsafe asset path"):
+            smoke.files_under(root)
+
     def test_tampered_auxiliary_program_and_extra_native_file_rejected(self):
         b = self.current
         location = self.work/"copied bundle"

@@ -1,13 +1,45 @@
 """Guard candidate attribution when the named product tests change or get skipped."""
 import io
+import json
+import os
+from pathlib import Path
 import subprocess
+import tempfile
+from types import SimpleNamespace
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
+import release_contract_checks as checks
 from release_contract_checks import execute_named_tests, libtest_rows
 from release_artifacts import ArtifactError
 
 
 class NamedChecks(unittest.TestCase):
+    def test_failure_locations_exclude_the_successful_compiler_warning_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            executable = root/'fixture-executable'
+            executable.write_bytes(b'controlled test artifact; never executed')
+            report = root/'report.json'
+            warning = 'rust/ai-tutor/src/warning.rs'
+            failing = 'frontend/tests/failure.mjs'
+            def build(repo, cargo, package, target, log, records):
+                log.write(('warning: '+str(root/warning)+':7:9\n').encode())
+                return executable
+            def execute(program, names, cwd, env, browser, log):
+                log.write(('Error: fixture\n at '+(root/failing).as_uri()+':52:39\n').encode())
+                return {names[0]: 'FAILED'}, [names[0]]
+            args = SimpleNamespace(root=root, report=report, case='c.capability_evidence')
+            with patch.dict(os.environ, {}, clear=True), redirect_stdout(io.StringIO()), \
+                 patch.object(checks, 'checkout_git', return_value={'sha': 'a'*40, 'dirty': False}), \
+                 patch.object(checks.shutil, 'which', return_value='cargo'), \
+                 patch.object(checks, 'indexed_files', return_value={warning: '100644', failing: '100644'}), \
+                 patch.object(checks, 'build', side_effect=build), patch.object(checks, 'execute_named_tests', side_effect=execute):
+                self.assertEqual(checks.run(args), 1)
+            result = json.loads(report.read_text())
+            self.assertEqual(result['observation']['failure_locations'], [{'file': failing, 'line': 52, 'column': 39}])
+            self.assertIn('warning:', report.with_suffix('.log').read_text())
+
     def test_browser_children_are_serial_and_their_stdout_keeps_named_receipts(self):
         observed = []
         def noisy_child(argv, **kwargs):

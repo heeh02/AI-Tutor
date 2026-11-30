@@ -223,7 +223,7 @@ jobs:
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candidate.ps1 -OutputDirectory "target/候选 发布/windows-rc"
       - name: Install the frozen candidate into an independent temporary directory
         id: install_candidate
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build_candidate.outcome == 'success' }}
         shell: pwsh
         run: |
           $bundle = "target/候选 发布/windows-rc"
@@ -235,11 +235,20 @@ jobs:
           python -B scripts/validation/release_install_smoke.py --root . --exe "$bundle/bin/ai-tutor.exe" --ui "$bundle/ui" --manifest "$bundle/candidate-manifest.json" --manifest-sha256 $manifest --build-report "$bundle/release-build.json" --build-report-sha256 $build --output target/windows-frozen-install --report target/windows-frozen-install-report.json --powershell (Get-Command powershell.exe).Source --scenario fresh
       - name: Export only a reverified package with successful installed-process evidence
         id: export_candidate
+        if: ${{ !cancelled() && steps.install_candidate.outcome == 'success' }}
         shell: pwsh
         env:
           CANDIDATE_PIN: ${{ steps.install_candidate.outputs.manifest }}
           BUILD_PIN: ${{ steps.install_candidate.outputs.build }}
         run: python -B scripts/validation/release_ci_export.py --root . --bundle "target/候选 发布/windows-rc" --manifest-sha256 $env:CANDIDATE_PIN --build-report-sha256 $env:BUILD_PIN --install-report target/windows-frozen-install-report.json --output target/windows-export
+      - name: Retain the verified distributable and public install receipt
+        if: ${{ !cancelled() && steps.export_candidate.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-candidate-${{ github.event.pull_request.head.sha || github.sha }}
+          path: target/windows-export
+          if-no-files-found: error
+          retention-days: 14
       - name: Execute all 31 frozen cases and record both admission policies
         id: central_batch
         if: ${{ !cancelled() && steps.export_candidate.outcome == 'success' }}
@@ -259,14 +268,6 @@ jobs:
             exit 0
           }
           exit $batchCode
-      - name: Retain the verified distributable and public install receipt
-        if: ${{ success() && steps.export_candidate.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-candidate-${{ github.event.pull_request.head.sha || github.sha }}
-          path: target/windows-export
-          if-no-files-found: error
-          retention-days: 14
       - name: Retain the public full-matrix index and admission decisions
         if: ${{ !cancelled() && steps.central_batch.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4

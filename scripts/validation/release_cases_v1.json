@@ -162,7 +162,8 @@
         "scripts/validation/release_assertions.py",
         "scripts/validation/release_compiler.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/test_release_compile_diagnostics.py"
       ],
       "input_files": [
         "frontend/release_assets.json",

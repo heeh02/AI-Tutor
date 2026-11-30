@@ -45,7 +45,7 @@ def product(condition, message):
 
 
 def files_under(directory):
-    checked_path(directory, directory=True)
+    directory = checked_path(directory, directory=True)
     result = {}
     for current, dirs, names in os.walk(directory, followlinks=False, onerror=raise_walk_error):
         for item in dirs:

@@ -42,3 +42,24 @@ gh run list --workflow release-upgrade-checks.yml --limit 5
 | Actions archive 15380360937 | 28,494,677 字节，SHA-256 `2fa56b499a745a6c61d27fa8ee628d8cb681cbde9d952e7d155a196055060c51`，至 2026-12-02 12:53:25 UTC |
 
 旧版 `35b2f521e6ef750aa34c601aac0cd5c67d1e0f97` 的优化版原生编译完成，耗时 15 分 06 秒。随后历史 UI 构建器在 PowerShell 严格模式下调用历史工具链解析器，第一个致命错误为读取缺失的 `VSCMD_ARG_TGT_ARCH` 属性。旧版未封包、未启动。依赖两份候选的升级、NTFS 回滚和中断恢复作业均未运行，整次工作流结论为失败。[旧版构建日志](https://github.com/heeh02/AI-Tutor/actions/runs/46419854130/job/141851900511) · [双版本验证作业](https://github.com/heeh02/AI-Tutor/actions/runs/46419854130/job/141862671856)
+
+## Windows 托管运行 46429595533
+
+2026-11-30，`e4b2e357b1d1aae0cdb39fe81afa92eb120b3410` 与历史版 `35b2f521e6ef750aa34c601aac0cd5c67d1e0f97` 分别在独立 Windows Server 2022 作业完成原生和 WASM 构建。两份安装均从各自安装目录启动，按各自清单逐件核验 HTTP 响应并正常关停。当前版核对 32 件，历史版核对 25 件。[当前版作业](https://github.com/heeh02/AI-Tutor/actions/runs/46429595533/job/141885497949) · [历史版作业](https://github.com/heeh02/AI-Tutor/actions/runs/46429595533/job/141885498915)
+
+| SHA-256 | 当前版 e4b2e357 | 历史版 35b2f521 |
+| --- | --- | --- |
+| candidate-manifest.json | `d5bd7d68f093cecc68ea1692c3ce7b6a35663590759f637def8de0f564beadbc` | `bbbebc34400dc49f2ff67a34ced60eb2f3cc5adcb9cdd167925d779bd3d724ed` |
+| release-build.json | `43142604e1f4ff53eebd279b7516dc3e3807cf6e8db0c18258e51420df818249` | `e9312badb21b9779da5e948689b46422b1fdea53499cbdda63bf97dbb3a3d143` |
+| bin/ai-tutor.exe | `90cbca03af466115ee6b4bcd62d4287814d21d3b76fb081b64ad0ec5a65c5521` | `be5f45ee732782bff6cc5cbb66137d011834d6fab76d98a4dd0521eee1739ec8` |
+
+当前版作业成功。下载并复核了 Actions 产物 `15384289990`，ZIP 为 28,536,381 字节，SHA-256 为 `5e55b792eac5bf6b3abcb9efed0560c0796bf32fa4142484ed956bb6e3037f79`。其中三项摘要与上表一致。归档中 `compiler-receipts` 目录内的两份原始记录各为 857 字节，与 v2 构建报告中对应的内容及摘要相符。归档保留至 2026-12-02 13:49:01 UTC。[Actions 产物](https://github.com/heeh02/AI-Tutor/actions/runs/46429595533/artifacts/15384289990)
+
+| 真实编译 | Cargo 退出码 | MSVC 助手 PID | 观测等待 | 助手退出码 | Cargo 退出时 / 清理后 Job 活跃数 | 原件 SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| native | 0 | 3040 | 19,594 ms | 17234 | 1 / 0 | `a8d7b003bda3f8ef69a4b334673346114ec0f6ef2dfcb8fb868fb5e4ddc553e5` |
+| ui | 0 | 6624 | 19,609 ms | 17234 | 1 / 0 | `36f3daca0933ab758b34e1b54b4b9728ed3f26cc43f01fb62d64bb211c9cc704` |
+
+两个真实构建都对已核验映像的唯一残留助手请求终止，记录 `compiler_helper_retired`。两份回执均确认清理完成，`job_termination_requested` 为 `false`。
+
+历史版作业在冷安装与 HTTP 检查成功后，清点待传输包时失败。`files_under` 用相对根 `transfer/distributable` 计算已校验文件绝对路径的相对名，触发 `ValueError`。该版传输包未上传，双版本升级、占用回滚、中断恢复和降级作业均为 `SKIPPED`。历史版源码证明范围仍为 `LEGACY_BYTES_ONLY`。修复使用 `checked_path` 返回的绝对目录作遍历根。定向回归覆盖含中文和空格的相对目录、逐文件摘要、根目录之外的同级文件及不符合清单规则的文件名。[双版本验证作业](https://github.com/heeh02/AI-Tutor/actions/runs/46429595533/job/141894972233)

@@ -21,7 +21,7 @@ from release_artifacts import (ArtifactError, checked_path, hash_file, read_json
 from release_source import (indexed_files, discovered_files, read_input, inventory_digest,
                             checkout_git, REQUIRED, capture_snapshot, check_unchanged)
 from release_acceptance import launch
-from release_assertions import checked_locations, code_locations, harness_result
+from release_assertions import checked_locations, code_locations, harness_result, compiler_failure
 from release_compiler import ordinary_environment, compile_environment, compile_evidence
 
 
@@ -205,6 +205,9 @@ class Session:
                               'exit_code': code, 'wrapper_exit_code': launched_code, 'cleanup': cleanup, 'error': error,
                               'log': log.relative_to(self.output).as_posix(), 'log_sha256': pin(log) if log.exists() else None,
                               'log_bytes': size, 'process_log_sha256': pin(console)})
+        if compile_kind and code != 0 and log.is_file() and size <= 16*1024*1024:
+            self.commands[-1]['compiler_failure'] = compiler_failure(
+                log.read_bytes(), self.root, cwd or self.root, getattr(self, 'source_files', ()))
         if compiler_receipt is not None:
             evidence = compile_evidence(compiler_receipt, compile_kind, code, env, argv[argv.index('-File')+2:])
             self.commands[-1]['compiler_lifecycle'] = {'receipt_sha256':evidence['sha256'], **evidence['receipt']}
@@ -455,6 +458,8 @@ def run(args):
             recorded['supervisor_error'] = original['error'].partition(':')[0] if original.get('error') else None
             if 'compiler_lifecycle' in original:
                 recorded['compiler_lifecycle'] = original['compiler_lifecycle']
+            if 'compiler_failure' in original:
+                recorded['compiler_failure'] = original['compiler_failure']
         write(out/'public-summary.json', public)
     print(json.dumps({'status': data['status'], 'exit_code': code, 'results': public['results'],
                       'report': str(out/'report.json'), 'public_summary': str(out/'public-summary.json')}))
