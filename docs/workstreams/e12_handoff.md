@@ -98,3 +98,17 @@ AI_TUTOR_E12_PARENT_FIXTURE_DIR="$e12_export_parent/parent" \
 恢复到撤回之前的任意完整旧备份，数据库本身无法证明后来发生过的决定。本组验证了事后一致快照与原作用域下的旧快照拒认。跨档案 epoch 或跨会话的历史撤回对账需要独立可信决定清单，由 F 的恢复流程组织，不能由“读不到旧目标”推断恢复安全。
 
 E 的 outbox 记录的是一个逻辑教学任务和可核验的交付状态，不证明外部模型只推理一次。C 原冻结策略中的获准回退仍在同一任务内执行。取消记录也不替代实际模型进程退出或声卡排空的验收。
+
+### 待环境批次的具体入口
+
+Windows 的 Store、工作台与隔离补丁批次使用上面的同一组 Python/Cargo 命令。先由 F 固定包含两份补丁的候选与本机依赖，在新的外部证据目录记录结果；Linux 日志不能替代该批次。
+
+真实 ASR/TTS 与播放前提包括 F 记录的候选 EXE、库测试二进制及其独立 SHA-256，C 的 `c6.environment.v1` 端点与证据配置，固定模型指纹，以及设备和时窗。下面是 C 已有验收执行器支持的本地语音子集，采用 PowerShell 环境变量；这些变量由 F/C 填入同一候选的真实记录。这里没有开启远程回退。
+
+```powershell
+python scripts/validation/c_acceptance_batch.py --candidate $env:E12_CANDIDATE --output-dir $env:E12_EVIDENCE --release-binary $env:E12_RELEASE_EXE --release-sha256 $env:E12_RELEASE_SHA256 --rust-binary $env:E12_LIBTEST --rust-sha256 $env:E12_LIBTEST_SHA256 --config $env:E12_CONFIG --slot $env:E12_SLOT --operator $env:E12_OPERATOR --live --only voice.asr.zh --only voice.asr.en --only voice.asr-cancel-recover.zh --only voice.tts.zh --only voice.tts.en --only voice.tts-cancel-recover.en --only playback.pcm --only playback.field --only evidence.model
+```
+
+该批次只提供语音基础能力与设备证据，还需 C/D/F 在统一产品页面完成以下题目事务检查：当前题录音、审阅编辑、确认后分别核对服务端原转写与接受文字；成功回包不读后用原意图恢复同一 answer_id，确认没有另建普通 turn 或自动教学；切换活动后的旧票据拒绝；遗忘确认回包丢失后只读恢复原回执，并清除精确受影响的页面副本。预期状态与负例使用本组提交/遗忘契约，实际模型输出和真人设备观察另作记录。
+
+七份历史原件的原始摘要和四个诊断入口见迁移文档。物理设备、冻结模型、未交付的 UI 接线或原件仍缺时，对应事项记录为未运行，保留已执行软件批次的原始结果。
