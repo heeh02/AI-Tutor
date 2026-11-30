@@ -268,12 +268,20 @@ class BrowserEvidence(unittest.TestCase):
             self.assertEqual(graphics.backend({'unmasked':True,'renderer':renderer}),expected)
             self.assertEqual(graphics.backend({'unmasked':False,'renderer':renderer}),'unverified')
         path = self.args.report.parent/'memory.events'
-        path.write_text('oom 4\noom_kill 2\noom_group_kill 0\nprivate 7\n')
+        # The Linux kernel emits LF-delimited bytes on every reader's host.
+        path.write_bytes(b'oom 4\noom_kill 2\noom_group_kill 0\nprivate 7\n')
         self.assertEqual(graphics.oom_counts(path),{'oom':4,'oom_kill':2,'oom_group_kill':0})
-        path.write_text('oom_kill 2\n')
+        path.write_bytes(b'oom_kill 2\n')
         self.assertIsNone(graphics.oom_counts(path))
-        path.write_text('oom 1\noom_kill 0\n'+'x'*2049)
+        path.write_bytes(b'oom 1\noom_kill 0\n'+b'x'*2049)
         self.assertIsNone(graphics.oom_counts(path))
+
+    def test_absent_host_cgroup_counters_remain_unavailable(self):
+        if os.name == 'nt':
+            self.assertIsNone(graphics.oom_counts())
+        else:
+            with patch.object(Path,'read_text',side_effect=FileNotFoundError):
+                self.assertIsNone(graphics.oom_counts())
 
     def test_stale_http_receipt_prevents_launch(self):
         self.args.http_report = self.args.report.with_name("old-http.json")

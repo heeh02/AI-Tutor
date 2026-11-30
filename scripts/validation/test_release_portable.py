@@ -395,7 +395,8 @@ class PortableResults(unittest.TestCase):
             other_source = source.with_name('other.rs')
             other_source.write_text('// Second source')
             other_harness = harness.with_name('second-test')
-            other_harness.write_bytes(b'another executable')
+            other_harness.write_bytes(harness.read_bytes())
+            self.assertFalse(other_harness.samefile(harness))
             def artifact(src, exe):
                 return json.dumps({**event,'profile':{'test':True},'target':{'src_path':str(src)},'executable':str(exe)})
             a = artifact(source,harness)
@@ -464,12 +465,16 @@ class PortableResults(unittest.TestCase):
                 return 0, json.dumps(event)
             self.assertEqual(cwd, (root/'rust/ai-tutor').resolve(strict=True))
             if label.endswith('-list'):
-                self.assertEqual(argv, [str(harness), '--list', '--format', 'terse'])
+                listed = Path(argv[0])
+                self.assertEqual(listed, harness.resolve(strict=True))
+                self.assertTrue(listed.samefile(harness))
+                self.assertEqual(argv[1:], ['--list', '--format', 'terse'])
                 return 0, listing
             self.assertEqual(label, 'backend-000-tests')
             self.assertEqual(argv[1:], ['--format', 'pretty', '--test-threads=2'])
             executed = Path(argv[0])
-            self.assertNotEqual(executed, harness)
+            self.assertFalse(executed.samefile(harness))
+            self.assertEqual(portable.hash_file(executed), portable.hash_file(harness))
             self.assertTrue((executed.parent.parent/'io-fixture.exe').is_file())
             log = session.output/'commands'/label/'machine.log'
             log.parent.mkdir(parents=True)
