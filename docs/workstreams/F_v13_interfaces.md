@@ -136,3 +136,31 @@ CI producer 另留存各安装原件的 SHA256/字节数；`release_ci_export.py
 仿真正式入口的中央复审由 `release_simulation.recheck_receipt(case, work, report, code)` 提供：要求 `test_type=release_simulation_supplement`，重开已登记的单层摘要和原件；绑定同一候选、层、运行及退出码。已执行的 core/webgl 必须有实际候选进程身份与清理，PASS 必须包含本层独立断言；headless 是参考实验，不能报告候选程序已执行。无原件、空观察、零测试或只有绑定与 cleanup 的空 PASS 一律拒绝。
 
 候选场景的独立私有原件 `scene-native.json` 保存候选 SHA、descriptor 与进程/端口匹配布尔值、固定 peer_check 枚举、实际 verified_connections 计数，以及 shutdown/exit/port/descriptor/forced_stop 事实；不保存 PID、端口、令牌或任意正文。该文件登记入同次 evidence_files，中央复审从原件核验进程身份和正常清理，不能仅信 summary 的单个 true。
+## 追加：场景失败分类与可公开的原件投影 v1
+
+本追加只作用于 F 的私有运行收据及公开工程索引，不改变 PM C1–C5 或 B 驱动协议。实测发现，原实现把部分文件复制、UI 完整性与浏览器进程异常统一记为产品断言失败；旧候选具体属于哪一类尚无原件可证，原记录保留。
+
+`simulation_engineering_evidence.layers[].scene_failure` 与中央收据 `observation.scene_failure` 为同步的可选对象。只有存在已登记并受摘要保护的 B `report.json` 才生成。形状固定，未列字段不得公开：
+
+```json
+{
+  "schema_version": 1,
+  "category": "EXECUTOR_ERROR",
+  "code": "scene_driver_setup_failed",
+  "driver_exit_code": 1,
+  "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "driver_lines": [17],
+  "completed_cases": [],
+  "last_case": null
+}
+```
+
+上例是文件复制失败的合成兼容样例，不是某次 CI 的补造原件。另一个有效产品样例可以使用 `category=PRODUCT_ASSERTION`、`code=scene_driver_product_assertion`、`completed_cases=["direct"]`、`last_case="moved"`，前提是原始 B 报告、正式 UI 与实际驱动身份均匹配，且失败可定位到已审的产品断言或产品控件等待。`driver_lines` 只含已固定 B 主驱动内的行号，最多八个，整数范围 1–10000；不公开堆栈、机器路径、错误全文或页面正文。
+
+类别仅为 `PRODUCT_ASSERTION`、`ENV_REQUIRED`、`EXECUTOR_ERROR`。固定 code 为 `scene_driver_setup_failed`、`scene_driver_runtime_unavailable`、`scene_driver_product_assertion`、`scene_driver_unclassified_failure`、`scene_recheck_assertion`。完成场次是 `direct,moved,detour,blocked,stop` 的有序唯一子集；最后场次只能取这五个值或 null。`driver_exit_code` 必须为整数，不能接受布尔；`report_sha256` 为六十四位小写 SHA-256。
+
+文件/导入/来源校验或浏览器 TargetClosed 异常归执行器错误。明确缺浏览器/软件渲染能力归环境缺项。无法区分的驱动异常归执行器错误；只有可从真实原件和已审断点建立的产品反例才归产品断言。
+
+`recheck_receipt` 重开 B 原件并重新分类，产出 `scene_failure_rechecked`；中央公开导出只消费这个重审字段，再通过 `public_scene_failure(value)` 白名单校验。带新字段的退出 2/3 也要验证原件、身份、清理及对应 `INCOMPLETE/EXECUTOR_ERROR` summary 和 `NOT_RUN` row。缺字段的历史记录不获得新的分类证明；仍按其原有源码、版本和原始状态保存。
+
+反例：只改公开 category、换一个新摘要后篡改原始断点、重复或乱序完成场次、超界行号、缺原始报告、布尔退出码、伪造 UI/driver 身份、把 TargetClosed 记为产品失败，都必须拒绝或保留执行器错误。F3 独占生产者与重审，父 F 独占中央投影与其测试，完成后按主题提交。
