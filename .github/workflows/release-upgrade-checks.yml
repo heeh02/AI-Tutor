@@ -33,6 +33,7 @@ jobs:
         role: [current, previous]
     env:
       ROLE: ${{ matrix.role }}
+      SOURCE_CHECKOUT: ${{ matrix.role == 'current' && 'source with spaces 学习' || 'source' }}
       CARGO_BUILD_JOBS: '1'
       CARGO_INCREMENTAL: '0'
     outputs:
@@ -55,7 +56,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.role == 'current' && env.CURRENT_SOURCE || env.PREVIOUS_SOURCE }}
-          path: source
+          path: ${{ env.SOURCE_CHECKOUT }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -68,11 +69,11 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: windows-upgrade-cargo-1.100.1-${{ hashFiles('source/Cargo.lock') }}
+          key: windows-upgrade-cargo-1.100.1-${{ hashFiles(format('{0}/Cargo.lock', env.SOURCE_CHECKOUT)) }}
       - name: Prepare hosted build tools and three pinned avatar assets
         run: |
           $expected = if ($env:ROLE -eq 'current') { $env:CURRENT_SOURCE } else { $env:PREVIOUS_SOURCE }
-          if ((git -C source rev-parse HEAD) -cne $expected) { throw 'Checkout SHA mismatch.' }
+          if ((git -C "$env:SOURCE_CHECKOUT" rev-parse HEAD) -cne $expected) { throw 'Checkout SHA mismatch.' }
           rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustup default 1.100.1
@@ -82,19 +83,19 @@ jobs:
           $clang = python -c "import clang,pathlib;print(pathlib.Path(clang.__file__).parent/'native')"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "LIBCLANG_PATH=$clang" >> $env:GITHUB_ENV
-          python -B control/scripts/validation/release_download_assets.py --root source --download
+          python -B control/scripts/validation/release_download_assets.py --root "$env:SOURCE_CHECKOUT" --download
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tool = python -B control/scripts/validation/release_prepare_tools.py --root control --directory "$env:RUNNER_TEMP/f2-tools" | ConvertFrom-Json
+          $tool = python -B control/scripts/validation/release_prepare_tools.py --root control --directory "$env:RUNNER_TEMP/F2 固定工具 with spaces" | ConvertFrom-Json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "AI_TUTOR_WASM_BINDGEN=$($tool.wasm_bindgen)" >> $env:GITHUB_ENV
           $tool.bin_dir >> $env:GITHUB_PATH
           if ($env:ROLE -eq 'previous') {
-            $legacy = 'source/runtime/tools/wasm-bindgen/wasm-bindgen-0.2.100-x86_64-pc-windows-msvc'
+            $legacy = Join-Path $env:SOURCE_CHECKOUT 'runtime/tools/wasm-bindgen/wasm-bindgen-0.2.100-x86_64-pc-windows-msvc'
             New-Item -ItemType Directory -Force $legacy | Out-Null
             Copy-Item -LiteralPath $tool.wasm_bindgen -Destination "$legacy/wasm-bindgen.exe"
             if ((Get-FileHash "$legacy/wasm-bindgen.exe").Hash.ToLowerInvariant() -cne $tool.binary_sha256) { throw 'Historical tool differs from pin.' }
           }
-          if (git -C source status --porcelain) { throw 'Tool preparation changed source.' }
+          if (git -C "$env:SOURCE_CHECKOUT" status --porcelain) { throw 'Tool preparation changed source.' }
       - name: Run the selected revision's own Windows builder
         run: |
           $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
@@ -116,13 +117,13 @@ jobs:
               if ($original[$key] -cne $developer[$key]) { [Environment]::SetEnvironmentVariable($key, $developer[$key], 'Process') }
             }
           }
-          & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File source/scripts/build-release-candidate.ps1 -OutputDirectory "$env:RUNNER_TEMP/f2-bundle" -PythonExecutable $python -NoHttpSmoke
+          & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$env:SOURCE_CHECKOUT/scripts/build-release-candidate.ps1" -OutputDirectory "$env:RUNNER_TEMP/f2-bundle" -PythonExecutable $python -NoHttpSmoke
           exit $LASTEXITCODE
       - name: Record both independent manifest pins and the executable hash
         id: measure
         run: |
           $bundle = "$env:RUNNER_TEMP/f2-bundle"
-          $pins = [ordered]@{git=(git -C source rev-parse HEAD); artifact="f2-transfer-$env:ROLE-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"; manifest=(Get-FileHash "$bundle/candidate-manifest.json").Hash.ToLowerInvariant();
+          $pins = [ordered]@{git=(git -C "$env:SOURCE_CHECKOUT" rev-parse HEAD); artifact="f2-transfer-$env:ROLE-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"; manifest=(Get-FileHash "$bundle/candidate-manifest.json").Hash.ToLowerInvariant();
             build=(Get-FileHash "$bundle/release-build.json").Hash.ToLowerInvariant(); exe=(Get-FileHash "$bundle/bin/ai-tutor.exe").Hash.ToLowerInvariant()}
           $json = $pins | ConvertTo-Json -Compress
           "$($env:ROLE)_pins=$json" >> $env:GITHUB_OUTPUT
@@ -135,9 +136,9 @@ jobs:
           $bundle = "$env:RUNNER_TEMP/f2-bundle"
           $fresh = "$env:RUNNER_TEMP/f2-fresh"
           $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-          python -B source/scripts/validation/release_install_smoke.py --scenario fresh --root source --exe "$bundle/bin/ai-tutor.exe" --ui "$bundle/ui" --manifest "$bundle/candidate-manifest.json" --manifest-sha256 $pins.manifest --build-report "$bundle/release-build.json" --build-report-sha256 $pins.build --output $fresh --powershell $shell
+          python -B "$env:SOURCE_CHECKOUT/scripts/validation/release_install_smoke.py" --scenario fresh --root "$env:SOURCE_CHECKOUT" --exe "$bundle/bin/ai-tutor.exe" --ui "$bundle/ui" --manifest "$bundle/candidate-manifest.json" --manifest-sha256 $pins.manifest --build-report "$bundle/release-build.json" --build-report-sha256 $pins.build --output $fresh --powershell $shell
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B control/scripts/validation/release_ci_export.py --root source --bundle $bundle --manifest-sha256 $pins.manifest --build-report-sha256 $pins.build --install-report "$fresh/report.json" --output transfer
+          python -B control/scripts/validation/release_ci_export.py --root "$env:SOURCE_CHECKOUT" --bundle $bundle --manifest-sha256 $pins.manifest --build-report-sha256 $pins.build --install-report "$fresh/report.json" --output transfer
           exit $LASTEXITCODE
       - name: Verify the historical byte record, cold install and boot before transfer
         if: matrix.role == 'previous'
@@ -149,7 +150,7 @@ jobs:
           New-Item -ItemType Directory $env:LOCALAPPDATA | Out-Null
           $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
           $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-          & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File control/scripts/install-rust.ps1 -ProjectRoot $root -SourceCheckout (Resolve-Path source) -BundleDirectory $bundle -CandidateManifestSha256 $pins.manifest -BuildReportSha256 $pins.build -PythonExecutable $python
+          & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File control/scripts/install-rust.ps1 -ProjectRoot $root -SourceCheckout (Resolve-Path $env:SOURCE_CHECKOUT).Path -BundleDirectory $bundle -CandidateManifestSha256 $pins.manifest -BuildReportSha256 $pins.build -PythonExecutable $python
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           @'
           import json, os, sys
@@ -159,7 +160,7 @@ jobs:
           from release_install_smoke import copy_checked, files_under, installed_files, run_installed, verify_bundle
           p = json.loads(os.environ["PINS"])
           root = Path(os.environ["RUNNER_TEMP"])
-          bundle = verify_bundle(Path("source").resolve(), root/"f2-bundle", p["manifest"], p["build"], previous=True)
+          bundle = verify_bundle(Path(os.environ["SOURCE_CHECKOUT"]).resolve(), root/"f2-bundle", p["manifest"], p["build"], previous=True)
           installation = root/"f2 historical installation"
           if installed_files(installation) != bundle.expected:
               raise SystemExit("Historical installation differs from its frozen inventory")
@@ -351,5 +352,43 @@ jobs:
         with:
           name: windows-two-version-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/public.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Uninstall only verified program files and recover both interruption decisions
+        id: uninstall
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        run: |
+          $new = $env:CURRENT_PINS | ConvertFrom-Json
+          $bundle = (Resolve-Path bundles/current).Path
+          $shell = (Get-Command powershell.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          $arguments = @('--root',(Resolve-Path current).Path,'--exe',"$bundle/bin/ai-tutor.exe",'--ui',"$bundle/ui",'--manifest',"$bundle/candidate-manifest.json",
+            '--manifest-sha256',$new.manifest,'--build-report',"$bundle/release-build.json",'--build-report-sha256',$new.build,'--powershell',$shell)
+          $PSNativeCommandUseErrorActionPreference = $false
+          python -B current/scripts/validation/release_install_smoke.py @arguments --scenario uninstall --output evidence/uninstall
+          $code = $LASTEXITCODE
+          "Program-only uninstall exit $code" >> $env:GITHUB_STEP_SUMMARY
+          if (Test-Path -LiteralPath evidence/uninstall/report.json -PathType Leaf) {
+            $receipt = Get-Item -LiteralPath evidence/uninstall/report.json
+            $pin = (Get-FileHash -LiteralPath $receipt.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "Uninstall private receipt SHA256=$pin bytes=$($receipt.Length)" >> $env:GITHUB_STEP_SUMMARY
+            Write-Host "Uninstall private receipt SHA256=$pin bytes=$($receipt.Length)"
+          } else {
+            Write-Host 'No uninstall private receipt was produced.'
+          }
+          exit $code
+      - name: Independently recheck and project successful uninstall evidence
+        id: uninstall_export
+        if: ${{ !cancelled() && steps.uninstall.outcome == 'success' }}
+        run: |
+          $new = $env:CURRENT_PINS | ConvertFrom-Json
+          python -B current/scripts/validation/release_ci_export.py --root current --bundle bundles/current --manifest-sha256 $new.manifest --build-report-sha256 $new.build --uninstall-report evidence/uninstall/report.json --output evidence/uninstall-public
+          exit $LASTEXITCODE
+      - name: Retain only the reverified public uninstall receipt
+        if: ${{ !cancelled() && steps.uninstall_export.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-program-uninstall-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/uninstall-public/public-uninstall.json
           if-no-files-found: error
           retention-days: 14
