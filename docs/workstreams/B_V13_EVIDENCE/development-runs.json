@@ -280,6 +280,28 @@
       "passed": 2,
       "result": "PASS",
       "verified_input": "128 complete original owners, wire goals, and identities with two escaped 128-byte fields, above the historical 256000-character limit; synthetic storage quota before dispatch"
+    },
+    {
+      "stage": "b13-resident-original",
+      "production_source": "cd14b1b",
+      "driver_sha256": "b519a91140be41d8a66c43c3bf68cdfee5463ab4e189c8fe4159694e084bb375",
+      "raw_sha256": "7f854592f5bb03c66666939d0c87034f9366079fbc2fa9956ab4419410edc4ab",
+      "raw_gzip": "b13-resident-original.tap.gz",
+      "tests": 5,
+      "passed": 1,
+      "result": "FAIL",
+      "verified_input": "same mounted host across simulated empty-world restart; four independent conditions: foreign renderer, changed identity, unproven empty projection, HTTP 500. Fixed run also checks exact refusals and no predecessor in new registration."
+    },
+    {
+      "stage": "b13-resident-fixed",
+      "production_source": "development_worktree_with_same_page_reregister",
+      "driver_sha256": "78f5d9e46e628835283f15f9e1e144d062afb08795f08c65fe0240efd9216979",
+      "raw_sha256": "9d3e2d94e07e3e42472f5258051a3caa4ffecc006733d116112c58fd8bbb69fe",
+      "raw_gzip": "b13-resident-fixed.tap.gz",
+      "tests": 5,
+      "passed": 5,
+      "result": "PASS",
+      "verified_input": "same mounted host across simulated empty-world restart; four independent conditions: foreign renderer, changed identity, unproven empty projection, HTTP 500. Fixed run also checks exact refusals and no predecessor in new registration."
     }
   ]
 }

@@ -247,13 +247,44 @@ export class CompanionSceneActivity {
     return snapshot;
   }
 
-  async open(r) {
+  async observeNewTask(r, previousOwner) {
+    const bridge = this.bridge;
+    try { return await this.observe(r); }
+    catch (cause) {
+      if (cause.sceneOperation !== 'observe' || cause.reason !== 'motion_renderer_unregistered'
+          || ![400, 409].includes(cause.httpStatus) || !previousOwner || r.owner !== previousOwner
+          || !r.row || r.row.owner || r.lookup || r.mayHaveTask || !this.current(r)) throw cause;
+    }
+    const world = read(await http('world', null, r.abort.signal));
+    if (!this.current(r) || !bridge?.binding || this.bridge !== bridge || this.connection !== previousOwner) throw fail('cancelled');
+    if (!this.canExecute()) throw fail('scene_input_blocked');
+    if (!same(world?.identity, this.identity)) throw fail('scene_identity_changed');
+    const projection = world.virtual;
+    if (projection?.renderer_binding != null || projection?.mount_state != null) throw fail('scene_renderer_in_use');
+    if (world.protocol_version !== 1 || world.renderer !== 'lite' || world.world_revision_scope !== 'planning_projection'
+        || projection?.authority !== 'browser_renderer' || projection.note !== 'virtual_pose_not_yet_shared_with_core'
+        || projection.position !== null || projection.yaw_deg !== null || projection.active_plan !== null) {
+      throw fail('scene_world_unconfirmed');
+    }
+    // The old local bridge can emit binding events while it releases the element.
+    this.bridge = null;
+    this.transport = null;
+    this.connection = null;
+    r.owner = null;
+    bridge.cancel('binding_changed', { localOnly: true });
+    bridge.dispose();
+    if (!this.current(r) || !this.canExecute()) throw fail('cancelled');
+    await this.open(r, world);
+    return this.observe(r);
+  }
+
+  async open(r, verifiedWorld) {
     if (this.bridge?.binding && this.connection) {
       r.binding = this.bridge.binding;
     } else {
       this.bridge?.dispose();
       this.connection = null;
-      const world = read(await http('world', null, r.abort.signal));
+      const world = verifiedWorld ?? read(await http('world', null, r.abort.signal));
       if (!this.current(r) || !same(world.identity, this.identity)) throw fail('scene_identity_changed');
       this.transport = new CompanionC1Transport({ robot: this.robot, contract, sceneReadbackOnly: true,
         wireId: () => newId('scene-renderer'), getPredecessor: () => world.virtual.renderer_binding,
@@ -410,9 +441,10 @@ export class CompanionSceneActivity {
         }, r.deadline, r.abort.signal);
       }
       if (!r.lookup && r.row && !this.targetCurrent(r)) throw fail('scene_target_changed');
+      const previousOwner = this.connection;
       await this.open(r);
       if (r.lookup) return this.present(r, await this.readOriginal(r), 'scene_original_task_unconfirmed');
-      const snapshot = await this.observe(r);
+      const snapshot = await this.observeNewTask(r, previousOwner);
       if (r.row && !this.targetCurrent(r, snapshot)) throw fail('scene_target_changed');
       if (!this.canExecute() || !this.current(r)) throw fail('scene_input_blocked');
       r.goal = { target_entity_id: r.targetId, max_distance: snapshot.robot.radius + 0.12, yaw_tolerance_rad: 0.08, wave: r.wave };

@@ -12,6 +12,7 @@
 
 | 观察到的结果 | 产品桥行为 |
 |---|---|
+| 同页的新教学机会尚未 create，缓存 renderer 的首次 scene/observe 收到 HTTP 400/409 和精确 detail `motion_renderer_unregistered` | GET world 核对同一五字段身份、空登记及 Core 的空世界投影。仅此情况本地释放旧 owner，保留原 host 和实际位置，重新 register、bind、observe 一次。已存在的机会只查原 task。有竞争 renderer、身份变更、投影不完整或 HTTP 500 时，该机会终止于 create 之前。 |
 | scene/claim 明确返回 HTTP 400/409，detail 为四种已知占用或释放后需观察的错误 | 等待 350 ms，再向同一 owner 发送新世界观察，同一 task 请求 claim。等待有上限。 |
 | create、claim 或 finish 已发出，响应丢失、格式不符或无法归属 | 停止本地动作，用原 task 做 status。已重挂时做 recover。已在途/排队只显示未知，回读的 grant 永远不交给渲染器。 |
 | 60 秒总时限到达时 create、claim 或 finish 仍在途 | 同步局部退役，用原 tuple 单独查 status，只读超时为 3 秒。确认不到时保留原租约及未知结果。 |

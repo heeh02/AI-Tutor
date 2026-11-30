@@ -112,7 +112,10 @@ def main():
                     node = shutil.which("node")
                     requested = root / "restart.requested"
                     observed_restart = root / "restart.observed"
-                    with_restart = args.driver == "v13" and "core-restart" in env.get("B_SCENE_V13_CASES", "").split(",")
+                    restart_cases = {"core-restart", "core-restart-resident"}.intersection(env.get("B_SCENE_V13_CASES", "").split(","))
+                    if len(restart_cases) > 1:
+                        raise ValueError("each restart case needs an independently seeded native process")
+                    with_restart = args.driver == "v13" and bool(restart_cases)
                     if with_restart:
                         env["B_SCENE_RESTART_REQUEST"] = str(requested)
                         env["B_SCENE_RESTART_OBSERVED"] = str(observed_restart)

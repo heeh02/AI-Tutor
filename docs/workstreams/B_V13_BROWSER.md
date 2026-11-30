@@ -50,6 +50,7 @@ B_SCENE_PRODUCT_CASES=direct,moved,detour,blocked,stop python frontend/tests/fix
 | dynamic-target,dynamic-remove,dynamic-obstacle | 已出现非零真实根推进且仍持有授权时修改实体。逐帧核验 Three 与世界，检查新观察、旧授权立即停止、旧 step 无 finish。 |
 | stop-reenter,claim-lost,wave-claim-lost | 从可见按钮停止、300 ms 后根保持、退役及新挂重新授权；真正受理 claim 后截断回应，保留上游状态和原 step ID。另测丢失 Scene 内 C1 挥手 claim 回应，仅允许读回，核对零动作回执。 |
 | core-restart | 同一临时库、端口和二进制重启真正的服务进程。捕获两个 PID、实际镜像、原 claim 上游答复，并在重新认证后验证回读或明确的身份更换。 |
+| core-restart-resident | 同一页保留原有 Three 根和宿主。首个机会已获阻塞终态。进程重启后检查原绑定的 observe 被明确拒绝、空 world、仅一次重注册，第二个独立机会只创建一次；回读首个机会仅走 recover。该场单独启动一个原生进程。 |
 | materials,context-loss | 分别核验两次 Home 挂载消费的 GLB/PNG 摘要和真网格材质所用图片来源，记录释放后的几何、纹理与 RAF；通过 WebGL 扩展触发上下文丢失和恢复。 |
 
 ```sh

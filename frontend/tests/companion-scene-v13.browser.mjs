@@ -13,7 +13,7 @@ import { materialRemount } from './fixtures/companion-v13-assets.mjs';
 const [origin, sourceDist, targetDist] = process.argv.slice(2);
 const cases = (process.env.B_SCENE_V13_CASES || 'home,voice,direct').split(',');
 const allowed = ['home','voice','direct','dynamic-target','dynamic-remove','dynamic-obstacle','stop-reenter',
-  'claim-lost','wave-claim-lost','context-loss','materials','intent','core-restart'];
+  'claim-lost','wave-claim-lost','context-loss','materials','intent','core-restart','core-restart-resident'];
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.ok(cases.length > 0 && cases.length <= allowed.length && cases.every(n => allowed.includes(n)));
 assert.equal(new Set(cases).size, cases.length);
@@ -113,6 +113,13 @@ async function restartCore(page, demo, result, wire) {
   const create = wire.creates[0];
   result.before_restart = await readTask(page, origin, create);
   assert.equal(result.before_restart.prefix, 0);
+  await restartNativeProcess(page, result);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await demo.locator('[data-scene-layout]').waitFor();
+  await readAfterRestart(page, demo, result, wire, intent);
+}
+
+async function restartNativeProcess(page, result) {
   await writeFile(process.env.B_SCENE_RESTART_REQUEST, 'restart', { flag: 'wx' });
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
@@ -126,8 +133,9 @@ async function restartCore(page, demo, result, wire) {
   const descriptor = JSON.parse(await readFile(process.env.AI_TUTOR_SCENE_TEST_SERVER_FILE, 'utf8'));
   assert.equal(String(descriptor.port), new URL(origin).port);
   await page.context().addCookies([{ name: 'ai_tutor_local', value: descriptor.token, url: origin, httpOnly: true, sameSite: 'Strict' }]);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await demo.locator('[data-scene-layout]').waitFor();
+}
+
+async function readAfterRestart(page, demo, result, wire, intent) {
   const after = await lessonIntent(demo, intent.opportunity_key, false);
   const sameScope = Object.keys(intent.identity).every(k => intent.identity[k] === after.identity[k])
     && intent.activity_id === after.activity_id;
@@ -149,6 +157,67 @@ async function restartCore(page, demo, result, wire) {
   assert.equal(wire.events.filter(r => r.key === 'scene/finish').length, 0);
 }
 
+async function residentRestart(page, demo, result, wire) {
+  result.input = 'same_formal_scene_two_distinct_opportunities_across_native_restart';
+  await demo.locator('[data-scene-layout]').selectOption('blocked');
+  const previous = await lessonIntent(demo, 'b13-before-native-restart', false);
+  const apply = (intent, decision) => demo.evaluate(async (el, { intent,decision }) => {
+    try { const v = await el.applySceneIntent({ ...intent, decision }); return { status: v.status, reason: v.reason }; }
+    catch (e) { return { status: 'rejected', reason: e.reason }; }
+  }, { intent,decision });
+  assert.equal((await apply(previous, 'accepted')).status, 'blocked');
+  const [old] = wire.creates;
+  result.old = await readTask(page, origin, old);
+  assert.equal(result.old.status, 'blocked');
+  await demo.evaluate(el => {
+    const robot = el.nodes.robot;
+    window.__v13resident = { el, host: el.activity.host, robot, root: robot._scene.getObjectByName('xiaoyu_root') };
+    if (!window.__v13resident.root) throw Error('missing original Three root');
+  });
+  await restartNativeProcess(page, result);
+  const response = await page.request.get(origin + '/api/companion/world', { timeout: 5000 });
+  assert.equal(response.status(), 200);
+  const world = await response.json();
+  result.restarted_world = { identity_matches: Object.keys(previous.identity).every(k => previous.identity[k] === world.identity?.[k]),
+    has_competing_renderer: Boolean(world.virtual?.renderer_binding), authority: world.virtual?.authority,
+    note: world.virtual?.note, world_revision_scope: world.world_revision_scope };
+  assert.ok(result.restarted_world.identity_matches, 'Core must resume the same simulator identity to exercise a resident renderer');
+  assert.equal(result.restarted_world.has_competing_renderer, false);
+  assert.equal(result.restarted_world.note, 'virtual_pose_not_yet_shared_with_core');
+  const start = wire.events.length;
+  const fresh = { ...previous, opportunity_key: 'b13-after-native-restart', opportunity_seq: previous.opportunity_seq + 1 };
+  result.new_opportunity = await apply(fresh, 'accepted');
+  await wire.finish();
+  const recovery = wire.events.slice(start);
+  const oldObserve = recovery.findIndex(r => r.key === 'scene/observe' && r.renderer === old.renderer.renderer_instance_id
+    && [400,409].includes(r.http) && r.result === 'motion_renderer_unregistered');
+  const registration = recovery.findIndex(r => r.key === 'renderer/register');
+  assert.ok(oldObserve >= 0 && registration > oldObserve);
+  assert.ok(recovery.slice(oldObserve + 1,registration).some(r => r.key === 'world' && r.http === 200 && r.empty_renderer));
+  assert.deepEqual(recovery.filter(r => ['renderer/register','scene/bind','scene/create'].includes(r.key)).map(r => r.key),
+    ['renderer/register','scene/bind','scene/create']);
+  assert.equal(result.new_opportunity.status, 'blocked', result.new_opportunity.reason);
+  assert.equal(wire.creates.length, 2);
+  const successor = wire.creates[1];
+  assert.equal(successor.task_id, 'intent-' + fresh.opportunity_key);
+  assert.equal(successor.backend.instance_id, old.backend.instance_id);
+  assert.notEqual(successor.renderer.renderer_instance_id, old.renderer.renderer_instance_id);
+  result.successor = await readTask(page, origin, successor);
+  assert.equal(result.successor.status, 'blocked');
+  result.same_owners = await demo.evaluate(el => {
+    const p = window.__v13resident;
+    return { element: el === p.el, host: el.activity.host === p.host, robot: el.nodes.robot === p.robot,
+      root: el.nodes.robot._scene.getObjectByName('xiaoyu_root') === p.root };
+  });
+  assert.ok(Object.values(result.same_owners).every(Boolean));
+  const beforeRead = wire.events.length;
+  result.original_readback = await apply(previous, 'readback');
+  assert.equal(result.original_readback.status, 'unknown');
+  const reads = wire.events.slice(beforeRead).filter(r => r.key.startsWith('scene/'));
+  assert.deepEqual(reads.map(r => [r.key,r.id]), [['scene/recover',old.task_id]]);
+  assert.equal(wire.creates.length, 2);
+}
+
 async function trial(page, name, result, wire, pins, sizes) {
   if (name === 'materials') return materialRemount(page, origin, pins, sizes, result);
   const entry = ['home','voice','direct'].includes(name) ? name : 'direct';
@@ -158,6 +227,7 @@ async function trial(page, name, result, wire, pins, sizes) {
   assert.ok(result.webgl?.backend);
   if (name === 'intent') return acceptedIntent(page, demo, result, wire);
   if (name === 'core-restart') return restartCore(page, demo, result, wire);
+  if (name === 'core-restart-resident') return residentRestart(page, demo, result, wire);
   if (['home','voice','direct'].includes(name)) {
     await page.evaluate(recordOwner);
     await page.locator('[data-scene-close]').click();

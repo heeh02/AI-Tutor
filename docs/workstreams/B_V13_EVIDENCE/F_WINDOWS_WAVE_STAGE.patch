@@ -41,7 +41,7 @@
 +            result.append(value)
 +    return result
 
- 
+
  def test_symbols(names):
 --- a/scripts/validation/release_contract_checks.py
 +++ b/scripts/validation/release_contract_checks.py

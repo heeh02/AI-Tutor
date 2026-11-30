@@ -396,3 +396,74 @@ test('storage quota failure rejects an accepted opportunity before creating or c
   assert.equal(sessionStorage.getItem(sceneJournalKey), null);
   assert.deepEqual(h.calls, []);
 });
+
+async function residentAtCoreRestart(t, pattern) {
+  const h = productHarness(t, 'resident-' + pattern), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const previous = h.intent(demo), work = consume(demo.applySceneIntent(previous));
+  await h.pump(() => h.count('scene/claim') === 1 && !demo.activity.active);
+  assert.equal((await work).status, 'blocked');
+  h.tasks.clear();
+  const initialCalls = h.calls.length, old = h.calls.find(c => c.path === 'scene/create').data;
+  const fresh = { ...previous, opportunity_key: 'after-restart', opportunity_seq: previous.opportunity_seq + 1 };
+  // The initial Rust world omits renderer_binding. Its unowned virtual block identifies a live browser renderer.
+  const emptyWorld = { protocol_version: 1, world_revision_scope: 'planning_projection', rig_version: 'lite_motion_v1',
+    renderer: 'lite', identity: h.identity, virtual: { authority: 'browser_renderer', position: null, yaw_deg: null,
+      active_plan: null, attention_hint: null, note: 'virtual_pose_not_yet_shared_with_core' } };
+  return { h, demo, old, previous, fresh, emptyWorld, recent: () => h.calls.slice(initialCalls) };
+}
+
+test('same-page Core restart re-registers one fresh unsent opportunity only after the old observation and an empty matching world', async t => {
+  const { h, demo, old, previous, fresh, emptyWorld, recent } = await residentAtCoreRestart(t, 'empty');
+  const host = demo.activity.host, robot = demo.nodes.robot, root = robot._scene.getObjectByName('xiaoyu_root');
+  h.intercept = (path, data) => {
+    if (path === 'world') return h.response(emptyWorld);
+    if (path === 'scene/observe' && data.renderer.renderer_instance_id === old.renderer.renderer_instance_id) {
+      return h.response({ detail: 'motion_renderer_unregistered' }, 409);
+    }
+  };
+  const next = consume(demo.applySceneIntent(fresh));
+  await h.pump(() => !demo.activity.active);
+  assert.equal((await next).status, 'blocked');
+  const paths = recent().map(c => c.path);
+  assert.deepEqual(paths, ['scene/observe','world','renderer/register','scene/bind','scene/observe','scene/create','scene/claim']);
+  const [, ,registration, binding, observation, creation] = recent();
+  assert.equal(Object.hasOwn(registration.data, 'replaces_renderer'), false);
+  assert.notEqual(binding.data.renderer.renderer_instance_id, old.renderer.renderer_instance_id);
+  assert.equal(registration.data.renderer_instance_id, creation.data.renderer.renderer_instance_id);
+  assert.equal(observation.data.snapshot.scene_instance_id, old.backend.instance_id);
+  assert.equal(creation.data.task_id, 'intent-' + fresh.opportunity_key);
+  assert.equal(demo.activity.host, host);
+  assert.equal(demo.nodes.robot, robot);
+  assert.ok(root && robot._scene.getObjectByName('xiaoyu_root') === root);
+  const read = consume(demo.applySceneIntent({ ...previous, decision: 'readback' }));
+  await h.pump(() => !demo.activity.active);
+  assert.equal((await read).status, 'unknown');
+  const recovery = recent().slice(paths.length);
+  assert.deepEqual(recovery.map(c => c.path), ['scene/recover']);
+  assert.equal(recovery[0].data.task_id, old.task_id);
+  assert.deepEqual(recovery[0].data.previous_owner.renderer, old.renderer);
+});
+
+for (const conflict of ['foreign-renderer', 'identity-change', 'unproven-empty', 'server-error']) {
+  test('same-page Core restart never re-registers with ' + conflict, async t => {
+    const { h, demo, old, fresh, emptyWorld, recent } = await residentAtCoreRestart(t, conflict);
+    const badWorld = structuredClone(emptyWorld);
+    if (conflict === 'foreign-renderer') badWorld.virtual.renderer_binding = { ...old.renderer, renderer_instance_id: 'foreign-owner' };
+    if (conflict === 'identity-change') badWorld.identity.generation++;
+    if (conflict === 'unproven-empty') badWorld.virtual = {};
+    h.intercept = (path, data) => {
+      if (path === 'world') return h.response(badWorld);
+      if (path === 'scene/observe' && data.renderer.renderer_instance_id === old.renderer.renderer_instance_id) {
+        return h.response({ detail: 'motion_renderer_unregistered' }, conflict === 'server-error' ? 500 : 400);
+      }
+    };
+    const next = consume(demo.applySceneIntent(fresh));
+    await h.pump(() => !demo.activity.active);
+    const reason = { 'foreign-renderer': 'scene_renderer_in_use', 'identity-change': 'scene_identity_changed',
+      'unproven-empty': 'scene_world_unconfirmed', 'server-error': 'motion_renderer_unregistered' };
+    assert.equal((await next).reason, reason[conflict]);
+    assert.deepEqual(recent().map(c => c.path), conflict === 'server-error' ? ['scene/observe'] : ['scene/observe','world']);
+    assert.equal(demo.activity.host.snapshot().world.tick, 0);
+  });
+}

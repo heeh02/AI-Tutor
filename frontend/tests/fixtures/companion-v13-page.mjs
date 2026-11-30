@@ -19,10 +19,10 @@ export function wireTrace(page) {
   let total = 0;
   page.on('request', req => {
     const path = new URL(req.url()).pathname;
-    if (!path.startsWith('/api/companion/') || req.method() !== 'POST') return;
+    if (!path.startsWith('/api/companion/') || (req.method() !== 'POST' && path !== '/api/companion/world')) return;
     total++;
     if (events.length >= 384) return;
-    const key = path.slice('/api/companion/'.length), body = req.postDataJSON();
+    const key = path.slice('/api/companion/'.length), body = req.method() === 'POST' ? req.postDataJSON() : null;
     const row = { key, ...parts(body) };
     events.push(row);
     requested.set(req, row);
@@ -33,10 +33,12 @@ export function wireTrace(page) {
     if (!row) return;
     row.http = response.status();
     const read = (async () => {
-      if (!['scene/claim', 'scene/cancel','scene/recover','scene/status','scene/finish'].includes(row.key)) return;
+      if (row.key !== 'world' && row.http < 400 && !['scene/claim','scene/cancel','scene/recover','scene/status','scene/finish'].includes(row.key)) return;
       const data = await response.json().catch(() => null);
       if (!data) return;
-      row.result = data.status ?? data.detail;
+      if (row.key === 'world') {
+        row.empty_renderer = data.virtual?.renderer_binding == null && data.virtual?.note === 'virtual_pose_not_yet_shared_with_core';
+      } else row.result = data.status ?? data.detail;
       if (row.key === 'scene/claim' && data.step) {
         row.issued = data.step.step_id;
         if (claims.length < 72) claims.push({ id: data.step.step_id, kind: data.step.kind, layout: data.step.layout_revision });
