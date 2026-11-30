@@ -90,7 +90,10 @@ Phases are `registering`, `ready`, `planning`, `claimed`, `executing`,
 `terminal`, and `retired`. `claimed` does not prove a rendered frame.
 `executing` requires the actual first positive-progress rendered receipt.
 Terminal local rendering and confirmed Core receipts remain distinct facts;
-timeouts and lost responses retain an unknown outcome. `retired` retains the
+the local terminal initially has `outcome:"unknown"`. Only the captured
+request/execution's exact Core acknowledgement or verified readback confirms
+`completed` or `interrupted`. Timeouts and lost responses retain an unknown
+outcome. `retired` retains the
 old binding for correlation, without permission to run it again. State events
 do not replace or fabricate `motion-receipt` events.
 
@@ -100,6 +103,24 @@ Renderer availability is independent of execution state. The renderer exposes
 until actual rendering is executable. Cold initialization, context loss,
 offscreen/zero-area, and reduced motion must not manufacture readiness.
 Production frame-gap and original measured-pose capture limits remain 250 ms.
+
+The existing Rust `motion_identity`, `motion_command`, and `on_motion_event`
+props remain the product path. Core registration ACK sends an additive
+`{kind:"state",binding,state:{phase:"ready"}}` command. A confirmed terminal
+sends the same command shape with `phase`, `request_id`, `execution_id`,
+`outcome`, and `reason` in `state`. The Rust gate first requires its actual
+terminal receipt; a later request clears that proof, so a stale state command
+cannot replace the next execution. The component emits `renderer_state` and
+`owner_state` through `on_motion_event`, alongside existing binding/receipt
+events. Local readiness is visible through a bilingual live status message.
+
+`MotionSession::state()` provides the read-only product projection
+`b_product_motion_state_v1` with `phase`, `detail`, `outcome`, `can_start`,
+`registered`, `binding`, `request_id`, and `pending_receipts`. Its confirmed
+execution phase advances after the Core ACK; the element's own first-frame
+state may arrive earlier. Calling this projection performs no HTTP operation
+and grants no execution authority. D can display product state or expose it in
+diagnostics without reading internal JS fields.
 
 ## Required positive and negative examples
 

@@ -241,7 +241,7 @@ impl MotionSession {
             "registering"
         } else {
             match phase {
-                MotionPhase::Idle if self.local.is_none() => "registering",
+                MotionPhase::Idle if self.binding.is_none() => "registering",
                 MotionPhase::Idle => "ready",
                 MotionPhase::Planning | MotionPhase::PlannedOnly | MotionPhase::Claiming => {
                     "planning"
@@ -263,7 +263,7 @@ impl MotionSession {
         json!({"version":"b_product_motion_state_v1", "contract_version":C1_VERSION,
             "phase":lifecycle, "detail":phase.id(), "outcome":outcome,
             "can_start":self.can_start(), "registered":self.binding.is_some(),
-            "binding":self.local, "request_id":self.intent.ticket().map(|t| &t.request_id),
+            "binding":self.local, "request_id":if self.click.is_some() { None } else { self.intent.ticket().map(|t| &t.request_id) },
             "pending_receipts":self.reports.len()})
     }
     pub fn busy(&self) -> bool {
@@ -1121,7 +1121,7 @@ impl MotionSession {
         }
     }
     fn apply_core_stop(&mut self, end: &CoreMotionEnd) {
-        if self.intent.core_ended(end) {
+        if self.intent.core_ended(end) && self.click.is_none() {
             self.status_at = None;
             self.command = Some(json!({"kind":"cancel","request_id":end.ticket.request_id}));
         }
@@ -1153,6 +1153,7 @@ impl MotionSession {
             let terminal = report.post.body["status"] != "started";
             if applied
                 && terminal
+                && self.click.is_none()
                 && self.local.as_ref().is_some_and(|local| {
                     ticket
                         .scope
@@ -1878,6 +1879,9 @@ mod tests {
         assert_eq!(again, first);
         s.http_result(retry, Err(MotionApiError::Unknown), 7);
         assert!(s.take_effects().is_empty() && s.can_start());
+        assert_eq!(s.state()["phase"], "registering");
+        assert_eq!(s.state()["registered"], false);
+        assert_eq!(s.state()["can_start"], true);
         s.make_id = || Some("fresh-registration".into());
         assert!(s.start("wave", 10));
         assert!(!s.start("duplicate", 10));
@@ -1918,6 +1922,42 @@ mod tests {
         s.http_result(receipt, Ok(&confirmed(&post, false)), 650);
         assert_eq!(s.phase(), MotionPhase::Interrupted);
     }
+    #[test]
+    fn a_late_terminal_ack_cannot_replace_the_next_click_before_its_bridge_request() {
+        let mut s = authorized();
+        s.stop(MotionCancelReason::ExplicitCancel, 620);
+        let (cancel, _) = take(&mut s, CANCEL);
+        s.bridge_event(&scope("page"), &real_event("interrupted", 1), 630);
+        let (report, post) = take(&mut s, RECEIPT);
+        s.http_result(cancel, Err(MotionApiError::Unknown), 640);
+        assert_eq!(s.phase(), MotionPhase::Unconfirmed);
+        assert!(s.start("next click", 645));
+        let next = s.motion_command().unwrap();
+        assert_eq!(next["kind"], "request");
+        assert_eq!(s.state()["request_id"], Value::Null);
+        s.http_result(report, Ok(&confirmed(&post, false)), 650);
+        assert_eq!(s.motion_command(), Some(next));
+        assert_eq!(s.phase(), MotionPhase::Planning);
+        assert!(s.reports.is_empty());
+    }
+
+    #[test]
+    fn a_late_core_revocation_cannot_cancel_the_next_click_before_its_bridge_request() {
+        let mut s = authorized();
+        s.stop(MotionCancelReason::ExplicitCancel, 620);
+        let _ = take(&mut s, CANCEL);
+        s.bridge_event(&scope("page"), &real_event("interrupted", 1), 630);
+        let (report, _) = take(&mut s, RECEIPT);
+        assert!(s.start("next click", 645));
+        let next = s.motion_command().unwrap();
+        assert_eq!(next["kind"], "request");
+        s.http_result(report, Err(MotionApiError::Revoked), 650);
+        assert_eq!(s.motion_command(), Some(next));
+        assert_eq!(s.phase(), MotionPhase::Planning);
+        assert_eq!(s.state()["request_id"], Value::Null);
+        assert!(s.reports.is_empty());
+    }
+
     #[test]
     fn a_real_unrepresentable_timing_interruption_retires_the_grant_without_a_fake_core_receipt() {
         for reason in ["frame_gap", "invalid_clock", "clock_regression"] {

@@ -522,7 +522,7 @@ impl Component for RobotCompanion {
                 <div class="robot-canvas-wrap"><ai-tutor-robot ref={self.node.clone()} pose={pose.to_string()} mood={mood} character={self.character.clone()} lang={if en {"en"} else {"zh"}} aria-label={if en {"3D companion showing camera orientation"} else {"显示摄像头转动姿态的3D伙伴"}}/></div>
                 <div class="robot-view-hint">{if en {"Drag to look around · double-click to reset"} else {"拖动看看小宇 · 双击恢复视角"}}</div>
                 {if ctx.props().motion_identity.is_some() && self.character == "robot" {
-                    html!{<p class="robot-view-hint" role="status" aria-live="polite"
+                    html!{<p class="robot-source-note robot-readiness-status" role="status" aria-live="polite" style="pointer-events:none"
                         data-renderer-state={self.renderer_state["state"].as_str().unwrap_or("unavailable").to_owned()}
                         data-motion-owner-phase={self.owner_state["phase"].as_str().unwrap_or("retired").to_owned()}>
                         {readiness_label(&self.renderer_state, en)}

@@ -155,6 +155,13 @@ struct Execution {
     last_elapsed_ms: f64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RequestOwner {
+    binding: Binding,
+    request_id: String,
+    execution_id: Option<String>,
+}
+
 fn axis_range(joint: &str, axis: &str) -> Option<std::ops::RangeInclusive<f64>> {
     Some(match (joint, axis) {
         ("shoulder", "lift") => -20.0..=110.0,
@@ -333,6 +340,31 @@ struct Gate {
 }
 
 impl Gate {
+    fn request_owner(&self) -> Option<RequestOwner> {
+        self.request.as_ref().map(|request| RequestOwner {
+            binding: request.binding.clone(),
+            request_id: request.id.clone(),
+            execution_id: request
+                .execution
+                .as_ref()
+                .map(|execution| execution.id.clone()),
+        })
+    }
+
+    fn owns_request(&self, owner: &RequestOwner, live: &Value) -> bool {
+        self.request_owner().as_ref() == Some(owner)
+            && self.binding.as_ref() == Some(&owner.binding)
+            && owner.binding.matches(live)
+    }
+
+    fn cancel_owner(&mut self, owner: &RequestOwner, reason: &str) -> Option<Notification> {
+        if self.request_owner().as_ref() == Some(owner) {
+            self.cancel(reason)
+        } else {
+            None
+        }
+    }
+
     fn owns(&self, controller_binding: &Value) -> bool {
         self.binding
             .as_ref()
@@ -645,8 +677,12 @@ impl Mounted {
     }
 
     fn acquire(&self, binding: &Binding) -> Option<bool> {
-        if self.live_token().is_some() {
-            return Some(self.controller_binding().as_ref() == Some(&binding.value()));
+        if let Some(acquired) = self.live_token() {
+            let valid = self.acquired_matches(&acquired, binding);
+            if !valid {
+                self.release_token(&acquired, "binding_changed");
+            }
+            return Some(valid);
         }
         self.owner.borrow_mut().take();
         let node = self.node.as_ref();
@@ -664,16 +700,31 @@ impl Mounted {
         // The acquisition event may synchronously retire the just-created owner.
         // Its public binding is not a replacement for the private capability.
         let acquired = token(&reply["token"])?.to_owned();
-        *self.owner.borrow_mut() = Some(acquired);
-        Some(
-            self.live_token().is_some()
-                && self.controller_binding().as_ref() == Some(&binding.value()),
-        )
+        *self.owner.borrow_mut() = Some(acquired.clone());
+        let valid = self.acquired_matches(&acquired, binding);
+        if !valid {
+            self.release_token(&acquired, "binding_changed");
+        }
+        Some(valid)
+    }
+
+    fn acquired_matches(&self, acquired: &str, binding: &Binding) -> bool {
+        self.live_token().as_deref() == Some(acquired)
+            && self.controller_binding().as_ref() == Some(&binding.value())
+            && self.descriptor().as_ref() == Some(&binding.value())
+            && self.live_token().as_deref() == Some(acquired)
     }
 
     fn release(&self, reason: &str) {
-        let token = self.owner.borrow_mut().take();
+        let token = self.owner.borrow().clone();
         let Some(token) = token else { return };
+        self.release_token(&token, reason);
+    }
+
+    fn release_token(&self, token: &str, reason: &str) {
+        if self.owner.borrow().as_deref() == Some(token) {
+            self.owner.borrow_mut().take();
+        }
         let node = self.node.as_ref();
         if let Some(release) = method(node, "releaseMotionOwner") {
             let _ = release.call2(node, &token.into(), &reason.into());
@@ -871,11 +922,7 @@ impl MotionBridge {
             let next = identity.and_then(|id| self.gate.borrow().candidate(&live, id));
             if let (Some(binding), Some(mount)) = (next, &self.mounted) {
                 let may_bind = self.gate.borrow().may_bind(&binding);
-                let value = binding.value();
-                if may_bind
-                    && mount.acquire(&binding) == Some(true)
-                    && mount.descriptor().is_some_and(|report| report == value)
-                {
+                if may_bind && mount.acquire(&binding) == Some(true) {
                     self.gate.borrow_mut().binding = Some(binding);
                 }
             }
@@ -939,13 +986,26 @@ impl MotionBridge {
                     self.gate
                         .borrow_mut()
                         .begin(command, &live, now, new_request_id, sink.clone());
-                event.map(|value| {
-                    if let Some(mount) = &self.mounted {
+                event.and_then(|value| {
+                    let captured = self.gate.borrow().request_owner().ok_or("owner_lost")?;
+                    let capability = self.mounted.as_ref().and_then(Mounted::live_token);
+                    let updated = self.mounted.as_ref().and_then(|mount| {
                         mount.update_owner(
                             &json!({"phase":"planning","request_id":value["request_id"]}),
-                        );
+                        )
+                    });
+                    let live = self.descriptor();
+                    if updated != Some(true)
+                        || capability.is_none()
+                        || self.mounted.as_ref().and_then(Mounted::live_token) != capability
+                        || !self.gate.borrow().owns_request(&captured, &live)
+                    {
+                        let cancel = self.gate.borrow_mut().cancel_owner(&captured, "owner_lost");
+                        emit(cancel);
+                        return Err("owner_lost");
                     }
                     sink.emit(value);
+                    Ok(())
                 })
             }
             Some("authorize") => {
@@ -958,28 +1018,61 @@ impl MotionBridge {
                         Err(reason)
                     }
                     Ok(()) => {
-                        if let Some(mount) = &self.mounted {
+                        let captured = self.gate.borrow().request_owner();
+                        let capability = self.mounted.as_ref().and_then(Mounted::live_token);
+                        let updated = self.mounted.as_ref().and_then(|mount| {
                             mount.update_owner(
                                 &json!({"phase":"claimed", "request_id":grant["request_id"],
                                 "execution_id":grant["execution_id"]}),
-                            );
-                        }
-                        match self
-                            .mounted
-                            .as_ref()
-                            .and_then(|m| m.apply("executeMotion", grant, "accepted"))
-                        {
-                            Some(true) => Ok(()),
-                            Some(false) => {
-                                let event = self.gate.borrow_mut().cancel("renderer_rejected");
-                                emit(event);
-                                Err("renderer_rejected")
-                            }
-                            None => {
-                                // A method can throw after partial admission. Retire locally before
-                                // releasing its receipt listener or reporting the call failure.
-                                self.invalidate("renderer_error", sink);
-                                Err("renderer_error")
+                            )
+                        });
+                        let live = self.descriptor();
+                        let still_owned = updated == Some(true)
+                            && capability.is_some()
+                            && self.mounted.as_ref().and_then(Mounted::live_token) == capability
+                            && captured
+                                .as_ref()
+                                .is_some_and(|owner| self.gate.borrow().owns_request(owner, &live));
+                        if !still_owned {
+                            let cancel = captured.as_ref().and_then(|owner| {
+                                self.gate.borrow_mut().cancel_owner(owner, "owner_lost")
+                            });
+                            emit(cancel);
+                            Err("owner_lost")
+                        } else {
+                            let captured = captured.expect("checked live request");
+                            match self
+                                .mounted
+                                .as_ref()
+                                .and_then(|m| m.apply("executeMotion", grant, "accepted"))
+                            {
+                                Some(true) => Ok(()),
+                                Some(false) => {
+                                    let event = self
+                                        .gate
+                                        .borrow_mut()
+                                        .cancel_owner(&captured, "renderer_rejected");
+                                    emit(event);
+                                    Err("renderer_rejected")
+                                }
+                                None => {
+                                    // A synchronous callback may transfer the slot before the
+                                    // method throws. Retire only the capability we entered with.
+                                    if self.mounted.as_ref().and_then(Mounted::live_token)
+                                        == capability
+                                        && self.gate.borrow().request_owner().as_ref()
+                                            == Some(&captured)
+                                    {
+                                        self.invalidate("renderer_error", sink);
+                                    } else {
+                                        let cancel = self
+                                            .gate
+                                            .borrow_mut()
+                                            .cancel_owner(&captured, "owner_lost");
+                                        emit(cancel);
+                                    }
+                                    Err("renderer_error")
+                                }
                             }
                         }
                     }
@@ -1654,6 +1747,42 @@ mod tests {
             )
             .is_ok());
         assert!(!gate.accepts_state(&confirmed, &live));
+    }
+
+    #[test]
+    fn reentrant_state_callbacks_must_leave_the_captured_request_and_execution_owned() {
+        let (mut gate, live, grant) = captured(Callback::default());
+        let planning = gate.request_owner().unwrap();
+        assert!(gate.owns_request(&planning, &live));
+        assert!(!gate.owns_request(&planning, &Value::Null));
+        assert!(gate.authorize(&grant, &live, 1001.0).is_ok());
+        let claimed = gate.request_owner().unwrap();
+        assert!(!gate.owns_request(&planning, &live));
+        assert!(gate.cancel_owner(&planning, "old_planning").is_none());
+        assert!(gate.owns_request(&claimed, &live));
+
+        // A synchronous claimed listener can retire the element and mount a
+        // successor. The returning old call must neither execute nor cancel it.
+        assert!(gate.cancel_owner(&claimed, "unmounted").is_some());
+        gate.retire();
+        let mut next = live.clone();
+        next["execution_epoch"] = json!(live["execution_epoch"].as_u64().unwrap() + 1);
+        gate.binding = Binding::candidate(&next, &next["identity"]);
+        assert!(gate
+            .begin(
+                &intent(2, &next),
+                &next,
+                1002.0,
+                || Some("successor-request".into()),
+                Callback::default()
+            )
+            .is_ok());
+        let successor = gate.request_owner().unwrap();
+        assert!(!gate.owns_request(&claimed, &next));
+        assert!(gate.cancel_owner(&claimed, "renderer_error").is_none());
+        assert!(gate.owns_request(&successor, &next));
+        assert!(gate.cancel_owner(&successor, "explicit_cancel").is_some());
+        assert!(gate.cancel_owner(&successor, "duplicate").is_none());
     }
 
     #[test]
