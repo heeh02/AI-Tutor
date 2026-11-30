@@ -76,7 +76,8 @@ function accepts(ack, record) {
 function publicState(record) {
   return { version: SCENE_STEP_VERSION, status: record.status, reason: record.reason, goal: record.goal,
     execution_id: record.grant?.execution_id ?? null, local_outcome: record.localOutcome, confirmation: record.confirmation,
-    cancel_confirmation: record.cancelConfirmation, iterations: record.iterations, evidence: record.evidence && structuredClone(record.evidence) };
+    cancel_confirmation: record.cancelConfirmation, iterations: record.iterations, evidence: record.evidence && structuredClone(record.evidence),
+    ...(record.stoppedAt ? { stopped_at: structuredClone(record.stoppedAt) } : {}) };
 }
 
 function refusal(reason) {
@@ -228,6 +229,17 @@ export class CompanionSceneController {
       if (check.status !== 'unchanged') return check.status || 'stale_advancer';
     }
     return null;
+  }
+
+  // An entity edit is not a presented frame. It may revoke a step while its
+  // authorization, root write or final fence is pending, but it cannot move it.
+  revalidateDependencies() {
+    const r = this.#active;
+    if (r && !r.closing) {
+      const dependency = this.#world.validateDependencies(r.goal.dependencies);
+      if (dependency !== 'current' && this.#active === r) this.#stop(r, 'interrupted', dependency);
+    }
+    return this.snapshot();
   }
 
   advance(now = this.#clock()) {
@@ -449,6 +461,16 @@ export class CompanionSceneController {
           reconciled = samePose(poseOf(this.#root.read()), world);
         }
       } catch { reconciled = false; }
+    }
+    if (reconciled && r.token) {
+      try {
+        const scene = this.#world.snapshot(), actual = poseOf(this.#root.read());
+        if (this.#root.isCurrent() === true && samePose(actual, poseOf(scene.robot))) {
+          r.stoppedAt = { source: 'actual_root_readback', runtime_id: scene.runtime_id,
+            tick: scene.tick, observation_seq: scene.observation_seq, layout_revision: scene.layout_revision,
+            robot: actual, dependency_status: this.#world.validateDependencies(r.goal.dependencies) };
+        }
+      } catch { /* A released/failed port cannot supply a stop observation. */ }
     }
     r.abort.abort(reason);
     r.closing = false;

@@ -42,3 +42,15 @@ const candidate = solveScenePointingCandidate({
 现有 `companion_motion_c1_v2` 的 `upper_limb_v1` 是 Core wire profile，渲染器选择 `xiaoyu_upper_body_v2`。可运行的关节轨迹只能来自既有 C1 plan/observe/claim/receipt 流程。关键帧以 Core 实际返回、与候选精确相符、持当前单 owner 的 plan 运行。每段都重新取得真实起姿，核对请求、代次及 250 ms 原窗口。没有对应 Scene 指向许可时，曲线或其 C1 完成回执均不能写成 Scene 已证指向。
 
 A/PM 的最小可协商扩展可挂在现有 Scene step 上。Core 在同一任务的授权中绑定 `step_id`、`dependency_digest`、`target_entity_id`、`target_revision`、`side`、`finger_index`、C1 请求与计划；继续使用原 Scene/C1 两个截止时间中较早者。执行终态再核对同一请求及执行 ID、接纳的 C1 started/completed 序号、同一 renderer/epoch 的最终关节读数、目标 revision、实际指尖/目标第一命中和两者的相机可见性，以及与这些关节和目标匹配的本步 GPU fence。只有这些事实均成立才能向教学侧投影已证指向。迟到的旧 fence、仅有静态射线、仅拿到候选及独立 C1 完成各自保留原事实。此扩展没有修改公共路由或广告。
+
+## 真实房间 rig 的 CPU 读数
+
+Node 24.22.3 从生产房间相机读取双教具、绕实际指尖球冠做几何查询。初始根为 (0,0,0.55)，yaw=0。左红和右蓝的初态均为 `missed`。设定测试的 32 度起肘姿后，该右臂的初态同样为 `missed`。下列命中发生在隔离的 CPU 关节副本中，求解后原肩肘腕指的全部局部旋转逐项保持原值。正例实际完整 JSON、第一命中点、起点指纹和失败原因见样例的 `measured_cpu`。[原始数值和输入](B_V13_POINTING_EXAMPLES.json)
+
+| 预置目标与手侧 | FK 评估次数 | 角误差（弧度） | 垂距（场景单位） | 预测指尖表面至第一命中 | 受限轨迹 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 左手，较近红块 | 182 | 0.002095 | 0.001046 | 0.499827 | 400 ms |
+| 右手，较远蓝块 | 194 | 0.002623 | 0.002087 | 0.792878 | 400 ms |
+| 右手起肘 32 度，蓝块 | 206 | 0.002419 | 0.002047 | 0.847758 | 480 ms |
+
+将右手射程限制为 0.12 时，目标到肩距离下界为 1.9101700859005528，整臂伸展上界为 1.2562010586140702。上界与射程之和仍小于距离下界，因此得到 `no_solution / outside_arm_plus_ray_range`。仅未满足有限搜索预算或误差时，原因是 `bounded_search_no_valid_ray`。另测封闭不透明展示盒、透明展示盒、镜头背离、同 ID 移位、删除和错误 rig，分别读回 `occluded`、`visibility_unconfirmed`、`offscreen`、`target_changed`、`target_missing`、`unsupported`。这六种情况都没有发出关键帧计划。

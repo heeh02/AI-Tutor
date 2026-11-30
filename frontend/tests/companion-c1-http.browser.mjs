@@ -29,6 +29,7 @@ const shell = `<!doctype html><meta charset="utf-8"><title>C1 HTTP fixture</titl
 
 let browser, page;
 try {
+  report.stage = 'candidate';
   report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-c1-faults.mjs']);
   if (sourceDist) {
     await cp(sourceDist, dist, { recursive: true, force: false, errorOnExist: true });
@@ -61,6 +62,7 @@ try {
     await page.route(origin + '/__b_c1_test__', route => route.fulfill({ contentType: 'text/html', body: shell }));
     await page.goto(origin + '/__b_c1_test__');
   } else await page.goto(origin + '/?token=synthetic-motion-token');
+  report.stage = 'renderer_binding';
   await page.waitForFunction(() => document.querySelector('ai-tutor-robot')?.getMotionBinding?.());
   report.webgl = await webglInfo(page);
   requireRequestedWebgl(report.webgl);
@@ -117,11 +119,13 @@ try {
   ]) {
     if (!instructions.some(instruction => selected.includes(instruction))) continue;
     report.running = instructions.find(instruction => selected.includes(instruction));
+    report.stage = 'renderer_binding';
     await page.evaluate(([v, p]) => c1.connect(v, p), [version, profile]);
     for (const instruction of instructions.filter(name => selected.includes(name))) {
       report.running = instruction;
       const arm = ['left', 'right'].includes(instruction);
       const interrupt = instruction === 'right';
+      report.stage = 'gesture_admission';
       const result = await page.evaluate(async ([action, instruction]) => {
         const index = c1.calls.length;
         const result = await c1.bridge.requestMotion({ action, instruction });
@@ -129,12 +133,14 @@ try {
       }, [arm ? null : instruction, instruction]);
       assert.equal(result.status, 'accepted', JSON.stringify(result));
       const id = result.request_id;
+      report.stage = 'gesture_receipt';
       await page.waitForFunction(id => c1.calls.some(c => c.op === 'receipt'
         && c.reply.request_id === id && c.reply.status === 'started'), id);
       if (interrupt) await page.evaluate(() => c1.bridge.cancel('explicit_cancel'));
       const outcome = interrupt ? 'interrupted' : 'completed';
       await page.waitForFunction(id => c1.calls.some(c => c.op === 'receipt'
         && c.reply.request_id === id && ['completed', 'interrupted'].includes(c.reply.status)), id);
+      report.stage = 'core_readback';
       const trace = await page.evaluate(async id => {
         const grant = c1.calls.find(c => c.op === 'claim' && c.body.request_id === id);
         const observation = c1.calls.slice(0, c1.calls.indexOf(grant)).findLast(c => c.op === 'observe');
@@ -196,6 +202,12 @@ try {
     calls: c1.calls.slice(-64).map(c => [c.op, c.status, c.body.request_id, c.reply.status, c.reply.detail]),
     owner: c1.bridge?.snapshot(), events: c1.events.slice(-16).map(e => [e.kind, e.status, e.reason, e.request_id]),
     diagnostics: c1.robot.getRendererDiagnostics?.() } : null).catch(() => null);
+  const calls = report.trace?.calls ?? [], graphics = report.trace?.diagnostics;
+  report.wave_diagnostic = { surface: 'renderer_fixture', stage: report.stage,
+    register: calls.filter(row => row[0] === 'register').length, claim: calls.filter(row => row[0] === 'claim').length,
+    receipts: calls.filter(row => row[0] === 'receipt').length, gpu_completed: graphics?.gpu_completed_draws ?? null,
+    max_gap_ms: graphics?.max_gap_ms ?? null };
+  console.error('B_WAVE_STAGE ' + JSON.stringify(report.wave_diagnostic));
   throw error;
 } finally {
   try { await saveBrowserEvidence('c1-http', report, page); } finally { await browser?.close(); }

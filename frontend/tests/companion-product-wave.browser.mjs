@@ -27,6 +27,7 @@ const report = { status: 'FAIL', requested_backend: requestedWebglBackend, scope
   surface, input, scenario, stale_state: staleState };
 const apiPath = url => new URL(url).pathname;
 async function exerciseApp() {
+  report.stage = 'candidate';
   report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-product-reentry.mjs']);
   await mkdir(dirname(targetDist), { recursive: true });
   await cp(sourceDist, targetDist, { recursive: true, force: false, errorOnExist: true });
@@ -74,6 +75,7 @@ async function exerciseApp() {
       await route.fulfill(await first);
     });
   }
+  report.stage = 'navigation';
   await page.goto(origin + '/?token=synthetic-motion-token#/home');
   const home = page.locator('main.home-view');
   await home.waitFor();
@@ -113,8 +115,10 @@ async function exerciseApp() {
     catch (error) { report.reduced_screenshot_error = String(error); }
     await page.emulateMedia({ reducedMotion: 'no-preference' });
   }
+  report.stage = 'control_ready';
   await page.waitForFunction(() => document.querySelector('main button[data-motion-start]')?.disabled === false);
   assert.match(await button.innerText(), /Ask Xiao Yu to wave|让小宇挥手/);
+  report.stage = 'renderer_binding';
   await page.waitForFunction(() => document.querySelector('main ai-tutor-robot')?.getMotionBinding?.());
   report.webgl = await webglInfo(page);
   requireRequestedWebgl(report.webgl);
@@ -160,6 +164,7 @@ async function exerciseApp() {
     Object.assign(report, await verifySuppressedClaim(page, robot, trigger, requests));
     return;
   }
+  report.stage = 'gesture_receipt';
   const firstResponse = page.waitForResponse(response => apiPath(response.url()) === '/api/companion/motion/receipt'
       && response.request().postDataJSON().receipt_seq === (interrupt ? 1 : 2));
   const [first] = await Promise.all([
@@ -219,6 +224,7 @@ async function exerciseApp() {
   if (interrupt) assert.ok(reports.every(r => r.body.status !== 'completed'));
   else assert.deepEqual(reports.map(({ body }) => [body.receipt_seq, body.status]), [[1, 'started'], [2, 'completed']]);
   assert.ok(reports.every(({ body }) => body.execution_id === record.execution_id));
+  report.stage = 'core_readback';
   const readback = await page.evaluate(async body => {
     const response = await fetch('/api/companion/motion/execution/status', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -268,6 +274,13 @@ try {
         local: window.waveLocal?.map(r => [r.receipt_seq, r.status, r.reason, r.elapsed_ms]),
         reentry: window.waveReentry, measured: window.observedWaveNode?.getRendererDiagnostics?.(), current: el?.getRendererDiagnostics?.() };
     }).catch(() => null) };
+  const graphics = report.trace?.state?.measured ?? report.trace?.state?.current;
+  report.wave_diagnostic = { surface: 'formal_product', stage: report.stage,
+    register: requests.filter(r => r.path.endsWith('/renderer/register')).length,
+    claim: requests.filter(r => r.path.endsWith('/motion/claim')).length,
+    receipts: requests.filter(r => r.path.endsWith('/motion/receipt')).length,
+    gpu_completed: graphics?.gpu_completed_draws ?? null, max_gap_ms: graphics?.max_gap_ms ?? null };
+  console.error('B_WAVE_STAGE ' + JSON.stringify(report.wave_diagnostic));
   throw error;
 } finally {
   if (page) {

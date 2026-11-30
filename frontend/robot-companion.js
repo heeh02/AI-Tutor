@@ -478,7 +478,8 @@ class AiTutorRobot extends HTMLElement {
       this._animateDetails(0);
       this._loading = false;
       if (this._hasArea && !document.hidden && this._visible && this._cssVisible) {
-        this._motionRig?.beforePresentation();
+        const rigAtDraw = this._motionRig;
+        const drawTicket = rigAtDraw?.beforePresentation();
         const renderStarted = performance.now();
         this._renderer.render(this._scene, this._camera);
         if (generation !== this._mountGeneration || this._disposed) return;
@@ -489,7 +490,7 @@ class AiTutorRobot extends HTMLElement {
           return;
         }
         this._lastRenderEnd = performance.now();
-        this._motionRig?.rememberPresentation();
+        rigAtDraw?.rememberPresentation(drawTicket);
         this._presentation.draw(this._lastRenderEnd, this._renderer,
           Boolean(this._motionRig) && this._character === 'robot' && !this._reducedMotion, false, renderStarted);
       }
@@ -742,6 +743,7 @@ class AiTutorRobot extends HTMLElement {
       }
       return Object.freeze({ ok: true, footprint,
         readRoot: () => this.#sceneHost === attachment ? this.#readSceneRoot() : null,
+        readArticulation: () => this.#sceneHost === attachment ? this.getSceneArticulationState() : null,
         acquireRoot: input => this.#acquireSceneRoot(attachment, input),
         isCurrent: () => this.#sceneHost === attachment && !this._disposed,
         requestFrame: () => { if (this.#sceneHost === attachment) this._requestFrame(); },
@@ -801,6 +803,53 @@ class AiTutorRobot extends HTMLElement {
   #readSceneRoot() {
     const root = this._characters?.robot?.root;
     return root && { x: root.position.x, y: root.position.y, z: root.position.z, yaw: root.rotation.y };
+  }
+
+  // Read actual transforms, including the camera used by this element. This is
+  // frame evidence only: it neither reserves joints nor grants execution.
+  getSceneArticulationState() {
+    return this._drawing ? null : this.#readSceneArticulation();
+  }
+
+  #readSceneArticulation() {
+    const character = this._characters?.robot, camera = this._camera, scene = this._scene;
+    if (!this.#sceneHost || this._disposed || this._renderBlock || this._character !== 'robot'
+        || !camera?.isCamera || !character?.root?.visible || character.root.parent !== scene
+        || !character._bodyMotion || !this._rendererInstanceId) return null;
+    const model = character._bodyMotion.parent;
+    if (model !== character.root && (model?.parent !== character.root || model.name !== 'xiaoyu_model')) return null;
+    const selected = [['root', character.root]];
+    if (model !== character.root) selected.push(['model', model]);
+    selected.push(['upper_body', character._bodyMotion]);
+    for (const [index, side, sign] of [[0, 'left', -1], [1, 'right', 1]]) {
+      const shoulder = character._arms?.[index], elbow = character._elbows?.[index], wrist = character._wrists?.[index];
+      if (shoulder?.parent !== character._bodyMotion || elbow?.parent !== shoulder || wrist?.parent !== elbow) return null;
+      selected.push(['shoulder_' + side, shoulder], ['elbow_' + side, elbow], ['wrist_' + side, wrist]);
+      for (let i = 0; i < 4; i++) {
+        const finger = character._fingers?.find(node => node.userData.side === sign && node.userData.index === i);
+        const tip = finger?.children.findLast(node => node.isMesh && node.geometry?.type === 'SphereGeometry');
+        if (finger?.parent?.parent !== wrist || tip?.parent !== finger) return null;
+        selected.push([`finger_${side}_${i}`, finger], [`tip_${side}_${i}`, tip]);
+      }
+    }
+    character.root.updateWorldMatrix(true, true);
+    camera.updateWorldMatrix(true, false);
+    const matrix = value => value?.elements?.length === 16 && value.elements.every(Number.isFinite)
+      ? Array.from(value.elements) : null;
+    const nodes = [];
+    for (const [role, node] of selected) {
+      for (let parent = node; parent; parent = parent.parent) if (!parent.visible) return null;
+      const world = matrix(node.matrixWorld);
+      if (!world) return null;
+      nodes.push({ role, id: node.uuid, parent: node.parent?.uuid ?? null, world });
+    }
+    const world = matrix(camera.matrixWorld), projection = matrix(camera.projectionMatrix);
+    if (!world || !projection) return null;
+    const binding = { renderer_instance_id: this._rendererInstanceId,
+      execution_epoch: this._executionEpoch, rig_version: this._motionProfile };
+    const transforms = { camera: { id: camera.uuid, parent: camera.parent?.uuid ?? null, world, projection }, nodes };
+    const state = { version: 'b_scene_articulation_v1', mount_generation: this._mountGeneration, binding, transforms };
+    return { ...state, stamp: JSON.stringify(state) };
   }
 
   #acquireSceneRoot(attachment, input) {
@@ -1835,21 +1884,26 @@ class AiTutorRobot extends HTMLElement {
     // GLB is still decoding. Each mount owns its fetches and decoded objects.
     const request = new AbortController();
     this._whaleRequest = request;
+    const generation = this._mountGeneration, scene = this._scene;
+    const isCurrent = () => !request.signal.aborted && !this._disposed
+      && this._whaleRequest === request && this._mountGeneration === generation && this._scene === scene;
+    const ownership = { installed: false };
     let model;
     try {
       const response = await fetch('/assets/whale-child.glb', { signal: request.signal });
       if (!response.ok) throw new Error(`Whale GLB returned HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
-      if (request.signal.aborted) return;
+      if (!isCurrent()) return;
       const gltf = await new GLTFLoader().parseAsync(bytes, '/assets/');
       model = gltf.scene;
-      if (request.signal.aborted) return;
-      this._installWhaleCharacter(model, request.signal);
-      model = null; // The current scene now owns the imported meshes.
+      if (!isCurrent()) return;
+      this._installWhaleCharacter(model, request.signal, isCurrent, ownership);
     } catch (error) {
-      if (!request.signal.aborted) this._whaleAssetError(error);
+      if (isCurrent()) this._whaleAssetError(error);
     } finally {
-      if (model) this._disposeObject(model);
+      // Once attached, normal mount disposal owns the model even if a callback
+      // synchronously unmounted it during installation.
+      if (model && !ownership.installed) this._disposeObject(model);
     }
   }
 
@@ -1860,45 +1914,55 @@ class AiTutorRobot extends HTMLElement {
     }));
   }
 
-  async _loadWhaleTexture(url, materials, signal) {
+  async _loadWhaleTexture(url, materials, signal, isCurrent, root) {
     // Fetch with the same per-mount cancellation as the GLB. Decode through
     // Three's regular image loader so the pinned textures keep their UV layout.
-    let blobUrl;
+    let blobUrl, texture;
     try {
+      if (!isCurrent()) return;
       const response = await fetch(url, { signal });
       if (!response.ok) throw new Error(`Whale texture returned HTTP ${response.status}`);
       const blob = await response.blob();
-      if (signal.aborted) return;
+      if (!isCurrent()) return;
       blobUrl = URL.createObjectURL(blob);
-      const texture = await new THREE.TextureLoader().loadAsync(blobUrl);
-      if (signal.aborted) {
-        texture.dispose();
-        return;
-      }
+      texture = await new THREE.TextureLoader().loadAsync(blobUrl);
+      if (!isCurrent()) return;
+      const installed = new Set();
+      root.traverse(object => {
+        if (object.isMesh) for (const material of [].concat(object.material ?? [])) {
+          if (materials.has(material)) installed.add(material);
+        }
+      });
+      if (!installed.size) return;
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = false;
       texture.anisotropy = 4;
-      for (const material of materials) {
+      for (const material of installed) {
         // The GLB may already own an embedded base-colour map.
         if (material.map) this._replacedWhaleTextures.add(material.map);
         material.map = texture;
         material.needsUpdate = true;
       }
+      texture = null; // The current model owns the assigned map.
       this._requestFrame();
     } catch (error) {
-      if (!signal.aborted) this._whaleAssetError(error);
+      if (isCurrent()) this._whaleAssetError(error);
     } finally {
+      if (texture) texture.dispose();
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     }
   }
 
-  _installWhaleCharacter(model, signal) {
+  _installWhaleCharacter(model, signal, isCurrent, ownership) {
+    if (!isCurrent() || !model?.isObject3D) throw new Error('Whale model is unavailable for this mount');
     const root = new THREE.Group();
     const body = new THREE.Group();
     root.add(body);
     const bounds = new THREE.Box3().setFromObject(model);
     const size = bounds.getSize(new THREE.Vector3());
     const center = bounds.getCenter(new THREE.Vector3());
+    if (![size.x, size.y, size.z, center.x, center.y, center.z, bounds.min.y].every(Number.isFinite)
+        || size.y <= 0) throw new Error('Whale model has invalid geometry bounds');
     const scale = (this._camera.isPerspectiveCamera ? 3.35 : 2.75) / size.y;
     model.scale.setScalar(scale);
     model.position.set(-center.x * scale, 0.055 - bounds.min.y * scale, -center.z * scale);
@@ -1917,6 +1981,8 @@ class AiTutorRobot extends HTMLElement {
       if (object.morphTargetDictionary && object.morphTargetInfluences) morphs.push(object);
     });
     const fallback = this._characters.whale;
+    // From this point the scene and its disposal path own the imported objects.
+    ownership.installed = true;
     this._characters.whale = {
       root, _feet: null, _bodyMotion: body, _torso: null,
       _arms: [], _elbows: [], _wrists: [], _fingers: [], _thumbs: [],
@@ -1929,15 +1995,17 @@ class AiTutorRobot extends HTMLElement {
     this._scene.remove(fallback.root);
     this._trackShadowMaterials(root);
     this._disposeObject(fallback.root);
+    this._replacedWhaleTextures = new Set();
     if (this._character === 'whale') this._setCharacter('whale');
     else root.visible = false;
-    this._replacedWhaleTextures = new Set();
-    if (full.size) this._loadWhaleTexture('/assets/whale-full.png', full, signal);
-    if (lips.size) this._loadWhaleTexture('/assets/whale-lips.png', lips, signal);
+    const ownsModel = () => isCurrent() && this._characters?.whale?.root === root && root.parent === this._scene;
+    if (!ownsModel()) return;
+    if (full.size) this._loadWhaleTexture('/assets/whale-full.png', full, signal, ownsModel, root);
+    if (lips.size) this._loadWhaleTexture('/assets/whale-lips.png', lips, signal, ownsModel, root);
     this.dispatchEvent(new CustomEvent('characterready', {
       bubbles: true, composed: true, detail: { character: 'whale', source: 'local-glb', morphMeshes: morphs.length },
     }));
-    this._requestFrame();
+    if (ownsModel()) this._requestFrame();
   }
 
   _animateImportedCharacter(elapsed, wave, delta) {
@@ -2447,7 +2515,8 @@ class AiTutorRobot extends HTMLElement {
       this._cheekMaterial.opacity = THREE.MathUtils.lerp(this._cheekMaterial.opacity, cheekOpacity, ease);
     }
 
-    if (this._bodyMotion && !this._poseHold && this.#motionOwner?.kind !== 'scene'
+    const sceneOwnsBody = this.#motionOwner?.kind === 'scene' || Boolean(this.#borrowedSceneRoot);
+    if (this._bodyMotion && !this._poseHold && !sceneOwnsBody
         && !(this._character === 'robot' && this._motionRig?.motion)) {
       const breath = active ? Math.sin(elapsed * 1.45) * 0.003 : 0;
       const bodyLean = (thinking ? 0.018 : 0) - wave * 0.025
@@ -2469,9 +2538,9 @@ class AiTutorRobot extends HTMLElement {
     const rig = this._character === 'robot' ? this._motionRig : null;
     const controlledArm = side => {
       const part = side < 0 ? 'left_arm' : 'right_arm';
-      return this.#motionOwner?.kind === 'scene' || rig?.ownsPart(part) || this._poseHold?.part === part;
+      return sceneOwnsBody || rig?.ownsPart(part) || this._poseHold?.part === part;
     };
-    if (this._expressionPivot && this.#motionOwner?.kind !== 'scene' && !rig?.ownsPart('expression_head')) {
+    if (this._expressionPivot && !sceneOwnsBody && !rig?.ownsPart('expression_head')) {
       const cue = this._motion.owns('camera_attention', 'expression_head') ? this._attentionCue : null;
       const idleTilt = active && this._mood === 'idle' ? Math.sin(elapsed * 0.62) * 0.005 : 0;
       const tilt = idleTilt + (thinking ? 0.055 : 0) - (listening ? 0.008 : 0)
@@ -2686,10 +2755,12 @@ class AiTutorRobot extends HTMLElement {
         if (!this.getMotionCapabilities()) this._refreshMotionAvailability('rig_unavailable');
         else this._motion.cancel('rig_unavailable');
       }
-      rig?.beforePresentation();
+      const drawTicket = rig?.beforePresentation();
       const sceneAtDraw = this.#sceneHost, ownerAtDraw = this.#motionOwner, rootAtDraw = this.#readSceneRoot();
       const rootLeaseAtDraw = this.#borrowedSceneRoot;
-      const stateAtDraw = sceneAtDraw?.captureState?.();
+      const terminalRequest = frame?.finishing ? this._motion.snapshot().active?.request_id ?? null : null;
+      const stateAtDraw = sceneAtDraw?.captureState?.(terminalRequest);
+      const articulationAtDraw = sceneAtDraw ? this.#readSceneArticulation() : null;
       const renderStarted = performance.now();
       renderer.render(this._scene, this._camera);
       const confirmedAt = performance.now();
@@ -2706,7 +2777,7 @@ class AiTutorRobot extends HTMLElement {
         return;
       }
       this._lastRenderEnd = confirmedAt;
-      rig?.rememberPresentation();
+      rig?.rememberPresentation(drawTicket);
       const eligible = this._intersectionKnown && this._visible && this._hasArea && !document.hidden
         && !this._reducedMotion && !this._renderBlock && !this._motionBarriers.size && this._character === 'robot'
         && Boolean(rig);
@@ -2715,10 +2786,12 @@ class AiTutorRobot extends HTMLElement {
       if (this.#sceneHost === sceneAtDraw && sceneAtDraw && this.#motionOwner === ownerAtDraw
           && this.#borrowedSceneRoot === rootLeaseAtDraw
           && sameRootPose(rootAtDraw, this.#readSceneRoot())
-          && (!sceneAtDraw.captureState || (typeof stateAtDraw === 'string' && stateAtDraw === sceneAtDraw.captureState()))
+          && (!sceneAtDraw.captureState || (typeof stateAtDraw === 'string' && stateAtDraw === sceneAtDraw.captureState(terminalRequest)))
           && pace && this._presentation.fence) {
+        const articulation = articulationAtDraw?.stamp === this.#readSceneArticulation()?.stamp ? articulationAtDraw : null;
         this.#sceneSubmitted = { attachment_key: this.#sceneHost.key, owner_key: rootLeaseAtDraw?.token ?? ownerAtDraw?.token ?? null,
-          robot: rootAtDraw, scene_state: stateAtDraw, submitted_at_ms: confirmedAt, fence: this._presentation.fence };
+          robot: rootAtDraw, scene_state: stateAtDraw, articulation, terminal_request_id: terminalRequest,
+          submitted_at_ms: confirmedAt, fence: this._presentation.fence };
       }
       if (gap || this._motionBlock !== this._motionBlockReason()) {
         const reason = this._motionBlockReason();

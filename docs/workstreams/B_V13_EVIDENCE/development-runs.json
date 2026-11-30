@@ -1,0 +1,211 @@
+{
+  "format": 1,
+  "node_version": "v24.22.3",
+  "scope": "local Node, synthetic DOM/HTTP/GPU fence; no browser or native Core in these runs",
+  "runs": [
+    {
+      "stage": "baseline-default-processes",
+      "inputs": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+      "raw_sha256": "be729d662a45dd56b4bc0f952d359e227180285d30a388065d12d414edab0174",
+      "raw_bytes": 53968,
+      "tap_summary": [
+        "# tests 217",
+        "# suites 0",
+        "# pass 216",
+        "# fail 1",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 1868.281175"
+      ],
+      "bounded_failure_excerpt": [
+        "not ok 12 - frontend/tests/robot-companion.test.mjs",
+        "signal: 'SIGKILL'"
+      ]
+    },
+    {
+      "stage": "baseline-serial-processes",
+      "inputs": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+      "raw_sha256": "a94fc13c73bd8cfff3bbb74e9ac236fc07e82e594829f46fcf860b18f37d698c",
+      "raw_bytes": 62391,
+      "tap_summary": [
+        "# tests 252",
+        "# suites 0",
+        "# pass 251",
+        "# fail 1",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 6628.331057"
+      ],
+      "bounded_failure_excerpt": [
+        "not ok 12 - frontend/tests/robot-companion.test.mjs",
+        "signal: 'SIGKILL'"
+      ]
+    },
+    {
+      "stage": "baseline-robot-heap128",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "62a2d79cb316ecb01f9997c2576d173f381fa6f5b1350261c643a27c0b5d11c3",
+      "raw_bytes": 8678,
+      "tap_summary": [
+        "# tests 35",
+        "# suites 0",
+        "# pass 34",
+        "# fail 1",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 1597.55734"
+      ],
+      "bounded_failure_excerpt": [
+        "not ok 1 - frontend/tests/robot-companion.test.mjs",
+        "signal: 'SIGKILL'"
+      ]
+    },
+    {
+      "stage": "robot-heap256",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "4ed62a7ea00b4a2d85466430023feb48081ad538ad63ef58a55941539d2ab6c3",
+      "raw_bytes": 22279,
+      "tap_summary": [
+        "# tests 88",
+        "# suites 0",
+        "# pass 88",
+        "# fail 0",
+        "# cancelled 0",
+        "# skipped 0",
+        "# todo 0",
+        "# duration_ms 4417.48255"
+      ],
+      "bounded_failure_excerpt": [],
+      "observed_exit": 0,
+      "max_rss_kib": 316752
+    },
+    {
+      "stage": "development-intent-initial",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "922391251981192104b25faf81252349b80a9c6ae6698b73ba78c4c6fb5437de",
+      "raw_bytes": 2605,
+      "tap_summary": [
+        "ℹ tests 7",
+        "ℹ suites 0",
+        "ℹ pass 5",
+        "ℹ fail 2",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 919.997334"
+      ],
+      "bounded_failure_excerpt": [
+        "✖ rerender and duplicate acceptance while create is in flight preserve one task and renderer (106.363068ms)",
+        "✖ a new mount reads the original opportunity and ignores a cancel reply delivered to the removed element (53.859905ms)",
+        "AssertionError [ERR_ASSERTION]: Product condition did not settle within 120 synthetic frames",
+        "actual: undefined,",
+        "expected: undefined,"
+      ]
+    },
+    {
+      "stage": "development-cold-readback-reproducer",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "f438bd020cd71d989d2c57515ed05149dc05e63cfae20bd89d762e65e8df6ad0",
+      "raw_bytes": 1979,
+      "tap_summary": [
+        "ℹ tests 7",
+        "ℹ suites 0",
+        "ℹ pass 6",
+        "ℹ fail 1",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 841.670578"
+      ],
+      "bounded_failure_excerpt": [
+        "✖ a new mount reads the original opportunity and ignores a cancel reply delivered to the removed element (85.94349ms)",
+        "AssertionError [ERR_ASSERTION]: Product condition did not settle within 120 synthetic frames: {\"requests\":[\"world\",\"renderer/register\",\"scene/bind\",\"scene/observe\",\"scene/create\",\"scene/claim\",\"scene/cancel\",\"motion/execution/cancel\",\"motion/execution/cancel\",\"world\"],\"state\":[[\"starting\",\"\"],[\"unknown\",\"renderer_unavailable\"]]}",
+        "actual: undefined,",
+        "expected: undefined,"
+      ]
+    },
+    {
+      "stage": "development-fence-first",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "a96329494b7ff46601edbde5b3f4ce09fd66a7945ded19c164dbb193eda2581e",
+      "raw_bytes": 1828,
+      "tap_summary": [
+        "ℹ tests 5",
+        "ℹ suites 0",
+        "ℹ pass 4",
+        "ℹ fail 1",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 645.286686"
+      ],
+      "bounded_failure_excerpt": [
+        "✖ a late completed draw cannot confirm a translation after its target changes during the fence wait (59.873972ms)",
+        "actual: -1,",
+        "expected: -0.95,"
+      ]
+    },
+    {
+      "stage": "development-fence-on-render",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "1f5d9e076b8265a2f0a9c6e5e412fbccd448a2fbe164364fa17da97103b093f7",
+      "raw_bytes": 232,
+      "tap_summary": [
+        "ℹ tests 1",
+        "ℹ suites 0",
+        "ℹ pass 1",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 469.517499"
+      ],
+      "bounded_failure_excerpt": []
+    },
+    {
+      "stage": "development-multi-test-clock-interference",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "27820372ba5d6856276551dd232b39c1d6909b498eacd8e509f26fd10dc74d9f",
+      "raw_bytes": 4595,
+      "tap_summary": [
+        "ℹ tests 13",
+        "ℹ suites 0",
+        "ℹ pass 10",
+        "ℹ fail 3",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 1563.520187"
+      ],
+      "bounded_failure_excerpt": [
+        "✖ only explicit HTTP 400 resource refusal takes a fresh observation before retrying the same claim (45.7205ms)",
+        "✖ only explicit HTTP 409 resource refusal takes a fresh observation before retrying the same claim (580.691177ms)",
+        "✖ a Core restart that loses the predecessor task reports unknown without issuing a replacement (76.023405ms)",
+        "AssertionError [ERR_ASSERTION]: Product condition did not settle within 120 synthetic frames: {\"requests\":[\"world\",\"renderer/register\",\"scene/bind\",\"scene/observe\",\"scene/create\",\"scene/claim\"],\"state\":[[\"waiting\",\"\"]]}",
+        "actual: undefined,",
+        "expected: undefined,",
+        "AssertionError [ERR_ASSERTION]: Product condition did not settle within 120 synthetic frames: {\"requests\":[\"world\",\"renderer/register\",\"scene/bind\",\"scene/observe\",\"scene/create\",\"scene/claim\",\"motion/execution/cancel\",\"motion/execution/cancel\"],\"state\":[[\"blocked\",\"scene_path_blocked\"],[\"checking\",\"\"]]}"
+      ]
+    },
+    {
+      "stage": "development-15-product-tests",
+      "inputs": "development_worktree_in_progress",
+      "raw_sha256": "333ef8ccd94d2879fce20d7a073ba0abe0e6eb342d09901eeffbc6727aeb1b6b",
+      "raw_bytes": 1756,
+      "tap_summary": [
+        "ℹ tests 15",
+        "ℹ suites 0",
+        "ℹ pass 15",
+        "ℹ fail 0",
+        "ℹ cancelled 0",
+        "ℹ skipped 0",
+        "ℹ todo 0",
+        "ℹ duration_ms 1490.101041"
+      ],
+      "bounded_failure_excerpt": []
+    }
+  ]
+}

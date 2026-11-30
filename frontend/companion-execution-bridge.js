@@ -315,7 +315,7 @@ export class CompanionExecutionBridge {
         this._emit({ kind: 'transport_issue', binding, request_id: id, operation: error.operation,
           status: issue, http_status: error.http_status ?? null });
       }
-      if (this.pending === pending) this.cancel(reason);
+      if (this.pending === pending) this.#cancel(reason, !(sceneStep && issue === 'unconfirmed'));
       if (issue === 'unconfirmed') {
         return { ok: false, status: 'unconfirmed', reason, request_id: id };
       }
@@ -377,7 +377,9 @@ export class CompanionExecutionBridge {
     return pending;
   }
 
-  cancel(reason = 'cancelled') {
+  cancel(reason = 'cancelled') { this.#cancel(reason, true); }
+
+  #cancel(reason, notifyServer) {
     reason = safeReason(reason);
     if (this.acquiring) this.acquiring.cancelled = true;
     const active = [...this.executions.values()].filter(value => !value.terminal);
@@ -400,7 +402,9 @@ export class CompanionExecutionBridge {
     } else if (owned && sameBinding(heldBinding(this.robot), owned)) this.robot.cancelMotion(reason);
     this._retired(owned, reason);
     this._retireUnconfirmed();
-    for (const [request_id, request] of requests) this._cancelRemote(request.binding, request_id, reason, request.capability);
+    if (notifyServer) for (const [request_id, request] of requests) {
+      this._cancelRemote(request.binding, request_id, reason, request.capability);
+    }
     this._emit({ kind: 'cancelled_locally', binding: owned, reason });
   }
 

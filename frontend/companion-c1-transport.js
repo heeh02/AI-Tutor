@@ -95,7 +95,7 @@ export function c1InterruptionReason(reason) {
 }
 
 export class CompanionC1Transport {
-  constructor({ robot, send, contract, clock = () => performance.now(),
+  constructor({ robot, send, contract, sceneReadbackOnly = false, clock = () => performance.now(),
     wireId = () => `renderer-${crypto.randomUUID()}`, executionId = () => `c1-${crypto.randomUUID()}`, getPredecessor = () => null,
     schedule = (fn, ms) => setTimeout(fn, ms), unschedule = id => clearTimeout(id) } = {}) {
     if (typeof send !== 'function' || typeof robot?.getMotionBinding !== 'function'
@@ -106,6 +106,7 @@ export class CompanionC1Transport {
       || (contract.version === C1_VERSION && contract.contract_revision != null && revision !== C1_V1_CONTRACT_REVISION)) {
       throw new TypeError('C1 requires an explicit contract version and matching revision');
     }
+    this.sceneReadbackOnly = sceneReadbackOnly;
     this.robot = robot; this.send = send; this.clock = clock; this.wireId = wireId;
     this.executionId = executionId; this.executionIds = new Set();
     this.getPredecessor = getPredecessor; this.schedule = schedule; this.unschedule = unschedule;
@@ -573,7 +574,11 @@ export class CompanionC1Transport {
     const readAt = this._now();
     const status = await this._status(registration, request.id, scope(), current);
     current();
-    if (!this._authorizedView(registration, request, status, lease)) throw unconfirmed('claim', 'claim_unconfirmed');
+    if (!this._authorizedView(registration, request, status, lease) || this.sceneReadbackOnly) {
+      // A status response carries no executable plan. The Scene owner only reconciles
+      // a dispatched request and never claims the wave a second time after ambiguity.
+      throw unconfirmed('claim', 'claim_unconfirmed');
+    }
     request.safetyDeadline = Math.min(request.safetyDeadline, readAt + status.lease_remaining_ms);
     if (request.safetyDeadline - this._now() < request.candidate.duration_ms) throw unconfirmed('claim', 'lease_too_short');
     if (request.reservation) {
@@ -742,7 +747,7 @@ export class CompanionC1Transport {
             throw mismatch;
           }
         } catch (read) {
-          if (read.definitive || scope.signal?.aborted) throw read;
+          if (this.sceneReadbackOnly || read.definitive || scope.signal?.aborted) throw read;
           // Only the observed, immutable receipt is repeated. No renderer
           // execution port is reachable from upload or readback.
           proof = await upload();
@@ -798,16 +803,17 @@ export class CompanionC1Transport {
       // A status read confirms only an exact request cancellation. A mount
       // retirement requires its own ACK; the Core may reject all subsequent
       // reads from a retired renderer. Never adopt a newer mount for cleanup.
-      if (!retiring) {
+      if (!retiring || this.sceneReadbackOnly) {
         try {
           const status = await this._status(registration, id, scope);
-          if (status.reason === reason && ((status.status === 'retired' && status.executed === false)
+          if (!retiring && status.reason === reason && ((status.status === 'retired' && status.executed === false)
             || (status.status === 'revoked_unconfirmed' && status.source === 'server_revocation'
               && status.execution_id === this._wireExecutionId(registration, id)))) {
             return { status: status.status, renderer_retired: false };
           }
         } catch (read) { if (read.definitive) throw read; }
       }
+      if (this.sceneReadbackOnly) return { status: 'unconfirmed', renderer_retired: false };
       response = await send();
     }
     this._response(registration, response, id, 'cancel');

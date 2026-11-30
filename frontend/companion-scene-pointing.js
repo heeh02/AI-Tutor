@@ -1,7 +1,10 @@
-// Read-only local predicates. Neither function controls a joint or issues an execution receipt.
+// Read-only scene geometry. Candidates operate on detached CPU transforms.
 import * as THREE from './vendor/three/three.module.min.js';
+import { isMotionId, motionCapabilities, validateMotionPlan, XIAOYU_UPPER_BODY_V2 } from './companion-motion-plan.js';
+import { DEG, localDegrees, xiaoyuArmAxes } from './companion-wave-rig.js';
 
 export const SCENE_POINTING_VERSION = 'b_scene_point_readback_v1';
+export const SCENE_POINT_CANDIDATE_VERSION = 'b_scene_point_candidate_v1';
 const MAX_NODES = 2048;
 const MAX_VERTICES = 600000;
 const MAX_TRIANGLES = 300000;
@@ -21,6 +24,14 @@ function validateTarget(scene, root, target, id) {
     && belongs(root, scene) && belongs(target, scene) && !belongs(target, root) && !belongs(root, target)
     && typeof id === 'string' && id.length > 0 && id.length <= 96 && target.userData.entityId === id
     && Number.isSafeInteger(target.userData.entityRevision) && target.userData.entityRevision > 0;
+}
+
+// Legacy readbacks accept an unpinned target. A candidate or a recheck of an
+// already selected target binds the exact revision, including remove/re-add.
+function targetFailure(scene, target, targetId, expected) {
+  if (!Number.isSafeInteger(expected) || expected < 1 || !isMotionId(targetId)) return 'unsupported';
+  if (!target?.isObject3D || !belongs(target, scene) || target.userData.entityId !== targetId) return 'target_missing';
+  return target.userData.entityRevision === expected ? null : 'target_changed';
 }
 
 // Bound all traversal before raycasting. Update only world-matrix caches; never
@@ -129,9 +140,31 @@ function cameraVisibility(camera, meshes, point, subject, allowSameSurface) {
   return { status: 'visible', ndc: xyz(ndc) };
 }
 
-// The emitter is a real finger pivot and its actual terminal cap mesh. Cast
-// back through that mesh to find its outer surface along the finger centreline.
-export function inspectScenePointing({ scene, camera, robotRoot, wrist, finger, tip, target, targetId, maxDistance = 8 } = {}) {
+// Cast back through the terminal mesh to start exactly at its outer surface.
+function fingertipRay(finger, tip, camera) {
+  const base = new THREE.Vector3().setFromMatrixPosition(finger.matrixWorld);
+  const center = new THREE.Vector3().setFromMatrixPosition(tip.matrixWorld);
+  const direction = center.sub(base);
+  if (!finite(direction) || direction.lengthSq() <= EPS * EPS) return { status: 'unsupported', reason: 'undefined_finger_direction' };
+  direction.normalize();
+  let farthest = 0;
+  const delta = new THREE.Vector3();
+  if (!visitVertices(tip, (_local, world) => { farthest = Math.max(farthest, delta.subVectors(world, base).dot(direction)); }) || !(farthest > 0)) {
+    return { status: 'unsupported', reason: 'invalid_fingertip_geometry' };
+  }
+  const capRay = new THREE.Raycaster(base.addScaledVector(direction, farthest + 2 * EPS), direction.clone().negate(), 0, farthest + 2 * EPS);
+  capRay.layers.mask = camera.layers.mask;
+  const cap = firstSurface(capRay, [tip]);
+  if (!cap || cap.kind !== 'solid') return { status: 'visibility_unconfirmed', reason: 'fingertip_surface' };
+  return { origin: cap.hit.point, direction };
+}
+
+export function inspectScenePointing({ scene, camera, robotRoot, wrist, finger, tip, target, targetId, targetRevision, maxDistance = 8 } = {}) {
+  if (targetRevision !== undefined) {
+    const status = targetFailure(scene, target, targetId, targetRevision);
+    if (status) return record(status, { target_id: targetId, target_revision: target?.userData?.entityRevision ?? null,
+      expected_target_revision: targetRevision });
+  }
   if (!validateTarget(scene, robotRoot, target, targetId) || (!camera?.isPerspectiveCamera && !camera?.isOrthographicCamera)
       || !wrist?.isObject3D || !finger?.isObject3D || !staticMesh(tip) || tip.parent !== finger || finger === wrist
       || !belongs(finger, wrist) || !belongs(wrist, robotRoot) || !Number.isFinite(maxDistance) || maxDistance <= 0) {
@@ -149,34 +182,24 @@ export function inspectScenePointing({ scene, camera, robotRoot, wrist, finger, 
   if (!observable.includes(tip) || !observable.some(m => belongs(m, target))) return record('offscreen', { reason: 'camera_layers' });
   if (observable.some(m => !staticVertices(m))) return record('visibility_unconfirmed', { reason: 'deformed_or_custom_geometry' });
   camera.updateWorldMatrix(true, false);
-  const base = new THREE.Vector3().setFromMatrixPosition(finger.matrixWorld);
-  const center = new THREE.Vector3().setFromMatrixPosition(tip.matrixWorld);
-  const direction = center.clone().sub(base);
-  if (!finite(direction) || direction.lengthSq() <= EPS * EPS) return record('unsupported', { reason: 'undefined_finger_direction' });
-  direction.normalize();
-  let farthest = 0;
-  const delta = new THREE.Vector3();
-  if (!visitVertices(tip, (_local, world) => { farthest = Math.max(farthest, delta.subVectors(world, base).dot(direction)); }) || !(farthest > 0)) {
-    return record('unsupported', { reason: 'invalid_fingertip_geometry' });
-  }
-  const capRay = new THREE.Raycaster(base.clone().addScaledVector(direction, farthest + 2 * EPS), direction.clone().negate(), 0, farthest + 2 * EPS);
-  capRay.layers.mask = camera.layers.mask;
-  const cap = firstSurface(capRay, [tip]);
-  if (!cap || cap.kind !== 'solid') return record('visibility_unconfirmed', { reason: 'fingertip_surface' });
-  const origin = cap.hit.point;
+  const emitter = fingertipRay(finger, tip, camera);
+  if (emitter.status) return record(emitter.status, { reason: emitter.reason });
+  const { origin, direction } = emitter;
   const ray = new THREE.Raycaster(origin, direction, EPS, maxDistance);
   ray.layers.mask = camera.layers.mask;
   const fields = { target_id: targetId, target_revision: target.userData.entityRevision,
     ray: { origin: xyz(origin), direction: xyz(direction), range: maxDistance } };
   const targetMeshes = observable.filter(m => belongs(m, target));
   const targetSurface = firstSurface(ray, targetMeshes);
+  if (targetSurface) ray.far = targetSurface.hit.distance + EPS;
+  const front = firstSurface(ray, observable, h => h.object !== tip);
+  // A ray aimed at the other teaching prop must retain its actual first hit.
+  fields.first_hit = front?.kind === 'solid' ? obstruction(front.hit) : null;
   if (!targetSurface) return record('missed', fields);
   fields.hit = { point: xyz(targetSurface.hit.point), distance: targetSurface.hit.distance };
   if (targetSurface.kind !== 'solid') return record('visibility_unconfirmed', { ...fields, reason: 'target_material' });
-  ray.far = targetSurface.hit.distance + EPS;
-  const front = firstSurface(ray, observable, h => h.object !== tip);
   if (!front || front.kind === 'uncertain') return record('visibility_unconfirmed', { ...fields, reason: 'pointing_ray_material' });
-  if (!belongs(front.hit.object, target)) return record('occluded', { ...fields, stage: 'pointing_ray', obstruction: obstruction(front.hit) });
+  if (!belongs(front.hit.object, target)) return record('occluded', { ...fields, stage: 'pointing_ray', obstruction: fields.first_hit });
   const targetView = cameraVisibility(camera, observable, targetSurface.hit.point, target, false);
   if (targetView.status !== 'visible') return record(targetView.status, { ...fields, stage: 'camera_target', obstruction: targetView.obstruction });
   const fingerView = cameraVisibility(camera, observable, origin, tip, true);
@@ -197,7 +220,12 @@ function maxStretch(node) {
 // Contact is a different predicate from pointing. The conservative envelope
 // uses fixed local offsets and scales and permits every joint rotation. A
 // target inside the bound still requires a constrained solver/contact check.
-export function measureSceneArmReach({ scene, robotRoot, shoulder, elbow, wrist, target, targetId } = {}) {
+export function measureSceneArmReach({ scene, robotRoot, shoulder, elbow, wrist, target, targetId, targetRevision } = {}) {
+  if (targetRevision !== undefined) {
+    const status = targetFailure(scene, target, targetId, targetRevision);
+    if (status) return record(status, { target_id: targetId, target_revision: target?.userData?.entityRevision ?? null,
+      expected_target_revision: targetRevision });
+  }
   if (!validateTarget(scene, robotRoot, target, targetId) || !shoulder?.isObject3D || elbow?.parent !== shoulder
       || wrist?.parent !== elbow || !belongs(shoulder, robotRoot)) return record('unsupported', { reason: 'invalid_arm_chain' });
   const meshes = sceneMeshes(scene, false);
@@ -237,4 +265,228 @@ export function measureSceneArmReach({ scene, robotRoot, shoulder, elbow, wrist,
     target_id: targetId, target_revision: target.userData.entityRevision, units: 'scene_unit', shoulder_world: xyz(pivot),
     shoulder_elbow_bound: first, elbow_wrist_bound: second, wrist_hand_bound: hand, arm_reach_upper_bound: upper,
     target_distance_lower_bound: lower, contact_verified: false });
+}
+
+const POINT_SEARCH = Object.freeze({
+  maxEvaluations: 1024, maxRange: 8, minClearance: 0.10, maxAngle: 0.012, maxMiss: 0.012, speedDegPerSecond: 75,
+});
+const armRoles = ['shoulder', 'elbow', 'wrist'];
+const matrixRoles = ['robotRoot', ...armRoles, 'finger', 'tip', 'target'];
+const candidateResult = (status, fields = {}) => ({ version: SCENE_POINT_CANDIDATE_VERSION, status, executed: false, ...fields });
+
+function visibleArmFrame(node) {
+  for (let n = node, depth = 0; n; n = n.parent) {
+    if (++depth > MAX_DEPTH || !n.visible || !n.matrixAutoUpdate || !n.matrixWorldAutoUpdate || n.rotation.order !== 'XYZ'
+        || !finite(n.position) || !finite(n.scale) || Math.min(n.scale.x, n.scale.y, n.scale.z) <= 0
+        || ![n.rotation.x, n.rotation.y, n.rotation.z].every(Number.isFinite)) return false;
+  }
+  return true;
+}
+
+function supportedArm(c) {
+  const sign = c.side === 'left' ? -1 : 1;
+  return c.rigVersion === XIAOYU_UPPER_BODY_V2 && ['left', 'right'].includes(c.side)
+    && armRoles.every(role => c[role]?.isObject3D && c[role].name === role + '_' + c.side)
+    && c.shoulder.userData.side === sign && c.elbow.parent === c.shoulder && c.wrist.parent === c.elbow
+    && belongs(c.shoulder, c.robotRoot) && c.finger?.userData.side === sign
+    && Number.isInteger(c.finger.userData.index) && c.finger.userData.index >= 0 && c.finger.userData.index <= 3
+    && belongs(c.finger, c.wrist) && staticMesh(c.tip) && c.tip.geometry?.type === 'SphereGeometry'
+    && c.tip.parent === c.finger && visibleArmFrame(c.tip) && !belongs(c.camera, c.robotRoot);
+}
+
+// Copy node transforms only. Meshes share the original geometry and material
+// for CPU raycasts; none of these objects is attached to a live renderer.
+function predictionScene(c) {
+  const virtual = new THREE.Scene(), nodes = new Map([[c.scene, virtual]]);
+  virtual.matrixAutoUpdate = false;
+  virtual.matrix.copy(c.scene.matrixWorld);
+  const stack = [c.scene];
+  while (stack.length) {
+    const parent = stack.pop();
+    for (const child of parent.children) {
+      if (!child.visible) continue;
+      const node = child.isMesh ? new THREE.Mesh(child.geometry, child.material) : new THREE.Object3D();
+      node.name = child.name;
+      node.userData = { entityId: child.userData.entityId, entityRevision: child.userData.entityRevision };
+      node.layers.mask = child.layers.mask;
+      node.position.copy(child.position);
+      node.rotation.copy(child.rotation);
+      node.scale.copy(child.scale);
+      node.matrix.copy(child.matrix);
+      node.matrixWorld.copy(child.matrixWorld);
+      node.matrixAutoUpdate = child.matrixAutoUpdate;
+      node.matrixWorldAutoUpdate = child.matrixWorldAutoUpdate;
+      nodes.get(parent).add(node);
+      nodes.set(child, node);
+      stack.push(child);
+    }
+  }
+  const result = { ...c, scene: virtual };
+  for (const role of matrixRoles) result[role] = nodes.get(c[role]);
+  return result;
+}
+
+function pointingChannels(c) {
+  const axes = xiaoyuArmAxes(c.shoulder, c.elbow, c.wrist, c.side === 'left' ? -1 : 1);
+  const ranges = motionCapabilities(XIAOYU_UPPER_BODY_V2).keyframe_axes;
+  const channels = [];
+  for (const role of armRoles) {
+    const joint = role + '_' + c.side;
+    for (const [axis, [min, max]] of Object.entries(ranges[joint])) {
+      const [node, component, sign] = axes[axis];
+      const start = node.rotation[component];
+      channels.push({ joint, axis, node, component, sign, min, max, start, degrees: localDegrees(start, sign) });
+    }
+  }
+  return channels;
+}
+
+function wireJoints(channels, values) {
+  const joints = {};
+  for (const [i, channel] of channels.entries()) (joints[channel.joint] ??= {})[channel.axis] = values[i];
+  return joints;
+}
+
+// For the registered floor blocks aim at a measured surface on the top face.
+// A hollow or overhanging mesh may have no surface on this line.
+function targetAim(c, meshes) {
+  const surfaces = meshes.filter(m => belongs(m, c.target) && c.camera.layers.test(m.layers));
+  if (!surfaces.length) return { status: 'offscreen', reason: 'target_camera_layers' };
+  const bounds = new THREE.Box3();
+  for (const m of surfaces) if (!visitVertices(m, (_local, world) => bounds.expandByPoint(world))) {
+    return { status: 'unsupported', reason: 'invalid_target_geometry' };
+  }
+  if (bounds.isEmpty()) return { status: 'unsupported', reason: 'empty_target' };
+  const from = bounds.getCenter(new THREE.Vector3());
+  from.y = bounds.max.y + Math.max(0.1, bounds.max.y - bounds.min.y);
+  const ray = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0));
+  ray.layers.mask = c.camera.layers.mask;
+  const surface = firstSurface(ray, surfaces);
+  if (!surface) return { status: 'no_solution', reason: 'no_aim_surface' };
+  if (surface.kind !== 'solid') return { status: 'visibility_unconfirmed', reason: 'target_material' };
+  return { point: surface.hit.point };
+}
+
+// The arm rotates upstream of the fixed finger/cap. The outer cap point
+// measured from its triangles is therefore fixed in tip-local coordinates.
+function forwardEvaluator(c, channels, capLocal, aim, range) {
+  const base = new THREE.Vector3(), direction = new THREE.Vector3(), origin = new THREE.Vector3();
+  const delta = new THREE.Vector3(), cross = new THREE.Vector3();
+  return values => {
+    for (const [i, a] of channels.entries()) {
+      a.node.rotation[a.component] = values[i] === a.degrees ? a.start : a.sign * DEG * values[i];
+    }
+    c.tip.updateWorldMatrix(true, false);
+    base.setFromMatrixPosition(c.finger.matrixWorld);
+    direction.setFromMatrixPosition(c.tip.matrixWorld).sub(base).normalize();
+    origin.copy(capLocal).applyMatrix4(c.tip.matrixWorld);
+    delta.subVectors(aim, origin);
+    const forward = direction.dot(delta), miss = cross.crossVectors(direction, delta).length();
+    const angle = Math.atan2(miss, forward);
+    const excess = Math.max(0, forward - range, POINT_SEARCH.minClearance - forward);
+    return { angle, miss, forward, score: angle * angle + miss * miss + excess * excess };
+  };
+}
+
+// Bounded coordinate descent uses multiple elbow/shoulder postures to find
+// an alternative when the robot itself hides an otherwise accurate ray.
+function fitPointing(seed, channels, evaluate, budget) {
+  const angles = seed.slice();
+  const sample = () => { budget.count++; return evaluate(angles); };
+  let best = sample();
+  for (const stride of [24, 12, 6, 3, 1.5, 0.75, 0.375, 0.1875]) {
+    for (let pass = 0; pass < 3; pass++) {
+      let improved = false;
+      for (const [i, axis] of channels.entries()) {
+        const previous = angles[i];
+        let choice = previous;
+        for (const step of [-stride, stride]) {
+          const attempt = Math.max(axis.min, Math.min(axis.max, previous + step));
+          if (attempt === previous || budget.count >= POINT_SEARCH.maxEvaluations - 1) continue;
+          angles[i] = attempt;
+          const trial = sample();
+          if (trial.score < best.score) { best = trial; choice = attempt; }
+        }
+        angles[i] = choice;
+        if (previous !== choice) improved = true;
+      }
+      if (!improved || budget.count >= POINT_SEARCH.maxEvaluations - 1) break;
+    }
+    if (budget.count >= POINT_SEARCH.maxEvaluations - 1) break;
+  }
+  return { angles, solution: sample() };
+}
+
+export function solveScenePointingCandidate(context = {}) {
+  const { maxDistance = POINT_SEARCH.maxRange } = context ?? {};
+  const c = { ...context, maxDistance };
+  const { targetId, targetRevision, requestId, camera, scene } = c;
+  if (!isMotionId(requestId) || !Number.isFinite(maxDistance) || maxDistance < POINT_SEARCH.minClearance
+      || maxDistance > POINT_SEARCH.maxRange || !scene?.isScene) return candidateResult('unsupported', { reason: 'invalid_request' });
+  const dependency = targetFailure(scene, c.target, targetId, targetRevision);
+  if (dependency) return candidateResult(dependency, { reason: dependency, target_id: targetId,
+    target_revision: c.target?.userData?.entityRevision ?? null, expected_target_revision: targetRevision });
+  if (!validateTarget(scene, c.robotRoot, c.target, targetId) || !supportedArm(c)) {
+    return candidateResult('unsupported', { reason: 'invalid_rig_or_articulation' });
+  }
+  if ((!camera?.isPerspectiveCamera && !camera?.isOrthographicCamera) || camera.isArrayCamera || camera.reversedDepth
+      || camera.coordinateSystem !== THREE.WebGLCoordinateSystem) return candidateResult('unsupported', { reason: 'camera_projection' });
+  const fields = { target_id: targetId, target_revision: targetRevision, side: c.side, finger_index: c.finger.userData.index };
+  const meshes = sceneMeshes(scene, true);
+  if (!meshes || !meshes.includes(c.tip)) return candidateResult('unsupported', { ...fields, reason: 'unsupported_scene_or_budget' });
+  if (matrixRoles.some(role => {
+    const m = c[role].matrixWorld, determinant = m.determinant();
+    return !m.elements.every(Number.isFinite) || !Number.isFinite(determinant) || determinant === 0;
+  })) {
+    return candidateResult('unsupported', { ...fields, reason: 'invalid_world_transform' });
+  }
+  if (!camera.layers.test(c.tip.layers)) return candidateResult('offscreen', { ...fields, reason: 'fingertip_camera_layers' });
+  if (meshes.some(m => camera.layers.test(m.layers) && !staticVertices(m))) {
+    return candidateResult('visibility_unconfirmed', { ...fields, reason: 'deformed_or_custom_geometry' });
+  }
+  const aim = targetAim(c, meshes), emitter = fingertipRay(c.finger, c.tip, camera);
+  if (aim.status) return candidateResult(aim.status, { ...fields, reason: aim.reason });
+  if (emitter.status) return candidateResult(emitter.status, { ...fields, reason: emitter.reason });
+  const capLocal = c.tip.worldToLocal(emitter.origin.clone());
+  const virtual = predictionScene(c), channels = pointingChannels(virtual);
+  const start = channels.map(a => a.degrees);
+  if (channels.some(a => a.degrees < a.min || a.degrees > a.max)) return candidateResult('unsupported', { ...fields, reason: 'start_outside_limits' });
+  const matrices = Object.fromEntries(matrixRoles.map(role => [role, c[role].matrixWorld.toArray()]));
+  fields.start_pose = { ...matrices, joints: wireJoints(channels, start) };
+  fields.aim_point = xyz(aim.point);
+  const evaluate = forwardEvaluator(virtual, channels, capLocal, aim.point, maxDistance);
+  const budget = { count: 0 };
+  const seeds = [start, [32, -26, 28, 48, -15, 12], [20, 12, -32, 78, 16, -20]];
+  let failure = null, closest = null;
+  for (const seed of seeds) {
+    if (budget.count >= POINT_SEARCH.maxEvaluations - 1) break;
+    const { angles, solution } = fitPointing(seed, channels, evaluate, budget);
+    if (!Number.isFinite(solution.score)) return candidateResult('unsupported', { ...fields, reason: 'invalid_forward_transform' });
+    if (!closest || solution.score < closest.score) closest = solution;
+    if (solution.angle > POINT_SEARCH.maxAngle || solution.miss > POINT_SEARCH.maxMiss
+        || solution.forward < POINT_SEARCH.minClearance || solution.forward > maxDistance) continue;
+    const observed = inspectScenePointing(virtual);
+    if (observed.status !== 'ray_target') { failure ??= { observed, solution }; continue; }
+    if (observed.hit.distance < POINT_SEARCH.minClearance || observed.hit.distance > maxDistance) continue;
+    const span = Math.max(...angles.map((v, i) => Math.abs(v - start[i])));
+    const duration = Math.max(400, Math.ceil(1000 * span / POINT_SEARCH.speedDegPerSecond));
+    const plan = validateMotionPlan({ protocol_version: 1, plan_id: requestId, duration_ms: duration, action: null,
+      root_motion: { kind: 'stay' }, keyframes: [{ at_ms: duration, joints: wireJoints(channels, angles) }] }, requestId, c.rigVersion);
+    if (!plan) return candidateResult('unsupported', { ...fields, reason: 'invalid_keyframes' });
+    return candidateResult('candidate_ready', { ...fields, plan,
+      solver: { evaluations: budget.count, angular_error_rad: solution.angle, perpendicular_error: solution.miss },
+      predicted: { ...observed, source: 'predicted_three_scene_geometry' } });
+  }
+  const best = failure?.solution ?? closest;
+  const solver = { evaluations: budget.count, angular_error_rad: best.angle, perpendicular_error: best.miss };
+  if (failure && ['offscreen', 'occluded', 'visibility_unconfirmed', 'unsupported'].includes(failure.observed.status)) {
+    const { observed } = failure;
+    return candidateResult(observed.status, { ...fields, solver, reason: observed.reason ?? observed.stage,
+      predicted: { ...observed, source: 'predicted_three_scene_geometry' } });
+  }
+  const reach = measureSceneArmReach(c);
+  if (reach.status === 'unreachable' && reach.target_distance_lower_bound > reach.arm_reach_upper_bound + maxDistance + EPS) {
+    return candidateResult('no_solution', { ...fields, solver, reason: 'outside_arm_plus_ray_range', reach });
+  }
+  return candidateResult('no_solution', { ...fields, solver, reason: 'bounded_search_no_valid_ray' });
 }

@@ -2738,3 +2738,138 @@ test('the actual shared shadow depth material is disposed once, preserving custo
   custom.geometry.dispose();
   custom.material.dispose();
 });
+
+test('synchronous remount while installing a decoded GLB retires only the old model and emits no obsolete ready or texture fetch', async t => {
+  const requests = [], parses = [], events = [];
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    requests.push({ url, signal });
+    return new Response(new Uint8Array([0]));
+  });
+  t.mock.method(GLTFLoader.prototype, 'parseAsync', () => {
+    const p = deferred(); parses.push(p); return p.promise;
+  });
+  const robot = createSceneRobot(), old = fakeWhale('GLTF_MAT_C02_Skin_Full');
+  const ready = e => events.push(e.detail.source);
+  robot.addEventListener('characterready', ready);
+  robot.setAttribute('character', 'whale');
+  await nextTask();
+  assert.equal(parses.length, 1);
+  let disposal = 0, reentered = false;
+  old.mesh.geometry.addEventListener('dispose', () => { disposal++; });
+  const normal = robot._setCharacter.bind(robot);
+  t.mock.method(robot, '_setCharacter', character => {
+    normal(character);
+    if (!reentered && old.scene.parent && character === 'whale') {
+      reentered = true;
+      robot.disconnectedCallback();
+      robot.connectedCallback();
+    }
+  });
+  parses[0].resolve(old);
+  await nextTask();
+  assert.equal(reentered, true);
+  assert.equal(disposal, 1);
+  assert.deepEqual(events, []);
+  assert.deepEqual(requests.map(r => r.url), ['/assets/whale-child.glb','/assets/whale-child.glb']);
+  assert.ok(requests[0].signal.aborted && !requests[1].signal.aborted);
+  const fresh = fakeWhale('plain');
+  parses[1].resolve(fresh);
+  await nextTask();
+  assert.deepEqual(events, ['local-glb']);
+  assert.equal(fresh.scene.parent.parent, robot._characters.whale.root);
+  assert.equal(robot._characters.whale.root.visible, true);
+});
+
+test('zero-height decoded geometry releases the invalid model and retains the visible procedural whale', async t => {
+  const bad = fakeWhale('GLTF_MAT_C02_Skin_Full'), calls = [], errors = [], ready = [];
+  bad.mesh.scale.y = 0;
+  let disposed = 0;
+  bad.mesh.geometry.addEventListener('dispose', () => { disposed++; });
+  t.mock.method(globalThis, 'fetch', async url => { calls.push(url); return new Response(new Uint8Array([0])); });
+  t.mock.method(GLTFLoader.prototype, 'parseAsync', async () => bad);
+  const robot = createSceneRobot();
+  robot.addEventListener('error', e => errors.push(e.detail));
+  robot.addEventListener('characterready', e => ready.push(e.detail));
+  robot.setAttribute('character', 'whale');
+  const fallback = robot._characters.whale.root;
+  await nextTask();
+  assert.equal(robot._characters.whale.root, fallback);
+  assert.equal(fallback.visible, true);
+  assert.equal(disposed, 1);
+  assert.deepEqual(calls, ['/assets/whale-child.glb']);
+  assert.deepEqual(ready, []);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].fatal, false);
+  assert.match(errors[0].message, /geometry bounds/);
+});
+
+function startActualWaveRig() {
+  const robot = createSceneRobot(), rig = robot._motionRig, execution = 'frame-proof-wave';
+  const pose = rig.prepare({ action: 'wave', duration_ms: 1200 });
+  assert.ok(pose);
+  rig.start(execution, pose, 1000);
+  return { robot, rig, execution, frame: progress => ({ execution_id: execution, progress, finishing: false }) };
+}
+
+test('two submitted samples in one execution accept only the current frame once', () => {
+  const { robot, rig, frame, execution } = startActualWaveRig();
+  const first = frame(0), latest = frame(0.19), shoulder = robot._characters.robot._arms[1];
+  const start = shoulder.rotation.z;
+  assert.equal(rig.apply(first, 1010), true);
+  assert.equal(rig.apply(latest, 1060), true);
+  assert.notEqual(shoulder.rotation.z, start);
+  assert.equal(rig.presented(first, 1061), false);
+  assert.equal(rig.motion.drawnAt, 1000);
+  assert.equal(rig.presented(latest, 1062), true);
+  const actuallyDrawn = shoulder.rotation.z;
+  assert.equal(rig.presented(latest, 1080), false);
+  assert.equal(rig.motion.drawnAt, 1062);
+  rig.release(execution);
+  assert.equal(shoulder.rotation.z, actuallyDrawn);
+});
+
+test('actual rig accepts a 250 ms completed frame and rolls back an unpresented 251 ms sample', () => {
+  const { robot, rig, frame, execution } = startActualWaveRig();
+  const shoulder = robot._characters.robot._arms[1], atLimit = frame(0.15), late = frame(0.33);
+  assert.equal(rig.apply(atLimit, 1250), true);
+  assert.equal(rig.presented(atLimit, 1250), true);
+  const original = shoulder.rotation.z;
+  assert.equal(rig.apply(late, 1400), true);
+  assert.notEqual(shoulder.rotation.z, original);
+  assert.equal(rig.presented(late, 1501), false);
+  assert.equal(rig.motion.drawnAt, 1250);
+  rig.release(execution);
+  assert.equal(shoulder.rotation.z, original);
+});
+
+test('reparenting the wrist between apply and presentation invalidates the draw on the original rig', () => {
+  const { robot, rig, frame, execution } = startActualWaveRig();
+  const wrist = robot._characters.robot._wrists[1], original = wrist.parent;
+  const value = frame(0.15);
+  const initial = wrist.rotation.z;
+  assert.equal(rig.apply(value, 1070), true);
+  robot._scene.add(wrist);
+  assert.equal(rig.presented(value, 1071), false);
+  assert.equal(rig.motion.drawnAt, 1000);
+  original.add(wrist);
+  rig.release(execution);
+  assert.equal(wrist.rotation.z, initial);
+});
+
+test('an older nested draw cannot consume a newer pose sampling ticket or certify its changed wrist', () => {
+  const robot = createSceneRobot(), rig = robot._motionRig, wrist = robot._characters.robot._wrists[1];
+  assert.equal(rig.rememberPresentation(rig.beforePresentation()), true);
+  const baseline = rig.sampleGuardPose('right');
+  assert.ok(baseline);
+  const old = rig.beforePresentation();
+  wrist.rotation.x += 0.13;
+  const current = rig.beforePresentation();
+  assert.equal(rig.rememberPresentation(old), false);
+  assert.equal(rig.sampleGuardPose('right'), null);
+  assert.equal(rig.rememberPresentation(current), true);
+  const actual = rig.sampleGuardPose('right');
+  assert.ok(actual);
+  assert.notDeepEqual(actual.joints.wrist_right.axes, baseline.joints.wrist_right.axes);
+  assert.equal(rig.rememberPresentation(current), false);
+  assert.deepEqual(rig.sampleGuardPose('right').joints, actual.joints);
+});

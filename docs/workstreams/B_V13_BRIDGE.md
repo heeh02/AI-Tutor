@@ -1,6 +1,6 @@
 # B v1.3 正式场景执行与回读
 
-固定起点为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。入口是已有的 `#/scene`、`<ai-tutor-scene-demo>` 和 `CompanionSceneActivity`。教学接点和样例在实现之前提交于 `d768e272e65caf68301c132568d6a4793e33c704`。[本地意图契约](B_V13_INTENT_CONTRACT.md) [完整 JSON](B_V13_INTENT_EXAMPLES.json)
+固定起点为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。入口是已有的 `#/scene`、`<ai-tutor-scene-demo>` 和 `CompanionSceneActivity`。教学接点和样例在实现之前提交于 `dd7ff789303bfbbde3dde6bad8f4604265268b2e`。[本地意图契约](B_V13_INTENT_CONTRACT.md) [完整 JSON](B_V13_INTENT_EXAMPLES.json)
 
 ## 接纳与原任务查询
 
@@ -30,7 +30,7 @@ D 在 `SceneProps` 传入 scene_intent、blocked_reason 和 on_scene_fact，先�
 
 ## 终端帧的本地读回
 
-`host.planPointingCandidate(targetId, {targetRevision, requestId, side, fingerIndex})` 读取真实当前 renderer profile，检查固定教具和 实际肩、肘、腕、指。候选始终 `executed:false`。已持独立 C1 许可的观察者可在真实终态回调中登记一次终端帧查询。允许每个 host 同时存在一个查询。afterSubmittedAt 使用该步本地提交时刻，时钟与宿主一致。
+`host.planPointingCandidate(targetId, {targetRevision, requestId, side, fingerIndex})` 读取真实当前 renderer profile，检查固定教具和实际肩、肘、腕、指。候选始终 `executed:false`。已持独立 C1 许可的观察者可在真实终态回调中登记一次终端帧查询。允许每个 host 同时存在一个查询。afterSubmittedAt 使用该步本地提交时刻，时钟与宿主一致。
 
 ```js
 const result = await host.waitForPointingPresentation('blue-block', {

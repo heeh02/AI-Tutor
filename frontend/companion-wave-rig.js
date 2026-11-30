@@ -1,4 +1,5 @@
 import { MAX_AXIS_DEGREES_PER_SECOND, XIAOYU_WAVE_V1 } from './companion-motion-plan.js';
+import { MAX_PRESENTATION_GAP_MS } from './companion-motion-controller.js';
 
 export const DEG = Math.PI / 180;
 export const POSE_EPSILON = 1e-12; // radians, for round trips from a captured angle through degrees
@@ -51,6 +52,13 @@ export function bodyBranch(refs) {
   return [...path, refs._bodyMotion];
 }
 
+// Semantic degrees are shared by C1 execution, pose readback and the local
+// pointing solver. elbow_roll belongs only to the named gesture.
+export function xiaoyuArmAxes(shoulder, elbow, wrist, side) {
+  return { lift: [shoulder, 'z', side], swing: [shoulder, 'x', 1], twist: [shoulder, 'y', side],
+    bend: [elbow, 'x', -1], elbow_roll: [elbow, 'z', 1], pitch: [wrist, 'x', 1], yaw: [wrist, 'z', side] };
+}
+
 export function armPart(refs, side) {
   const i = refs._arms.findIndex(arm => arm.userData.side === side);
   const shoulder = refs._arms[i], elbow = refs._elbows[i], wrist = refs._wrists[i];
@@ -58,10 +66,7 @@ export function armPart(refs, side) {
   return {
     path, pivots: [shoulder, elbow, wrist],
     attached: () => shoulder?.userData.side === side && visibleBranch(...path),
-    // Axis names are semantic degrees. The sign converts to/from a local Euler
-    // component. elbow_roll is an internal gesture axis, never a keyframe input.
-    axes: { lift: [shoulder, 'z', side], swing: [shoulder, 'x', 1], twist: [shoulder, 'y', side],
-      bend: [elbow, 'x', -1], elbow_roll: [elbow, 'z', 1], pitch: [wrist, 'x', 1], yaw: [wrist, 'z', side] },
+    axes: xiaoyuArmAxes(shoulder, elbow, wrist, side),
   };
 }
 
@@ -143,13 +148,15 @@ export class XiaoYuWaveRig {
   }
 
   start(executionId, pose, now) {
-    this.motion = { executionId, pose, drawnAt: now };
+    this.motion = { executionId, pose, drawnAt: now, pending: null, appliedAt: now };
     for (const part of Object.keys(pose.parts)) this.recoveringParts.delete(part);
   }
 
   apply(frame, now, secondsSinceRender = Infinity) {
     if (!this.motion || frame.execution_id !== this.motion.executionId) return false;
     const { pose, drawnAt } = this.motion;
+    if (!Number.isFinite(now) || !Number.isFinite(drawnAt) || now < drawnAt || now - drawnAt > MAX_PRESENTATION_GAP_MS
+        || !(secondsSinceRender >= 0)) return false;
     if (!Object.keys(pose.parts).every(name => this.parts[name].attached()) || !fixedFramesMatch(pose)
         || pose.channels.some(channel => channel.node.rotation[channel.component] !== channel.drawn)) return false;
     // Irregular RAFs can cross three simulation ticks in barely two ticks of
@@ -164,15 +171,20 @@ export class XiaoYuWaveRig {
       channel.next = Math.abs(delta) <= limit + 1e-12 ? target : channel.drawn + Math.sign(delta) * limit;
     }
     for (const channel of pose.channels) channel.node.rotation[channel.component] = channel.next;
-    this.root.position.set(pose.x, pose.y, pose.z);
-    this.root.rotation.y = pose.yaw;
+    // The root is part of fixedFrames for a stay plan. Only this arm/head's
+    // channels need writes; the captured root must still compare exactly.
+    this.motion.pending = frame;
+    this.motion.appliedAt = now;
     return true;
   }
 
   presented(frame, now) {
-    if (this.motion?.executionId !== frame.execution_id) return false;
+    if (!this.motion || this.motion.executionId !== frame.execution_id || this.motion.pending !== frame) return false;
+    this.motion.pending = null;
+    if (!Number.isFinite(now) || now < this.motion.appliedAt || now - this.motion.drawnAt > MAX_PRESENTATION_GAP_MS) return false;
     const { pose } = this.motion;
-    if (!fixedFramesMatch(pose) || pose.channels.some(channel => channel.node.rotation[channel.component] !== channel.next)) return false;
+    if (!Object.keys(pose.parts).every(name => this.parts[name].attached()) || !fixedFramesMatch(pose)
+        || pose.channels.some(channel => channel.node.rotation[channel.component] !== channel.next)) return false;
     for (const channel of pose.channels) {
       channel.drawn = channel.next;
       if (channel.requiresMovement && Math.abs(channel.drawn - channel.start) > POSE_EPSILON) channel.moved = true;

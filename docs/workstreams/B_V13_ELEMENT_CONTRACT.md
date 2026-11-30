@@ -29,7 +29,7 @@ Otherwise the result is a fresh plain object:
 ```
 
 The abbreviated arrays above describe structure, not a valid numeric fixture.
-Nodes have stable ordered roles: root, upper body, left/right shoulder, elbow,
+Nodes have stable ordered roles: root, the model scale node when present, upper body, left/right shoulder, elbow,
 wrist, then each side's four finger groups and fingertip caps. Every world matrix
 comes from the live Three objects; UUIDs and immediate parents distinguish a
 replacement or reparenting from an identical-looking pose. Camera world and
@@ -41,6 +41,13 @@ matrices, hierarchy and binding still match immediately after it. The callback
 still requires the exact submitted WebGL fence to complete; the existing root,
 world-state, mount and owner checks remain in force. No extra timer, render loop,
 or accumulating frame history is introduced.
+
+For a finishing C1 frame, both existing `captureState` calls receive the same
+actual active request ID; ordinary frames receive `null`. The receipt echoes
+`terminal_request_id`. This lets the host compare its bounded pointing queries
+before and after that actual draw, including temporary occluders or material
+changes that a later fence callback alone cannot prove. It is local correlation,
+not a new authority field. Existing no-argument capture callbacks remain valid.
 
 Positive use: the host receives `source=webgl_gpu_completed`, checks original
 owner, matching current articulation stamp, target ID/revision, the actual
