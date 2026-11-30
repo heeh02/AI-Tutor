@@ -23,10 +23,18 @@ python3 scripts/workstreams/d12-browser-runner-test.py
 | `recording` | 键盘按住录音、松开、编辑、查看识别原文、确认 | 审阅前零教学调用和普通回合。确认后一次提交，服务端签发票据，SQLite 保存接受文字与另一份识别原文。 |
 | `question` | 发布题目、写下错误原答、单独请求提示、看到提示、选择提示后改答 | 模型只能引用真实输入上下文中的先前答案。已显示段有精确回合、代次和序号。改答关联该提示和原答，两次均未评分。 |
 | `question-voice` | 明确题目下录音、审阅、编辑并确认；第二次录音后另一标签发布同文新题 | 正向要求 `learning_answers_v1` 的 `voice_input_contract` 明确为 `voice_answer_v1`，并启用 `confirmed_input_v1`。签发票据只能产生一条 `answers`，普通提交和教学启动均为零；原票不得用于新题。缺能力时实际检查按钮禁用、零业务写入并记录 `WAIT_DEP`。 |
-| `forget` | 甲预览撤回来源 x，乙先确认忘记引用 x 的摘要 A，甲提交旧预览、重读并再次确认 | 种子为 A→x、B→x+y、C→y。真实竞争返回 409 `stale_preview`，无自动重提。新预览删去 A，确认后 B 被撤回、C 与 y 保留。有 `forget_confirmation_v2` 时丢弃最后一次成功回包，用原确认编号只读恢复，并核对 SQLite 中的影响与代次。 |
+| `forget` | 甲预览撤回来源 x，乙先确认忘记引用 x 的摘要 A，甲提交旧预览、重读并再次确认 | 种子为 A→x、B→x+y、C→y。真实竞争返回 409 `stale_preview`，无自动重提。新预览删去 A，确认后 B 被撤回、C 与 y 保留。有 `forget_confirmation_v2` 时丢弃最后一次成功回包。原标签刷新后，家长从成长记录中的遗忘确认入口读取原收据，核对同编号、先前代次与 SQLite 影响，额外预览和写入均为零。 |
 | `motion` | 原生键盘发起挥手，真实开始回执后取消，再用鼠标发起新动作 | 第一次由 Core 确认中断或撤权，分别记录。已撤权且没有末帧不能显示完成。第二次独立执行有 started/completed 与 Core 状态回读。SQLite 学习计数保持一致，全部为虚拟动作。 |
 | `motion-preempt` | 伙伴报告开始后按下录音；下一次伙伴报告开始后，另一标签确认选择新活动 | 两个真实授权的旧身份均被 Core 拒绝，未出现完成回执。原录音经人工丢弃，无普通输入、答案或教学。 |
 | `accessibility` | 390×844、减少动态效果、Tab/Enter 选择四张卡中的故事、切换中英、键入家长中心并关闭 | 实例全程相同。顺序焦点能到达控件，关闭后回到触发按钮，无水平溢出。八项模型诊断逐项核对身份，Qwen Omni 的五类证据显示中英文，真实断网后收回陈旧提供方行，连接恢复后重读。 |
+
+## 旧动作租期的网络时序复验
+
+```bash
+D12_MOTION_TERMINAL_ORDER=after-replacement python3 scripts/workstreams/d12-product-browser.py --dist frontend/dist --case motion
+```
+
+PowerShell 可先执行 `$env:D12_MOTION_TERMINAL_ORDER = 'after-replacement'`，再运行同一 Python 命令。该开关仅作用于 `motion`。浏览器暂缓首个已开始动作的中断回执，在同源 Core 报告新渲染实例已替换旧实例后，原样转发这一个 HTTP 请求。观察设 1.8 秒期限，回执的接收结果由真实服务决定。通过时，证据需同时包含旧授权身份、真实正租期、禁用的按钮、等待文案、零额外计划，以及租期归零后由显式点击完成的新动作。默认运行保留服务接受中断末帧或替换实例先撤权两种实际时序。
 
 ## 有窗口的后台标签验收
 
