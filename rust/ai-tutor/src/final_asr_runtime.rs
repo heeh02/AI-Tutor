@@ -3,6 +3,7 @@ use super::*;
 use crate::final_asr::{
     FinalAsrClient, FinalAsrConfig, OwnedFinalAsrService, load_policy as policy,
 };
+use crate::gpu_resource_policy::resources::{self, ModelRole, ResourcePhase};
 
 #[cfg(test)]
 mod tests {
@@ -279,6 +280,7 @@ impl FinalAsrRuntime {
 impl Workstation {
     pub(super) fn final_asr_status(&self) -> Value {
         let mut status = self.final_asr.status();
+        status["model_resources"] = resources::snapshot(&self.root);
         status["shutting_down"] = json!(self.shutting_down.load(Ordering::SeqCst));
         if status["shutting_down"] == true {
             status["retry_available"] = json!(false);
@@ -369,6 +371,44 @@ impl Workstation {
         epoch: u64,
         cancelled: watch::Receiver<bool>,
     ) {
+        self.final_asr.progress(
+            epoch,
+            json!({"state":"waiting_gpu","ready":false,"active":false}),
+        );
+        self.notify("asr.status");
+        let mut resource_cancel = cancelled.clone();
+        let resource = resources::acquire(
+            &self.root,
+            ModelRole::FinalAsr,
+            tokio::time::Instant::now() + Duration::from_secs(300),
+            async move {
+                loop {
+                    if *resource_cancel.borrow() {
+                        break;
+                    }
+                    if resource_cancel.changed().await.is_err() {
+                        break;
+                    }
+                }
+            },
+        )
+        .await;
+        let mut resource = match resource {
+            Ok(lease) => lease,
+            Err(error) => {
+                self.final_asr.finish(epoch, &self.audio, None);
+                {
+                    let mut state = self.final_asr.control.lock().unwrap();
+                    if state.epoch == epoch {
+                        state.status["resource_admission_error"] = json!(error.to_string());
+                        state.status["model_process_started"] = json!(false);
+                    }
+                }
+                self.notify("asr.status");
+                return;
+            }
+        };
+        resource.phase(ResourcePhase::Loading);
         let (progress, mut events) = tokio::sync::mpsc::channel(32);
         let preparing =
             OwnedFinalAsrService::prepare(&self.root, &config, cancelled.clone(), progress);
@@ -377,17 +417,20 @@ impl Workstation {
             tokio::select! {
                 result = &mut preparing => break result,
                 Some(event) = events.recv() => {
+                    if event["state"] == "warming" { resource.phase(ResourcePhase::Warming); }
                     self.final_asr.progress(epoch, event);
                     self.notify("asr.status");
                 }
             }
         };
         let Some(mut owner) = prepared.owner else {
+            resource.finish(true); // prepare retained no launched model owner.
             self.final_asr.finish(epoch, &self.audio, None);
             self.notify("asr.status");
             return;
         };
         if let Ok(client) = prepared.ready {
+            resource.phase(ResourcePhase::Resident);
             if self.final_asr.install(epoch, &self.audio, client.clone()) {
                 self.notify("asr.status");
                 tokio::select! {
@@ -408,10 +451,12 @@ impl Workstation {
                 c.status["phase"] = json!("stopping");
             }
         }
+        resource.phase(ResourcePhase::Stopping);
         let receipt = owner
             .stop()
             .await
             .unwrap_or_else(|_| json!({"linux_cleanup_confirmed":false}));
+        resource.finish(receipt["linux_cleanup_confirmed"] == true);
         self.final_asr.finish(epoch, &self.audio, Some(receipt));
         self.notify("asr.status");
     }

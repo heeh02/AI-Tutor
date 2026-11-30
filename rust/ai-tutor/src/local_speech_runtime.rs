@@ -1,5 +1,6 @@
 //! One explicitly enabled voice lifecycle; no automatic restart loop.
 use super::*;
+use crate::gpu_resource_policy::resources::{self, ModelLease, ModelRole, ResourcePhase};
 use crate::{
     audio::streaming_tts::wait_cancelled,
     local_speech::{LocalSpeech, LocalSpeechMode, WarmupPolicy, managed::OwnedManagedTts},
@@ -198,6 +199,7 @@ async fn disable_voice_client(audio: &AudioService) -> Result<()> {
 impl Workstation {
     pub(super) fn local_speech_status(&self) -> Value {
         let mut status = self.local_speech.status();
+        status["model_resources"] = resources::snapshot(&self.root);
         let shutting_down = self.shutting_down.load(Ordering::SeqCst);
         status["shutting_down"] = json!(shutting_down);
         if shutting_down {
@@ -348,10 +350,44 @@ impl Workstation {
     }
 
     async fn run_local_speech(self: Arc<Self>, local: Arc<LocalSpeech>, epoch: u64) {
+        let mut resource = if local.policy().mode == LocalSpeechMode::Managed {
+            local.update_lifecycle(json!({"phase":"waiting_gpu","ready":false,"active":false}));
+            self.notify("tts.status");
+            let role = if local.policy().managed.as_ref().unwrap().engine == "qwen" {
+                ModelRole::QwenTts
+            } else {
+                ModelRole::CosyTts
+            };
+            match resources::acquire(
+                &self.root,
+                role,
+                tokio::time::Instant::now() + Duration::from_secs(300),
+                wait_cancelled(&self.local_speech.epoch, epoch),
+            )
+            .await
+            {
+                Ok(mut lease) => {
+                    lease.phase(ResourcePhase::Loading);
+                    Some(lease)
+                }
+                Err(error) => {
+                    let cancelled = self.local_speech.epoch.load(Ordering::SeqCst) != epoch;
+                    local.update_lifecycle(
+                        json!({"phase":if cancelled {"stopped"} else {"degraded"},
+                        "ready":false,"active":false,"resource_admission_error":error.to_string(),
+                        "linux_cleanup_confirmed":true,"model_process_started":false}),
+                    );
+                    self.notify("tts.status");
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let mut owned = None;
         let mut installed = false;
         let result = self
-            .prepare_and_install_voice(&local, epoch, &mut owned, &mut installed)
+            .prepare_and_install_voice(&local, epoch, &mut owned, &mut installed, resource.as_mut())
             .await;
         let cancelled = self.local_speech.epoch.load(Ordering::SeqCst) != epoch
             || self.shutting_down.load(Ordering::SeqCst);
@@ -371,11 +407,24 @@ impl Workstation {
                 Err(error) => self.error(format!("本地语音停用确认失败：{error}")),
             }
         }
+        if let Some(lease) = resource.as_mut() {
+            lease.phase(ResourcePhase::Stopping);
+        }
         let cleanup = if let Some(owned) = &mut owned {
             Some(owned.stop().await)
         } else {
             None
         };
+        if let Some(lease) = resource {
+            // No owner means the existing launch gate never released a model.
+            // Otherwise only the validated owned stop receipt releases residency.
+            let confirmed = cleanup.as_ref().is_none_or(|result| {
+                result
+                    .as_ref()
+                    .is_ok_and(|receipt| receipt["linux_cleanup_confirmed"] == true)
+            });
+            lease.finish(confirmed);
+        }
         let phase = terminal_phase(cancelled, deactivation_confirmed, &cleanup);
         let cleanup_failed = phase == "cleanup_failed";
         local.update_lifecycle(json!({"mode":mode_name(local.policy().mode),"active":!deactivation_confirmed,"ready":false,
@@ -401,6 +450,7 @@ impl Workstation {
         epoch: u64,
         owned: &mut Option<OwnedManagedTts>,
         installed: &mut bool,
+        resource: Option<&mut ModelLease>,
     ) -> Result<()> {
         let prepared = match local.policy().mode {
             LocalSpeechMode::Managed => {
@@ -422,6 +472,9 @@ impl Workstation {
         };
         local.update_lifecycle(json!({"mode":mode_name(local.policy().mode),"active":false,
             "phase":"warm_ready_pending_install"}));
+        if let Some(lease) = resource {
+            lease.phase(ResourcePhase::Resident);
+        }
         self.notify("tts.status");
         loop {
             ensure!(
@@ -475,6 +528,49 @@ impl Workstation {
 mod tests {
     use super::*;
     use crate::local_speech::{ManagedSpeechConfig, managed_prepare::managed_client};
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn workstation_model_queue_cancel_does_not_launch_or_release_other_resident() -> Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        std::fs::create_dir(root.path().join("runtime"))?;
+        std::fs::write(
+            root.path().join("runtime/local-speech-policy.json"),
+            r#"{"protocol_version":1,"mode":"managed","warmup":"synthetic_bilingual","managed":{"engine":"qwen","distribution":"Ubuntu"}}"#,
+        )?;
+        let mut app = Workstation::new(root.path().into(), "resource-queue-fixture".into())?;
+        app.audio.close().await;
+        let (audio, _owner) = AudioService::configuration_test_channel(0);
+        Arc::get_mut(&mut app).unwrap().audio = Arc::new(audio);
+        let mut resident = resources::acquire(
+            root.path(),
+            ModelRole::Omni,
+            tokio::time::Instant::now() + Duration::from_secs(2),
+            std::future::pending(),
+        )
+        .await?;
+        resident.phase(ResourcePhase::Resident);
+        assert_eq!(app.queue_local_speech()?["queued"], true);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while resources::snapshot(root.path())["queued"] != 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert_eq!(app.local_speech_status()["phase"], "waiting_gpu");
+        let stop = app.local_speech.preempt();
+        app.local_speech.drain(stop).await;
+        let status = app.local_speech_status();
+        assert_eq!(status["phase"], "stopped");
+        assert_eq!(status["model_process_started"], false);
+        assert_eq!(status["busy"], false);
+        assert_eq!(status["model_resources"]["queued"], 0);
+        assert_eq!(status["model_resources"]["active"][0]["role"], "omni");
+        assert_eq!(status["model_resources"]["active"][0]["phase"], "resident");
+        resident.finish(true);
+        assert!(!root.path().join("bin/local-speech").exists());
+        Ok(())
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn workstation_queue_rejects_changed_disk_distribution_while_captured_peer_runs()
