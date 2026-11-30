@@ -30,5 +30,23 @@
   },
   "original_log_bytes": 149199,
   "original_log_sha256": "02aa572cf3fac3a6e03e12e43c2b38799e83d1df2d885d5dde6f5ae6d6370eeb",
-  "scope": "real Windows software and synthetic installation fixtures, not the compiled release package"
+  "scope": "real Windows software and synthetic installation fixtures, not the compiled release package",
+  "skipped_tests": [
+    {
+      "test": "test_release_acceptance.AcceptanceRunnerTests.test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup.test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup",
+      "reason": "Linux child subreaper"
+    },
+    {
+      "test": "test_release_acceptance.AcceptanceRunnerTests.test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases.test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases",
+      "reason": "SIGTERM and Linux subreaper"
+    },
+    {
+      "test": "test_release_candidate_builder.CandidateBuildTransaction.test_short_alias_cannot_hide_an_overlong_native_target.test_short_alias_cannot_hide_an_overlong_native_target",
+      "reason": "this volume has no suitable short spelling for the overlong parent"
+    },
+    {
+      "test": "test_release_source.SourceInventoryTests.test_rustup_proxy_evidence_hashes_the_selected_real_compiler.test_rustup_proxy_evidence_hashes_the_selected_real_compiler",
+      "reason": "Unix hardlink dispatch fixture"
+    }
+  ]
 }

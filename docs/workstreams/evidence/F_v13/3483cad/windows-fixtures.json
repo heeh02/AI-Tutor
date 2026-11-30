@@ -31,5 +31,23 @@
   "powershell_receipts": 46,
   "original_log_bytes": 141356,
   "original_log_sha256": "92d1da025b4152f7a9052c544b9e3de2f6961484247e045078f19223eba572e9",
-  "scope": "real Windows software and synthetic installation fixtures; excludes the compiled candidate E2E"
+  "scope": "real Windows software and synthetic installation fixtures; excludes the compiled candidate E2E",
+  "skipped_tests": [
+    {
+      "test": "test_release_acceptance.AcceptanceRunnerTests.test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup.test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup",
+      "reason": "Linux child subreaper"
+    },
+    {
+      "test": "test_release_acceptance.AcceptanceRunnerTests.test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases.test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases",
+      "reason": "SIGTERM and Linux subreaper"
+    },
+    {
+      "test": "test_release_candidate_builder.CandidateBuildTransaction.test_short_alias_cannot_hide_an_overlong_native_target.test_short_alias_cannot_hide_an_overlong_native_target",
+      "reason": "this volume has no suitable short spelling for the overlong parent"
+    },
+    {
+      "test": "test_release_source.SourceInventoryTests.test_rustup_proxy_evidence_hashes_the_selected_real_compiler.test_rustup_proxy_evidence_hashes_the_selected_real_compiler",
+      "reason": "Unix hardlink dispatch fixture"
+    }
+  ]
 }

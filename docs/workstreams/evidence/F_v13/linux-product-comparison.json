@@ -1,0 +1,100 @@
+{
+  "archived_inputs": {
+    "3483cad_browser": "3483cad/linux-browser.json",
+    "3483cad_manifest": "3483cad/linux-ui-build-manifest.json",
+    "c06739f_browser": "c06739f/linux-browser.json",
+    "c06739f_manifest": "c06739f/linux-ui-build-manifest.json"
+  },
+  "changed_manifest_top_level_keys": [
+    "git",
+    "source_inputs"
+  ],
+  "evidence": [
+    {
+      "archive_id": 15425783516,
+      "browser_inputs": {
+        "browser_executable_sha256": "0b20b130e7edd9dd51873be867761295fe0cfad490c2b9a64f95bd3cfc08fa71",
+        "ui_manifest_sha256": "886e1d1183c369a0ce6557637b906c7c0bea857abb7542f2fb312ab075a9c6da",
+        "ui_source_inputs_sha256": "1e069ea32ff0eaaf14c0ac26b4c4c122938fa63d1d35f78e1a6e700c54e58ffa",
+        "ui_wasm_sha256": "0eb36fc3c1b2898521cd3b57e9cbbac5d08d109bcb397d0d6c7e94206800727f"
+      },
+      "browser_report_original": "c067-portable-browser.json",
+      "browser_report_sha256": "1d82fe9a44e64384132d7e030457217f5980983997ee3aaca4841d4af7325a6e",
+      "de_forget_report_sha256": "b87a26a25ce57c113ef400f1379f2798b54e79c9d8d11ffcc8743808df0040b9",
+      "de_forget_status": "FAIL",
+      "job_id": 142187816997,
+      "manifest_bytes": 307461,
+      "manifest_original": "c067-linux-ui-build-manifest.json",
+      "manifest_sha256": "886e1d1183c369a0ce6557637b906c7c0bea857abb7542f2fb312ab075a9c6da",
+      "manifest_zip_member": "release-ui/build-manifest.json",
+      "shared_source_libtest_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+      "source_sha": "c06739fefadf56ef9084e53a24d9489eec732f43"
+    },
+    {
+      "archive_id": 15427416407,
+      "browser_inputs": {
+        "browser_executable_sha256": "0b20b130e7edd9dd51873be867761295fe0cfad490c2b9a64f95bd3cfc08fa71",
+        "ui_manifest_sha256": "20f30538c0b16e8d62188d7554c0825f97f02da93283ffa8d364f75ec41c301d",
+        "ui_source_inputs_sha256": "7b45616dc0ac3d3469c4a1f99d37080d72bfce49ebeafd04a8b1e6a00199c730",
+        "ui_wasm_sha256": "0eb36fc3c1b2898521cd3b57e9cbbac5d08d109bcb397d0d6c7e94206800727f"
+      },
+      "browser_report_original": "3483-portable-browser.json",
+      "browser_report_sha256": "7e9f9ab0fd7f0db2ad38b1ce96dc7c34587ac22971d2b0b7b063ae77de75b9dc",
+      "de_forget_report_sha256": "4124fde47f0435c0726b6015f7179a46cbb5e6c8f50aea6e1ca753973251df44",
+      "de_forget_status": "PASS",
+      "job_id": 142196790884,
+      "manifest_bytes": 307461,
+      "manifest_original": "3483-linux-ui-build-manifest.json",
+      "manifest_sha256": "20f30538c0b16e8d62188d7554c0825f97f02da93283ffa8d364f75ec41c301d",
+      "manifest_zip_member": "release-ui/build-manifest.json",
+      "shared_source_libtest_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+      "source_sha": "3483cad89a921eabe0cd14d3ba0fa03877bab1a1"
+    }
+  ],
+  "kind": "linux_portable_comparison",
+  "matching_ui_file_sha256": {
+    "assets/activity-gallery.css": "36fc3b4ca2aa5115b244fc26346f864bfa71f0f208a35757168c84c07dbc4efa",
+    "assets/app-icon.svg": "3755676b6213ca804777ebcbc591039d8eb7e568af8dd3046e67fc4d08384255",
+    "assets/bootstrap.js": "9d5edc1f8b1fa8f286d58e491e1d001feb3eb38dffaf102a60abb7fe00814a95",
+    "assets/companion-c1-transport.js": "1bed275d09c8859284ffb63d27201aa9072323969b889134d8151ab8df52bfa1",
+    "assets/companion-execution-bridge.js": "08c9a1de65fcf12cb6a95cbd6194b3a443495cf3e413fe9562ecf9f35d471010",
+    "assets/companion-motion-controller.js": "abb7c59273f749af1e489b6b2cd3b782e17d1c683fe1520c9f6817bce110af75",
+    "assets/companion-motion-plan.js": "d1db9ecbc1786e7d91a393dcd27f865ae976d2a4d76826c7d7020b941c283433",
+    "assets/companion-pose-guard.js": "54df22dc1442ebbe5d29872e6884481a718079a43bd82b5dd53260af89c3f51a",
+    "assets/companion-roaming.js": "23219416a8079634a1d83e22cd74d5feda0b8dfbae588f686089adc9e60778d0",
+    "assets/companion-scene-controller.js": "ec472a48deecef0965b7e772834a6e3abb3ea7fcb7ad6ba8a60146a59b53517b",
+    "assets/companion-scene-host.js": "d96782d2b41059ba514bc7a49124139ed4d5dead93320f704cc81fa911ab782e",
+    "assets/companion-scene-pointing.js": "78c8b4dff8a58a4669d486959ffbef05f57f7c034b0d3b2810fc47015dd82bb5",
+    "assets/companion-scene-product.js": "fcfeddebdb879af69c4a76c2050de8ec69da1d0e74db21cff902e2575625732c",
+    "assets/companion-scene-world.js": "2aec1bc42b243dcde5df44d436b14b0e6bb5f44092ee4f55e9db12a0e117aae1",
+    "assets/companion-upper-body-rig.js": "dc3209dd0b8beccb47217cc9dcba142b162c317e4d11d886e9a5e834593798d2",
+    "assets/companion-wave-rig.js": "95e6e453cafa146c03e479c325cea112a08a75e18f159ebad6e24762c85894ad",
+    "assets/home-environment.css": "8567425f24278dbc9449afeb4940164f89b1afe62cf74f85962e9c6e5fde32c3",
+    "assets/home-environment.js": "4b4f3da420607c8970c587fd384447fbadf4c069dd7bdca05cedd97e71783189",
+    "assets/home.css": "8641d63ecfcf141d6422dde025137e680080e18284085d9af5fee621f32c2dfc",
+    "assets/layout.css": "9fa97866fe5cdd24a3ae405489d1c35502f414e6b769088127fb51b5af308d3f",
+    "assets/manifest.webmanifest": "d4d950582829a8fc4908942cdd6f8d08a8eac5c8c7b08bcc73f448788911bbfd",
+    "assets/parent-center.css": "88fce1abdcaba391e175631653e5d3e21f37a2a6ed6c87c2d8b0bdfc53acf266",
+    "assets/robot-companion.js": "f1efa60596dc283e759880501762fb15dcf815c3f2bd8b1c7432b27c466506fd",
+    "assets/scene-camera.js": "a27088fd1969a3d4315c989b3c2b830af1a7991f2988b12c2bac399c7ec5350e",
+    "assets/style.css": "364b1111433fc19190b342ab1bc3bda1604c44c07a32d1ba1299027930e00101",
+    "assets/tutor_ui.js": "bd0f06a93a6f73a2695257dfa7961125703617b011799d513acf31c6bd55e141",
+    "assets/tutor_ui_bg.wasm": "0eb36fc3c1b2898521cd3b57e9cbbac5d08d109bcb397d0d6c7e94206800727f",
+    "assets/vendor/three/BufferGeometryUtils.js": "018b6ec0dcbbaea7d68b02d8d1162ab37783b9dbd4cc85fdbc35506690a993ea",
+    "assets/vendor/three/GLTFLoader.js": "30531ae54b775554ef082d5e7621db4b04511c05b95b7aa5c539db5cbb7698ad",
+    "assets/vendor/three/LICENSE": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601",
+    "assets/vendor/three/SOURCE.md": "59a0c9690e4e72bd63a8b20abfb89e893a633b685d29a171df849b3fc8741dec",
+    "assets/vendor/three/three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
+    "assets/vendor/three/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
+    "assets/whale-child.glb": "7f1ac3f2282e5cbcb5468939667d2ba61469d4c30a534cdb2e7799f4d020cccb",
+    "assets/whale-full.png": "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274",
+    "assets/whale-lips.png": "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a",
+    "index.html": "9ad064220a096cb9491bbd1ef40d6d9c2a209c57f93f63b44a51249792f4a91c"
+  },
+  "same_chromium_executable": true,
+  "same_published_ui_wasm": true,
+  "same_source_libtest_executable": true,
+  "schema_version": 1,
+  "scope": "All 37 entries in independently retained release-UI manifests compared by name and SHA-256; Linux candidate runs remain distinct.",
+  "unchanged_ui_file_count": 37
+}
