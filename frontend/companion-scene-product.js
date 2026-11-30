@@ -314,18 +314,25 @@ export class CompanionSceneActivity {
   }
 
   async wave(r, step, deadline) {
-    const execution = await this.bridge.requestWave({ sceneStep: step, sceneDeadline: deadline });
+    const bridge = this.bridge;
+    const execution = await bridge.requestWave({ sceneStep: step, sceneDeadline: deadline });
     if (r.dependencyChanged) throw fail(r.dependencyChanged);
-    if (!execution.ok || execution.request_id !== step.step_id) throw fail(execution.reason || 'scene_wave_unconfirmed');
+    if (!execution.ok || execution.request_id !== step.step_id || !Number.isFinite(execution.deadline_ms)) {
+      throw fail(execution.reason || 'scene_wave_unconfirmed');
+    }
+    const waveDeadline = Math.min(deadline, execution.deadline_ms);
     await until(() => {
       if (r.dependencyChanged) throw fail(r.dependencyChanged);
-      const state = this.bridge.snapshot().owner_state;
+      if (this.bridge !== bridge || bridge.ownerToken !== r.context.owner_token) throw fail('scene_wave_unconfirmed');
+      const { owner_state: state, terminal_receipt_in_flight } = bridge.snapshot();
       if (state?.request_id !== step.step_id || state?.execution_id !== execution.execution_id) throw fail('scene_wave_unconfirmed');
-      if (state.phase !== 'terminal') return false;
-      if (state.outcome === 'completed') return true;
+      if (state.phase === 'claimed' || state.phase === 'executing') return false;
+      if (state.phase === 'terminal' && state.outcome === 'completed') return true;
+      if (state.phase === 'terminal' && state.outcome === 'unknown' && state.reason === null && terminal_receipt_in_flight) return false;
       throw fail(state.reason || 'scene_wave_unconfirmed');
-    }, deadline, r.abort.signal);
-    await this.transport.observeSceneRoot({ ...r.context, deadline_ms: deadline });
+    }, waveDeadline, r.abort.signal);
+    await this.transport.observeSceneRoot({ ...r.context, deadline_ms: waveDeadline });
+    return waveDeadline;
   }
 
   getSceneTargets() {
@@ -350,7 +357,7 @@ export class CompanionSceneActivity {
     }
     if (i.decision === 'rejected') {
       if (row.intent.decision === 'accepted') {
-        if (this.active?.row === row && !this.active.lookup) this.stop('input');
+        if (this.active?.row === row && !this.active.lookup) this.stop('scene_intent_rejected');
       } else { row.intent.decision = 'rejected'; saveRecords(); }
       return { status: 'rejected' };
     }
@@ -482,7 +489,7 @@ export class CompanionSceneActivity {
         const step = view.step;
         if (!isMotionId(step?.step_id) || !integer(step.lease_remaining_ms, 1) || step.lease_remaining_ms > maxLease
             || step.skill?.target_entity_id !== r.targetId) throw fail('scene_grant_mismatch');
-        const deadline = Math.min(r.deadline, sent + step.lease_remaining_ms);
+        let deadline = Math.min(r.deadline, sent + step.lease_remaining_ms);
         r.releaseAt = now() + step.lease_remaining_ms;
         r.dependencyChanged = null;
         this.state(r, step.kind);
@@ -495,7 +502,7 @@ export class CompanionSceneActivity {
         try {
           if (r.row && !this.targetCurrent(r)) r.dependencyChanged = 'target_changed';
           if (r.dependencyChanged) throw fail(r.dependencyChanged);
-          if (step.kind === 'wave') await this.wave(r, step, deadline);
+          if (step.kind === 'wave') deadline = await this.wave(r, step, deadline);
           else await this.host.executeCoreStep(step, { identity: this.identity, ownerToken: this.bridge.ownerToken,
             deadline, signal: r.abort.signal });
           if (r.dependencyChanged) throw fail(r.dependencyChanged);

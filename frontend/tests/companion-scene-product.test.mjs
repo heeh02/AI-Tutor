@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { productHarness } from './fixtures/companion-product-harness.mjs';
+import c1Wave from './fixtures/b-c1-proposal-wave-v1.json' with { type: 'json' };
 
 const ready = demo => demo.nodes?.start.disabled === false;
 const consume = value => Promise.resolve(value).catch(cause => ({ reason: cause.reason ?? cause.message }));
@@ -353,6 +354,115 @@ test('readback of opportunity A cannot take over while B awaits a cancel acknowl
 });
 
 const sceneJournalKey = 'ai-tutor.scene-opportunities.v1';
+
+for (const outcome of ['acknowledged', 'wrong-execution', 'original-c1-deadline']) {
+  test('a Scene wave reconciles the original delayed terminal C1 receipt: ' + outcome, async t => {
+    const h = productHarness(t, 'wave-ack-' + outcome), demo = h.mount();
+    await h.pump(() => ready(demo));
+    const held = Promise.withResolvers(), stepId = 'wave-step-scene';
+    let ack, execution, claimAt, sceneSnapshot;
+    h.intercept = (path, body) => {
+      const envelope = { contract_version: 'companion_motion_c1_v1', identity: body?.expected_identity,
+        renderer: body?.renderer, virtual_only: true, actuator_execution: false };
+      if (path === 'scene/observe') sceneSnapshot = body.snapshot;
+      if (path === 'scene/claim') {
+        const step = { kind: 'wave', step_id: stepId, lease_remaining_ms: 5000, c1_request_id: stepId, c1_prepared: true,
+          requires_c1_claim: true, observation_seq: sceneSnapshot.observation_seq, layout_revision: sceneSnapshot.layout_revision,
+          tick: sceneSnapshot.tick, skill: { kind: 'wave', target_entity_id: 'red-block' },
+          c1_candidate: { ...c1Wave.candidate_execution_response, ...envelope, request_id: stepId },
+          c1_plan: { ...c1Wave.claim_response.plan, plan_id: stepId } };
+        const task = h.tasks.get(body.task_id);
+        Object.assign(task, { status: 'awaiting_result', step });
+        return h.response(task);
+      }
+      if (path === 'renderer/observe') return h.response({ ...envelope, replay: false, observation: {
+        source: 'browser_renderer_report', coordinate_space: 'virtual_scene_root', renderer: body.renderer,
+        observation_seq: body.observation_seq, position: body.position, yaw_deg: body.yaw_deg, age_ms: 0, fresh: true } });
+      if (path === 'motion/claim') {
+        claimAt = h.clock.now;
+        execution = 'wave-' + body.renderer.execution_epoch + '-' + stepId;
+        return h.response({ ...c1Wave.claim_response, ...envelope, request_id: stepId, execution_id: execution,
+          plan: { ...c1Wave.claim_response.plan, plan_id: stepId }, lease_remaining_ms: outcome === 'original-c1-deadline' ? 1800 : 5000 });
+      }
+      if (path === 'motion/receipt') {
+        ack = { ...c1Wave.completed_response, ...envelope, request_id: stepId, execution_id: body.execution_id,
+          status: body.status, receipt_seq: body.receipt_seq, reason: body.reason ?? null, last_receipt: {
+            source: 'browser_renderer_report', receipt_seq: body.receipt_seq, status: body.status,
+            reason: body.reason ?? null, age_ms: 0, fresh: true } };
+        return body.receipt_seq === 2 ? held.promise : h.response(ack);
+      }
+      if (path === 'motion/execution/status') return h.response({ detail: 'service_unavailable' }, 503);
+      if (path === 'scene/finish') {
+        const task = h.tasks.get(body.task_id);
+        const observed = { observation_seq: sceneSnapshot.observation_seq, tick: sceneSnapshot.tick, layout_revision: sceneSnapshot.layout_revision };
+        Object.assign(task, { status: 'completed', step: null, completed_prefix: [{ ...observed, kind: 'wave', step_id: stepId,
+          source: 'c1_renderer_completed', c1_execution_id: execution, c1_receipt_seq: 2 }],
+          verified_effects: { ...observed, source: 'accepted_scene_observation', arrived: true, facing: true } });
+        return h.response(task);
+      }
+    };
+    const intent = h.intent(demo); intent.goal.wave = true;
+    const run = consume(demo.applySceneIntent(intent));
+    await h.pump(() => h.count('motion/receipt') === 2, 220);
+    assert.deepEqual(h.calls.filter(c => c.path === 'motion/receipt').map(c => [c.data.receipt_seq,c.data.status]),
+      [[1,'started'],[2,'completed']]);
+    const receivedAt = h.clock.now;
+    await h.pump(() => h.clock.now >= receivedAt + 96);
+    assert.equal(h.count('scene/status') + h.count('scene/finish'), 0, 'one pending local completion still awaits its original HTTP ACK');
+    assert.equal(h.count('renderer/observe'), 1);
+    if (outcome === 'original-c1-deadline') {
+      await h.pump(() => h.clock.now >= claimAt + 1850);
+      await h.pump(() => h.count('scene/status') === 1);
+    }
+    held.resolve(h.response(outcome === 'wrong-execution' ? { ...ack, execution_id: 'foreign-motion' } : ack));
+    await h.pump(() => !demo.activity.active);
+    await run;
+    assert.equal(h.count('scene/finish'), Number(outcome === 'acknowledged'));
+    assert.equal(h.count('scene/status'), Number(outcome !== 'acknowledged'));
+    assert.equal(h.count('renderer/observe'), outcome === 'acknowledged' ? 2 : 1);
+    assert.equal(h.count('scene/observe'), outcome === 'acknowledged' ? 2 : 1);
+    assert.equal(h.facts.at(-1).outcome, outcome === 'acknowledged' ? 'completed' : 'unknown');
+    assert.deepEqual([h.count('scene/create'),h.count('scene/claim'),h.count('motion/claim'),h.count('motion/receipt')], [1,1,1,2]);
+  });
+}
+
+for (const source of ['activity-withdrawal', 'input', 'voice', 'privacy']) {
+  test('interruption attribution for an accepted opportunity records only its observed source: ' + source, async t => {
+    const h = productHarness(t, 'withdraw-' + source), demo = h.mount();
+    await h.pump(() => ready(demo));
+    const approved = h.intent(demo), claim = Promise.withResolvers(), cancel = Promise.withResolvers();
+    h.intercept = path => path === 'scene/claim' ? claim.promise : path === 'scene/cancel' ? cancel.promise : undefined;
+    const work = consume(demo.applySceneIntent(approved));
+    await h.pump(() => h.count('scene/claim') === 1);
+    const root = demo.activity.host.snapshot().actual_root;
+    if (source === 'activity-withdrawal') {
+      assert.deepEqual(await demo.applySceneIntent({ ...approved, decision: 'rejected' }), { status: 'rejected' });
+    } else {
+      demo.setAttribute('blocked-reason', source);
+      demo.setAttribute('blocked', 'true');
+    }
+    assert.equal(demo.activity.active, null);
+    assert.equal(demo.activity.host.snapshot().resources.root_owner, false);
+    await h.pump(() => h.count('scene/cancel') === 1);
+    const original = h.calls.find(c => c.path === 'scene/claim').data;
+    assert.deepEqual(h.calls.find(c => c.path === 'scene/cancel').data, original);
+    const task = h.tasks.get(original.task_id);
+    cancel.resolve(h.response({ ...task, status: 'cancelled', reason: 'scene_cancelled',
+      unconfirmed_step: { status: 'unknown', step_id: 'withheld-step', lease_remaining_ms: 600 } }));
+    claim.resolve(h.response(task));
+    await h.pump(() => h.facts.length > 0 && !demo.activity.stopPending);
+    await work;
+    const fact = h.facts.at(-1);
+    assert.equal(fact.task_id, original.task_id);
+    assert.equal(fact.outcome, 'unknown');
+    assert.equal(fact.interrupted_by, source === 'activity-withdrawal' ? null : source);
+    h.advance(32);
+    assert.deepEqual(demo.activity.host.snapshot().actual_root, root);
+    assert.equal(h.count('scene/create'), 1);
+    assert.equal(h.count('scene/claim'), 1);
+    assert.equal(h.count('scene/finish') + h.count('motion/claim') + h.count('motion/receipt'), 0);
+  });
+}
 
 test('full opportunity journal reloads 128 original owners with maximum escaped identity lengths before idempotency checks', async t => {
   const h = productHarness(t, 'ledger-capacity');

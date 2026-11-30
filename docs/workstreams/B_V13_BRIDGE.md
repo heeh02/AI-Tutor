@@ -21,13 +21,16 @@
 | Core 主动确认剩余租约 | 按该次回包给出的剩余时间保持共享标签页禁用。重新挂载可只读核对。在以后新任务中仍需 Core 的新许可。 |
 | 原来已观察的目标/碰撞实体在 claim 等待、根动作中、等待 GPU 时变化 | 同步释放原步并冻结当前根或挥手，等待新状态真正绘制，observe + status。Core 只有返回 queued 才能申请新步。执行中已移动而 Core 标 unknown 时保留未知。接纳的教学目标 revision 已变时，需新的机会。 |
 | 只改装饰或机器人正常 tick | 原 Core 依赖仍有效。一次真正完成的绘制、根起终点和原期限继续逐步核对。 |
+| Scene 挥手已发本地 completed 序号 2，原 C1 回执正在上传 | 保留本地 terminal/unknown，等待同一原执行的回执被核实。确认 completed 后，在原 C1 和 Scene 截止时间中较早的一个之前发根观察、Scene 观察和 finish。 |
 | Scene 内 C1 挥手响应丢失 | 专用 C1 transport 对 claim、receipt、cancel 仅用原 C1 请求身份查 status。普通 C1 v1/v2 保留既有合同。 |
+
+现有 JS bridge 的 `requestWave({sceneStep, sceneDeadline})` 接纳结果另带 `deadline_ms`，取自该次 C1 原 grant。`snapshot().terminal_receipt_in_flight` 是只读布尔值，要求当前 owner、请求、执行与原回执上传队列一致，且队列中有本地 completed 序号 2。教学桥仅在该值为 true 时等待 terminal/unknown 转为已确认结果。上传结束但未确认、其他 owner 或过期均保留未知。既有调用方可以忽略这两个附加字段，C1 与 Scene HTTP 格式沿用原版本。
 
 回读还原的 arrived / facing 只来自已核版本、严格原元组和 `accepted_scene_observation`。原目标 revision 来自接受时的登记快照。旧 Core task goal 没有 target_revision，JS 对相关编辑停止并取消该版本的正效果投影。C1 挥手完成必须有原执行的 completed 序号 2。自定义元素的 `role=status` 文字、原生 button/select/checkbox 和停用状态可直接用键盘及辅助技术读取。
 
 ## D、A、C、E 接线
 
-D 在 `SceneProps` 传入 scene_intent、blocked_reason 和 on_scene_fact，先安装 listener 再设置 `scene-intent` 属性。blocked_reason 只允许 voice、input、privacy。原 `scene_blocked()` 是多种产品状态的并集，缺少原因时只用 product_blocked，避免将离线、活动换代或资料删除误记为录音。D 使用既有教学请求确定稳定键、递增序号及机会是否已经发过。C 提供建议。B 唯一调用 scene/create，A 的原 handler 裁决。E 只消费有来源的演示或独立确认的作答。D 的 Rust 补丁由其文件所有者接入。[D 适配补丁](B_V13_D_SCENE_ADAPTER.patch)
+D 在 `SceneProps` 传入 scene_intent、blocked_reason 和 on_scene_fact，先安装 listener 再设置 `scene-intent` 属性。一次产品渲染同时更新两个阻塞属性时，先设置或移除 `blocked-reason`，再写 `blocked`。元素在收到 `blocked=true` 的同步回调内读取当前原因并停止。D 按实际来源提供 voice、input 或 privacy。原 `scene_blocked()` 是多种产品状态的并集，缺少明确原因时使用 product_blocked。同键 rejected 撤回正在执行的机会时本地原因是 scene_intent_rejected，教学事实的 interrupted_by 为 null。D 使用既有教学请求确定稳定键、递增序号及机会是否已经发过。C 提供建议。B 唯一调用 scene/create，A 的原 handler 裁决。E 只消费有来源的演示或独立确认的作答。D 的 Rust 补丁由其文件所有者接入。[D 适配补丁](B_V13_D_SCENE_ADAPTER.patch)
 
 主动指向仍需 A/PM 在 Scene 下授权具体 target revision、目标侧、指序号、C1 计划与执行标识以及原截止时间，并接纳目标和指尖均可见的 GPU 终端证据。在首批旧 Core 上 pointing 始终为 null。C/D/E 可从完整 fixture 分开测试确认到达、确认面向、受阻、输入打断和结果未知。[指向候选与证据字段](B_V13_POINTING_CONTRACT.md)
 

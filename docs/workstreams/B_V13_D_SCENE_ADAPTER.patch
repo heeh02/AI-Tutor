@@ -23,7 +23,7 @@
 +// Listener lifetime follows the concrete custom element and activity identity.
 +struct SceneFactListener {
 +    node: web_sys::HtmlElement,
-+    callback: Closure<dyn FnMut(web_sys::Event)>,
++    callback: Closure<dyn Fn(web_sys::Event)>,
 +}
 +
 +impl Drop for SceneFactListener {
@@ -55,7 +55,7 @@
 +                        .and_then(|v| v.get("opportunity_key")).cloned();
 +                    let emit = on_fact.clone();
 +                    let source = node.clone();
-+                    let callback = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
++                    let callback = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
 +                        if event.target() != Some(source.clone().into()) {
 +                            return;
 +                        }
@@ -98,8 +98,8 @@
 -            <ai-tutor-scene-demo key={owner} identity={identity} activity-id={props.activity_id.clone()}
 -                lang={props.ui_language.clone()} blocked={props.blocked.to_string()}/>
 +            <ai-tutor-scene-demo ref={node_ref} key={owner} identity={identity} activity-id={props.activity_id.clone()}
-+                lang={props.ui_language.clone()} blocked={props.blocked.to_string()}
-+                blocked-reason={props.blocked_reason.clone()}/>
++                lang={props.ui_language.clone()} blocked-reason={props.blocked_reason.clone()}
++                blocked={props.blocked.to_string()}/>
              <button type="button" class="text-button" onclick={close} data-scene-close="true">
                  {if english {"Return home"} else {"返回首页"}}
              </button>
