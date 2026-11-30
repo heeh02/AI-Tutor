@@ -15,11 +15,7 @@ import uuid
 
 from release_artifacts import check_hash, checked_path, checkout_git, hash_file, read_json, verify_candidate
 from release_evidence import CAPTURE_RECEIPT, FILE_LIMIT, capture as capture_log, captured_log, timestamp
-from release_preflight import model_site_identity
-
-SCOPE = {"c.real_omni_motion": ("local_omni_inference",),
-         "c.real_deepseek_fallback": ("local_omni_inference", "remote_deepseek_synthetic_text"),
-         "c.synthetic_voice": ("local_voice_inference",), "c.field_microphone": ("physical_microphone",)}
+from release_preflight import MODEL_DEVICE_SCOPES as SCOPE, model_site_identity
 SELECTED = {"c.real_omni_motion": ("motion.omni", "motion.cancel-recover"),
             "c.real_deepseek_fallback": ("motion.no-fallback", "motion.fallback", "motion.cancel-fallback", "motion.deepseek-direct"),
             "c.synthetic_voice": ("voice.asr.zh", "voice.asr.en", "voice.asr-cancel-recover.zh",
@@ -294,7 +290,7 @@ def inspect_batch(case, output, code, binding, site_identity, window, started, f
     return checks, files, cleanup
 
 
-def inspect_capture(raw, code, pins, binding, started, finished):
+def inspect_capture(raw, code, pins, binding, started, finished, expected_key_set_sha256=None, *, legacy=False):
     require(raw.get("test_type") == "input_capture_open_reopen_and_stale_discard"
             and raw.get("executable_sha256") == binding["executable_sha256"]
             and raw.get("script_sha256") == pins["scripts/validation/input_capture_reopen_smoke.py"]
@@ -304,6 +300,20 @@ def inspect_capture(raw, code, pins, binding, started, finished):
     require(all(raw.get(k) is False for k in ("raw_audio_saved", "production_database_opened", "asr_or_model_request_requested",
                 "record_stop_transcription_requested", "speaker_camera_ptz_requested", "audio_sample_or_signal_inspected"))
             and raw.get("synthetic_fixture_only") is True, "microphone diagnostic exceeded its scope")
+    if legacy:
+        require(expected_key_set_sha256 is None and raw.get("expected_key_set_sha256") is None,
+                "a legacy archive cannot attest an operator-bound physical endpoint")
+    else:
+        require(pin(expected_key_set_sha256) and raw.get("expected_key_set_sha256") == expected_key_set_sha256,
+                "native microphone report differs from the run's physical endpoint pin")
+        requests = raw.get("capture_start_requests")
+        require(type(requests) is int and 0 <= requests <= 2, "invalid native microphone start count")
+        if requests:
+            observations = raw.get("enumeration")
+            require(isinstance(observations, list) and len(observations) == 2
+                    and all(isinstance(row, dict) and row.get("count") == 1
+                            and row.get("key_set_sha256") == expected_key_set_sha256 for row in observations),
+                    "recorded capture opened a different physical endpoint")
     owner = raw.get("owner", {})
     clean = (owner.get("shutdown_http_accepted") is True and type(owner.get("exit_code")) is int and owner["exit_code"] == 0
              and owner.get("forced_owned_process_stop") is False and raw.get("descriptor_removed") is True
@@ -311,8 +321,16 @@ def inspect_capture(raw, code, pins, binding, started, finished):
              and not raw.get("protection_error_code") and not raw.get("failure_exact_discard_unconfirmed"))
     outcome = raw.get("outcome")
     if code == 2:
-        require(raw.get("passed") is False and outcome in {"no_input_devices", "multiple_input_devices_no_selection"}
+        require(raw.get("passed") is False and outcome in {"no_input_devices", "multiple_input_devices_no_selection",
+                "operator_physical_binding_unavailable"}
                 and raw.get("capture_start_requests") == 0, "invalid native microphone skip")
+        if outcome == "operator_physical_binding_unavailable":
+            observations = raw.get("enumeration")
+            require(not legacy and isinstance(observations, list) and len(observations) == 2
+                    and all(isinstance(row, dict) and pin(row.get("key_set_sha256")) for row in observations)
+                    and any(row["key_set_sha256"] != expected_key_set_sha256 for row in observations)
+                    and raw.get("captures") == [] and raw.get("successful_open_receipts") == 0,
+                    "physical endpoint mismatch must be observed before capture")
         return [{"check": "microphone.open_reopen", "status": "WAIT_ENV", "reason": outcome}], clean
     if code == 1:
         require(raw.get("passed") is False and outcome == "failed", "invalid native microphone failure")
@@ -341,7 +359,7 @@ def inspect_capture(raw, code, pins, binding, started, finished):
              "input_topology": topology[0], "stale_discard_http_status": 400}], clean
 
 
-def capture(args, binding, report):
+def capture(args, binding, report, expected_key_set_sha256):
     args.output.mkdir(exist_ok=False)
     scratch = Path(tempfile.mkdtemp(prefix="ai-tutor-microphone-"))
     try:
@@ -349,7 +367,7 @@ def capture(args, binding, report):
         started = datetime.now(timezone.utc)
         code = invoke([sys.executable, "-B", str(args.root / "scripts/validation/input_capture_reopen_smoke.py"),
             "--root", str(args.root), "--executable", str(args.exe), "--ui", str(args.ui), "--output",
-            str(destination), "--capture-reopen-only"], args, report)
+            str(destination), "--capture-reopen-only", "--expected-key-set-sha256", expected_key_set_sha256], args, report)
         finished = datetime.now(timezone.utc)
         raw_path = destination / "report.json"
         raw, raw_pin = bounded_json(raw_path)
@@ -361,7 +379,7 @@ def capture(args, binding, report):
         pins = {"scripts/validation/" + name: hash_file(args.root / "scripts/validation" / name) for name in
                 ("input_capture_reopen_smoke.py", "input_device_binding_smoke.py", "database_compatibility_smoke.py")}
         report["observation"]["owner_exit_code"] = code
-        facts, clean = inspect_capture(raw, code, pins, binding, started, finished)
+        facts, clean = inspect_capture(raw, code, pins, binding, started, finished, expected_key_set_sha256)
         report["cleanup"]["confirmed"] = clean
         return facts
     finally:
@@ -398,7 +416,8 @@ def run_c6(args, case, binding, site, config, window, report):
     return facts
 
 
-def recheck_receipt(case, work, data, binding, snapshot, started, finished, site_identity):
+def recheck_receipt(case, work, data, binding, snapshot, started, finished, site_identity, *,
+                    microphone_pin=None, legacy_capture=False):
     """Replay the source-file checks from the private archive after the live endpoints have gone away."""
     observation = data.get("observation")
     require(isinstance(observation, dict) and observation.get("case_snapshot_sha256") == binding["case_snapshot_sha256"]
@@ -418,7 +437,8 @@ def recheck_receipt(case, work, data, binding, snapshot, started, finished, site
                                                observation["slot_window"], started, finished)
     else:
         raw, sha = bounded_json(work / "probe/microphone-report.json")
-        original, clean = inspect_capture(raw, code, snapshot["probes"], binding, started, finished)
+        original, clean = inspect_capture(raw, code, snapshot["probes"], binding, started, finished,
+                                          microphone_pin, legacy=legacy_capture)
         files = {"probe/microphone-report.json": sha}
     files.update(console_files(work))
     require(original == facts and files == data.get("evidence_files"), "model/device observations disagree with original evidence")
@@ -472,8 +492,12 @@ def run(args):
             except Missing as exc:
                 raise ValueError("C6 site material unavailable after its run") from exc
         else:
+            microphone_pin = env.get("AI_TUTOR_ACCEPTANCE_PHYSICAL_MICROPHONE_KEY_SET_SHA256")
+            if not microphone_pin:
+                raise Missing("operator_physical_microphone_pin_required")
+            require(pin(microphone_pin), "invalid physical endpoint pin")
             report["cleanup"]["confirmed"] = False
-            facts = capture(args, binding, report)
+            facts = capture(args, binding, report, microphone_pin)
         candidate(args, binding)
         observation["checks"] = facts
         if any(c["status"] == "FAIL" and not c.get("product_assertion") for c in facts):

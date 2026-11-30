@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "f-release-v1.2.1",
+  "catalog_version": "f-release-v1.2.2",
   "cases": [
     {
       "case_id": "f.toolchain.fixtures",
@@ -1860,7 +1860,7 @@
       "implementation_commit": "candidate",
       "required": true,
       "level": "physical_device",
-      "scenario": "Agreed synthetic source presented to the approved microphone; preserve only redacted timing and cleanup.",
+      "scenario": "The operator records the independently identified physical microphone key-set SHA-256 in the central run context. Match both device enumerations before opening the capture endpoint for the agreed synthetic source.",
       "expected": "Capture duration, cancel and next capture are observed on the authorized endpoint, with no private audio retained. A request-bound manually confirmed transcript receipt for the authorized synthetic phrase is required separately from capture/reopen evidence.",
       "requirements": {
         "platform": "windows_x64",

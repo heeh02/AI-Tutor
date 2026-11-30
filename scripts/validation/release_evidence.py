@@ -10,6 +10,7 @@ import stat
 import threading
 
 from release_artifacts import checked_path, read_json
+from release_preflight import MODEL_DEVICE_SCOPES
 
 LOG_LIMIT = 1024 * 1024
 FILE_LIMIT = 16 * 1024 * 1024
@@ -190,7 +191,7 @@ def public_index(directory, freeze, summary):
         definition = freeze["cases"][case]["definition"]
         if case=='f.release.webgl' and definition.get('result_format')=='browser_v1':
             entry.update(public_webgl_failure(row, item['status']))
-        if "scripts/validation/release_model_batch.py" in definition["argv"]:
+        if case in MODEL_DEVICE_SCOPES:
             from release_model_batch import DEPENDENCIES, SELECTED
             detail = row["observed"].get("detail")
             checks = detail.get("checks", []) if isinstance(detail, dict) else []

@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import time
 
@@ -163,8 +164,11 @@ def await_discard_status(app, ticket, revision):
     raise SmokeFailure("discard_idle_status_not_observed")
 
 
-def run(root, executable, ui, output):
+def run(root, executable, ui, output, expected_key_set_sha256=None):
     require(os.name == "nt", "windows_only_diagnostic")
+    require(expected_key_set_sha256 is None or (
+        isinstance(expected_key_set_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", expected_key_set_sha256)),
+        "invalid_physical_input_pin")
     require(root.is_dir() and executable.is_file() and (ui / "index.html").is_file(),
             "explicit_input_path_missing")
     require(not output.exists() and not output.is_relative_to(ui), "output_must_be_fresh_outside_ui")
@@ -188,7 +192,7 @@ def run(root, executable, ui, output):
         "executable_sha256": sha256(executable), "script_sha256": sha256(Path(__file__)),
         "helper_sha256": {name: sha256(Path(__file__).with_name(name)) for name in (
             "database_compatibility_smoke.py", "input_device_binding_smoke.py")},
-        "enumeration": [], "captures": [], "owner": {},
+        "enumeration": [], "captures": [], "owner": {}, "expected_key_set_sha256": expected_key_set_sha256,
     }
     owned, active_ticket = None, None
     policies, protected_before = {}, None
@@ -215,8 +219,12 @@ def run(root, executable, ui, output):
         first_keys, first = catalog(owned.call("GET", "/api/audio/devices"))
         second_keys, second = catalog(owned.call("GET", "/api/audio/devices"))
         report["enumeration"] = [first, second]
-        require(first_keys == second_keys, "device_keys_changed_between_lists")
-        if len(first_keys) != 1:
+        if expected_key_set_sha256 is not None and any(
+                observation["key_set_sha256"] != expected_key_set_sha256 for observation in (first, second)):
+            skipped = "operator_physical_binding_unavailable"
+        elif first_keys != second_keys:
+            raise SmokeFailure("device_keys_changed_between_lists")
+        elif len(first_keys) != 1:
             skipped = "no_input_devices" if not first_keys else "multiple_input_devices_no_selection"
         else:
             revision = first["input_topology_revision"]
@@ -327,8 +335,10 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--capture-reopen-only", action="store_true", required=True,
                         help="Explicitly open the sole stable microphone twice; RAM capture then discard")
+    parser.add_argument("--expected-key-set-sha256", help="Independently reviewed physical input key-set SHA-256")
     args = parser.parse_args()
-    return run(args.root.resolve(), args.executable.resolve(), args.ui.resolve(), args.output.resolve())
+    return run(args.root.resolve(), args.executable.resolve(), args.ui.resolve(), args.output.resolve(),
+               args.expected_key_set_sha256)
 
 
 if __name__ == "__main__":

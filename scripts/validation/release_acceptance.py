@@ -980,8 +980,10 @@ def exit_observation(case, work, code):
     return data
 
 
-def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_identity=None, bounded=True):
+def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_identity=None, bounded=True,
+                microphone_pin=None, legacy_capture=False):
     import release_evidence as logs
+    preflight.validate_model_device_case(case)
     fmt = case["result_format"]
     if fmt == "exit_code":
         return ("PASS" if code == 0 else "FAIL", None if code == 0 else "PRODUCT_ASSERTION",
@@ -1061,10 +1063,11 @@ def parse_probe(case, work, binding, code, *, snapshot=None, window=None, site_i
     else:
         require(fmt == "receipt_v1" and data.get("freeze_sha256") == binding["freeze_sha256"],
                 "unknown or stale acceptance probe receipt")
-    if "scripts/validation/release_model_batch.py" in case["argv"]:
+    if case["case_id"] in preflight.MODEL_DEVICE_SCOPES:
         from release_model_batch import recheck_receipt
         require(snapshot is not None and window, "missing central model/device run context")
-        recheck_receipt(case["case_id"], work, data, binding, snapshot, *window, site_identity)
+        recheck_receipt(case["case_id"], work, data, binding, snapshot, *window, site_identity,
+                        microphone_pin=microphone_pin, legacy_capture=legacy_capture)
     if reason == "EXECUTOR_ERROR":
         require(status in {"NOT_RUN", "FAIL"} and code == 3, "executor-error receipt and exit code disagree")
         return "NOT_RUN", reason, {"reported_status": status, "detail": data.get("observation"),
@@ -1112,6 +1115,27 @@ def fresh_row(case, binding):
             "cleanup": {"confirmed": True, "forced": False}, "evidence": {}, "runner_errors": []}
 
 
+def case_environment(case, binding, context):
+    """Scope a child to this run's grants. A host shell cannot supply a device or C operator slot."""
+    env = {**os.environ, **{"AI_TUTOR_ACCEPTANCE_" + key.upper(): str(value) for key, value in binding.items()}}
+    for name in ("AI_TUTOR_ACCEPTANCE_MODEL_BATCH", "AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS",
+                 "AI_TUTOR_ACCEPTANCE_PHYSICAL_MICROPHONE_KEY_SET_SHA256", "AI_TUTOR_C_SLOT_FILE", "AI_TUTOR_C_SLOT_SHA256"):
+        env.pop(name, None)
+    cid = case["case_id"]
+    if cid in preflight.MODEL_DEVICE_SCOPES:
+        preflight.validate_model_device_case(case)
+        scopes = set(case["requirements"].get("authorizations", ())).intersection(context.get("authorizations", ()))
+        env["AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS"] = json.dumps(sorted(scopes))
+        if cid == "c.field_microphone":
+            physical_pin = context.get(preflight.MICROPHONE_PIN)
+            require("physical_microphone" in scopes and isinstance(physical_pin, str) and preflight.SHA256.fullmatch(physical_pin),
+                    "physical capture lacks its authorization or endpoint pin")
+            env["AI_TUTOR_ACCEPTANCE_PHYSICAL_MICROPHONE_KEY_SET_SHA256"] = physical_pin
+        else:
+            env["AI_TUTOR_ACCEPTANCE_MODEL_BATCH"] = json.dumps(context.get("model_batch"))
+    return env
+
+
 def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
     import release_evidence as logs
     cid, binding = case["case_id"], row["binding"]
@@ -1129,14 +1153,7 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
         row.update(reason="ENV_REQUIRED", observed={"busy_resource": busy})
         return
     try:
-        env = {**os.environ, **{"AI_TUTOR_ACCEPTANCE_" + key.upper(): str(value) for key, value in binding.items()}}
-        env.pop("AI_TUTOR_ACCEPTANCE_MODEL_BATCH", None)
-        env.pop("AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS", None)
-        if "scripts/validation/release_model_batch.py" in case["argv"]:
-            scopes = set(case["requirements"].get("authorizations", ())).intersection(context.get("authorizations", ()))
-            env["AI_TUTOR_ACCEPTANCE_AUTHORIZATIONS"] = json.dumps(sorted(scopes))
-            if cid != "c.field_microphone":
-                env["AI_TUTOR_ACCEPTANCE_MODEL_BATCH"] = json.dumps(context.get("model_batch"))
+        env = case_environment(case, binding, context)
         env["AI_TUTOR_ACCEPTANCE_UI_MANIFEST_SHA256"] = freeze["ui_manifest_sha256"]
         overrides = context.get("tools", {})
         directories = [str(Path(overrides[k]).parent) for k in case["requirements"].get("tools", []) if k in overrides]
@@ -1182,7 +1199,8 @@ def run_one(case, freeze, row, work, root, context, lockdir, verify_inputs):
         if row["probe_started"] and code is not None and not error:
             status, reason, observed, probe_clean, evidence = parse_probe(case, work, binding, code,
                 snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
-                site_identity=preflight.model_site_identity(context.get("model_batch")))
+                site_identity=preflight.model_site_identity(context.get("model_batch")),
+                microphone_pin=context.get(preflight.MICROPHONE_PIN))
             row.update(status=status, reason=reason, executed=status in {"PASS", "FAIL"},
                        observed=observed, evidence=evidence)
             cleanup["confirmed"] = tree_confirmed and probe_clean
@@ -1274,7 +1292,9 @@ def audit_run(directory, freeze, sha, expected_run=None):
                         "case executed without its recorded authorization")
                 outcome, expected_reason, observation, clean, expected_evidence = parse_probe(case, work, binding, row["exit_code"],
                     snapshot=freeze["cases"][cid], window=(logs.timestamp(row["started_at"]), logs.timestamp(row["ended_at"])),
-                    site_identity=environment.get("model_site"), bounded=bounded)
+                    site_identity=environment.get("model_site"), bounded=bounded,
+                    microphone_pin=environment.get(preflight.MICROPHONE_PIN),
+                    legacy_capture=preflight.MICROPHONE_PIN not in environment)
                 require(outcome == status and expected_reason == row["reason"] and row.get("evidence") == expected_evidence
                         and row["observed"] == observation, "case outcome, observation or report digest mismatch")
                 require(status != "PASS" or (clean and row["cleanup"]["confirmed"]), "PASS without verified cleanup")
