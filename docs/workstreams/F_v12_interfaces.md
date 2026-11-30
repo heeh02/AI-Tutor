@@ -249,3 +249,37 @@ If every managed file is already absent, the checked result is `already_absent/c
 Failure status/phase pairs are `not_removed/candidate_validation`, `not_removed/preflight`, `not_removed/lock`, `not_removed/normal_stop`, `not_removed/recovery`, `rolled_back/replace`, and `rollback_incomplete/replace`, all exit 1. Fixed reason labels are `invalid_bundle`, `inventory_mismatch`, `install_locked`, `service_busy`, `replace_failed`, or `recovery_required`. Private diagnostic detail is not automatically public evidence. A present file with a wrong hash is an integrity failure, never `already_absent`.
 
 The additive `uninstall` smoke scenario is separate from the existing fresh/upgrade/rollback/recovery scenarios and the frozen 31-row central batch. Its private receipt must bind the current source/package/build pins, actually compare all removed and backed-up files, preserve measured protected-state hashes, record normal process ownership/cleanup, and exercise interrupted recovery and idempotent repetition. Public projection may expose only reverified hashes, fixed labels and measured counts. Historical receipts do not gain this new coverage. Test fixture data and real candidate/process results remain distinct.
+
+### Public uninstall projection
+
+The additive exporter option `--uninstall-report R` is mutually exclusive with `--install-report R`; existing install exports keep their format. The new path uses the same checked root, bundle and independent candidate/build pins and publishes only `public-uninstall.json` into a new directory. It does not export a distributable or convert a fresh-install receipt into removal evidence.
+
+The private `uninstall.sequence` has the ordered labels `installed`, `interrupted_replacing`, `recovered_rollback`, `interrupted_committed`, `recovered_commit`, `already_absent`, `live_removed`. Independent rechecking must bind both backup maps to the exact inventory, the eight protected fixture hashes to their original values, each interrupted installer to its actual owned-process receipt, and the two running products to distinct PIDs and ports. A restored uncommitted removal and a durable committed removal are different outcomes.
+
+Synthetic public example (all identifiers and counts are illustrative):
+
+```json
+{
+  "schema_version": 1, "kind": "public_program_uninstall", "scenario": "uninstall", "status": "PASS",
+  "run_id": "11111111111111111111111111111111", "case_id": "manual_install_uninstall",
+  "source_sha": "1111111111111111111111111111111111111111", "source_input_attestation": "MATCHED",
+  "source_inputs_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "candidate_manifest_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "build_report_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "executable_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+  "ui_manifest_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+  "uninstall_report_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+  "managed_inventory_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+  "clean_machine_observed": false, "cleanup_confirmed": true, "protected_files_verified": 8,
+  "stages": [
+    {"operation":"recover_uncommitted_removal","status":"rolled_back","interrupted_after_files":1,"restored_files":68},
+    {"operation":"recover_committed_removal","status":"committed","remaining_files":0,"backup_files_verified":68},
+    {"operation":"repeat_uninstall","status":"already_absent","removed_files":0},
+    {"operation":"live_uninstall","status":"removed","removed_files":68,"backup_files_verified":68,"owned_instances_stopped":1,"other_instances_still_serving":1}
+  ]
+}
+```
+
+`source_inputs_sha256` follows the existing fresh-export UI input-snapshot field; the verifier independently requires the native and UI source attestations to match the pinned clean source. `managed_inventory_sha256` is SHA-256 of UTF-8 `json.dumps(bundle.expected,sort_keys=True,separators=(',',':'),ensure_ascii=True)`, without a trailing newline. Managed-file and backup counts are derived from those verified maps, not accepted from an aggregate claim.
+
+Negative cases reject with exit 3 and publish no success marker: a missing/extra backup entry; an old candidate, fresh receipt or arbitrary case ID; a changed protected fixture; shared PID/port identities; absent ordered stages; an unconfirmed or forced product stop; boolean values passed as numeric exit codes; changed receipt/package bytes. Original maps, private paths, PID/port numbers, per-file protected hashes and diagnostics are not projected. Historical installation and recovery summaries retain their original coverage.
