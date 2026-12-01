@@ -185,6 +185,13 @@ def d12_failure_diagnostic(root, case, report):
         if isinstance(counts, dict):
             result['http_status_counts'] = {key: count for key, count in counts.items()
                 if re.fullmatch(r'[1-5][0-9]{2}', key) and type(count) is int and 0 < count <= 100000}
+        if case == 'de.forget':
+            driver = root/'scripts/workstreams/d12-product-browser.py'
+            if driver.is_file():
+                project = runpy.run_path(str(driver)).get('public_forget_reload')
+                reload = project(record) if callable(project) else None
+                if reload is not None:
+                    result['forget_reload'] = reload
         break
     log = report.with_suffix('.log')
     if not log.is_file():

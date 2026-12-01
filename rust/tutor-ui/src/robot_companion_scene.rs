@@ -822,6 +822,7 @@ impl Component for CompanionScene {
             {proposal}
             {context.map(|(key,text)|html!{<p data-scene-availability={key} role="status">{text}</p>}).unwrap_or_default()}
             <ai-tutor-scene-demo key={owner} ref={self.node.clone()} identity={identity} activity-id={props.activity_id.clone()}
+                scene-capability={props.scene_capability.to_string()}
                 lang={props.ui_language.clone()} blocked-reason={bridge_reason} blocked={blocked.to_string()}
                 onclick={ctx.link().batch_callback(|event:MouseEvent|{
                     (event.detail() == 0 && event.target_dyn_into::<HtmlElement>().is_some_and(|target| target.has_attribute("data-scene-stop")))

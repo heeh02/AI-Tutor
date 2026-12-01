@@ -9,13 +9,22 @@ pub const BRIDGE_VERSION: &str = "companion_teaching_scene_bridge_v1";
 const LAST_DECISION: &str = "ai-tutor.scene-decision.v1";
 
 pub fn advertised(scene: &Value) -> bool {
-    let extension = &scene["teaching_intents"];
+    let extension = &scene["activity_intents"];
     scene_capable(scene)
         && extension["available"] == true
-        && extension["intent_version"] == INTENT_VERSION
+        && extension["contract_version"] == INTENT_VERSION
         && extension["proposal_version"] == PROPOSAL_VERSION
-        && extension["bridge_version"] == BRIDGE_VERSION
-        && extension["decision_mode"] == "explicit"
+        && extension["source_contract"] == "learning_submission_v2"
+        && extension["creator"] == "bound_renderer_bridge"
+        && extension["max_steps"] == 64
+        && extension["max_replans"] == 4
+        && extension["max_task_duration_ms"] == 60_000
+        && extension["active_pointing"] == false
+        && extension["skills"].as_array().is_some_and(|skills| {
+            skills.len() == 2
+                && skills.contains(&json!("approach_face"))
+                && skills.contains(&json!("approach_face_wave"))
+        })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -266,8 +275,10 @@ mod tests {
         let identity = crate::scene_workflow::tests::owner()["expected_identity"].clone();
         let scene = json!({"available":true,"contract_version":"companion_scene_task_v1","backend_id":"kinematic_v1",
             "snapshot_version":"companion_scene_snapshot_room_v1","virtual_only":true,"actuator_execution":false,
-            "teaching_intents":{"available":true,"proposal_version":PROPOSAL_VERSION,"intent_version":INTENT_VERSION,
-             "bridge_version":BRIDGE_VERSION,"decision_mode":"explicit"}});
+            "activity_intents":{"available":true,"proposal_version":PROPOSAL_VERSION,"contract_version":INTENT_VERSION,
+             "source_contract":"learning_submission_v2","creator":"bound_renderer_bridge",
+             "skills":["approach_face","approach_face_wave"],"max_steps":64,"max_replans":4,
+             "max_task_duration_ms":60000,"active_pointing":false}});
         let context = json!({"schema_version":BRIDGE_VERSION,"scene_instance_id":"scene-1","layout_revision":1,
             "targets":[{"entity_id":"red-block","revision":1}]});
         let source = json!({"client_submission_id":"input-1","original_generation":2});
@@ -277,6 +288,33 @@ mod tests {
                 "proposal":{"schema_version":PROPOSAL_VERSION,"skill":"approach_face_wave","target":{"entity_id":"red-block"},
                     "budget":{"max_steps":16,"max_replans":2,"timeout_ms":20000}}}});
         (identity, source, scene, context, offer)
+    }
+
+    #[test]
+    fn activity_advertisement_requires_the_complete_a13_contract() {
+        let (_, _, scene, _, _) = setup();
+        assert!(advertised(&scene));
+        for (field, value) in [
+            ("available", json!(false)),
+            ("contract_version", json!("unknown")),
+            ("proposal_version", json!("unknown")),
+            ("source_contract", json!("unknown")),
+            ("creator", json!("model")),
+            ("max_steps", json!(65)),
+            ("max_replans", json!(5)),
+            ("max_task_duration_ms", json!(60001)),
+            ("active_pointing", json!(true)),
+            ("skills", json!(["approach_face", "approach_face"])),
+        ] {
+            let mut changed = scene.clone();
+            changed["activity_intents"][field] = value;
+            assert!(!advertised(&changed), "accepted incompatible field {field}");
+        }
+        let mut old = scene.clone();
+        old.as_object_mut().unwrap().remove("activity_intents");
+        old["teaching_intents"] = json!({"available":true,"intent_version":INTENT_VERSION,
+            "proposal_version":PROPOSAL_VERSION,"bridge_version":BRIDGE_VERSION,"decision_mode":"explicit"});
+        assert!(!advertised(&old));
     }
 
     #[test]
@@ -357,7 +395,7 @@ mod tests {
             check(&offer, &scene, &context, Some("teach-17"), time + 60_000),
             Review::Unavailable
         );
-        scene["teaching_intents"]["intent_version"] = Value::Null;
+        scene["activity_intents"]["contract_version"] = Value::Null;
         assert_eq!(
             check(&offer, &scene, &context, Some("teach-17"), time),
             Review::Absent

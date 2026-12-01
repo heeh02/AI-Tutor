@@ -278,10 +278,35 @@ impl Workstation {
                 )?;
                 Ok(view)
             }
-            SceneOperation::Status(key) => scenes.status(&key.owner, &key.task_id, &mut c1, now),
+            SceneOperation::Status(key) => {
+                let result = scenes.status(&key.owner, &key.task_id, &mut c1, now)?;
+                // Recovery/retired-owner reads are technical facts, not fresh
+                // learning evidence. Activity intents additionally require a
+                // durable link to their originating submission before publishing.
+                if result["status"] == "completed"
+                    && result["read_only"] != true
+                    && source_event.is_none()
+                    && scenes.current_owner() == Some(&key.owner)
+                {
+                    self.persist_scene_demonstration(
+                        &mut scenes, &mut c1, &key.owner, &key.task_id, now,
+                    )?;
+                }
+                Ok(result)
+            }
             SceneOperation::Cancel(key) => scenes.cancel(&key.owner, &key.task_id, &mut c1, now),
             SceneOperation::Finish(key, step) => {
-                scenes.finish(&key.owner, &key.task_id, &step, &mut c1, now)
+                let result = scenes.finish(&key.owner, &key.task_id, &step, &mut c1, now)?;
+                if result["status"] == "completed"
+                    && result["read_only"] != true
+                    && source_event.is_none()
+                    && scenes.current_owner() == Some(&key.owner)
+                {
+                    self.persist_scene_demonstration(
+                        &mut scenes, &mut c1, &key.owner, &key.task_id, now,
+                    )?;
+                }
+                Ok(result)
             }
             SceneOperation::Recover(key, previous) => {
                 scenes.recover(&key.owner, &previous, &key.task_id, now)
