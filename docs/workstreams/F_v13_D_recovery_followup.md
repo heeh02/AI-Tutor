@@ -39,3 +39,7 @@ python -B scripts/validation/release_contract_checks.py \
 `ac844a9` 已通过回读字段、`replayed=true` 和同一 submission_id 的检查，随后在第 441 行面板断言失败。`ad088d5` 在取得回读之前超时，第 435 行后的回执检查、面板 `accepted` 和教学去重检查均未执行。D 可先对齐重载时组件恢复与状态 POST 的发出时间。如果取得该请求，E 按原提交身份核对 status 路由和持久回执。两次失败分别保留。[ac844a9 浏览器原件](evidence/F_v13/ac844a9/linux-browser.json)
 
 随后 `881c362d8f036406b4c609526deeebe4aff30ce8` 的 Linux 浏览器六项全部通过，包含 `de.turn_recovery`。这两候选之间没有 D/E 产品改动；该次通过记录自身覆盖，不能解释或关闭第 433/441 行的间歇性失败。[881c362 独立浏览器原件](evidence/F_v13/881c362/linux-browser.json) · [作业 142496287964](https://github.com/heeh02/AI-Tutor/actions/runs/46605244672/job/142496287964)
+
+## d605113 回读成功后面板断言再次失败
+
+候选 `d605113694343348b479e2473ef622e3e6d377d1` 的 Linux 浏览器六项为 5 PASS、1 FAIL。唯一失败是 `de.turn_recovery`，退出 1，归为 `PRODUCT_ASSERTION`。与 `ad088d5` 在第 433 行等待响应超时相比，本次已收到成功响应，核对了原请求身份、`replayed=true`、SQLite 回执和相同的 submission_id。驱动随后在第 **441** 行要求面板显示 `data-recovery-state="accepted"` 时抛出 `AssertionError`，与 `ac844a9` 的断点相同。其后的教学去重检查尚未执行。HTTP 200 共 164 次、400 共 2 次，未按端点区分。`881c362` 的六项全通过单独记账。本次用例收据 SHA-256 为 `f6d24eedd8ea301cc5000e432893a11949e9b0a445cbd44e5e98e1e87dbf171b`。[本候选浏览器原件](evidence/F_v13/d605113/linux-browser.json) · [作业 142507201612](https://github.com/heeh02/AI-Tutor/actions/runs/46608462520/job/142507201612)

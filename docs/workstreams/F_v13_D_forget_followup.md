@@ -54,3 +54,7 @@ D 说明已观察失败的原因，并在相应条件下定向复验。同一固
 `3483cad` 和 `ac844a9` 的该用例各自通过。`ad088d5` 的同一连接断点再次失败，原因仍待 D 按重载后的连接状态与恢复组件初始化顺序定位。若需要核对持久层，E 可用原确认身份核查数据。[3483cad 浏览器原件](evidence/F_v13/3483cad/linux-browser.json) · [ac844a9 浏览器原件](evidence/F_v13/ac844a9/linux-browser.json)
 
 随后 `881c362d8f036406b4c609526deeebe4aff30ce8` 的 Linux 浏览器六项全部通过，包含 `de.forget`。这两候选之间没有 D/E 产品改动；该次通过不替代对第 766 行反复出现的连接失败的原因定位。[881c362 独立浏览器原件](evidence/F_v13/881c362/linux-browser.json) · [作业 142496287964](https://github.com/heeh02/AI-Tutor/actions/runs/46605244672/job/142496287964)
+
+## d605113 显式回读原遗忘确认通过
+
+候选 `d605113694343348b479e2473ef622e3e6d377d1` 的 `de.forget` 为 PASS，退出 0。具名 Rust 测试和浏览器场景均通过。重载后，用户显式操作触发一次原确认的 status 回读，确认身份、`replayed=true` 与 SQLite 持久回执核对成功，额外预览和自动重复提交均为零。本次用例收据 SHA-256 为 `0de5b9abc819d5f85d6501331a4399914ee3aaec17effc2c0278ebdfcda3e5a7`。`ad088d5` 的第 766 行失败、`881c362` 的六项全通过，以及本批六项五通过均保留各自的运行结果。第 766 行连接断言间歇失败的原因仍待 D 定位。[本候选浏览器原件](evidence/F_v13/d605113/linux-browser.json) · [作业 142507201612](https://github.com/heeh02/AI-Tutor/actions/runs/46608462520/job/142507201612)

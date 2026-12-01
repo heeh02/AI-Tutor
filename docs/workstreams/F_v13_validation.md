@@ -4,7 +4,9 @@
 
 2026-12-01 续做：`ac844a9` 的 CI 已结束并保留实际失败；`ad088d5` 的新实现经本地验证后，在 Windows 暴露了封存器错误，已修复为 `881c362d8f036406b4c609526deeebe4aff30ce8`，后续测试身份选择修正为 `b27273ac854698392334b879ed8a1f567dcdda0f`。实现、170 项本地验证、真实双包负控、旧候选完整 CI 见 [持续实现记录](F_v13_continuation.md)；最新 28/16 项定向回归、实际失败和 Windows 验证见[封存修复](F_v13_windows_archive_fix.md)。下文“待 CI”是当时检查点，新结论以续做记录和对应原件为准。
 
-最新 CI 候选 `d605113694343348b479e2473ef622e3e6d377d1` 已取得 Windows fixture **365 通过、5 跳过、0 失败**及 Node 子集 **88/88 通过**；[独立回执](evidence/F_v13/d605113/windows-fixture-result.json)保留时间、源码树和原日志摘要。此结论仅覆盖相应软件层，完整候选其他作业仍另取结果。
+候选 `d605113694343348b479e2473ef622e3e6d377d1` 已取得 Windows fixture **365 通过、5 跳过、0 失败**及 Node 子集 **88/88 通过**；[独立回执](evidence/F_v13/d605113/windows-fixture-result.json)保留时间、源码树和原日志摘要。随后 Windows 原生 1,298/UI 354/参考仿真 20 通过，但固定工具下载返回 618，当前产品包及后续集中批次没有产出。Linux 浏览器 5/6 通过、恢复面板断言失败。
+
+最新代码候选 `5adcf298f2826da02bce2b158e12045ba611b931` 已加入一次精确过期下载刷新，本地 **41/41 通过、0 跳过、26.547 秒**；[源码与原始测试回执](evidence/F_v13/5adcf29/download-retention-regression.json)明确传输替身范围。[新 CI 46613309636](https://github.com/heeh02/AI-Tutor/actions/runs/46613309636)仍待实际结果，不能给最新提交继承前版验收。
 
 ## 候选身份
 

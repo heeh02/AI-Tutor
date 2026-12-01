@@ -9,7 +9,8 @@
     "ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715",
     "881c362d8f036406b4c609526deeebe4aff30ce8",
     "b27273ac854698392334b879ed8a1f567dcdda0f",
-    "d605113694343348b479e2473ef622e3e6d377d1"
+    "d605113694343348b479e2473ef622e3e6d377d1",
+    "5adcf298f2826da02bce2b158e12045ba611b931"
   ],
   "files": [
     {
@@ -136,6 +137,16 @@
       "path": "3483cad/windows-uninstall.json",
       "bytes": 1951,
       "sha256": "2e58d3de4e5b6b15b255b31de51144a741303d07ebb9f5e4c4607b518fd4648b"
+    },
+    {
+      "path": "5adcf29/download-retention-regression.json",
+      "bytes": 1692,
+      "sha256": "85c09fb95037777a96debf60b75f2f4f636c987c703426baf38d33023f5554fc"
+    },
+    {
+      "path": "5adcf29/download-retention-regression.txt",
+      "bytes": 7277,
+      "sha256": "83adfcb24e8ad570990e40a1c7253a3e3a85ef02bf9a87b7111663345edddda2"
     },
     {
       "path": "881c362/archive-regression.json",
@@ -453,6 +464,26 @@
       "sha256": "9b7718fd6b70937e5fe0d1b538f71790ba3b4e29bd066b8134795223fcbdbcb3"
     },
     {
+      "path": "d605113/linux-browser.json",
+      "bytes": 19076,
+      "sha256": "a84ce96a3353ca380e6a07124274339e8a74f99d88445d7a1b2ce88bb00e9276"
+    },
+    {
+      "path": "d605113/linux-native.json",
+      "bytes": 136156,
+      "sha256": "20d84dc2e5c10c213e90b18ea7592006dc100525f83bb193d43864166005eaa7"
+    },
+    {
+      "path": "d605113/windows-build-download-error-excerpt.txt",
+      "bytes": 699,
+      "sha256": "aa035727319b23c2c2f5738e73eafc34914d625704b6746538a6f43074d56644"
+    },
+    {
+      "path": "d605113/windows-build-download-error.json",
+      "bytes": 1877,
+      "sha256": "64339f09a8ebbb5011a32f0fc6d5ff5e2ba75114a038be8b1e5720f0b818eac1"
+    },
+    {
       "path": "d605113/windows-fixture-excerpt.txt",
       "bytes": 5053,
       "sha256": "89d2cea310c4cbdfb132e80b1f024a6b8fbaef04094cf50c36dc820d52fa7089"
@@ -463,11 +494,16 @@
       "sha256": "a14ec87483ffdf524fa816526ea73b5bd04f944ce921ffbb03ace9f86ea72012"
     },
     {
+      "path": "d605113/windows-native.json",
+      "bytes": 126587,
+      "sha256": "5050895c3214a2035af1342a0d3e1da41ca562a53e1ef4fb5bf64d178e3b8113"
+    },
+    {
       "path": "linux-product-comparison.json",
       "bytes": 7018,
       "sha256": "847cd80eae6cf9954e6557d9ad87cc53e87f26ff67c7437f848bdd2f427d2962"
     }
   ],
   "scope": "Observed results only; archive commits do not inherit candidate acceptance. CI job-log copies contain hosted-runner software/synthetic-fixture output. Product raw media, credentials and learner bodies are not part of this index.",
-  "updated_at": "2026-12-01T08:49:33.974308+00:00"
+  "updated_at": "2026-12-01T09:10:15.560827+00:00"
 }
