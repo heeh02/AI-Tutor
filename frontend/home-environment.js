@@ -430,33 +430,45 @@ class AiTutorRoom extends HTMLElement {
     this._camera = null;
     this._view = { azimuth: 0, elevation: 0 };
     this._viewport = null;
-    this._boundTick = timestamp => this._tick(timestamp);
+    this._mountGeneration = 0;
+    this._releasingGraphics = false;
+    this._reconnectRequested = false;
+    this._boundTick = null;
   }
 
   connectedCallback() {
+    if (this._releasingGraphics) { this._reconnectRequested = true; return; }
     if (this._connected) return;
+    const generation = ++this._mountGeneration;
+    const current = () => this._connected && this._mountGeneration === generation;
     this.setAttribute('aria-hidden', 'true');
     this._connected = true;
     this._contextLost = false;
+    this._inView = true;
+    this._view = { azimuth: 0, elevation: 0 };
+    this._boundTick = timestamp => { if (current()) this._tick(timestamp); };
     this._fallback.hidden = false;
     this.dataset.renderState = 'loading';
     delete this.dataset.fallbackReason;
     this._motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     this._reducedMotion = this._motionQuery.matches;
     this._listen(this._motionQuery, 'change', event => {
+      if (!current()) return;
       this._reducedMotion = event.matches;
       this._lastFrame = 0;
       if (this._reducedMotion) this._restCurtains();
       this._syncPlayback();
     });
     this._listen(document, 'visibilitychange', () => {
+      if (!current()) return;
       this._lastFrame = 0;
       this._syncPlayback();
     });
-    this._listen(window, 'resize', () => this._resize(), { passive: true });
+    this._listen(window, 'resize', () => { if (current()) this._resize(); }, { passive: true });
     const companionScene = this.closest('.home-robot-scene');
     if (companionScene) {
       this._listen(companionScene, 'robot-viewchange', event => {
+        if (!current()) return;
         const azimuth = Number(event.detail?.azimuth) || 0;
         const elevation = Number(event.detail?.elevation) || 0;
         if (azimuth === this._view.azimuth && elevation === this._view.elevation) return;
@@ -467,12 +479,13 @@ class AiTutorRoom extends HTMLElement {
       });
     }
     if ('ResizeObserver' in window) {
-      this._resizeObserver = new ResizeObserver(() => this._resize());
+      this._resizeObserver = new ResizeObserver(() => { if (current()) this._resize(); });
       this._resizeObserver.observe(this);
     }
     if ('IntersectionObserver' in window) {
       this._intersectionObserver = new IntersectionObserver(entries => {
-        const inView = entries[0]?.isIntersecting ?? true;
+        if (!current() || !entries.length) return;
+        const inView = entries[entries.length - 1].isIntersecting;
         if (inView === this._inView) return;
         this._inView = inView;
         this._lastFrame = 0;
@@ -482,16 +495,21 @@ class AiTutorRoom extends HTMLElement {
     }
     try {
       this._createRenderer();
+      if (!current()) return;
       this._buildRoom();
+      if (!current()) return;
       this._resize();
-      if (this._renderer) this._markReady();
     } catch {
-      this._activateFallback('webgl-unavailable');
+      if (!current()) return;
       this._disposeGraphics();
+      if (current()) this._activateFallback('webgl-unavailable');
     }
   }
 
   disconnectedCallback() {
+    this._reconnectRequested = false;
+    if (!this._connected) return;
+    ++this._mountGeneration;
     this._connected = false;
     this._stopAnimation();
     this._resizeObserver?.disconnect();
@@ -500,6 +518,7 @@ class AiTutorRoom extends HTMLElement {
     this._intersectionObserver = null;
     for (const remove of this._listeners.splice(0)) remove();
     this._motionQuery = null;
+    this._boundTick = null;
     this._disposeGraphics();
   }
 
@@ -518,29 +537,31 @@ class AiTutorRoom extends HTMLElement {
     this._renderer.toneMappingExposure = 1.03;
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    const canvas = this._renderer.domElement;
+    const renderer = this._renderer, generation = this._mountGeneration;
+    const current = () => this._connected && this._renderer === renderer && this._mountGeneration === generation;
+    const canvas = renderer.domElement;
     canvas.className = 'room-canvas';
     canvas.setAttribute('aria-hidden', 'true');
     this._stage.prepend(canvas);
     this._listen(canvas, 'webglcontextlost', event => {
       event.preventDefault();
-      if (!this._connected || this._contextLost) return;
+      if (!current() || this._contextLost) return;
       this._contextLost = true;
       this._stopAnimation();
       canvas.style.visibility = 'hidden';
       this._activateFallback('context-lost');
     });
     this._listen(canvas, 'webglcontextrestored', () => {
-      if (!this._connected || !this._renderer) return;
+      if (!current()) return;
       try {
         this._contextLost = false;
         this._viewport = null;
         canvas.style.visibility = '';
         this._resize();
-        if (this._renderer) this._markReady();
       } catch {
-        this._activateFallback('context-restore-failed');
+        if (!current()) return;
         this._disposeGraphics();
+        if (this._connected && this._mountGeneration === generation) this._activateFallback('context-restore-failed');
       }
     });
   }
@@ -560,6 +581,7 @@ class AiTutorRoom extends HTMLElement {
     const height = Math.round(this.clientHeight);
     if (width < 1 || height < 1) {
       this._viewport = null;
+      this._stopAnimation();
       return;
     }
     const pixelRatio = Math.min(window.devicePixelRatio || 1, width < 600 ? 1.5 : 1.75);
@@ -582,20 +604,29 @@ class AiTutorRoom extends HTMLElement {
   }
 
   _render() {
-    if (!this._renderer || !this._scene || !this._camera || this._contextLost || document.hidden) return;
+    if (!this._connected || !this._viewport || !this._inView || !this._renderer || !this._scene
+        || !this._camera || this._contextLost || document.hidden) return false;
     this._renderer.render(this._scene, this._camera);
+    return true;
   }
 
   _renderSafely() {
+    const generation = this._mountGeneration, renderer = this._renderer;
+    const current = () => this._connected && this._mountGeneration === generation && this._renderer === renderer;
     try {
-      this._render();
+      if (!this._render() || !current()) return false;
+      this._markReady();
+      return current();
     } catch {
-      this._activateFallback('render-failed');
+      if (!current()) return false;
       this._disposeGraphics();
+      if (this._connected && this._mountGeneration === generation) this._activateFallback('render-failed');
+      return false;
     }
   }
 
   _markReady() {
+    if (this.dataset.renderState === 'ready' && this._fallback.hidden) return;
     this._fallback.hidden = true;
     delete this.dataset.fallbackReason;
     this.dataset.renderState = 'ready';
@@ -616,7 +647,7 @@ class AiTutorRoom extends HTMLElement {
 
   _shouldAnimate() {
     return this._connected && !this._reducedMotion && !document.hidden && this._inView
-      && Boolean(this._renderer) && !this._contextLost;
+      && Boolean(this._renderer) && Boolean(this._viewport) && !this._contextLost;
   }
 
   _syncPlayback() {
@@ -631,6 +662,7 @@ class AiTutorRoom extends HTMLElement {
   }
 
   _tick(timestamp) {
+    const generation = this._mountGeneration;
     this._frame = 0;
     if (!this._shouldAnimate()) return;
     if (this._lastFrame && timestamp - this._lastFrame < 32) {
@@ -643,35 +675,19 @@ class AiTutorRoom extends HTMLElement {
     for (const { pivot, side } of this._curtains) {
       pivot.rotation.z = side * (0.015 + Math.sin(this._elapsed * 0.42) * 0.012);
     }
-    try {
-      this._renderer.render(this._scene, this._camera);
-    } catch {
-      this._activateFallback('render-failed');
-      this._disposeGraphics();
-      return;
-    }
+    if (!this._renderSafely() || generation !== this._mountGeneration || !this._shouldAnimate()) return;
     this._frame = requestAnimationFrame(this._boundTick);
   }
 
   _disposeGraphics() {
+    if (this._releasingGraphics) return;
+    this._releasingGraphics = true;
     this._stopAnimation();
     this._contextLost = true;
-    this._roomGeometry?.dispose();
+    // Drop the old references before dispose events can synchronously request
+    // another mount. That request is serviced after every old resource retires.
+    const room = this._roomGeometry, scene = this._scene, renderer = this._renderer;
     this._roomGeometry = null;
-    this._scene?.traverse(object => object.shadow?.dispose());
-    for (const material of this._materials) material.dispose();
-    for (const texture of this._textures) texture.dispose();
-    for (const geometry of this._geometries) geometry.dispose();
-    this._materials.clear();
-    this._textures.clear();
-    this._geometries.clear();
-    if (this._renderer) {
-      const canvas = this._renderer.domElement;
-      this._renderer.dispose();
-      this._renderer.forceContextLoss();
-      canvas.remove();
-    }
-    this._scene?.clear();
     this._renderer = null;
     this._scene = null;
     this._camera = null;
@@ -679,6 +695,28 @@ class AiTutorRoom extends HTMLElement {
     this._curtains = [];
     this._lastFrame = 0;
     this._elapsed = 0;
+    try {
+      room?.dispose();
+      scene?.traverse(object => object.shadow?.dispose());
+      for (const material of this._materials) material.dispose();
+      for (const texture of this._textures) texture.dispose();
+      for (const geometry of this._geometries) geometry.dispose();
+      this._materials.clear();
+      this._textures.clear();
+      this._geometries.clear();
+      if (renderer) {
+        if (!renderer.getContext?.()?.isContextLost?.()) renderer.resetState?.();
+        renderer.dispose();
+        renderer.forceContextLoss();
+        renderer.domElement.remove();
+      }
+      scene?.clear();
+    } finally {
+      this._releasingGraphics = false;
+      const reconnect = this._reconnectRequested;
+      this._reconnectRequested = false;
+      if (reconnect && !this._connected && this.isConnected !== false) this.connectedCallback();
+    }
   }
 }
 
