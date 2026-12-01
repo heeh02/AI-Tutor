@@ -51,3 +51,5 @@ python -B $runner run --freeze $freeze --freeze-sha256 $freezePin --case ab.m1.w
 发生失败时，B 原报告和实际进程退出码先留存。F 现在将 B 已声明的 `failure.png` 实际字节登记入私有清单，并在复审时按原报告目录从副本重新打开。截图无法取得且报告未声明图片时可继续分类。声明的图片丢失或摘要不符时，外层记录证据完整性错误，同时保留 B 原 FAIL、断点和可读取的实际图片。已有历史索引保留其原覆盖。父进程还会在调用者目录解析相对包路径，给 Node 的 UI 参数使用绝对路径。
 
 本地回归用独立临时签出、真实 Node 参考测试和受控 B 报告覆盖上述断言、图片同长度替换、重复签摘要后的故障、原路径移走后的副本复审，以及外部目录传相对 manifest 的实际子进程参数。可复跑 `python -B -m unittest discover -s scripts/validation -p test_release_simulation.py -v`。Windows 产品和物理 GPU 属于各自候选与机位的独立执行。
+
+另一个回归覆盖启动阶段的证据归属。旧复审接受过合成的 `scene_product_response_incomplete`，其进程正常清理，但对端验证计数为零且没有任何产品回复。当前复审要求已验证候选对端、该层原件和可从原件重演的具体断言。Core 的实际 HTTP 200 原件缺少所需字段时可以重现产品 FAIL。请求信封缺失、失败后凭空追加请求，以及只有清理事实的 PASS 或 FAIL 都会被拒绝。F 执行代码自身的键、类型或索引错误按 `EXECUTOR_ERROR` 留存。历史运行的已归档状态保持其原始记录。

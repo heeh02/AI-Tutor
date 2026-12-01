@@ -290,17 +290,10 @@ def recheck_native(root, output, read, summary, row, source):
             and type(native['exit_code']) is int and native['exit_code'] == 0 and native['port_released'] is True
             and native['descriptor_removed'] is True, 'candidate process or clean exit differs from the native witness')
     count = native['verified_connections']
-    require(type(count) is int and count >= 0 and (count > 0) is command['process_image_verified']
-            and (count > 0) is summary['candidate_executed']
-            and summary['execution_scope'] == ('candidate_scene_layers' if count else 'selected_layers')
-            and (not count or (native['descriptor_pid_port_matched'] is True and native['peer_check'] == 'established_server_socket_owner'))
-            and (count or code == 1), 'candidate image and owned socket were not verified')
-    # A product authentication or simulator setup assertion can precede the first layer action.
-    startup_errors = ('unauthenticated_state','owned_server_unreachable','synthetic_session_unavailable',
-                      'owned_server_exited_before_ready','owned_server_descriptor_timeout','scene_product_response_incomplete')
-    if (code == 1 and row.get('detail') in startup_errors and len(commands) == 1
-            and 'core-http.json' not in pins and not any(k.startswith('b-scene/') for k in pins)):
-        return
+    require(type(count) is int and count > 0 and command['process_image_verified'] is True
+            and summary['candidate_executed'] is True and summary['execution_scope'] == 'candidate_scene_layers'
+            and native['descriptor_pid_port_matched'] is True and native['peer_check'] == 'established_server_socket_owner',
+            'candidate image and owned socket were not verified')
     try:
         if level == 'core':
             require(len(commands) == 1 and count, 'unexpected Core command inventory')
@@ -353,8 +346,6 @@ def recheck_native(root, output, read, summary, row, source):
                 'Scene assertions differ from the recorded outcome')
         return
     except (KeyError, TypeError, IndexError) as error:
-        if code == 1 and row.get('detail') == 'scene_product_response_incomplete':
-            return
         raise ValueError('missing original Scene product response or renderer record') from error
     require(code == 0 and result == row.get('observation'), 'Scene observations differ from the original product receipts')
 

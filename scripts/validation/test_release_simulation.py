@@ -483,6 +483,59 @@ class SimulationTests(unittest.TestCase):
             simulation.recheck_receipt({**core,'argv':[s if s != 'core' else 'headless' for s in core['argv']]},
                                        self.work,{'case_id':'sim.core'},0)
 
+    def test_native_lifecycle_without_product_originals_cannot_prove_pass_or_failure(self):
+        pin = 'a'*64
+        for level in ('core','webgl'):
+            for count in (0,1):
+                for code in (0,1):
+                    with self.subTest(level=level,connections=count,code=code):
+                        native = dict(schema_version=1,kind='scene_native_lifecycle',layer=level,candidate_sha256=pin,
+                                      descriptor_pid_port_matched=bool(count),peer_check='established_server_socket_owner',
+                                      verified_connections=count,server_started=True,shutdown_accepted=True,exit_code=0,
+                                      descriptor_removed=True,port_released=True,forced_stop=False)
+                        command = dict(operation='scene-native-'+level,candidate_sha256=pin,exit_code=0,
+                                       cleanup_confirmed=True,process_image_verified=bool(count))
+                        summary = dict(candidate={'executable_sha256':pin},commands=[command],evidence_sha256={'scene-native.json':pin},
+                                       exit_code=code,candidate_executed=bool(count),
+                                       execution_scope='candidate_scene_layers' if count else 'selected_layers')
+                        row = dict(layer=level,detail='scene_product_response_incomplete',reason='PRODUCT_ASSERTION' if code else None)
+                        with self.assertRaises(ValueError):
+                            simulation.recheck_native(self.root,self.work,{'scene-native.json':native}.__getitem__,summary,row,{})
+
+    def test_layer_setup_and_internal_exceptions_are_executor_errors(self):
+        pin = '1'*64
+        args = SimpleNamespace(root=self.root,manifest=self.work/'candidate-manifest.json')
+        exe = self.work/'bin/ai-tutor.exe'
+        exe.parent.mkdir()
+        exe.write_bytes(b'fixture only')
+        for name, error in [('no_peer',None), ('startup',None), ('key',KeyError('fixture')),
+                            ('type',TypeError('fixture')), ('index',IndexError('fixture'))]:
+            with self.subTest(name=name):
+                output = self.work/name
+                output.mkdir()
+                @contextlib.contextmanager
+                def owned(args,fixture,audit,on_ready):
+                    audit['cleanup'].update(server_started=True,shutdown_accepted=True,server_exit_code=0,
+                                            descriptor_removed=True,port_released=True)
+                    audit['owned_port'] = 4181
+                    on_ready(None,None,4181)
+                    if name == 'startup':
+                        raise scene.ProbeIssue('PRODUCT_ASSERTION','synthetic_session_unavailable')
+                    yield '', '', {}
+                def witness(descriptor,process,exe,pin,port,audit):
+                    audit['observed'] = {'workstation_provenance':dict(candidate_sha256=pin,descriptor_pid_port_matched=True,
+                                         verified_connections=0 if name == 'no_peer' else 1,peer_check='established_server_socket_owner')}
+                    return SimpleNamespace(request=lambda *a:SimpleNamespace(ok=lambda:{'capabilities':{}}))
+                with patch.object(scene,'os',SimpleNamespace(name='nt')), patch.object(scene,'owned_server',owned), \
+                     patch.object(scene,'verified_client',witness), patch.object(scene,'core_contract',side_effect=error), \
+                     self.assertRaises(scene.ProbeIssue) as rejected:
+                    scene.run_scene_layer('core',args,output,{}, {'candidate':{'executable_sha256':pin}}, {}, [])
+                self.assertEqual(rejected.exception.reason,'EXECUTOR_ERROR')
+                self.assertEqual(rejected.exception.code,'scene_core_peer_unconfirmed' if name == 'no_peer'
+                                 else 'invalid_or_incomplete_observation')
+                self.assertFalse((output/'core-http.json').exists())
+                self.assertTrue((output/'scene-native.json').exists())
+
     def test_core_reaudit_reopens_real_contract_sequence_peer_and_shutdown_witness(self):
         level, case = 'core', simulation.catalog(self.root)['core']
         candidate = {k:'1'*64 for k in ('executable_sha256','ui_manifest_sha256','build_report_sha256',
@@ -562,8 +615,25 @@ class SimulationTests(unittest.TestCase):
             return value
         risk = deepcopy(history)
         risk['requests'][4]['reply']['detail'] = 'unexpected_product_response'
+        with self.assertRaises(ValueError):
+            verify(resign('core-http.json',risk,1,'scene_wrong_owner_not_rejected'),1)
+        risk['requests'] = risk['requests'][:5]
         failed = resign('core-http.json',risk,1,'scene_wrong_owner_not_rejected')
         self.assertEqual(verify(failed,1),{'simulation_layer_rechecked':'core'})
+        missing = deepcopy(history)
+        missing['requests'] = missing['requests'][:2]
+        del missing['requests'][1]['reply']['renderer']
+        failed = resign('core-http.json',missing,1,'scene_product_response_incomplete')
+        self.assertEqual(verify(failed,1),{'simulation_layer_rechecked':'core'})
+        for envelope in ({'http':True}, {'operation':'scene/create'}, {'missing_reply':True}):
+            with self.subTest(changed_original=envelope):
+                bad = deepcopy(missing)
+                if 'missing_reply' in envelope:
+                    del bad['requests'][1]['reply']
+                else:
+                    bad['requests'][1].update(envelope)
+                with self.assertRaises(ValueError):
+                    verify(resign('core-http.json',bad,1,'scene_product_response_incomplete'),1)
         for fault in ('omit_http','request_changed','same_length_wrong_bytes','fake_peer','forced_shutdown'):
             with self.subTest(fault=fault):
                 # Rebuild each receipt from the original pair; all hashes may be rewritten by a faulty producer.

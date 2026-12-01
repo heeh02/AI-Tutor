@@ -176,6 +176,12 @@ def integrity(ok, why):
 
 def core_contract(client, identity, root, records):
     # This peer supplies one synthetic scene observation. It never presents a renderer completion.
+    def response_field(reply, *keys):
+        for key in keys:
+            assertion(isinstance(reply, dict) and key in reply, 'scene_product_response_incomplete')
+            reply = reply[key]
+        return reply
+
     def call(op, data, *, reject=None):
         status, result = client.request('POST','/api/companion/'+op,data)
         records.append({'operation':op, 'request_sha256':digest(data), 'http':status, 'reply':result})
@@ -204,17 +210,19 @@ def core_contract(client, identity, root, records):
     registered = call('renderer/register', {'contract_version':'companion_motion_c1_v2','expected_identity':identity,
           'renderer_instance_id':'release-scene-peer','rig':{'rig_id':'xiaoyu_lite','rig_version':'upper_limb_v1',
           'named_actions':['wave'],'keyframes':{'kind':'single_arm_v1','sides':['left']}}})
-    assertion(registered.get('identity') == identity and registered['renderer']['renderer_instance_id'] == 'release-scene-peer',
+    assertion(registered.get('identity') == identity and response_field(registered,'renderer','renderer_instance_id') == 'release-scene-peer',
               'scene_renderer_mismatch')
     fixture = vectors['task']
     owner = {'protocol_version':fixture['protocol_version'], 'expected_identity':identity, 'renderer':registered['renderer'],
              'scope':{'activity_id':state['session']['activity_id']}, 'backend':fixture['backend']}
     task = {**owner,'task_id':'release-scene-step'}
     binding = call('scene/bind',owner)
-    assertion(binding['scope'] == owner['scope'] and binding['backend'] == owner['backend'], 'scene_binding_mismatch')
+    assertion(response_field(binding,'scope') == owner['scope'] and response_field(binding,'backend') == owner['backend'],
+              'scene_binding_mismatch')
     proposal = {**task,'goal':fixture['goal']}
     queued = call('scene/create',proposal)
-    assertion(queued['status'] == 'queued' and queued['task_id'] == task['task_id'], 'scene_create_unconfirmed')
+    assertion(response_field(queued,'status') == 'queued' and response_field(queued,'task_id') == task['task_id'],
+              'scene_create_unconfirmed')
     # A stale generation and a foreign activity cannot acquire a valid task's step.
     call('scene/claim', {**task,'expected_identity':{**identity,'generation':identity['generation']+1}},
          reject='motion_identity_mismatch')
@@ -223,16 +231,18 @@ def core_contract(client, identity, root, records):
     first = call('scene/claim',task)
     same = call('scene/claim',task)
     read = call('scene/status',task)
-    step = first['step']['step_id']
-    assertion(isinstance(step,str) and step and first['step']['kind'] == 'approach_entity'
-              and all(v['step']['step_id'] == step and v['steps_issued'] == 1 and v['completed_prefix'] == []
+    step = response_field(first,'step','step_id')
+    assertion(isinstance(step,str) and step and response_field(first,'step','kind') == 'approach_entity'
+              and all(response_field(v,'step','step_id') == step and response_field(v,'steps_issued') == 1
+                      and response_field(v,'completed_prefix') == []
                       for v in (first,same,read)), 'scene_claim_replayed_as_another_step')
     stopped = call('scene/cancel',task)
     call('scene/finish',{**task,'step_id':step},reject='scene_task_terminal')
     final = call('scene/status',task)
-    assertion(all(v['status'] == 'cancelled' and v['steps_issued'] == 1 and v['step'] is None
-                  and v['completed_prefix'] == [] and v['unconfirmed_step']['step_id'] == step and
-                  v['actuator_execution'] is False for v in (stopped,final)), 'scene_unconfirmed_step_revived')
+    assertion(all(response_field(v,'status') == 'cancelled' and response_field(v,'steps_issued') == 1
+                  and response_field(v,'step') is None and response_field(v,'completed_prefix') == []
+                  and response_field(v,'unconfirmed_step','step_id') == step and response_field(v,'actuator_execution') is False
+                  for v in (stopped,final)), 'scene_unconfirmed_step_revived')
     return {'substitution':'synthetic_renderer_observation','stale_generation_rejected':True,
             'foreign_activity_rejected':True,'late_step_rejected':True,'steps_issued':1,'completed_steps':0, 'final_status':'cancelled'}
 
@@ -246,12 +256,16 @@ def replay_core(root, records):
             position = len(consumed)
             integrity(position < len(records), 'scene_core_operation_missing')
             row = records[position]
+            integrity(isinstance(row,dict) and type(row.get('http')) is int and 100 <= row['http'] <= 599
+                      and 'reply' in row, 'scene_core_originals_missing')
             op = 'state' if (method,path) == ('GET','/api/state') else path.removeprefix('/api/companion/')
             integrity(row.get('operation') == op and (op == 'state' or
                       (method == 'POST' and row.get('request_sha256') == digest(data))), 'scene_core_operation_changed')
             return row['http'],row['reply']
-    observed = core_contract(RecordedPeer(),records[0]['expected_identity'],root,consumed)
-    integrity(consumed == records,'scene_core_originals_differ')
+    try:
+        observed = core_contract(RecordedPeer(),records[0]['expected_identity'],root,consumed)
+    finally:
+        integrity(consumed == records,'scene_core_originals_differ')
     return observed
 
 
@@ -379,11 +393,21 @@ def run_scene_layer(level, args, output, source, binding, artifacts, commands):
     exe = checked_path(args.manifest.parent/'bin/ai-tutor.exe')
     expected = candidate['executable_sha256']
     audit = {'cleanup':{}, 'http_samples':[]}
+    peer_verified = False
+    def matches_peer(record):
+        count = record.get('verified_connections')
+        return (record.get('candidate_sha256') == expected and record.get('descriptor_pid_port_matched') is True
+                and record.get('peer_check') == 'established_server_socket_owner' and type(count) is int and count > 0)
+
     def witness(process, descriptor, port):
+        nonlocal peer_verified
         try:
             bound = verified_client(descriptor,process,exe,expected,port,audit)
             reply = bound.request('scene_owner','/api/state').ok()
-            integrity(isinstance(reply.get('capabilities'),dict),'scene_core_peer_unconfirmed')
+            identity = audit.get('observed',{}).get('workstation_provenance',{})
+            integrity(isinstance(reply,dict) and isinstance(reply.get('capabilities'),dict) and matches_peer(identity),
+                      'scene_core_peer_unconfirmed')
+            peer_verified = True
         except ProvenanceError as error:
             raise ProbeIssue('EXECUTOR_ERROR','scene_core_peer_unconfirmed') from error
     records = []
@@ -392,13 +416,20 @@ def run_scene_layer(level, args, output, source, binding, artifacts, commands):
         with tempfile.TemporaryDirectory(prefix='f-release-scene-') as temporary:
             fixture = Path(temporary)
             with owned_server(SimpleNamespace(exe=exe),fixture,audit,on_ready=witness) as (origin,token,identity):
+                integrity(peer_verified,'scene_core_peer_unconfirmed')
                 if level == 'core':
                     client = HttpClient(audit['owned_port'],token)
                     result = core_contract(client,identity,args.root,records)
                 else:
                     result = scene_browser(args,fixture,output,source,candidate,origin,artifacts,commands)
-    except (SmokeFailure, KeyError, TypeError, IndexError) as error:
-        raise ProbeIssue('PRODUCT_ASSERTION','scene_product_response_incomplete') from error
+    except ProbeIssue as issue:
+        if issue.reason == 'PRODUCT_ASSERTION':
+            integrity(peer_verified,'scene_core_peer_unconfirmed')
+            integrity(bool(records) if level == 'core' else getattr(issue,'scene_failure',None) is not None,
+                      'invalid_or_incomplete_observation')
+        raise
+    except (SmokeFailure, KeyError, TypeError, IndexError, AttributeError) as error:
+        raise ProbeIssue('EXECUTOR_ERROR','invalid_or_incomplete_observation') from error
     finally:
         cleanup = audit['cleanup']
         clean = (not cleanup.get('server_started') or
@@ -415,7 +446,7 @@ def run_scene_layer(level, args, output, source, binding, artifacts, commands):
         new_file(path,original)
         artifacts[path.name] = hash_file(path)
         commands.append({'operation':'scene-native-'+level,'candidate_sha256':expected,
-                         'process_image_verified':bool(witness.get('verified_connections')),
+                         'process_image_verified':matches_peer(witness),
                          'exit_code':cleanup.get('server_exit_code'),'cleanup_confirmed':bool(clean)})
         if records:
             path = output/'core-http.json'
