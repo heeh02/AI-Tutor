@@ -21,6 +21,15 @@ LAB = "scripts/simulation-lab/"
 PM_TESTS = [LAB + name + ".test.mjs" for name in ("world", "task", "acceptance")]
 LAYERS = ("headless", "core", "webgl", "scripted_model", "real_model", "device")
 SHA = re.compile("[0-9a-f]{64}")
+# These frozen producers only registered screenshots for a passing B process.
+# Pinned historical receipts keep their original coverage.
+UNCLASSIFIED_SCENE_PROBES = {
+    "91c87acff56bd55d5be5898af89882b2515319103d04c22eee1132eab59d716b",
+    "7e552ad215c31980042b7c671f0a97e0b10b391125b37288ca3df5292f8dff9c",
+}
+SCENE_PROBES_WITHOUT_FAILURE_IMAGE = UNCLASSIFIED_SCENE_PROBES | {
+    "8bdf8a64ed68cfa94f251bd120cd607b9556e898d671452ec0e53d0e6e9b7475",
+}
 EXPECTED_SCENARIOS = {"moved_target": "completed", "detour": "completed", "closed_route": "blocked",
                       "removed_target": "target_missing", "stopped": "stopped", "stale_gesture": "completed",
                       "missing_gesture": "budget_exhausted"}
@@ -308,6 +317,19 @@ def recheck_native(root, output, read, summary, row, source):
                        r'[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}Z-[0-9]{1,12}/report\.json',p)]
             require(len(reports) == 1, 'missing or ambiguous original B Scene report')
             raw = read(reports[0])
+            producer = source['inputs'].get('scripts/validation/release_scene_probe.py', {}).get('sha256')
+            legacy_image = (producer in SCENE_PROBES_WITHOUT_FAILURE_IMAGE and raw.get('status') == 'FAIL'
+                            and reports[0].removesuffix('report.json')+'failure.png' not in pins)
+            if not legacy_image:
+                try:
+                    scene.check_scene_image(raw, output/reports[0], output, pins)
+                except scene.ProbeIssue as issue:
+                    require(code == 3 and row.get('reason') == 'EXECUTOR_ERROR' and row.get('detail') == issue.code
+                            and issue.code in scene.IMAGE_ERRORS and 'scene_failure' not in row
+                            and raw.get('source') == 'authenticated_core_yew_webgl'
+                            and raw.get('status') == ('FAIL' if browser['exit_code'] else 'PASS'),
+                            'Scene image integrity differs from the recorded outcome')
+                    return
             if 'scene_failure' in row:
                 try:
                     scene.checked_scene_result(raw,source,candidate,browser['exit_code'],pins[reports[0]])
@@ -320,14 +342,12 @@ def recheck_native(root, output, read, summary, row, source):
                     return fact
                 raise ValueError('claimed Scene failure has a passing original')
             if browser['exit_code'] != 0:
-                require(code == 1 and row['detail'] == 'scene_product_driver_failed' and raw.get('status') == 'FAIL'
+                require(producer in UNCLASSIFIED_SCENE_PROBES and code == 1
+                        and row['detail'] == 'scene_product_driver_failed' and raw.get('status') == 'FAIL'
                         and raw.get('source') == 'authenticated_core_yew_webgl' and bool(raw.get('error')),
                         'Scene browser exit differs from its original')
                 return
             result = scene.scene_result(raw, source, candidate)
-            shot = reports[0].removesuffix('report.json')+'terminal.png'
-            require(raw['screenshot'] == 'terminal.png' and raw['screenshot_sha256']['terminal.png'] == pins[shot],
-                    'Scene terminal image differs from the driver original')
     except scene.ProbeIssue as error:
         require(code == 1 and error.reason == 'PRODUCT_ASSERTION' and row.get('detail') == error.code,
                 'Scene assertions differ from the recorded outcome')
@@ -348,10 +368,12 @@ def recheck_receipt(case, work, report, code, *, source_root=None):
     level = case['level']
     detail = report.get('observation')
     marked = isinstance(detail,dict) and 'scene_failure' in detail
-    if not marked and code not in (0,1):
+    from release_scene_probe import IMAGE_ERRORS, public_scene_failure
+    image_error = (level == 'webgl' and code == 3 and isinstance(detail,dict)
+                   and isinstance(detail.get('detail'),str) and detail['detail'] in IMAGE_ERRORS)
+    if not marked and code not in (0,1) and not image_error:
         return {}
     if marked:
-        from release_scene_probe import public_scene_failure
         require(level == 'webgl' and type(code) is int and code in (1,2,3)
                 and public_scene_failure(detail['scene_failure']) is not None, 'invalid Scene failure marker')
     require(level in ('headless','core','webgl') and case['case_id'] == report.get('case_id') == 'sim.'+level

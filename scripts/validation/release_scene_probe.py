@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 from types import SimpleNamespace
 
@@ -29,6 +30,8 @@ REVIEWED_MAIN = {'643ebafe96955d7ec80d568e87ba6ca32109b7aece024afd91988c9c56c93d
 PRODUCT_WAITS = {48,49,51,55,58,90,92,93,95,141,142}
 PRODUCT_ASSERTIONS = {70,71,102,103,108,109,111,116,125,126,127,128,130,131,132,133,135,137,140,143,
                       145,146,147,148,149,150,151,153,159,160}
+DETOUR_ASSERTIONS = {108,109,111}
+IMAGE_ERRORS = {'scene_image_receipt_missing','scene_image_digest_mismatch','scene_image_unreadable'}
 
 
 def public_scene_failure(value):
@@ -55,6 +58,48 @@ def scene_identity_matches(raw, source, candidate):
     return (isinstance(assets,dict) and isinstance(inputs,dict) and assets.get('git') == source['git']
             and assets.get('mode') == 'pinned_dist' and assets.get('manifest_sha256') == candidate['ui_manifest_sha256']
             and inputs.get('driver_sha256') == {Path(n).name:source['inputs'][n]['sha256'] for n in DRIVERS})
+
+
+def root_position(point):
+    coords = (point.get('x'), point.get('z')) if isinstance(point, dict) else ()
+    integrity(len(coords) == 2 and all(type(n) in (int, float) and abs(n) <= sys.float_info.max for n in coords),
+              'scene_root_coordinates_missing')
+    return tuple(float(n) for n in coords)
+
+
+def scene_radius_matches(radius):
+    return type(radius) in (float, int) and 0 < radius < 2 and abs(radius - 1.0135693293413723) < 1e-12
+
+
+def detour_failure_line(row):
+    """Replay the three ordered detour assertions from B's sampled roots, footprint and endpoints."""
+    before, after, frames = row.get('before'), row.get('after'), row.get('root_frames')
+    integrity(isinstance(before, dict) and isinstance(after, dict) and isinstance(frames, list)
+              and 0 < len(frames) < 1800
+              and all(isinstance(p, dict) and p.get('same') is True for p in frames), 'scene_detour_samples_missing')
+    radius = before.get('radius')
+    integrity(scene_radius_matches(radius), 'scene_detour_footprint_missing')
+    points = [root_position(p) for p in frames]
+    start_x, start_z = root_position(before.get('root'))
+    end_x, end_z = root_position(after.get('root'))
+
+    def post_distance(x, z):
+        return math.hypot(max(0, abs(x) - 0.025), max(0, abs(z - 1.46) - 0.025))
+
+    if min(post_distance(x, z) for x, z in points) <= radius:
+        return 108
+    if min(z for x, z in points) >= 0.55:
+        return 109
+    if all(post_distance(start_x + (end_x - start_x) * i / 100, start_z + (end_z - start_z) * i / 100) > radius
+           for i in range(101)):
+        return 111
+    return None
+
+
+def moved_target_displaced(cases):
+    direct_x, direct_z = root_position(cases[0]['after']['root'])
+    moved_x, moved_z = root_position(cases[1]['after']['root'])
+    return math.hypot(direct_x - moved_x, direct_z - moved_z) > 0.1
 
 
 def checked_scene_result(raw, source, candidate, driver_exit, pin):
@@ -101,6 +146,15 @@ def checked_scene_result(raw, source, candidate, driver_exit, pin):
                    or (lines[0] in PRODUCT_WAITS and re.match(r'^(?:locator|page)\.[A-Za-z]+: Timeout [0-9]+ms exceeded\.?$',first))))
         proved = (reviewed and product and isinstance(raw.get('browser'),str) and bool(raw['browser'])
                   and isinstance(raw.get('responses'),list) and isinstance(cases,list) and len(modes) == len(cases))
+        if proved and lines[0] in DETOUR_ASSERTIONS | {159}:
+            try:
+                if lines[0] == 159:
+                    proved = completed == list(MODES) and not moved_target_displaced(cases)
+                else:
+                    proved = (modes == ['direct','moved','detour'] and completed == ['direct','moved']
+                              and detour_failure_line(cases[-1]) == lines[0])
+            except (ProbeIssue, KeyError, TypeError, IndexError):
+                proved = False
         code = 'scene_driver_product_assertion' if proved else 'scene_driver_unclassified_failure'
     fact = {'schema_version':1,'category':FAILURE_CATEGORIES[code],'code':code,'driver_exit_code':driver_exit,
             'report_sha256':pin,'driver_lines':lines,'completed_cases':completed,'last_case':modes[-1] if modes else None}
@@ -215,11 +269,13 @@ def scene_result(raw, source, candidate):
         mode = row['mode']
         core, before, after, frames = row['core'], row['before'], row['after'], row['root_frames']
         assertion(row['status'] == 'PASS' and before['canvases'] == after['canvases'] == 1 and before['world'] == after['world']
-                  and math.isclose(before['radius'],1.0135693293413723,abs_tol=1e-12,rel_tol=0)
+                  and scene_radius_matches(before['radius'])
                   and 0 < len(frames) < 1800 and all(f['same'] is True for f in frames)
                   and core['virtual_only'] is True and core['actuator_execution'] is False, 'scene_renderer_or_frame_evidence')
         prefix = core['completed_prefix']
         if mode in ('direct','moved','detour'):
+            if mode == 'detour':
+                assertion(detour_failure_line(row) is None, 'scene_detour_path_unconfirmed')
             assertion(row['outcome'] == core['status'] == 'completed' and before['progress'] < after['progress']
                       and after['last_draw']['source'] == 'webgl_gpu_completed' and core['verified_effects']['arrived'] is True
                       and core['verified_effects']['facing'] is True and len(prefix) >= 2
@@ -240,9 +296,38 @@ def scene_result(raw, source, candidate):
             assertion(row['outcome'] in ('cancelled','unknown') and core['status'] in ('cancelled','unknown')
                       and prefix == [], 'stopped_scene_incorrect')
         summaries.append({'mode':mode,'outcome':row['outcome'],'frame_count':len(frames),'completed_steps':len(prefix)})
+    assertion(moved_target_displaced(cases), 'scene_moved_target_endpoint_unchanged')
     if raw.get('webgl',{}).get('classification') != 'software':
         raise ProbeIssue('ENV_REQUIRED','scene_requested_software_renderer_unavailable')
     return {'substitution':'none','cases':summaries,'backend':'software'}
+
+
+def check_scene_image(raw, report_path, output, pins, *, register=False):
+    """Only the fixed B filename for the reported outcome can supply a screenshot."""
+    failed = raw.get('status') == 'FAIL'
+    name = 'failure.png' if failed else 'terminal.png'
+    path = report_path.with_name(name)
+    key = path.relative_to(output).as_posix()
+    if failed and 'screenshot' not in raw and 'screenshot_sha256' not in raw and not os.path.lexists(path):
+        # B cannot capture a page that was never opened or has already crashed.
+        integrity(key not in pins, 'scene_image_receipt_missing')
+        return
+    try:
+        image = file_record(path)
+    except FileNotFoundError as error:
+        raise ProbeIssue('EXECUTOR_ERROR', 'scene_image_receipt_missing') from error
+    except (OSError, ValueError) as error:
+        raise ProbeIssue('EXECUTOR_ERROR', 'scene_image_unreadable') from error
+    if register:
+        # Preserve the bytes actually read even when they contradict B's receipt.
+        pins[key] = image['sha256']
+    elif pins.get(key) != image['sha256']:
+        raise ValueError('Scene image differs from its registered original')
+    declared = raw.get('screenshot_sha256')
+    integrity(raw.get('screenshot') == name and isinstance(declared, dict) and set(declared) == {name}
+              and isinstance(declared[name], str) and re.fullmatch(r'[a-f0-9]{64}', declared[name]),
+              'scene_image_receipt_missing')
+    integrity(image['bytes'] > 0 and image['sha256'] == declared[name], 'scene_image_digest_mismatch')
 
 
 def scene_browser(args, fixture, output, source, candidate, origin, artifacts, commands):
@@ -253,7 +338,8 @@ def scene_browser(args, fixture, output, source, candidate, origin, artifacts, c
     evidence.mkdir()
     report_root = evidence/'driver'
     log = evidence/'output.log'
-    ui = args.manifest.parent/'ui'
+    # The manifest is resolved in the invoking process. Node runs in the source checkout.
+    ui = args.manifest.absolute().parent/'ui'
     env = {k:v for k,v in os.environ.items() if not k.startswith(('B_RENDERER_','B_SCENE_','NODE_','AI_TUTOR_'))}
     env.update(AI_TUTOR_SCENE_TEST_SERVER_FILE=str(fixture/'runtime/server.json'),
                B_RENDERER_CANDIDATE=source['git']['sha'],B_RENDERER_UI_MANIFEST_SHA256=candidate['ui_manifest_sha256'],
@@ -272,11 +358,11 @@ def scene_browser(args, fixture, output, source, candidate, origin, artifacts, c
     integrity(len(files) == 1 and 0 < file_record(files[0])['bytes'] <= 8*1024*1024,'scene_driver_report_missing')
     raw, pin = read_json(files[0])
     artifacts[files[0].relative_to(output).as_posix()] = pin
-    result = checked_scene_result(raw,source,candidate,code,pin)
-    integrity(raw.get('screenshot') == 'terminal.png', 'scene_image_receipt_missing')
-    shot = files[0].with_name('terminal.png')
-    integrity(file_record(shot)['sha256'] == raw.get('screenshot_sha256',{}).get('terminal.png'), 'scene_image_digest_mismatch')
-    artifacts[shot.relative_to(output).as_posix()] = hash_file(shot)
+    try:
+        result = checked_scene_result(raw,source,candidate,code,pin)
+    finally:
+        # The report and driver exit are already retained if image integrity also fails.
+        check_scene_image(raw, files[0], output, artifacts, register=True)
     verify_candidate(args.root,args.manifest.parent/'bin/ai-tutor.exe',fixture/'frontend/dist',args.manifest,
                      expected_manifest_sha256=args.manifest_sha256)
     return result

@@ -108,15 +108,20 @@ class SimulationTests(unittest.TestCase):
         for mode in scene.MODES:
             moving = mode in ('direct','moved','detour')
             outcome = 'completed' if moving else 'blocked' if mode == 'blocked' else 'unknown'
-            before = {'canvases':1,'world':'scene','radius':1.0135693293413723,'root':{'x':0.0,'z':0.0},'progress':0}
+            before = {'canvases':1,'world':'scene','radius':1.0135693293413723,'root':{'x':-2.0,'z':1.46},'progress':0}
             after = {**before, 'progress':1 if moving else 0, 'last_draw':{'source':'webgl_gpu_completed'}}
+            if moving:
+                after['root'] = {'x':2.0, 'z':0.32 if mode == 'moved' else 1.46}
+            points = [before['root'], after['root']]
+            if mode == 'detour':
+                points[1:1] = [{'x':x, 'z':0.32} for x in (-1.3,0.0,1.3)]
             prefix = ([{'step_id':mode+'-first'},{'step_id':mode+'-last','source':'c1_renderer_completed',
                       'c1_receipt_seq':2,'c1_execution_id':mode}] if moving else [])
             core = {'status':outcome, 'reason':'scene_path_blocked' if mode == 'blocked' else None,
                     'virtual_only':True,'actuator_execution':False,'completed_prefix':prefix,'steps_issued':len(prefix),
                     'verified_effects':{'arrived':moving,'facing':moving}}
             raw['cases'].append({'mode':mode,'status':'PASS','outcome':outcome,'before':before,'after':after,
-                                 'core':core,'root_frames':[{'same':True}]})
+                                 'core':core,'root_frames':[{**p,'same':True} for p in points]})
             if moving:
                 raw['responses'].extend({'path':'/api/companion/motion/receipt','code':200,'value':{'execution_id':mode,
                     'source':'browser_renderer_report','actuator_execution':False,'receipt_seq':n,'status':s}}
@@ -147,6 +152,53 @@ class SimulationTests(unittest.TestCase):
                 with self.assertRaises(scene.ProbeIssue) as error:
                     scene.scene_result(bad,source,candidate)
                 self.assertEqual(error.exception.reason,'PRODUCT_ASSERTION')
+
+    def test_replay_detour_geometry_and_moved_endpoint_from_actual_samples(self):
+        raw, source, candidate = self.scene_driver_fixture()
+        main = scene.DRIVERS[0]
+        pin = hash_file(self.root/main)
+        source['inputs'][main]['sha256'] = raw['inputs']['driver_sha256'][Path(main).name] = pin
+        for line in (108,109,111,159):
+            with self.subTest(line=line):
+                bad = deepcopy(raw)
+                detour = bad['cases'][2]
+                if line == 108:
+                    detour['root_frames'][2]['z'] = 1.46
+                elif line == 109:
+                    detour['root_frames'] = [{**detour['before']['root'],'same':True},
+                                             {'x':1.5,'z':0.55,'same':True}, {**detour['after']['root'],'same':True}]
+                elif line == 111:
+                    detour['before']['root']['z'] = detour['after']['root']['z'] = 0.32
+                else:
+                    bad['cases'][0]['after']['root'] = {'x':0.0,'z':0.0}
+                    bad['cases'][1]['after']['root'] = {'x':0.1,'z':0.0}
+                with self.assertRaises(scene.ProbeIssue) as rejected:
+                    scene.checked_scene_result(bad,source,candidate,0,'a'*64)
+                self.assertEqual(rejected.exception.code,'scene_recheck_assertion')
+                if line != 159:
+                    bad['cases'] = bad['cases'][:3]
+                    detour['status'] = 'FAIL'
+                message = 'AssertionError [ERR_ASSERTION]: failed\n    at file:///frozen/'+main+':'+str(line)+':1'
+                bad.update(status='FAIL',browser='145.0',error=message)
+                with self.assertRaises(scene.ProbeIssue) as original:
+                    scene.checked_scene_result(bad,source,candidate,1,'a'*64)
+                self.assertEqual(original.exception.code,'scene_driver_product_assertion')
+                # A stock stack line cannot prove a failure contradicted by the retained original.
+                contradictory = deepcopy(raw)
+                contradictory.update(status='FAIL',browser='145.0',error=message)
+                if line != 159:
+                    contradictory['cases'] = contradictory['cases'][:3]
+                    contradictory['cases'][-1]['status'] = 'FAIL'
+                with self.assertRaises(scene.ProbeIssue) as contradicted:
+                    scene.checked_scene_result(contradictory,source,candidate,1,'a'*64)
+                self.assertEqual(contradicted.exception.code,'scene_driver_unclassified_failure')
+        for value in (None, True, '0.32', float('nan'), float('inf')):
+            with self.subTest(invalid_z=value):
+                bad = deepcopy(raw)
+                bad['cases'][2]['root_frames'][2]['z'] = value
+                with self.assertRaises(scene.ProbeIssue) as missing:
+                    scene.checked_scene_result(bad,source,candidate,0,'a'*64)
+                self.assertEqual(missing.exception.reason,'EXECUTOR_ERROR')
 
     def test_webgl_reaudit_reopens_the_driver_response_and_registered_terminal_png(self):
         from release_evidence import capture, captured_log
@@ -184,7 +236,7 @@ class SimulationTests(unittest.TestCase):
         path.write_bytes(png((9,8,7,255)))
         self.assertEqual(len(old),path.stat().st_size)
         pins[shot] = hash_file(path)
-        with self.assertRaisesRegex(ValueError,'terminal image'):
+        with self.assertRaisesRegex(ValueError,'image'):
             verify()
         path.write_bytes(old)
         pins[shot] = hash_file(path)
@@ -239,14 +291,18 @@ class SimulationTests(unittest.TestCase):
                     self.assertIsNone(scene.public_scene_failure({**fact,**change}))
 
     def test_real_producer_and_reviewer_keep_scene_product_environment_and_executor_failures_separate(self):
+        import hashlib
         import sys
         from release_evidence import capture
+        from test_release_artifacts import png
         level,case = 'webgl',simulation.catalog(self.root)['webgl']
         candidate = {k:'a'*64 for k in ('executable_sha256','ui_manifest_sha256','build_report_sha256',
                      'candidate_manifest_sha256','case_snapshot_sha256','freeze_sha256')}
         exe = self.work/'bin/ai-tutor.exe'
         exe.parent.mkdir()
         exe.write_bytes(b'synthetic fixture, never executed')
+        self.addCleanup(os.chdir,Path.cwd())
+        os.chdir(self.work)
         @contextlib.contextmanager
         def owned(args,fixture,audit,on_ready):
             audit['owned_port'] = 4181
@@ -262,6 +318,9 @@ class SimulationTests(unittest.TestCase):
               ('runtime',2,21,"browserType.launch: Executable doesn't exist"),
               ('setup',3,17,'Error: EEXIST: file already exists, cp'),
               ('foreign',3,145,'TargetClosedError: Target page, context or browser has been closed'),
+              ('detour',1,109,'AssertionError [ERR_ASSERTION]: actual root took the low side of the post'),
+              ('image_missing',3,109,'AssertionError [ERR_ASSERTION]: actual root took the low side of the post'),
+              ('image_changed',3,109,'AssertionError [ERR_ASSERTION]: actual root took the low side of the post'),
               ('recheck',1,0,None)):
             with self.subTest(label=label):
                 work = self.work/label
@@ -274,31 +333,107 @@ class SimulationTests(unittest.TestCase):
                 if label == 'recheck':
                     raw['cases'].pop()
                 else:
-                    raw.update(status='FAIL',cases=[{'mode':'direct','status':'FAIL'}],browser='145.0',
-                               error=error+'\n    at file:///frozen/'+main+':'+str(line)+':2')
+                    raw.update(status='FAIL',browser='145.0',error=error+'\n    at file:///frozen/'+main+':'+str(line)+':2')
+                    if line == 109:
+                        raw['cases'] = raw['cases'][:3]
+                        detour = raw['cases'][-1]
+                        detour['root_frames'] = [detour['root_frames'][0],detour['root_frames'][-1]]
+                        detour['status'] = 'FAIL'
+                    else:
+                        raw['cases'] = [{'mode':'direct','status':'FAIL'}]
                     if label in ('runtime','setup'):
                         raw.pop('browser')
                 def launch(argv,root,env,timeout,log):
+                    self.assertEqual(argv[1], str(self.root/main))
+                    self.assertEqual(argv[2], 'http://127.0.0.1:4181')
+                    self.assertEqual(Path(argv[3]), self.work/'ui')
+                    self.assertEqual(Path(argv[4]).parts[-2:], ('frontend','dist'))
+                    self.assertEqual(env['B_RENDERER_CHROMIUM_EXECUTABLE'], str(Path(sys.executable).resolve()))
+                    self.assertEqual(env['B_SCENE_PRODUCT_CASES'], ','.join(scene.MODES))
                     with capture(log) as sink:
                         sink.write(b'controlled driver result\n')
                     directory = Path(env['B_RENDERER_EVIDENCE_DIR'])/'product-scene-2026-11-30T21-00-00.000Z-123'
                     directory.mkdir(parents=True)
+                    if label in ('product','detour','image_missing','image_changed','recheck'):
+                        name = 'terminal.png' if raw['status'] == 'PASS' else 'failure.png'
+                        original = png((8,7,6,255))
+                        raw.update(screenshot=name,screenshot_sha256={name:hashlib.sha256(original).hexdigest()})
+                        if label != 'image_missing':
+                            (directory/name).write_bytes(png((6,7,8,255)) if label == 'image_changed' else original)
                     (directory/'report.json').write_text(json.dumps(raw))
                     return (0 if label == 'recheck' else 1),{'confirmed':True,'forced':False},None
-                args = SimpleNamespace(root=self.root,output=output,report=report,manifest=self.work/'candidate-manifest.json',
+                args = SimpleNamespace(root=self.root,output=output,report=report,manifest=Path('candidate-manifest.json'),
                                        chromium=Path(sys.executable),expect_source=self.sha,layer=level)
-                with patch.object(scene,'os',SimpleNamespace(name='nt',environ=os.environ)), patch.object(scene,'owned_server',owned), \
+                with patch.object(scene,'os',SimpleNamespace(name='nt',environ=os.environ,path=os.path)), patch.object(scene,'owned_server',owned), \
                      patch.object(scene,'verified_client',witness), patch.object(scene,'launch',launch), \
                      patch.object(simulation,'candidate_binding',return_value=candidate), patch.dict(os.environ,{'AI_TUTOR_ACCEPTANCE_RUN_ID':'b'*32}):
                     self.assertEqual(simulation.run(args)['exit_code'],expected)
                 receipt,_ = read_json(report)
-                fact = receipt['observation']['scene_failure']
                 def review(r,code=expected):
                     return simulation.recheck_receipt(case,work,r,code,source_root=self.root)
+                original = next(p for p in receipt['evidence_files'] if p.endswith('/report.json'))
+                shot = original.removesuffix('report.json')+'failure.png'
+                if label.startswith('image_'):
+                    self.assertEqual(review(receipt), {'simulation_layer_rechecked':'webgl'})
+                    self.assertEqual(receipt['reason'],'EXECUTOR_ERROR')
+                    self.assertEqual(receipt['observation']['detail'], 'scene_image_receipt_missing' if label == 'image_missing'
+                                     else 'scene_image_digest_mismatch')
+                    saved = read_json(work/original,receipt['evidence_files'][original])[0]
+                    self.assertEqual(saved['status'],'FAIL')
+                    self.assertEqual(scene.detour_failure_line(saved['cases'][-1]),109)
+                    self.assertEqual(read_json(output/'public-summary.json')[0]['commands'][0]['exit_code'],1)
+                    if label == 'image_changed':
+                        self.assertEqual(receipt['evidence_files'][shot],hash_file(work/shot))
+                        self.assertNotEqual(receipt['evidence_files'][shot],saved['screenshot_sha256']['failure.png'])
+                    else:
+                        self.assertNotIn(shot,receipt['evidence_files'])
+                    continue
+                fact = receipt['observation']['scene_failure']
                 self.assertEqual(review(receipt)['scene_failure_rechecked'],fact)
                 self.assertEqual(fact['category'],receipt['reason'])
-                original = next(p for p in receipt['evidence_files'] if p.endswith('/report.json'))
                 self.assertEqual(fact['report_sha256'],receipt['evidence_files'][original])
+                if label == 'detour':
+                    self.assertEqual((fact['driver_lines'],fact['completed_cases'],fact['last_case']),([109],['direct','moved'],'detour'))
+                    self.assertEqual(receipt['evidence_files'][shot],raw['screenshot_sha256']['failure.png'])
+                    copied, copied_source = self.work/'retained batch', self.work/'retained source'
+                    shutil.copytree(work,copied)
+                    shutil.copytree(self.root,copied_source)
+                    original_dir = work.rename(self.work/'original path unavailable')
+                    try:
+                        copy_receipt = read_json(copied/report.name)[0]
+                        def replay_copy():
+                            return simulation.recheck_receipt(case,copied,copy_receipt,expected,source_root=copied_source)
+                        self.assertEqual(replay_copy()['scene_failure_rechecked'],fact)
+                        new_image = png((3,4,5,255))
+                        self.assertEqual(len(new_image),(copied/shot).stat().st_size)
+                        (copied/shot).write_bytes(new_image)
+                        copy_receipt['evidence_files'][shot] = hash_file(copied/shot)
+                        summary = copied/'probe/public-summary.json'
+                        copied_summary = read_json(summary)[0]
+                        copied_summary['evidence_sha256'][shot.removeprefix('probe/')] = hash_file(copied/shot)
+                        summary.write_text(json.dumps(copied_summary))
+                        copy_receipt['evidence_files']['probe/public-summary.json'] = hash_file(summary)
+                        with self.assertRaisesRegex(ValueError,'image integrity'):
+                            replay_copy()
+                    finally:
+                        original_dir.rename(work)
+                    # Removing both registrations cannot hide a declared failure image, even when its bytes remain on disk.
+                    s = output/'public-summary.json'
+                    before = s.read_bytes()
+                    sub, _ = read_json(s)
+                    del sub['evidence_sha256'][shot.removeprefix('probe/')]
+                    s.write_text(json.dumps(sub))
+                    drop = deepcopy(receipt)
+                    drop['evidence_files']['probe/public-summary.json'] = hash_file(s)
+                    del drop['evidence_files'][shot]
+                    with self.assertRaisesRegex(ValueError,'image'):
+                        review(drop)
+                    shot_bytes = (work/shot).read_bytes()
+                    (work/shot).unlink()
+                    with self.assertRaisesRegex(ValueError,'image'):
+                        review(drop)
+                    s.write_bytes(before)
+                    (work/shot).write_bytes(shot_bytes)
                 forged = deepcopy(receipt)
                 forged['observation']['scene_failure']['driver_lines'] = [88]
                 with self.assertRaises(ValueError):
