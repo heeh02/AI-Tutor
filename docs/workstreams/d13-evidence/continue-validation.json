@@ -1,0 +1,134 @@
+{
+  "baseline": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "continued_from": "1c7670202159c68d676fb89300f272d08c81db62",
+  "ui_input_sha256": "1b5bbe56d34020e838f3010e2b341db70e3c8aae5320aba6a85a564a5a61c46a",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "scope": "D product UI and browser fixtures; no A/B/C/E/F production files changed",
+  "checks": [
+    {
+      "command": "cargo test --locked --offline -p ai-tutor --lib --no-run --message-format=json",
+      "status": "PASS",
+      "scope": "compile only; not execution of backend or browser tests",
+      "executable_sha256": "38f53e2cf615e9b0e10713ae8b0e8e415bd1fbf5fe6fe4627077b02d6a18736f"
+    },
+    {
+      "command": "cargo test --locked --offline -p tutor-ui",
+      "status": "PASS",
+      "passed": 403,
+      "failed": 0,
+      "ignored": 0,
+      "checkpoint": "before the two scene review fixes and parent receipt invalidation",
+      "input_sha256": "ce50317d7404fbcdbf6a512adc4d502a88cb44ef60cce150f48084f37e5e6a51",
+      "log_sha256": "94c96c42abcf216768f5d128b131ba431256a42c4699bcd99565f59ba8e6e7ab"
+    },
+    {
+      "command": "cargo test --locked --offline -p tutor-ui",
+      "status": "PASS",
+      "passed": 405,
+      "failed": 0,
+      "ignored": 0,
+      "checkpoint": "after cross-review fixes",
+      "log": "continue-ui-tests.txt"
+    },
+    {
+      "command": "cargo check --locked --offline -p tutor-ui --target wasm32-unknown-unknown",
+      "status": "PASS",
+      "warnings": 4,
+      "scope": "target type check, not a full distribution build",
+      "log": "continue-wasm-check.txt"
+    },
+    {
+      "command": "python3 -B scripts/workstreams/d12-browser-runner-test.py -v",
+      "status": "PASS",
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "scope": "runner/diagnostic validation, not a browser product run",
+      "log": "continue-browser-runner.txt"
+    },
+    {
+      "command": "git apply --check docs/workstreams/patches/d13_f_forget_reload_diagnostic.patch",
+      "status": "PASS",
+      "scope": "handoff applies cleanly; F production file was not modified"
+    },
+    {
+      "command": "git diff --check",
+      "status": "PASS"
+    }
+  ],
+  "environment": {
+    "browser_executable": "Chromium 156.0.8078.108",
+    "playwright": "1.62.0",
+    "browser_runtime": "WAIT_ENV",
+    "command": "CHROME_BIN=/absolute/path/to/chromium python3 -B scripts/workstreams/d13-browser-identity.py",
+    "observed": "Chromium aborted before opening a page: process_singleton_posix.cc:297 socket() failed with EPERM. Requested permission escalation was rejected because sandbox_approval=false. No local browser product assertion ran.",
+    "bootstrap_notes": [
+      "The original Playwright CDN download returned HTTP 403. The configured Debian snapshot successfully supplied Chromium and native headers.",
+      "Rust, pinned wasm-bindgen, CMake/libclang, locked dependencies and the release assets were successfully prepared."
+    ]
+  },
+  "latest_remote_heads": {
+    "PM": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+    "A": "de96238dd0dc8fd8a7a9f59e880accd53f8e2fb5",
+    "B": "cc0936256edfe3860c4f61b0fcbc6dedf78f9f35",
+    "C": "41f5a9d647db7c112af7f99f002d613a98ce50e4",
+    "E": "aae0ecb366429d3b68c5210fdd7d113cdc7641b1",
+    "F": "5156540e5686d69544356ee5096a02df13627571"
+  },
+  "prior_ci": "ci-1c76702.json",
+  "remaining_product_failure": {
+    "candidate": "1c7670202159c68d676fb89300f272d08c81db62",
+    "case": "de.forget",
+    "status": "FAIL",
+    "location": "scripts/workstreams/d12-browser-cases.py:1026; connected indicator after reload",
+    "new_fix_status": "Precise route disposal and diagnostics require a new CI result; prior failure is retained."
+  },
+  "wait_dep": [
+    {
+      "owner": "F",
+      "item": "Apply patches/d13_f_forget_reload_diagnostic.patch to expose the bounded reload projection in CI summaries; existing safe stack traces already identify the new diagnostic branches."
+    },
+    {
+      "owner": "A/B/C/PM",
+      "item": "Freeze and integrate model scene proposal advertisement and the unique B acceptance bridge."
+    },
+    {
+      "owner": "A/E/PM",
+      "item": "Integrate verified scene terminal facts with persisted demonstration evidence and selective withdrawal."
+    }
+  ],
+  "wait_env": [
+    {
+      "owner": "D/F",
+      "item": "Run the new source candidate with actual Core, Yew, SQLite and Chromium. Local socket permissions block this; do not count native test doubles as browser acceptance."
+    },
+    {
+      "owner": "F/C/B",
+      "item": "Trusted native tab visibility, physical audio devices, real model weights and target GPU remain independent acceptance prerequisites."
+    }
+  ],
+  "build_environment": {
+    "CARGO_BUILD_JOBS": "1",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "cmake": "4.4.5",
+    "libclang": "18.1.1",
+    "wasm_bindgen": "0.2.100",
+    "alsa_development": "1.2.14-1+deb13u1",
+    "udev_development": "257.13-1~deb13u1"
+  },
+  "unchanged_ui_inputs_after_tests_and_wasm": true,
+  "evidence_files": {
+    "continue-ui-tests.txt": "e01e5ea90433aceab3c4c7d4847f76d93374837ae0d436bec8626390441d8849",
+    "continue-wasm-check.txt": "4905230a90ac88ee56b050811f9c66cec6ec2451f9aedd4ff4935b242e7ec036",
+    "continue-ui-inputs.json": "1879cdd32b993475fb38cf5a4cb661481c977af4923cc31fe39a4be0d14af429",
+    "continue-core-build.txt": "fddace46cd9ea027e7fcc755cabb2cff71bdf8d25a30714f9eadcabd06d6c763",
+    "continue-browser-runner.txt": "299b428c91d743eeabef2074fc90295c7fd46c165573d400ae365085cdc47e63"
+  },
+  "browser_driver_inputs_sha256": {
+    "scripts/workstreams/d12-browser-cases.py": "8289345ad05340075b7470ca214d732ba3bf3e0b2352afbe2fc2441ecc312c25",
+    "scripts/workstreams/d12-product-browser.py": "fa7a0ae3e61397df36752cbb264cfffa90657c336d0734baea059240c31f306e",
+    "scripts/workstreams/d12-browser-runner-test.py": "a752f86508cbfc87e17226642915591cec5be243403d55940cbd128754704659"
+  }
+}

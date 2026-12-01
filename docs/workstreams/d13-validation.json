@@ -497,5 +497,23 @@
     "wasm-checkpoint-check.log": "7f79a396ac728e1122f7d090f2588a86ccf82a4df57bcfd1426e2842a058039e",
     "wasm-final-adapter.log": "2fd6fb833da2e6cdb07007cd88478c02bda47d648618d4c47713157adfeaa513",
     "wasm-final-check.log": "0d3a3450860375708081a29e0f33363fcbead1519c439ca6025e192c3c2260ac"
+  },
+  "continuous_followup_20261201": {
+    "prior_candidate": "1c7670202159c68d676fb89300f272d08c81db62",
+    "validation": "d13-evidence/continue-validation.json",
+    "ui_tests": {
+      "passed": 405,
+      "failed": 0,
+      "ignored": 0
+    },
+    "wasm_check": "PASS with 4 pre-existing warnings",
+    "core_browser_host": "compiled; local socket environment blocks browser execution",
+    "python_runner": {
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0
+    },
+    "latest_completed_ci": "d13-evidence/ci-1c76702.json",
+    "browser_product_status": "new candidate required; previous de.forget FAIL retained"
   }
 }

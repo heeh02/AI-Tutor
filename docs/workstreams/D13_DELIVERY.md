@@ -104,3 +104,51 @@ Windows 软件夹具和原生门禁已通过；归档该检查点时，正式 Wi
 新增演示历史、确认撤回后慢回包隔离、无goal归档和模型建议桥的最终联合验收，由 F 在合并 A/B/C/D/E 的固定候选上运行。日志与替身范围集中保存在 [d13-evidence](d13-evidence) 及 [d13-validation.json](d13-validation.json)，保留失败、取消、未运行和通过各自状态。
 
 最终第三批核验：Rust UI **396/396**、WASM目标检查通过（4条警告）、Python runner **14/14**。编译前后核对的UI源码SHA-256为 `a6d10ea72267d054cdb2749ec496d4bb4bc0d2f23343de8fd03186027f12e403`。新增读取器包含在逐文件输入清单中。完整浏览器批次仍以新候选CI或F集中验收为准。
+
+## 2026-12-01 持续实现：恢复身份、慢读取与场景回读
+
+本批继续原 PR #17 和原任务分支，从已推送的 `1c7670202159c68d676fb89300f272d08c81db62` 取回全部代码和证据。PM 的集成分支仍为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。父 agent 加三位 GPT-6.2 Astra max 子 agent 按独占文件并行，随后交叉审查；App/View、最后的家长小卡接线、构建和 Git 由父 agent 完成。
+
+### 本批实际修复
+
+- **原回执的不可变关联**：一次断线或不匹配回包不再抹掉首次核实的 submission/request/event/version/turn 身份。重新选择同一个核对条目也保留这些锚点。结果待核对时不发布旧教学或场景来源；已由精确影响图证实撤回后，不接受迟到的旧 accepted 结果。
+- **当前题与历史慢读取**：普通十秒刷新不抢占正在返回的列表、详情或当前题，避免每次有效响应都被下一轮轮询丢弃。真正核实的撤回用独立 invalidation 通知传到当前题、跨活动家长证据、历史题和已选答案核对卡，立即隔离旧回包。全局活动通知本身不能证明某一回执已撤回；答案小卡先转待核对，再只读查询原 nonce。
+- **语音改答来源**：撤回后重新核对当前题及前答 ID/版本。原答不存在时退役该次录音，旧录音回调不能重现转写；没有从历史答案自动灌入的独立键入草稿继续保留。
+- **场景结果归属与恢复**：新 runtime 的 status/recover 读回明确标为上一次任务。核对中切布局保留合法的原查询，不产生新的 create/claim 或无提示的等待。真正的新 attempt 会隔离旧查询。掉线使在途回包失效，重连只读原任务；已证实终态不会因后续查询失败而被抹掉。
+- **目标变化与键盘停止**：仅在 A 已提供目标标识/版次、B 实际提供对应目标列表时提示“原目标的结果”；不从模型文字推测完成。键盘停止后优先进入只读核对；登记前停止时聚焦布局或场景容器，不把焦点交回可立即启动动作的按钮。
+- **遗忘测试的拦截生命周期**：丢回包仍由真实 `route.fetch(max_retries=0)` 提交、实际 requestfailed 和 SQLite 读取证明。拦截改为精确同源提交 URL，并在刷新前显式卸载。Playwright 对 callable URL 的拦截模式实际是全部 URL，且单次处理后的模式更新会异步执行；这是驱动范围与生命周期的具体缺陷，尚不能仅凭修改认定它就是旧 CI 的根因。
+
+### 固定候选 1c76702 的已完成 CI
+
+[运行 46536147714](https://github.com/heeh02/AI-Tutor/actions/runs/46536147714) 已结束，整体 **FAIL**。原生门禁、WASM检查和正式 UI 构建通过；后端1259通过、20忽略、14过滤，UI396通过，Node304通过，Python285通过、9跳过，参考模拟另有20通过。这些层次不能相加为覆盖率。
+
+Linux真实 Core/Yew/SQLite/WebGL 六场中，挥手、场景活动、故事、题目录音、普通输入恢复共 **5 PASS**，`de.forget` **FAIL**。固定源码第1026行仍是重载后的 `.connection.connected` 断言；后面的新文档身份断言尚未执行。题目录音核对2次 capture/ASR final、0次教学，普通输入恢复核对1次教学、0次 capture。
+
+Windows fixture 与产品构建/独立安装作业成功。中央矩阵是 **18 PASS、13 NOT_RUN、0 FAIL**，结果 **INCOMPLETE**；内部试用和完整发布均为 **BLOCKED_INCOMPLETE**。未运行项的 `ENV_REQUIRED`、`NOT_AUTHORIZED` 原因完整保留，不能把作业成功写成31项全面验收通过。artifact 下载后核对了 SHA-256，见 [ci-1c76702.json](d13-evidence/ci-1c76702.json)。
+
+### 本批本地验证与环境边界
+
+最后一次源码核对：Rust UI **405/405**，WASM目标检查通过（4条已有 unused/dead-code 警告），Core浏览器测试宿主编译通过，Python runner **16/16**（0跳过）。首轮403项也保留，后续两条状态回归来自实际交叉审查。最终 UI 输入指纹是 `1b5bbe56d34020e838f3010e2b341db70e3c8aae5320aba6a85a564a5a61c46a`，逐文件清单和命令见 [continue-validation.json](d13-evidence/continue-validation.json)。编译宿主不等于运行了后端或浏览器测试，WASM check 也不等于产出发布 UI。
+
+当前本机恢复了 Rust 1.100.1、固定 wasm-bindgen、CMake/libclang、原生开发库、全部锁定依赖和正式资产。Chromium 156 启动时在 `process_singleton_posix.cc:297` 遇到 `socket() EPERM`；权限提升请求被当前自动审批策略拒绝（`sandbox_approval=false`）。本地浏览器业务测试因此是 **WAIT_ENV**，没有产品断言结果。新候选由 GitHub CI 或 F 的正常浏览器机位验证；旧候选的5场通过不能直接移作新候选的通过标签。
+
+### 交给 F 的具体补验与诊断
+
+保留既有九条 D 场景和三条 D/E 合同，不重复注册。新增场景 fixture 核对登记前键盘停止、长按重复键、真实 grant 后停止、跨 runtime 只读回读及焦点；窄屏选项还核对遗忘预览三类实际影响计数和确认/取消的键盘焦点。当前这些是可执行脚本，尚无本机浏览器通过结论。
+
+```bash
+python3 -B scripts/workstreams/d12-browser-runner-test.py -v
+python3 -B scripts/workstreams/d12-product-browser.py --dist target/release-ui \
+  --case forget --case question-voice --case turn-recovery --output target/d13-recovery
+python3 -B scripts/workstreams/d12-product-browser.py --dist target/release-ui \
+  --case learning-journey --case late-activity --case popup-recovery \
+  --case scene-navigation --output target/d13-continuous-workflows
+python3 -B scripts/workstreams/d12-product-browser.py --dist target/release-ui \
+  --case forget --scrollbars classic --output target/d13-forget-classic
+python3 -B scripts/workstreams/d12-product-browser.py --dist target/release-ui \
+  --case forget --scrollbars overlay --output target/d13-forget-overlay
+```
+
+重载诊断保留原20秒截止时间，仅在原断言失败后检查已经发生的文档、模块、WASM和 state 请求，以及挂载/连接 DOM。不同缺项对应不同源码行，现有 F 安全堆栈立即可用。可选的 [F最小接入补丁](patches/d13_f_forget_reload_diagnostic.patch) 经 `git apply --check` 验证；它让 F 调用 D 的 `public_forget_reload` 并放入既有 `browser_failure` 字典。只输出枚举阶段、限幅整数和布尔值，不带正文、URL、身份或异常文本。旧 D 候选没有该函数时保持旧输出。补丁未直接写入 F 生产文件，该丰富诊断接线由 **F** 负责。
+
+跨组依赖仍按具体事项保留：**A/B/C/PM** 冻结模型建议到唯一执行桥；**A/E/PM** 接入实际动作终态的持久演示事实和来源撤回。B 最新 `cc0936256edfe3860c4f61b0fcbc6dedf78f9f35` 的新广告/属性补丁是待整合提案，场景执行 JS 与先前版本相同，本批没有越过 PM 冻结广告开启新执行路径。真实模型、音频设备、可信后台标签和目标 GPU 由 **F/C/B** 在固定候选集中补验。
