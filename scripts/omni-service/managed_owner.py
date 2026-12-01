@@ -21,6 +21,7 @@ import uuid
 MAX_FRAME = 1024
 BOOTSTRAP_SECONDS = 10
 TRANSPORT = "omni_tls_v2"
+WORK_OBSERVATION = "omni_owner_lifecycle_v1"
 
 
 def read_frame(source):
@@ -55,7 +56,9 @@ def start_controls(source, instance, loop, bootstrap, stop, confirm):
                      and first.get("op") == "start" and first.get("transport") == TRANSPORT else None)
             if not isinstance(token, str) or not 32 <= len(token) <= 128 or not all(33 <= ord(c) <= 126 for c in token):
                 token = None
-            notify(lambda: None if bootstrap.done() else bootstrap.set_result(token))
+            grant = ((token, first.get("work_observation") == WORK_OBSERVATION)
+                     if token is not None else None)
+            notify(lambda: None if bootstrap.done() else bootstrap.set_result(grant))
             if token is None:
                 return
             while True:
@@ -128,11 +131,12 @@ def owner_tls(instance):
     return context, base64.b64encode(ca.public_bytes(serialization.Encoding.DER)).decode("ascii")
 
 
-async def serve(instance, listener, stop, tls):
+async def serve(instance, listener, stop, tls, *, observe_work=None):
     from server import app
     import uvicorn
     app.state.owner_instance = instance
     app.state.owner_stopping = stop.is_set()
+    app.state.owner_observe_work = observe_work
     config = uvicorn.Config(app, log_level="warning", access_log=False, timeout_graceful_shutdown=2)
     config.load()
     # Both the packaged Uvicorn and newer versions pass Config.ssl to create_server.
@@ -173,11 +177,12 @@ async def run(instance, port, source, emit, serve_app=serve):
     start_controls(source, instance, loop, bootstrap, stop,
                    lambda nonce: event("identity_confirmed", interpreter_pid=os.getpid(), challenge=nonce))
     try:
-        token = await asyncio.wait_for(bootstrap, BOOTSTRAP_SECONDS)
+        grant = await asyncio.wait_for(bootstrap, BOOTSTRAP_SECONDS)
     except asyncio.TimeoutError:
         return 2
-    if token is None or stop.is_set():
+    if grant is None or stop.is_set():
         return 1
+    token, observe = grant
     try:
         listener = bind_listener(port)
     except OSError as error:
@@ -195,8 +200,13 @@ async def run(instance, port, source, emit, serve_app=serve):
             event("transport_failed")
             return 2
         os.environ["AI_TUTOR_OMNI_TOKEN"] = token
-        event("bound", port=listener.getsockname()[1], transport=TRANSPORT, ca_der=public_ca)
-        await serve_app(instance, listener, stop, tls)
+        optional = {"work_observation": WORK_OBSERVATION} if observe else {}
+        event("bound", port=listener.getsockname()[1], transport=TRANSPORT, ca_der=public_ca, **optional)
+        if observe:
+            await serve_app(instance, listener, stop, tls,
+                            observe_work=lambda work: event("work_observed", work=work))
+        else:
+            await serve_app(instance, listener, stop, tls)
     return 0
 
 

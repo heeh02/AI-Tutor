@@ -24,12 +24,13 @@ class _Work:
     operation: str
     turn: asyncio.Future
     interrupted: asyncio.Future
+    call_id: str | None = None
     phase: str = "queued"
     thread_future: Future | None = None
 
 
 class InferenceLifecycle:
-    def __init__(self, instance_id=None):
+    def __init__(self, instance_id=None, observe_work=None):
         self.instance_id = instance_id or uuid.uuid4().hex
         self.closing = False
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="omni-engine")
@@ -42,12 +43,25 @@ class InferenceLifecycle:
         self._sequences = count(1)
         self._started = time.monotonic()
         self._events = deque(maxlen=64)
+        self._observe_work = observe_work
 
     def _record(self, work, event, **detail):
-        self._events.append({
+        private = event in ("queued", "engine_started")
+        if private and self._observe_work is None:
+            return
+        entry = {
             "seq": next(self._sequences), "work_id": work.id, "operation": work.operation,
             "event": event, "elapsed_ms": round((time.monotonic() - self._started) * 1000), **detail,
-        })
+        }
+        if not private:
+            self._events.append(entry)  # Preserve the existing /v1/models event vocabulary.
+        if self._observe_work is not None:
+            if work.call_id is not None:
+                entry = {**entry, "call_id": work.call_id}
+            try:
+                self._observe_work(entry)
+            except OSError:
+                self._observe_work = None  # A gone observer cannot decide worker ownership.
 
     def snapshot(self):
         work = self._active
@@ -142,20 +156,28 @@ class InferenceLifecycle:
         self._idle.set()
         self._offer_turn()
 
-    async def run(self, operation, function, *, wait_disconnect=None, deadline=None):
+    async def run(self, operation, function, *, wait_disconnect=None, deadline=None, call_id=None):
         if self.closing:
             raise WorkInterrupted("shutdown")
         if len(self._waiting) >= MAX_QUEUED:
             raise WorkInterrupted("busy")
         loop = asyncio.get_running_loop()
-        work = _Work(next(self._work_ids), operation, loop.create_future(), loop.create_future())
+        work = _Work(next(self._work_ids), operation, loop.create_future(), loop.create_future(), call_id)
         self._waiting[work.id] = work
+        self._record(work, "queued")
         self._offer_turn()
         watcher = (loop.create_task(self._watch_disconnect(work, wait_disconnect))
                    if wait_disconnect is not None else None)
         try:
             await self._wait_for(work, work.turn, deadline)
-            work.thread_future = self._executor.submit(function)
+            observe_entry = self._observe_work is not None
+
+            def invoke():
+                if observe_entry:
+                    loop.call_soon_threadsafe(self._record, work, "engine_started")
+                return function()
+
+            work.thread_future = self._executor.submit(invoke)
             self._waiting.pop(work.id)
             finished = asyncio.wrap_future(work.thread_future)
             self._active = work
