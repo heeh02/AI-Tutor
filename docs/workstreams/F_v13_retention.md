@@ -54,6 +54,6 @@ Windows lifecycle 的原中央/仿真 producer 将 status 摘要单独写入 job
 
 ## 已运行的定向验证
 
-`python3 -B -m unittest discover -s scripts/validation -p test_release_evidence_archive.py -v`：10 项通过，最后一轮 10.054 秒。实际执行 Git 冻结、子进程探针、中央 audit/export、两项政策及 CLI；产品输入是可控合成夹具。覆盖异目录原件/源码重放、真实失败退出 1、未运行退出 2、原件缺失、等长篡改、清单重封后内部回执仍不匹配、复制中新增文件、链接、大小/条数、既有目录保护、公共索引不能代替原件、缺失/改写政策决定和清单发布前副本被删除决定。
+`python3 -B -m unittest discover -s scripts/validation -p test_release_evidence_archive.py -v`：11 项通过，最后一轮 9.932 秒。实际执行 Git 冻结、子进程探针、中央 audit/export、两项政策及 CLI；产品输入是可控合成夹具。覆盖异目录原件/源码重放、真实失败退出 1、未运行退出 2、原件缺失、等长篡改、清单重封后内部回执仍不匹配、复制中新增文件、链接、大小/条数、既有目录保护、公共索引不能代替原件、缺失/改写政策决定、清单发布前副本被删除决定，以及复制目的目录被替换后保留外来文件。
 
 工作流 YAML 已解析，三个内嵌 Python 步骤通过语法检查。真实 Windows 候选上的新重放步骤以本轮后续 CI 回执为准，不能继承旧候选结果。

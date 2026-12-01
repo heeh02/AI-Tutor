@@ -149,9 +149,9 @@ class ArchiveTests(unittest.TestCase):
         shutil.copytree(self.records["pass"][1], source)
         original = archive.file_record
         changed = False
-        def mutate(path, destination=None):
+        def mutate(path, destination=None, **kwargs):
             nonlocal changed
-            result = original(path, destination)
+            result = original(path, destination, **kwargs)
             if destination is not None and not changed:
                 changed = True
                 (source/"new-private-original.txt").write_bytes(b"late original")
@@ -161,6 +161,21 @@ class ArchiveTests(unittest.TestCase):
             archive.create(source, status["freeze_sha256"], status["run_sha256"], self.work/"partial")
         self.assertFalse((self.work/"partial/archive.json").exists())
         self.assertTrue((source/"new-private-original.txt").is_file())
+
+    def test_replaced_copy_directory_keeps_foreign_files_untouched(self):
+        source = self.work/'private original'
+        source.write_bytes(b'private original bytes')
+        parent = self.work/'copy directory'
+        parent.mkdir()
+        identity = parent.stat()
+        parent.rename(self.work/'owned directory moved')
+        parent.mkdir()
+        marker = parent/'foreign.txt'
+        marker.write_bytes(b'foreign owner')
+        with self.assertRaisesRegex(ValueError, 'Destination directory ownership'):
+            archive.file_record(source, parent/'private.txt', expected_parent=identity)
+        self.assertEqual(list(parent.iterdir()), [marker])
+        self.assertEqual(marker.read_bytes(), b'foreign owner')
 
     def test_links_and_entry_limits_refused_without_following_other_files(self):
         target, pin = self.copied()

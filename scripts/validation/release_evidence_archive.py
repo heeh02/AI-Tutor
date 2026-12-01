@@ -59,7 +59,7 @@ def signature(info):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def file_record(path, destination=None):
+def file_record(path, destination=None, *, expected_parent=None):
     """Read a bounded regular file; copy exact bytes without following links."""
     checked_path(path.parent, directory=True)
     before = path.lstat()
@@ -69,11 +69,21 @@ def file_record(path, destination=None):
     digest, size = hashlib.sha256(), 0
     with os.fdopen(os.open(path, flags), "rb") as source:
         require(signature(os.fstat(source.fileno())) == signature(before), "File changed before opening")
-        sink = None
+        sink, parent_fd, destination_parent = None, None, None
         try:
             if destination is not None:
-                sink = os.fdopen(os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
-                                         getattr(os, "O_BINARY", 0), 0o600), "wb")
+                destination_parent = checked_path(destination.parent, directory=True).stat()
+                require(expected_parent is None or os.path.samestat(expected_parent, destination_parent),
+                        "Destination directory ownership changed")
+                target_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+                if os.open in os.supports_dir_fd:
+                    parent_fd = os.open(destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) |
+                                        getattr(os, "O_NOFOLLOW", 0))
+                    require(os.path.samestat(destination_parent, os.fstat(parent_fd)), "Destination directory changed before opening")
+                    target_fd = os.open(destination.name, target_flags, 0o600, dir_fd=parent_fd)
+                else:
+                    target_fd = os.open(destination, target_flags, 0o600)
+                sink = os.fdopen(target_fd, "wb")
             for chunk in iter(lambda: source.read(1024 * 1024), b""):
                 size += len(chunk)
                 require(size <= MAX_FILE_BYTES, "File grew beyond archive limit")
@@ -83,12 +93,18 @@ def file_record(path, destination=None):
             if sink is not None:
                 sink.flush()
                 os.fsync(sink.fileno())
+                require(os.path.samestat(destination_parent, checked_path(destination.parent, directory=True).stat()),
+                        "Destination directory changed while copying")
             require(signature(os.fstat(source.fileno())) == signature(before)
                     and signature(path.lstat()) == signature(before) and size == before.st_size,
                     "File changed while reading")
         finally:
-            if sink is not None:
-                sink.close()
+            try:
+                if sink is not None:
+                    sink.close()
+            finally:
+                if parent_fd is not None:
+                    os.close(parent_fd)
     return {"bytes": size, "sha256": digest.hexdigest()}
 
 
@@ -188,10 +204,14 @@ def create(batch, freeze_pin, run_pin, output):
     output.mkdir(mode=0o700)  # Exclusive; interrupted copies never acquire archive.json.
     payload = output/"payload"
     payload.mkdir(mode=0o700)
+    directory_ids = {"": payload.stat()}
     for name in sorted(before["directories"], key=lambda n: (n.count("/"), n)):
         (payload/name).mkdir(mode=0o700)
+        directory_ids[name] = (payload/name).stat()
     for name, expected in before["files"].items():
-        require(file_record(batch/name, payload/name) == expected, "Source changed during retention")
+        parent_name = PurePosixPath(name).parent.as_posix()
+        require(file_record(batch/name, payload/name, expected_parent=directory_ids["" if parent_name == "." else parent_name]) == expected,
+                "Source changed during retention")
     require(inventory(batch) == before and inventory(payload) == before, "Retention did not preserve exact originals")
     require(audited_batch(batch, freeze_pin, run_pin) == (identity, original_summary), "Batch identity changed during retention")
     require(audited_batch(payload, freeze_pin, run_pin) == (identity, original_summary),
@@ -276,9 +296,10 @@ def main(argv=None):
                 require(separator and key and value and key not in locations, "Invalid or duplicate relocation binding")
                 locations[key] = value
             if args.output:
-                output = Path(os.path.abspath(args.output))
-                require(not output.is_relative_to(Path(os.path.abspath(args.archive))), "Replay output overlaps retained originals")
-                checked_path(output.parent, directory=True)
+                requested = Path(os.path.abspath(args.output))
+                output = checked_path(requested.parent, directory=True).resolve(strict=True)/requested.name
+                retained_root = checked_path(args.archive, directory=True).resolve(strict=True)
+                require(not output.is_relative_to(retained_root), "Replay output overlaps retained originals")
                 require(not output.exists(), "Replay output already exists")
             result = replay(args.archive, args.archive_sha256, locations)
             if args.output:
