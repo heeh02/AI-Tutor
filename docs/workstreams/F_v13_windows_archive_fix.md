@@ -6,6 +6,8 @@
 
 最新代码候选为 `5adcf298f2826da02bce2b158e12045ba611b931`，tree `c4b8230b1567202c926d96174c11260d78958efd`：在 d605113 随后出现固定工具下载 618 错误后补入一次受限刷新。下载专项 13/13、本地下载/封存/批次/准入合跑 **41/41 通过、0 跳过、26.547 秒**。[原日志和模块字节 pin](evidence/F_v13/5adcf29/download-retention-regression.json)。[新 CI 46613309636](https://github.com/heeh02/AI-Tutor/actions/runs/46613309636)仅触发一份 PR 运行，真实上游下载恢复和新 Windows 产品包尚待原件，不继承 d605113 的软件通过结论。
 
+该最新候选随后也实际完成 Windows 软件回归：**373 项中 368 通过、5 跳过、0 失败，547.733 秒；Node 子集 88/88 通过**。16 项封存、13 项下载测试均执行通过，下载故障为受控传输替身。[最新 Windows 原始片段与回执](evidence/F_v13/5adcf29/windows-fixture-result.json) · [job 142523791414](https://github.com/heeh02/AI-Tutor/actions/runs/46613309636/job/142523791414)。完整原生产品构建仍在执行，不能把这些夹具通过当作真实 GitHub 过期刷新或完整发布准入。
+
 ## 实际失败及原因边界
 
 候选 `ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715` 的 [Windows fixture job](https://github.com/heeh02/AI-Tutor/actions/runs/46601938755/job/142487479921) 使用 CPython 3.12.10。354 个测试方法进入执行，349 通过、5 跳过；另有 1 个 `ArchiveTests.setUpClass` 错误，该类 11 个方法没有进入。总时长 499.972 秒、退出 1。类初始化错误不计入 unittest 的 `testsRun`，不能把通过数算成 348。

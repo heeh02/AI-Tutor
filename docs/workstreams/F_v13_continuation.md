@@ -4,6 +4,8 @@
 
 最终续做代码候选为 `5adcf298f2826da02bce2b158e12045ba611b931`，本地下载/封存/批次/准入 **41/41 通过**，[CI 46613309636](https://github.com/heeh02/AI-Tutor/actions/runs/46613309636)运行中。前一候选 d605113 的 Windows 软件层通过后，固定 bindgen 下载报 HTTP 618，当前包未产出；Linux 浏览器为 5/6，恢复面板第 441 行仍失败。F 已补一次精确过期刷新且保持全部 pin，真实下载与新候选完整验收仍未完成。[最终实际状态与复跑命令](F_v13_windows_archive_fix.md)。
 
+最新 5adcf29 的 Windows 软件回归已单独取得 **368 通过、5 跳过、0 失败（373 方法）**，Node 子集 **88/88**；[独立原件](evidence/F_v13/5adcf29/windows-fixture-result.json)不借用任何旧候选结论。完整产品作业仍在执行。
+
 生产修复 `881c362d8f036406b4c609526deeebe4aff30ce8` 已在 Windows 验证路径/句柄时间差异；该 run 还暴露一处测试注入未触发，最新测试修正为 `b27273ac854698392334b879ed8a1f567dcdda0f`，本地 16 项封存回归通过。[原因、各候选实际失败和新 CI 入口](F_v13_windows_archive_fix.md)。下列实现检查点及旧候选结果保留，不由新提交继承。
 
 CI 触发修正候选为 `d605113694343348b479e2473ef622e3e6d377d1`：工作分支经 PR 运行，避免同 SHA push/PR 双启动造成 Windows 取消等待；所有执行 jobs 与测试门禁不变。执行入口为 [run 46608462520](https://github.com/heeh02/AI-Tutor/actions/runs/46608462520)，实际结果仍按该候选单独记录。

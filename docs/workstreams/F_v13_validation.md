@@ -8,6 +8,8 @@
 
 最新代码候选 `5adcf298f2826da02bce2b158e12045ba611b931` 已加入一次精确过期下载刷新，本地 **41/41 通过、0 跳过、26.547 秒**；[源码与原始测试回执](evidence/F_v13/5adcf29/download-retention-regression.json)明确传输替身范围。[新 CI 46613309636](https://github.com/heeh02/AI-Tutor/actions/runs/46613309636)仍待实际结果，不能给最新提交继承前版验收。
 
+该新候选的 Windows fixture 随后实际通过：**368 通过、5 跳过、0 失败，547.733 秒；Node 88/88**，含下载恢复和全部封存测试。[最新独立回执](evidence/F_v13/5adcf29/windows-fixture-result.json)。其余产品包/集中批次仍未完成，真实过期下载分支不由传输替身证明。
+
 ## 候选身份
 
 | 项目 | 固定身份 |
