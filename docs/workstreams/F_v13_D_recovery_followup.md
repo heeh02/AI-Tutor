@@ -29,3 +29,13 @@ python -B scripts/validation/release_contract_checks.py \
 这是实际 Core、Yew/WASM、SQLite 与浏览器路径；教学传输使用固定回复，不属于真实模型质量或物理设备验收。独立重建的 manifest 必须使用新构建实测值，不能把上面的历史 manifest 填入新包。
 
 关闭条件：D/E 明确已观察失败的原因，在同一固定候选上复现修复前反例、定向验证修复后 accepted 面板与原回执/数据库一致、教学未重复派发。保留本次 FAIL 及后续独立结果。
+
+## ad088d5 在重载期间等待状态响应超时
+
+候选 `ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715` 的 Linux 浏览器六项为 4 PASS、2 FAIL。该次 `de.turn_recovery` 为 `FAIL / PRODUCT_ASSERTION`，退出 1。浏览器已启动并执行了提交操作，`browser_client` 阶段记录 `TimeoutError`，栈为 1301 → 1275 → **433**。具名用例收据 SHA-256 为 `3a331adea3e8027b8241f9cc57adb0aa1d27977b572d6a855d22d11d8e898f4d`。本场 HTTP 200 共 139 次、400 共 2 次，这些计数未按端点区分。[Linux 作业 142487479817](https://github.com/heeh02/AI-Tutor/actions/runs/46601938755/job/142487479817) · [本候选浏览器原件](evidence/F_v13/ad088d5/linux-browser.json)
+
+到第 432 行，原输入已真实转发一次，驱动已核对入库正文并丢弃返回给浏览器的响应。面板显示 `unknown`，浏览器提交一次，首次回执符合 `accepted`、`replayed=false`，与合成 SQLite 中的持久回执相符。驱动随后撤去对状态查询的断连模拟，在第 433 行开始监听重载期间对 `/api/learning/submissions/status` 的匹配 POST 响应。等待超时。是否发出了该 POST、Core 是否接收或作答，公开原件均未给出端点级结论。[固定驱动第 393–442 行](https://github.com/heeh02/AI-Tutor/blob/ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715/scripts/workstreams/d12-browser-cases.py#L393-L442)
+
+`ac844a9` 已通过回读字段、`replayed=true` 和同一 submission_id 的检查，随后在第 441 行面板断言失败。`ad088d5` 在取得回读之前超时，第 435 行后的回执检查、面板 `accepted` 和教学去重检查均未执行。D 可先对齐重载时组件恢复与状态 POST 的发出时间。如果取得该请求，E 按原提交身份核对 status 路由和持久回执。两次失败分别保留。[ac844a9 浏览器原件](evidence/F_v13/ac844a9/linux-browser.json)
+
+随后 `881c362d8f036406b4c609526deeebe4aff30ce8` 的 Linux 浏览器六项全部通过，包含 `de.turn_recovery`。这两候选之间没有 D/E 产品改动；该次通过记录自身覆盖，不能解释或关闭第 433/441 行的间歇性失败。[881c362 独立浏览器原件](evidence/F_v13/881c362/linux-browser.json) · [作业 142496287964](https://github.com/heeh02/AI-Tutor/actions/runs/46605244672/job/142496287964)

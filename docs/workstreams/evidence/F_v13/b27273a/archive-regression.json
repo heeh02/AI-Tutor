@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "kind": "local_targeted_regression",
+  "source_sha": "b27273ac854698392334b879ed8a1f567dcdda0f",
+  "source_tree": "adf370b35d7e2029174c943a80862586dd3b229d",
+  "same_tree_local_commit": "8c4c92743519e02c894460a0d8d81cd046606274",
+  "command": "PYTHONPATH=scripts/validation python3 -B -W error::ResourceWarning -m unittest test_release_evidence_archive -v",
+  "passed": 16,
+  "skipped": 0,
+  "failures": 0,
+  "exit_code": 0,
+  "duration_seconds": 9.713,
+  "log": {
+    "path": "archive-regression.txt",
+    "bytes": 2956,
+    "sha256": "e0d76b4d03a446898a3d4a64770dd018fe959d774e95678d3d028657d5b504e6"
+  },
+  "modules": {
+    "scripts/validation/release_evidence_archive.py": {
+      "bytes": 18640,
+      "sha256": "b81ec046820413ea1f4144693dd66ab201276a27bfbe94e434aa226b9d7347f7"
+    },
+    "scripts/validation/test_release_evidence_archive.py": {
+      "bytes": 16925,
+      "sha256": "436de4886291add28b5ec4ed9f41d2c244feb2294d9d85bf03d2d1b44118a834"
+    }
+  },
+  "scope": "Linux regression; Windows complete discovery must be recorded independently."
+}

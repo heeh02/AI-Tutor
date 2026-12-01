@@ -6,7 +6,10 @@
     "c06739fefadf56ef9084e53a24d9489eec732f43",
     "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
     "ac844a922adc705917b078c4ddb9bbbea009fb20",
-    "ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715"
+    "ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715",
+    "881c362d8f036406b4c609526deeebe4aff30ce8",
+    "b27273ac854698392334b879ed8a1f567dcdda0f",
+    "d605113694343348b479e2473ef622e3e6d377d1"
   ],
   "files": [
     {
@@ -135,6 +138,31 @@
       "sha256": "2e58d3de4e5b6b15b255b31de51144a741303d07ebb9f5e4c4607b518fd4648b"
     },
     {
+      "path": "881c362/archive-regression.json",
+      "bytes": 1226,
+      "sha256": "95f266524e7bd2fe26537682433f817666ec24fd36f4982b58bd8b837be3f9bc"
+    },
+    {
+      "path": "881c362/archive-regression.txt",
+      "bytes": 4965,
+      "sha256": "46fd8d3e11013a26da7fed7d665cbd6ff9d3df28cd2a6b49d7c1b9cf67c3a276"
+    },
+    {
+      "path": "881c362/linux-browser.json",
+      "bytes": 19000,
+      "sha256": "1eb4b4367c5abb0a77aa803c818dc4a6ec3cd4095ab6bf0f46cb3edb09f72d26"
+    },
+    {
+      "path": "881c362/windows-fixture-error-excerpt.txt",
+      "bytes": 1512,
+      "sha256": "7f839ec409c49e76d2ae075a9df283f4d3a2b095fded35b4d974bddf8023e1d8"
+    },
+    {
+      "path": "881c362/windows-fixture-error.json",
+      "bytes": 1399,
+      "sha256": "2c998c3f0f5833bc5aa9993fb4d03ff3594eb4864223808d9ce923a5988ec1c5"
+    },
+    {
       "path": "ac844a9/build-source-replay.json",
       "bytes": 3297,
       "sha256": "577f301a0fa421a6de73e902f9b235d10c4b4969c68c78f2780af842aed40fc3"
@@ -240,6 +268,11 @@
       "sha256": "a92fdf5f83a943012fb98e30c90cc81cfbf998865adc0ee00c6a295591b42876"
     },
     {
+      "path": "ad088d5/linux-browser.json",
+      "bytes": 19471,
+      "sha256": "3a137f32c958b2ff5e343a2952ddcb1cc5083a1505ec432653f86b9481b41c51"
+    },
+    {
       "path": "ad088d5/local-integration-tests.json",
       "bytes": 1045,
       "sha256": "5a8922746e494ff59570bcc0d41a9056daa3fadd8d9031198c72c5623cbc6e3f"
@@ -248,6 +281,26 @@
       "path": "ad088d5/local-integration-tests.txt",
       "bytes": 33787,
       "sha256": "d82de2db88dda2647e5e2bf326b58880c9a4f16fdd8b5447723e4971256bd4b6"
+    },
+    {
+      "path": "ad088d5/windows-fixture-error-excerpt.txt",
+      "bytes": 4438,
+      "sha256": "e3972ca974db09ac12a1f23141aede0591de85fc47ac1fbc91281dbfa4968470"
+    },
+    {
+      "path": "ad088d5/windows-fixture-error.json",
+      "bytes": 1646,
+      "sha256": "6c1b067ad30f78e5e112c3acbb6e8fa2fe1203617699e8e873198bc2394a5803"
+    },
+    {
+      "path": "b27273a/archive-regression.json",
+      "bytes": 1087,
+      "sha256": "afd54bc2ee20a3ab807ae358089d1e78dba03eb169b226d27cb7a568f5707dcb"
+    },
+    {
+      "path": "b27273a/archive-regression.txt",
+      "bytes": 2956,
+      "sha256": "e0d76b4d03a446898a3d4a64770dd018fe959d774e95678d3d028657d5b504e6"
     },
     {
       "path": "c06739f/catalog-audit.json",
@@ -395,11 +448,16 @@
       "sha256": "ace2c6e96ea6ee8370ba59f401e088aff8068d80cd7c7d21f4d9643995f572c0"
     },
     {
+      "path": "d605113/ci-trigger-comparison.json",
+      "bytes": 1039,
+      "sha256": "9b7718fd6b70937e5fe0d1b538f71790ba3b4e29bd066b8134795223fcbdbcb3"
+    },
+    {
       "path": "linux-product-comparison.json",
       "bytes": 7018,
       "sha256": "847cd80eae6cf9954e6557d9ad87cc53e87f26ff67c7437f848bdd2f427d2962"
     }
   ],
   "scope": "Observed results only; archive commits do not inherit candidate acceptance. CI job-log copies contain hosted-runner software/synthetic-fixture output. Product raw media, credentials and learner bodies are not part of this index.",
-  "updated_at": "2026-12-01T07:56:32.728673+00:00"
+  "updated_at": "2026-12-01T08:40:53.612328+00:00"
 }

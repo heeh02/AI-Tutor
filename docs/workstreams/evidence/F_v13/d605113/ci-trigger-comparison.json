@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "ci_trigger_comparison",
+  "source_sha": "d605113694343348b479e2473ef622e3e6d377d1",
+  "source_tree": "90843feac79fa458fb066e1932eca04db3a7f006",
+  "previous_source_sha": "b27273ac854698392334b879ed8a1f567dcdda0f",
+  "observed_run_id": 46608462520,
+  "observed_events": [
+    "pull_request"
+  ],
+  "job_definitions_unchanged": true,
+  "job_definitions_canonical_json_sha256": "fb997cc2ead4091a60febfc0344da960391f0a0ab311cde91d3b1789c72c0a89",
+  "concurrency_unchanged": true,
+  "current_push_branches": [
+    "integration/companion-next"
+  ],
+  "pull_request_retained": true,
+  "workflow_dispatch_retained": true,
+  "manual_dispatch_prerequisite": "The workflow must be registered on the default branch; currently main lacks it. Open a draft PR for a work branch without one.",
+  "scope": "Trigger-only change; no test/build/acceptance job removed or relaxed. Older work branches adopting this version also need a PR for automatic offline checks.",
+  "observed_at": "2026-12-01T08:39:51.978465+00:00"
+}

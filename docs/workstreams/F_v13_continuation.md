@@ -2,11 +2,15 @@
 
 保留 `work/v1.3-f-release-evidence` 和 [draft PR #14](https://github.com/heeh02/AI-Tutor/pull/14)，目标 `integration/companion-next`；开发及 PR 基线仍为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。从已发布 `8b4a4e8dbc1155d6fcdda2d7a0fbb869581cfd66` 继续，没有回到 main，也未并入其他 Pro 的未整合分支。
 
-## 本批代码候选
+生产修复 `881c362d8f036406b4c609526deeebe4aff30ce8` 已在 Windows 验证路径/句柄时间差异；该 run 还暴露一处测试注入未触发，最新测试修正为 `b27273ac854698392334b879ed8a1f567dcdda0f`，本地 16 项封存回归通过。[原因、各候选实际失败和新 CI 入口](F_v13_windows_archive_fix.md)。下列实现检查点及旧候选结果保留，不由新提交继承。
+
+最新 CI 候选为 `d605113694343348b479e2473ef622e3e6d377d1`：工作分支经 PR 运行，避免同 SHA push/PR 双启动造成 Windows 取消等待；所有执行 jobs 与测试门禁不变。正式执行入口为 [run 46608462520](https://github.com/heeh02/AI-Tutor/actions/runs/46608462520)，实际结果仍按该候选单独记录。
+
+## 持续实现检查点
 
 - 源码：`ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715`。
 - Git tree：`e2d3c5cb2dba90c01b5a86dc91567d46dbcb15c7`。
-- 新 CI：[run 46601938755](https://github.com/heeh02/AI-Tutor/actions/runs/46601938755)。本检查点已排队；结果须另取该 run 原件，不能继承下表 `ac844a9` 的结果。
+- CI：[run 46601938755](https://github.com/heeh02/AI-Tutor/actions/runs/46601938755)。实际 Windows 夹具出现封存类初始化错误；Linux 浏览器 4/6 通过，恢复和遗忘失败。两版 Windows 构建已成功，后续生命周期仍独立收集；[新增原件及修复记录](F_v13_windows_archive_fix.md)保留该候选失败。
 - 接口先行提交：`5156540e5686d69544356ee5096a02df13627571`。PM C1–C5、中央 31 项和六层仿真语义不变。
 
 父 F 负责独立工作树、接口、封存/准入、CI 和 Git；三个实际 `gpt-6.2-astra` / `max` 子 agent 分别负责构建、安装、场景，实际并发最多四个。场景与安装继续了第二批修复及交叉审查；未使用不可用的 ultracode。
@@ -77,6 +81,6 @@ PYTHONPATH=scripts/validation python3 -B -W error::ResourceWarning -m unittest \
 | WAIT_ENV — E/F | 七份固定历史原件、人脸 ONNX/ORT；沿用原路径、摘要及复跑清单，不替换历史输入。 |
 | WAIT_ENV — F 机位 | 原生窗口后台隐藏、无开发工具 Windows 机、物理 GPU/触控/摄像头/PTZ、专用 VM 断电、Windows 满卷。进程中断及 Linux ENOSPC 分开记账。 |
 | WAIT_ENV — C/F | 固定 Omni/ASR/TTS 权重、驱动、麦克风/扬声器及相应授权；脚本回复、合成 PCM 不代替真实质量/录放。 |
-| 待新候选 CI | 新源码核验、两个 PowerShell 发布负例、Windows 目录归属和中央/场景封存重放，取 ad088d5 的独立回执。 |
+| 待新候选 CI | 两个 PowerShell 发布负例在 ad088d5 已通过；其 Windows 封存初始化实际失败并由 881c362 修复。新 Windows 封存及中央/场景重放取各自候选独立回执，不能继承其他提交通过结果。 |
 
 原始媒体、SQLite、完整私有日志留在受控机位。新入口补齐封存与重放；旧 runner 已销毁的私有原件仍缺失，不能从公共索引恢复。正式发布保持草稿及实际阻断结论。

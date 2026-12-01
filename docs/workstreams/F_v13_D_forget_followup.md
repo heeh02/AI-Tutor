@@ -44,3 +44,13 @@ python -B scripts/validation/release_contract_checks.py \
 ## 问题关闭的条件
 
 D 说明已观察失败的原因，并在相应条件下定向复验。同一固定候选下，此路径应在服务端已经提交、确认响应被丢弃后重新加载，恢复连接并保留原确认身份。页面不得自动重发确认或教学。用户显式检查原提交后，只执行对应 status 回读，取得同一份已提交回执；原预览不再重开，原确认字段与数据库记录逐项一致。保留原始 FAIL 和上述独立 PASS，不用扩大超时或删除断言掩盖原因。
+
+## ad088d5 再次停在重载后的连接断言
+
+候选 `ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715` 的 Linux 浏览器六项为 4 PASS、2 FAIL。`de.forget` 在 `browser_client` 阶段为 `FAIL / PRODUCT_ASSERTION`，退出 1。栈为 1301 → 1275 → **766**，异常类型为 `AssertionError`。具名用例收据 SHA-256 为 `2fe095410685a0b87487f5037208be52709c8e644037be02dbc4719a9c6ebe5e`。本场 HTTP 200 共 78 次、400 共 3 次、409 共 1 次。历史 `c06739f` 同一行失败，当时 HTTP 200 共 80 次。两个运行各有独立收据。[Linux 作业 142487479817](https://github.com/heeh02/AI-Tutor/actions/runs/46601938755/job/142487479817) · [ad088d5 浏览器原件](evidence/F_v13/ad088d5/linux-browser.json) · [c06739f 浏览器原件](evidence/F_v13/c06739f/linux-browser.json)
+
+按固定驱动的顺序，此次已完成过期预览拒绝和重新预览。第三次确认的拦截回调会真实转发请求、检查初次提交回执和 SQLite 目标行，再中断返回连接。重载前的外层断言已经观察到 `unknown`、启用的 `Check this confirmation` 按钮、三次确认 POST 和零次 `/api/learning/forget/status` POST。随后 `page.reload(wait_until="domcontentloaded")` 已返回。第 766 行未能确认页面恰有一个 `.connection.connected`。公开报告没有给出该控件的实际个数。记录页的恢复入口、第 774 行用户显式回读、`replayed=true` 以及对应持久回执的比对均未执行。[固定驱动第 729–789 行](https://github.com/heeh02/AI-Tutor/blob/ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715/scripts/workstreams/d12-browser-cases.py#L729-L789)
+
+`3483cad` 和 `ac844a9` 的该用例各自通过。`ad088d5` 的同一连接断点再次失败，原因仍待 D 按重载后的连接状态与恢复组件初始化顺序定位。若需要核对持久层，E 可用原确认身份核查数据。[3483cad 浏览器原件](evidence/F_v13/3483cad/linux-browser.json) · [ac844a9 浏览器原件](evidence/F_v13/ac844a9/linux-browser.json)
+
+随后 `881c362d8f036406b4c609526deeebe4aff30ce8` 的 Linux 浏览器六项全部通过，包含 `de.forget`。这两候选之间没有 D/E 产品改动；该次通过不替代对第 766 行反复出现的连接失败的原因定位。[881c362 独立浏览器原件](evidence/F_v13/881c362/linux-browser.json) · [作业 142496287964](https://github.com/heeh02/AI-Tutor/actions/runs/46605244672/job/142496287964)

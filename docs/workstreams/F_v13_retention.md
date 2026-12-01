@@ -57,3 +57,5 @@ Windows lifecycle 的原中央/仿真 producer 将 status 摘要单独写入 job
 `python3 -B -m unittest discover -s scripts/validation -p test_release_evidence_archive.py -v`：11 项通过，最后一轮 9.932 秒。实际执行 Git 冻结、子进程探针、中央 audit/export、两项政策及 CLI；产品输入是可控合成夹具。覆盖异目录原件/源码重放、真实失败退出 1、未运行退出 2、原件缺失、等长篡改、清单重封后内部回执仍不匹配、复制中新增文件、链接、大小/条数、既有目录保护、公共索引不能代替原件、缺失/改写政策决定、清单发布前副本被删除决定，以及复制目的目录被替换后保留外来文件。
 
 工作流 YAML 已解析，三个内嵌 Python 步骤通过语法检查。真实 Windows 候选上的新重放步骤以本轮后续 CI 回执为准，不能继承旧候选结果。
+
+后续 `881c362` 修复 Windows 路径/句柄 `ctime` 含义不同造成的误拒绝，`b27273a` 修正副本故障注入对目录拼写的依赖。最新封存用例为 16 项；各次本地、Windows 真实字段观察及失败均在[专门记录](F_v13_windows_archive_fix.md)中分列，原 11 项是上一个代码检查点的结果。

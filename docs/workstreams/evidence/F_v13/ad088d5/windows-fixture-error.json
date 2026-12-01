@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "kind": "windows_fixture_failure_observation",
+  "source_sha": "ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715",
+  "run_id": 46601938755,
+  "job_id": 142487479921,
+  "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46601938755/job/142487479921",
+  "status": "FAIL",
+  "exit_code": 1,
+  "python": "3.12.10",
+  "test_methods_run": 354,
+  "passed": 349,
+  "skipped": 5,
+  "test_method_failures": 0,
+  "test_method_errors": 0,
+  "suite_setup_errors": 1,
+  "archive_methods_not_entered": 11,
+  "duration_seconds": 499.972,
+  "full_job_log": {
+    "retention": "GitHub job log; bounded excerpt archived here",
+    "bytes": 145018,
+    "sha256": "48fc7546f3253da1ea3a8325839001795dc8ec79cfd0395eab4b58d89de0efe0"
+  },
+  "excerpt": {
+    "path": "windows-fixture-error-excerpt.txt",
+    "bytes": 4438,
+    "sha256": "e3972ca974db09ac12a1f23141aede0591de85fc47ac1fbc91281dbfa4968470"
+  },
+  "diagnosis_limit": "The failed run did not record per-field stat differences. The cross-API ctime mismatch is supported by matching CPython 3.12.10 source and requires a new Windows run to verify the repair.",
+  "skips": [
+    {
+      "test": "adopted_zombie",
+      "reason": "Linux child subreaper"
+    },
+    {
+      "test": "cli_cancellation",
+      "reason": "SIGTERM and Linux subreaper"
+    },
+    {
+      "test": "short_alias",
+      "reason": "this volume has no suitable short spelling for the overlong parent"
+    },
+    {
+      "test": "real_enospc",
+      "reason": "Requires a private Linux mount namespace and tmpfs"
+    },
+    {
+      "test": "rustup_proxy",
+      "reason": "Unix hardlink dispatch fixture"
+    }
+  ]
+}
