@@ -192,5 +192,38 @@ class CandidateDatabaseTests(unittest.TestCase):
         with self.assertRaisesRegex(smoke.SmokeFailure, "pending_plan_changed"):
             smoke.check_profile_sources(original, report, "new_create")
 
+    def test_sqlite_review_rejects_a_slow_memory_for_the_previous_profile(self):
+        output, report = self.record()
+        path = output/"after-new-reopen.sqlite3"
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("INSERT INTO memories VALUES(?,?)", ("sim-2", "unexpected synthetic memory"))
+            db.commit()
+        report["snapshots"]["new_reopen_and_verify"]["database_sha256"] = hash_file(path)
+        with self.assertRaisesRegex(smoke.SmokeFailure, "untested_plan_entered_slow_memory"):
+            smoke.check_candidate_observations(report, self.bundles, output)
+
+    def test_sqlite_review_queries_pinned_bytes_and_rejects_an_original_changed_during_review(self):
+        output, report = self.record()
+        source = output/"after-new-create.sqlite3"
+        original_snapshot = smoke.snapshot_file
+        queried = []
+
+        def observe(path, *args, **kwargs):
+            if queried:
+                return original_snapshot(path, *args, **kwargs)
+            pinned = report["snapshots"]["new_create"]["database_sha256"]
+            self.assertEqual(hash_file(path), pinned)
+            queried.append(path)
+            with closing(sqlite3.connect(source)) as db:
+                db.execute("PRAGMA user_version = 42")
+            self.assertNotEqual(hash_file(source), pinned)
+            return original_snapshot(path, *args, **kwargs)
+
+        with patch.object(smoke, "snapshot_file", side_effect=observe), self.assertRaisesRegex(ArtifactError, "SHA-256 mismatch"):
+            smoke.check_candidate_observations(report, self.bundles, output)
+        self.assertEqual(len(queried), 1)
+        self.assertNotEqual(queried[0], source)
+        self.assertFalse(queried[0].exists())
+
 if __name__ == "__main__":
     unittest.main()

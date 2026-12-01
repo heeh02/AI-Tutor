@@ -249,7 +249,8 @@ def snapshot_file(path, lid, sid, *, archived=False):
         require(len(learner) == len(session) == 1, "snapshot_identity_missing")
         state = json.loads(session[0]["state"])
         assert_uncompleted({**session[0], "state": state})
-        memories = rows("SELECT * FROM memories WHERE learner_id=? ORDER BY memory_id", (lid,))
+        # Neither synthetic profile performed a trial or accepted a plan.
+        memories = rows("SELECT * FROM memories LIMIT 1")
         require(not memories, "untested_plan_entered_slow_memory")
         require(db.execute("SELECT count(*) FROM provider_runs").fetchone()[0] == 0, "persisted_model_run_observed")
         comparisons = rows("SELECT * FROM experiment_comparisons WHERE learner_id=? ORDER BY comparison_id", (lid,))
@@ -440,10 +441,10 @@ def capture_archive(project, output, label, lid, sid, report):
 
 
 def exercise_candidate(bundles, powershell, output, report, control):
-    from release_install_smoke import installed_files, public_program_command
+    from release_install_smoke import InstallFixture, ensure, installed_files, public_program_command
 
-    fixture = tempfile.TemporaryDirectory(prefix="ai-tutor-db-compat-")
-    project = Path(fixture.name).resolve() / "installed project 学习"
+    fixture = InstallFixture.create("ai-tutor-db-compat-")
+    project = fixture.path / "installed project 学习"
     report["cleanup"] = {"fixture_removed": False, "owned_product_processes_reaped": False}
     try:
         (project / "runtime").mkdir(parents=True)
@@ -476,8 +477,9 @@ def exercise_candidate(bundles, powershell, output, report, control):
         stages = [row for row in report["stages"] if "pid" in row]
         reaped = all(row.get("owned_process_reaped") is True for row in stages)
         report["cleanup"]["owned_product_processes_reaped"] = reaped
-        fixture.cleanup()
-        report["cleanup"]["fixture_removed"] = not Path(fixture.name).exists()
+        ensure(reaped, "Database process cleanup was not confirmed")
+        fixture.remove()
+        report["cleanup"]["fixture_removed"] = True
 
 
 def check_profile_sources(snapshot, report, label):
@@ -520,6 +522,7 @@ def check_profile_sources(snapshot, report, label):
 def check_candidate_observations(report, bundles, output):
     """Re-open three standalone SQLite backups; derive facts before exporting counts."""
     from release_artifacts import check_hash, checked_path, hash_file, read_json
+    from release_install_smoke import copy_checked
 
     require(report["releases"] == {role: release_identity(bundle) for role, bundle in bundles.items()},
             "receipt_release_pins_differ")
@@ -560,10 +563,16 @@ def check_candidate_observations(report, bundles, output):
         raw = checked_path(output / (stem+".json"))
         archive = checked_path(output / (stem+".sqlite3"))
         measured, _ = read_json(raw, expected_hash=files["json_sha256"])
-        check_hash("standalone SQLite backup", files["database_sha256"], hash_file(archive))
         require(raw.stat().st_size == files["json_bytes"] and archive.stat().st_size == files["database_bytes"],
                 "archived_database_size_differs")
-        evidence = snapshot_file(archive, report["new_learner_id"], report["stages"][0]["session_id"], archived=True)
+        # SQLite opens by pathname. Query the exact copy whose bytes were verified,
+        # even if another process replaces the retained original during review.
+        with tempfile.TemporaryDirectory(prefix="ai-tutor-db-review-") as private:
+            verified = Path(private).resolve()/"snapshot.sqlite3"
+            copy_checked(archive, verified, files["database_sha256"])
+            evidence = snapshot_file(verified, report["new_learner_id"], report["stages"][0]["session_id"], archived=True)
+            check_hash("queried SQLite backup", files["database_sha256"], evidence["database_file_sha256"])
+        check_hash("retained SQLite backup after review", files["database_sha256"], hash_file(archive))
         # SQLite's online backup writes its own file header. Compare every captured
         # logical/schema field; the original file hash links to the next install.
         require(re.fullmatch("[0-9a-f]{64}", measured["database_file_sha256"]) and
@@ -589,7 +598,8 @@ def check_candidate_observations(report, bundles, output):
 
 
 def candidate_command(argv):
-    from release_artifacts import checked_path, read_json
+    from release_artifacts import check_hash, checked_path, read_json
+    from release_evidence import file_record
     from release_install_smoke import InstallAssertion, MissingEnvironment, ensure, verify_bundle
 
     command = argv[0]
@@ -611,7 +621,9 @@ def candidate_command(argv):
         record, digest = read_json(args.report, expected_hash=args.report_sha256)
         require(record["status"] == "PASS" and record["reason"] is None, "successful_database_receipt_required")
         result = check_candidate_observations(record, bundles, args.report.absolute().parent)
-        result.update(report_sha256=digest, report_bytes=args.report.stat().st_size)
+        retained = file_record(args.report)
+        check_hash("database report after review", digest, retained["sha256"])
+        result.update(report_sha256=digest, report_bytes=retained["bytes"])
         print(json.dumps(result))
         return 0
 

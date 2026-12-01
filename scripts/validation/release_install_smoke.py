@@ -48,6 +48,31 @@ def product(condition, message):
         raise InstallAssertion(message)
 
 
+@dataclass(frozen=True)
+class InstallFixture:
+    path: Path
+    nonce: str
+    identity: os.stat_result
+
+    @classmethod
+    def create(cls, prefix):
+        parent = Path(tempfile.gettempdir()).resolve(strict=True)
+        path = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+        identity = path.stat()
+        nonce = uuid.uuid4().hex
+        with (path/"owner.txt").open("x", encoding="ascii") as marker:
+            marker.write(nonce)
+        return cls(path, nonce, identity)
+
+    def remove(self):
+        path = checked_path(self.path, directory=True)
+        ensure(os.path.samestat(self.identity, path.stat()), "Installation fixture ownership changed")
+        with checked_path(path/"owner.txt").open("rb") as marker:
+            ensure(marker.read(len(self.nonce)+1) == self.nonce.encode("ascii"), "Installation fixture ownership changed")
+        shutil.rmtree(path)
+        ensure(not os.path.lexists(path), "Installation fixture removal was not confirmed")
+
+
 def files_under(directory, *, prefix=""):
     directory = checked_path(directory, directory=True)
     result = {}
@@ -153,11 +178,29 @@ def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
 
 
 def copy_checked(source, destination, pin):
-    checked_path(source)
+    source = checked_path(source)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    ensure(not destination.exists(), "Duplicate prepared input")
-    shutil.copyfile(source, destination)
-    check_hash(source.name, pin, hash_file(destination))
+    parent = checked_path(destination.parent, directory=True).stat()
+    try:
+        target = destination.open("xb")
+    except FileExistsError as error:
+        raise ArtifactError("Duplicate prepared input") from error
+    identity = None
+    try:
+        with target:
+            identity = os.fstat(target.fileno())
+            with source.open("rb") as original:
+                shutil.copyfileobj(original, target, length=1024*1024)
+        check_hash(source.name, pin, hash_file(destination))
+        ensure(os.path.samestat(identity, destination.lstat()), "Prepared input ownership changed")
+    except BaseException:
+        # A full volume or bad digest can leave a partial file. Only unlink the
+        # entry created by this call, never an existing or subsequently replaced one.
+        if (identity is not None and os.path.lexists(destination)
+                and os.path.samestat(parent, destination.parent.stat())
+                and os.path.samestat(identity, destination.lstat())):
+            destination.unlink()
+        raise
 
 
 def stage_bundle(project, label, bundle):
@@ -297,13 +340,11 @@ def diagnostic_excerpt(message, root, fixture, nonce):
 
 
 def exercise(current, previous, scenario, report, powershell, driver=invoke_driver, launch_installed=False):
-    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
-    fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-install-", dir=temp_root))
+    owned = InstallFixture.create("ai-tutor-release-install-")
+    fixture, nonce = owned.path, owned.nonce
     project = fixture / PROJECT_NAME
     account = fixture / "synthetic local profile"
-    nonce = uuid.uuid4().hex
     try:
-        (fixture / "owner.txt").write_text(nonce, encoding="ascii")
         protected = seed_protected(project, account)
         initial = retained_snapshot(protected)
         report["protected_before"] = initial
@@ -403,8 +444,8 @@ def exercise(current, previous, scenario, report, powershell, driver=invoke_driv
         reaped = all(stage.get("owned_process_reaped") is True for stage in processes if "pid" in stage)
         report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
         ensure(reaped, "Owned product process cleanup was not confirmed")
-        shutil.rmtree(fixture)
-        report["cleanup"].update(confirmed=not fixture.exists(), fixture_removed=not fixture.exists())
+        owned.remove()
+        report["cleanup"].update(confirmed=True, fixture_removed=True)
 
 
 def run_installed(project, bundle, report, label):
@@ -628,14 +669,12 @@ def interrupted_removal_backup(project, phase, bundle):
 
 def exercise_uninstall(bundle, report, powershell, *, control=None, launch_installed=True):
     control = control or bundle.root
-    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
-    fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-uninstall-", dir=temp_root))
+    owned = InstallFixture.create("ai-tutor-release-uninstall-")
+    fixture, nonce = owned.path, owned.nonce
     project, account = fixture/"cold project", fixture/"synthetic profile"
-    nonce = uuid.uuid4().hex
     sequence = []
     obs = report["uninstall"] = {"sequence": sequence}
     try:
-        (fixture/"owner.txt").write_text(nonce, encoding="ascii")
         protected = seed_protected(project, account)
         installed = public_program_command(powershell, control, account, project, bundle, "install")
         obs["managed_before"] = observed_managed(project, bundle)
@@ -653,7 +692,7 @@ def exercise_uninstall(bundle, report, powershell, *, control=None, launch_insta
         exercise_inventory_refusals(project, account, bundle, powershell, control, protected, obs)
         (fixture/"uninstall-input.json").write_text(json.dumps({"bundle": str(bundle.directory), "checkout": str(bundle.root),
             "manifest": bundle.manifest_sha256, "build": bundle.build_sha256, "python": sys.executable}), encoding="utf-8")
-        env = {**os.environ, "LOCALAPPDATA": str(account), "TMP": str(temp_root), "TEMP": str(temp_root), "TMPDIR": str(temp_root)}
+        env = {**os.environ, "LOCALAPPDATA": str(account), "TMP": str(fixture.parent), "TEMP": str(fixture.parent), "TMPDIR": str(fixture.parent)}
         for label, fault, phase, recovered in (("precommit", "uninstall_replacing", "replacing", "rolled_back"),
                                               ("committed", "uninstall_committed", "committed", "committed")):
             before = backup_names(project)
@@ -709,8 +748,8 @@ def exercise_uninstall(bundle, report, powershell, *, control=None, launch_insta
                      if (stage := live.get(key, {})) and "pid" in stage)
         report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
         ensure(reaped, "Uninstall process cleanup was not confirmed")
-        shutil.rmtree(fixture)
-        report["cleanup"].update(confirmed=not fixture.exists(), fixture_removed=not fixture.exists())
+        owned.remove()
+        report["cleanup"].update(confirmed=True, fixture_removed=True)
 
 
 def verify_live_install_files(project, current, outgoing, incoming, receipt, backups_before):

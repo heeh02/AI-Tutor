@@ -588,6 +588,84 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
             smoke.exercise(self.current, None, "fresh", report, "unused", driver=changed_policy)
         self.assertTrue(report["cleanup"]["confirmed"])
 
+    def test_cleanup_preserves_fixture_when_ownership_changes(self):
+        for change in ("replaced_directory", "changed_marker"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory(dir=self.work) as test_root:
+                witness = None
+
+                def replace(pwsh, root, fixture, nonce, label, fault):
+                    nonlocal witness
+                    if change == "replaced_directory":
+                        fixture.rename(Path(test_root)/"original")
+                        fixture.mkdir()
+                        (fixture/"owner.txt").write_text(nonce, encoding="ascii")
+                    else:
+                        (fixture/"owner.txt").write_text("different owner", encoding="ascii")
+                    witness = fixture/"other-owner.txt"
+                    witness.write_bytes(b"preserve this file")
+                    raise smoke.ArtifactError("stop fixture")
+
+                report = {"stages": []}
+                with patch.object(tempfile, "gettempdir", return_value=test_root), self.assertRaisesRegex(
+                        smoke.ArtifactError, "ownership changed"):
+                    smoke.exercise(self.current, None, "fresh", report, "unused", driver=replace)
+                self.assertEqual(witness.read_bytes(), b"preserve this file")
+                self.assertFalse(report["cleanup"]["confirmed"])
+                self.assertFalse(report["cleanup"]["fixture_removed"])
+
+    def test_failed_staging_preserves_existing_files_and_removes_only_its_own_copy(self):
+        source, staged = self.work/"incoming", self.work/"staged"
+        source.write_bytes(b"candidate")
+        pin = artifacts.hash_file(source)
+        with self.assertRaisesRegex(smoke.ArtifactError, "SHA-256 mismatch"):
+            smoke.copy_checked(source, staged, "0"*64)
+        self.assertFalse(staged.exists())
+        staged.write_bytes(b"other owner")
+        with self.assertRaisesRegex(smoke.ArtifactError, "Duplicate prepared input"):
+            smoke.copy_checked(source, staged, pin)
+        self.assertEqual(staged.read_bytes(), b"other owner")
+
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("unshare") and shutil.which("mount"),
+                         "Requires a private Linux mount namespace and tmpfs")
+    def test_real_enospc_discards_partial_staged_file_on_private_tmpfs(self):
+        # The mount exists only in this child's namespace. Its entire capacity is
+        # 1 MiB; never exercise exhaustion on the runner's existing filesystems.
+        mountpoint, source = self.work/"bounded", self.work/"payload"
+        mountpoint.mkdir()
+        source.write_bytes(b"x"*(2*1024*1024))
+        namespace = ["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private"]
+        probe = subprocess.run([*namespace, "mount", "-t", "tmpfs", "-o", "size=1m,nodev,nosuid,noexec",
+                                "tmpfs", str(mountpoint)], capture_output=True, text=True, timeout=10)
+        if probe.returncode:
+            self.skipTest("Private 1 MiB tmpfs unavailable: "+probe.stderr.strip())
+        prepare = 'mount -t tmpfs -o size=1m,nodev,nosuid,noexec tmpfs "$1" && shift && exec "$@"'
+        child = """import errno, os, sys
+from pathlib import Path
+from release_artifacts import hash_file
+from release_install_smoke import copy_checked
+volume, source = map(Path, sys.argv[1:])
+stats = os.statvfs(volume)
+assert stats.f_blocks * stats.f_frsize == 1024*1024 and os.path.ismount(volume)
+installed = volume/"previous-program"
+installed.write_bytes(b"previous release")
+staged = volume/"incoming"
+try:
+    copy_checked(source, staged, hash_file(source))
+except OSError as error:
+    assert error.errno == errno.ENOSPC, error
+else:
+    raise AssertionError("A 2 MiB copy unexpectedly fit")
+assert not staged.exists() and installed.read_bytes() == b"previous release"
+assert set(volume.iterdir()) == {installed}
+copy_checked(installed, volume/"retry", hash_file(installed))
+assert (volume/"retry").read_bytes() == installed.read_bytes()
+"""
+        command = [*namespace, "sh", "-ec", prepare, "bounded-volume", str(mountpoint), sys.executable,
+                   "-B", "-c", child, str(mountpoint), str(source)]
+        run = subprocess.run(command, cwd=HERE, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(list(mountpoint.iterdir()), [])
+
     def test_child_uses_the_same_system_temp_and_retains_redacted_bounded_errors(self):
         temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
         with tempfile.TemporaryDirectory(prefix="ai-tutor-release-install-", dir=temp_root) as directory:
