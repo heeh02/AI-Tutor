@@ -52,6 +52,8 @@ pub struct LocalSpeechPolicy {
     #[serde(default)]
     pub disable_sapi: bool,
     #[serde(default)]
+    pub omni_voice: Option<String>,
+    #[serde(default)]
     pub warmup: WarmupPolicy,
     #[serde(default)]
     pub managed: Option<ManagedSpeechConfig>,
@@ -65,6 +67,7 @@ impl LocalSpeechPolicy {
                     protocol_version: 1,
                     mode: LocalSpeechMode::Disabled,
                     disable_sapi: false,
+                    omni_voice: None,
                     warmup: WarmupPolicy::Disabled,
                     managed: None,
                 });
@@ -75,6 +78,10 @@ impl LocalSpeechPolicy {
         file.take(4097).read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= 4096, "Local speech policy exceeds its bound");
         let policy: Self = serde_json::from_slice(&bytes)?;
+        if let Some(voice) = policy.omni_voice.as_deref() {
+            ensure!(matches!(voice, "Chelsie" | "Ethan") && policy.mode == LocalSpeechMode::Disabled
+                && policy.disable_sapi, "Omni voice requires its teaching owner and no standalone or system voice");
+        }
         ensure!(
             policy.protocol_version == 1,
             "Unsupported local speech policy version"

@@ -361,7 +361,7 @@ fn stop_targets_active(stop_epoch: u64, active_epoch: u64, current_epoch: u64) -
     stop_epoch == current_epoch && active_epoch != stop_epoch
 }
 pub(super) fn configure_tts_slot(
-    client: &mut Option<Arc<TtsClient>>,
+    client: &mut Option<PcmVoice>,
     request: TtsConfigurationRequest,
     current_epoch: u64,
     busy: bool,
@@ -466,6 +466,7 @@ pub(super) fn run(
     closing: Arc<AtomicBool>,
     defer_initial_tts: bool,
     reference: Option<Arc<render_reference::RenderReference>>,
+    omni: Option<crate::audio::OmniReader>,
 ) -> Result<()> {
     // Missing SAPI/voices must not prevent an explicitly configured PCM backend.
     let allow_sapi = crate::local_speech::LocalSpeechPolicy::load(&root)
@@ -479,14 +480,14 @@ pub(super) fn run(
     let descriptor = root.join("runtime/tts-service.json");
     let mut client = if !defer_initial_tts && descriptor.exists() {
         match TtsClient::from_descriptor(&descriptor) {
-            Ok(client) => Some(Arc::new(client)),
+            Ok(client) => Some(PcmVoice::Streaming(Arc::new(client))),
             Err(error) => {
                 patch(&info, "tts_fallback_reason", json!(error.to_string()));
                 None
             }
         }
     } else {
-        None
+        omni.map(PcmVoice::Omni)
     };
     patch(
         &info,
@@ -657,7 +658,7 @@ pub(super) fn run(
                     status["error"] = Value::Null;
                 }
                 if request.rate == 0 && request.text.chars().count() <= 320 {
-                    if let (Some(client), Some(runtime)) = (&client, &runtime) {
+                    if let (Some(voice), Some(runtime)) = (client.clone(), &runtime) {
                         match PcmOutput::open(
                             generation.clone(),
                             request.expected,
@@ -667,17 +668,16 @@ pub(super) fn run(
                             Ok(output) => {
                                 let (send, packets) = tokio::sync::mpsc::channel(6);
                                 let (done, completion) = oneshot::channel();
-                                let client = client.clone();
-                                let engine_kind = client.engine_kind();
-                                let provider_name = client.provider_name();
+                                let engine_kind = voice.engine_kind();
+                                let provider_name = voice.provider_name();
                                 let epoch = generation.clone();
                                 let expected = request.expected;
                                 let text = request.text.clone();
                                 let language = request.language.clone();
                                 let task = runtime.spawn(async move {
-                                    let result = client
+                                    let result = voice
                                         .synthesize(
-                                            &text, &language, "normal", epoch, expected, send,
+                                            &text, &language, epoch, expected, send,
                                         )
                                         .await
                                         .map_err(|e| e.to_string());
@@ -816,6 +816,7 @@ mod tests {
             Arc::new(AtomicU64::new(1)),
             Arc::new(AtomicBool::new(false)),
             true,
+            None,
             None,
         )
         .unwrap();

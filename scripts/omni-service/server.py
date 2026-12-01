@@ -245,6 +245,7 @@ async def speech(request: Request):
             ],
             "audio_output": True, "voice": voice,
             "max_tokens": min(2048, max(32, len(source) + 8)),
+            "verbatim_text": source,
         }
         result = await generate(request, "speech", payload, deadline)
         if not result["finished"]:
@@ -252,6 +253,7 @@ async def speech(request: Request):
         if " ".join(result["text"].split()) != " ".join(source.split()):
             return error_response(502, "speech_text_mismatch", "Generated text did not match the requested speech; audio was not returned")
         return Response(result["audio"], media_type="audio/wav", headers={
+            "X-AI-Tutor-Omni-Instance": instance,
             "X-Speech-Validation": "model_text_match_only",
             "X-Speech-Sample-Rate": "24000",
         })

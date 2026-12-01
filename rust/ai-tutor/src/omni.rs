@@ -539,6 +539,23 @@ impl OmniRuntime {
     pub(crate) async fn infer(&self, payload: Value) -> Result<Value> {
         self.infer_with_timeout(payload, REQUEST_TIMEOUT).await
     }
+
+    pub(crate) async fn read_verbatim(&self, text: &str, voice: &str) -> Result<Vec<u8>> {
+        ensure!(self.ready(), "omni_not_ready");
+        ensure!((1..=320).contains(&text.chars().count()), "omni_speech_length");
+        let endpoint = self.endpoint.lock().unwrap().clone().ok_or_else(|| anyhow!("omni_service_stopping"))?;
+        let response = endpoint.speech().timeout(Duration::from_secs(90))
+            .header("x-ai-tutor-timeout-ms", "90000")
+            .json(&json!({"model":MODEL,"input":text,"voice":voice,"response_format":"wav"}))
+            .send().await?;
+        ensure!(response.status().is_success(), "omni_speech_generation_failed");
+        ensure!(self.matches_instance(&response), "omni_response_instance_mismatch");
+        ensure!(response.headers().get("x-speech-validation").and_then(|h| h.to_str().ok()) == Some("model_text_match_only"),
+            "omni_speech_not_verified");
+        ensure!(response.headers().get("content-type").and_then(|h| h.to_str().ok()).and_then(|v| v.split(';').next()) == Some("audio/wav"),
+            "omni_speech_media_type");
+        bounded_response(response, crate::audio::MAX_OMNI_WAV_BYTES).await
+    }
     pub(crate) async fn infer_with_timeout(
         &self,
         payload: Value,

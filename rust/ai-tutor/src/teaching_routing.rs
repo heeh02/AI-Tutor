@@ -179,8 +179,11 @@ impl TeachingCall<'_> {
                 .as_ref()
                 .filter(|service| service.ready())
                 .ok_or(Failure::Unavailable)?;
+            let evidence_ids: Vec<_> = self.request["context"]["evidence"].as_array()
+                .into_iter().flatten().filter_map(|row| row["event_id"].as_str()).collect();
             let payload = json!({"messages":[{"role":"system","content":self.prompts.system},
-                {"role":"user","content":prompt}],"modalities":["text"],"max_tokens":2048});
+                {"role":"user","content":prompt}],"modalities":["text"],"max_tokens":2048,
+                "tutor_contract":{"request_id":self.request["request_id"],"evidence_ids":evidence_ids}});
             self.owner.increment("omni_requests");
             let response = service
                 .infer_teaching_with_timeout(

@@ -123,12 +123,42 @@ def normalize_request(payload):
         require(isinstance(message, dict) and message.get("role") in {"system", "user", "assistant"}, "invalid_messages", "Invalid message role")
         require(message["role"] != "system" or isinstance(message.get("content"), str), "invalid_messages", "System instructions must be text only")
         normalized.append({"role": message["role"], "content": content_parts(message.get("content"), counters)})
-    return {
+    result = {
         "messages": normalized,
         "audio_output": "audio" in modalities,
         "voice": voice,
         "max_tokens": max_tokens,
     }
+    if "tutor_contract" in payload:
+        contract = payload["tutor_contract"]
+        require(modalities == ["text"] and isinstance(contract, dict)
+                and set(contract) == {"request_id", "evidence_ids"}, "invalid_tutor_contract", "Invalid teaching request binding")
+        rid, evidence = contract["request_id"], contract["evidence_ids"]
+        require(isinstance(rid, str) and 1 <= len(rid) <= 128 and rid.isprintable()
+                and isinstance(evidence, list) and len(evidence) <= 100
+                and all(isinstance(v, str) and 1 <= len(v) <= 128 and v.isprintable() for v in evidence)
+                and len(set(evidence)) == len(evidence), "invalid_tutor_contract", "Invalid teaching identity or evidence")
+        result["tutor_contract"] = contract
+    return result
+
+
+def bind_tutor_reply(compact, contract):
+    """Bind suggestions to this authenticated call before Rust validates the full reply."""
+    allowed = {"reply_text", "teaching_move", "needs_clarification", "used_evidence_ids",
+               "task_update_candidates", "memory_candidates"}
+    if not isinstance(compact, dict) or not {"reply_text", "teaching_move"} <= compact.keys() <= allowed:
+        raise ValueError("Invalid compact teaching reply")
+    labels = {"@" + str(i + 1): value for i, value in enumerate(contract["evidence_ids"])}
+    def resolve(items):
+        if not isinstance(items, list) or any(not isinstance(v, str) or v not in labels for v in items):
+            raise ValueError("Invalid teaching evidence reference")
+        return [labels[v] for v in items]
+    full = dict(compact, schema_version="1.0", request_id=contract["request_id"])
+    full.setdefault("needs_clarification", False)
+    full["used_evidence_ids"] = resolve(full.get("used_evidence_ids", []))
+    for field in ("task_update_candidates", "memory_candidates"):
+        full[field] = [dict(c, source_event_ids=resolve(c["source_event_ids"])) for c in full.get(field, [])]
+    return full
 
 
 def wav_bytes(samples, sample_rate=24000):

@@ -324,7 +324,7 @@ impl App {
                         event.prevent_default();
                         vec![Msg::ToggleTeacher, Msg::Navigate(AppView::Records)]
                     })}/>
-                <details class="parent-teacher-tools">
+                <details class="parent-teacher-tools" open={!has_learner}>
                     <summary>{icon("study")}<span><strong>{if en{"Teacher tools"}else{"教师工具"}}</strong><small>{if en{"A separate workspace for teaching preparation and profile management"}else{"用于教学准备与档案管理的独立工作区"}}</small></span>{icon("chevron")}</summary>
                     <div class="parent-teacher-tools-content">{self.render_teacher(ctx)}<details class="teacher-full-records"><summary>{icon("history")}{if en{"Teaching records and diagnostics"}else{"教学记录与诊断"}}{icon("chevron")}</summary><div>{self.render_records_page(ctx,state)}</div></details></div>
                 </details>

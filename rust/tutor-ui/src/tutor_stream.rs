@@ -309,6 +309,7 @@ impl Component for TutorStream {
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let en = ctx.props().ui_language == "en";
+        let segments = self.state.visible_segments();
         let phase = if self.loaded {
             self.state.phase()
         } else {
@@ -335,7 +336,10 @@ impl Component for TutorStream {
         };
         html! {<>
             <div class="message-bubble">
-                {if self.loaded {html!{for self.state.visible_segments().iter().enumerate().map(|(sequence,text)|html!{<span key={sequence.to_string()} ref={self.segment_nodes[sequence].clone()}>{text}</span>})}}
+                {if self.loaded {html!{for segments.iter().enumerate().map(|(sequence,text)| {
+                    let gap = sequence > 0 && sentence_gap(&segments[sequence-1], text);
+                    html!{<>{if gap {" "} else {""}}<span key={sequence.to_string()} ref={self.segment_nodes[sequence].clone()}>{text}</span></>}
+                })}}
                  else {html!{&ctx.props().persisted_text}}}
             </div>
             <small class={classes!("stream-status", incomplete(phase).then_some("stream-incomplete"))} role="status">{status}</small>
@@ -344,9 +348,25 @@ impl Component for TutorStream {
     }
 }
 
+// Add presentation whitespace outside the receipt-bearing text node. The
+// stored words, segment sequence, and exact model output remain attributable.
+fn sentence_gap(previous: &str, next: &str) -> bool {
+    let mut end = previous.chars().rev();
+    matches!(end.next(), Some('.' | '!' | '?'))
+        && end.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && next.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_sentence_space_is_presented_only_between_english_sentences() {
+        assert!(sentence_gap("one more.", "How many?"));
+        assert!(!sentence_gap("one more.", " How many?"));
+        assert!(!sentence_gap("U.", "S."));
+        assert!(!sentence_gap("好。", "我们继续。"));
+    }
     #[test]
     fn closing_audio_revokes_queued_ack_but_can_resume_text_with_a_new_receipt() {
         let mut gate = AckGate::default();

@@ -11,3 +11,4 @@ soundfile==0.13.1
 fastapi==0.115.12
 uvicorn==0.34.2
 cryptography==50.0.2
+xgrammar==0.2.9

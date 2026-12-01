@@ -8,7 +8,7 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
-from contract import ContractError, normalize_request, wav_bytes
+from contract import ContractError, bind_tutor_reply, normalize_request, wav_bytes
 from server import authorized, valid_token
 from engine import OFFICIAL_SYSTEM, OmniEngine, output_finished
 
@@ -18,6 +18,34 @@ def request_with(part):
 
 
 class ContractTests(unittest.TestCase):
+    def test_compact_teaching_reply_binds_exact_text_and_only_current_evidence(self):
+        binding = {"request_id": "current-request", "evidence_ids": ["event-current"]}
+        small = {"reply_text": "只说 @1 原文。", "teaching_move": "reflect"}
+        reply = bind_tutor_reply(small, binding)
+        self.assertEqual(reply["reply_text"], small["reply_text"])
+        self.assertEqual(reply["request_id"], binding["request_id"])
+        self.assertEqual(reply["memory_candidates"], [])
+        item = {"field": "goal", "value": "做纸桥", "source_event_ids": ["@1"]}
+        reply = bind_tutor_reply(dict(small, task_update_candidates=[item], used_evidence_ids=["@1"]), binding)
+        self.assertEqual(reply["used_evidence_ids"], ["event-current"])
+        self.assertEqual(reply["task_update_candidates"][0]["source_event_ids"], ["event-current"])
+        for invalid in (dict(small, used_evidence_ids=["@2"]), dict(small, request_id="other")):
+            with self.assertRaises(ValueError):
+                bind_tutor_reply(invalid, binding)
+
+    def test_internal_tutor_binding_only_accepts_bounded_text_evidence(self):
+        original = {"model": "qwen2_5_omni", "messages": [{"role": "user", "content": "hi"}]}
+        bound = {"request_id": "lesson-1", "evidence_ids": ["event-one"]}
+        self.assertEqual(normalize_request({**original, "tutor_contract": bound})["tutor_contract"], bound)
+        for bad in ({"request_id": "", "evidence_ids": []},
+                    {"request_id": "x", "evidence_ids": ["a", "a"]},
+                    {"request_id": "x", "evidence_ids": [{}]}):
+            with self.assertRaises(ContractError):
+                normalize_request({**original, "tutor_contract": bad})
+        with self.assertRaises(ContractError):
+            normalize_request({**original, "modalities": ["text", "audio"], "tutor_contract": bound})
+        self.assertNotIn("verbatim_text", normalize_request({**original, "verbatim_text": "untrusted"}))
+
     def test_text_and_audio_output_options(self):
         result = normalize_request({
             "model": "qwen2_5_omni", "modalities": ["text", "audio"],

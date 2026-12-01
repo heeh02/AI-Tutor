@@ -221,6 +221,10 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
             (Path(folder.name) / "sitecustomize.py").write_text(textwrap.dedent('''
                 from pathlib import Path
                 import os
+                import stat
+                # The activated native libraries must see a device on stdin.
+                # The owner's control pipe still accepts stop after activation.
+                assert stat.S_ISCHR(os.fstat(0).st_mode)
                 import server
                 class ReadyEngine:
                     def __init__(self, root): pass

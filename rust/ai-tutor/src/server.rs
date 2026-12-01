@@ -153,11 +153,14 @@ impl Workstation {
         let (events, _) = broadcast::channel(16);
         let camera = Arc::new(CameraService::new(root.clone()));
         let ui_preferences = UiPreferences::open(&root.join("runtime/data/workstation.sqlite3"))?;
+        let provider = Arc::new(KimiProvider::new_for_workstation(root.clone())?);
+        let reader = crate::local_speech::LocalSpeechPolicy::load(&root).ok()
+            .and_then(|p| p.omni_voice).and_then(|v| provider.omni_reader(v));
         Ok(Arc::new(Self {
             camera: camera.clone(),
-            audio: Arc::new(AudioService::new_for_workstation(root.clone())),
+            audio: Arc::new(AudioService::with_workstation_voice(root.clone(), reader)),
             ptz: NativePTZ::with_camera(root.clone(), camera),
-            provider: Arc::new(KimiProvider::new_for_workstation(root.clone())?),
+            provider,
             memory_worker: MemoryWorker::new(),
             local_memory: Arc::new(memory_retrieval::MemoryRetrievalRuntime::default()),
             memory_schedule_started: AtomicBool::new(false),

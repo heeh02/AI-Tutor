@@ -45,7 +45,7 @@ async fn configure_public_api_installs_through_a_fake_owner_without_a_speak_comm
             panic!("configuration must not send Speak");
         };
         let receipt = configure_tts_slot(&mut slot, request, 7, false, false).unwrap();
-        assert!(Arc::ptr_eq(slot.as_ref().unwrap(), &expected));
+        assert!(matches!(slot.as_ref(), Some(PcmVoice::Streaming(c)) if Arc::ptr_eq(c, &expected)));
         assert!(receive.try_recv().is_err());
         receipt
     });
@@ -64,7 +64,7 @@ async fn busy_stale_or_closing_configuration_keeps_the_existing_client() -> Resu
         (8, false, false, "stale_epoch"),
         (7, false, true, "closing"),
     ] {
-        let mut slot = Some(original.clone());
+        let mut slot = Some(PcmVoice::Streaming(original.clone()));
         let (response, receive) = oneshot::channel();
         let receipt = configure_tts_slot(
             &mut slot,
@@ -81,10 +81,10 @@ async fn busy_stale_or_closing_configuration_keeps_the_existing_client() -> Resu
         .unwrap();
         assert!(!receipt.applied);
         assert_eq!(receipt.reason, reason);
-        assert!(Arc::ptr_eq(slot.as_ref().unwrap(), &original));
+        assert!(matches!(slot.as_ref(), Some(PcmVoice::Streaming(c)) if Arc::ptr_eq(c, &original)));
         assert_eq!(receive.await?.map_err(anyhow::Error::msg)?, receipt);
     }
-    let mut slot = Some(original);
+    let mut slot = Some(PcmVoice::Streaming(original));
     let (response, receive) = oneshot::channel();
     configure_tts_slot(
         &mut slot,
@@ -106,7 +106,7 @@ async fn busy_stale_or_closing_configuration_keeps_the_existing_client() -> Resu
 #[tokio::test]
 async fn an_installer_that_abandons_its_receipt_cannot_change_the_client_later() -> Result<()> {
     let (_dir, original) = client()?;
-    let mut slot = Some(original.clone());
+    let mut slot = Some(PcmVoice::Streaming(original.clone()));
     let (response, receive) = oneshot::channel();
     drop(receive);
     assert!(
@@ -124,6 +124,6 @@ async fn an_installer_that_abandons_its_receipt_cannot_change_the_client_later()
         )
         .is_none()
     );
-    assert!(Arc::ptr_eq(slot.as_ref().unwrap(), &original));
+    assert!(matches!(slot.as_ref(), Some(PcmVoice::Streaming(c)) if Arc::ptr_eq(c, &original)));
     Ok(())
 }

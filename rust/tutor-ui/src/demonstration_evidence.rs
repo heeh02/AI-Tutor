@@ -103,7 +103,7 @@ fn link(
                 }
                 result.playback = Some(
                     match (audio["engine_kind"].as_str()?, audio["milestone"].as_str()?) {
-                        ("qwen_pcm" | "cosy_pcm", "first_callback_submission") => Playback::Pcm,
+                        ("qwen_pcm" | "cosy_pcm" | "omni_pcm", "first_callback_submission") => Playback::Pcm,
                         ("sapi", "sapi_speak_accepted") => Playback::Sapi,
                         _ => return None,
                     },

@@ -341,8 +341,26 @@ fn stream_prompt(policy: &str, reply_schema: Value, request: &Value) -> Result<S
     build_prompt(&policy, &schema, request)
 }
 
-fn complete_prompt(policy: &str, reply_schema: Value, request: &Value) -> Result<String> {
-    http_teaching_prompt(policy, &reply_schema, request)
+fn complete_prompt(policy: &str, mut reply_schema: Value, request: &Value) -> Result<String> {
+    let fields = reply_schema["properties"].as_object_mut().ok_or_else(|| anyhow!("local_reply_schema_invalid"))?;
+    fields.remove("request_id");
+    fields.remove("schema_version");
+    reply_schema["required"] = json!(["reply_text", "teaching_move"]);
+    let instruction = "Return a single compact JSON object. Start with reply_text in the child's language and teaching_move. Include task_update_candidates or memory_candidates only for a supported update, and needs_clarification only when appropriate. Use the short citation_label from context.evidence, such as @1, for used_evidence_ids and candidate source_event_ids. The host binds protocol and request identity. Omitted candidate or citation lists mean no proposal. Do not produce markdown.";
+    let policy = policy.replace("Return one JSON object only, exactly matching the supplied TutorReply schema.", instruction);
+    http_teaching_prompt(&policy, &reply_schema, &labelled_request(request))
+}
+
+fn labelled_request(request: &Value) -> Value {
+    let mut labelled = request.clone();
+    if let Some(rows) = labelled["context"]["evidence"].as_array_mut() {
+        for (index, row) in rows.iter_mut().enumerate() {
+            if row["event_id"].as_str().is_some() {
+                row["citation_label"] = json!(format!("@{}", index + 1));
+            }
+        }
+    }
+    labelled
 }
 
 /// Explicit metadata-final protocol. Legacy formatting above stays unchanged.
@@ -388,15 +406,7 @@ fn stream_prompt_metadata(
         {"type":"object","additionalProperties":false,"required":["schema_version","type","request_id","segment_count","reply"],
          "properties":{"schema_version":{"const":"1.0"},"type":{"const":"final_metadata"},"request_id":{"const":request["request_id"]},"segment_count":{"type":"integer","minimum":1,"maximum":MAX_SEGMENTS},"reply":reply_schema}}
     ]});
-    let mut labelled = request.clone();
-    if let Some(rows) = labelled["context"]["evidence"].as_array_mut() {
-        for (index, row) in rows.iter_mut().enumerate() {
-            if row["event_id"].as_str().is_some() {
-                row["citation_label"] = json!(format!("@{}", index + 1));
-            }
-        }
-    }
-    http_teaching_prompt(&policy, &schema, &labelled)
+    http_teaching_prompt(&policy, &schema, &labelled_request(request))
 }
 
 async fn publish(sender: &mpsc::Sender<TutorSegment>, segment: TutorSegment) -> Result<()> {

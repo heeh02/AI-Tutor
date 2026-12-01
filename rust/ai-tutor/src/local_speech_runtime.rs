@@ -200,6 +200,22 @@ async fn disable_voice_client(audio: &AudioService) -> Result<()> {
 impl Workstation {
     pub(super) fn local_speech_status(&self) -> Value {
         let mut status = self.local_speech.status();
+        let shared_voice = self.local_speech.current.lock().unwrap().as_ref()
+            .and_then(|local| local.policy().omni_voice.clone());
+        if let Some(voice) = shared_voice {
+            let teaching = self.provider.foreground_status();
+            let installed = self.audio.status()["tts_configured_engine"] == "omni_pcm";
+            let ready = installed && teaching["available"] == true && teaching["provider"] == "qwen_omni";
+            status["mode"] = json!("owned_omni");
+            status["configured_engine"] = json!("omni");
+            status["voice"] = json!(voice);
+            status["phase"] = if installed { teaching["service"]["phase"].clone() } else { json!("stopped") };
+            status["ready"] = json!(ready);
+            status["active"] = json!(ready);
+            status["warmup_completed"] = json!(ready);
+            status["retry_available"] = json!(!installed && teaching["available"] == true);
+            status["readiness_basis"] = json!("shared_teaching_owner_text_and_speech_warmup");
+        }
         status["model_resources"] = resources::snapshot(&self.root);
         let shutting_down = self.shutting_down.load(Ordering::SeqCst);
         status["shutting_down"] = json!(shutting_down);
@@ -287,6 +303,13 @@ impl Workstation {
     }
     pub(super) async fn retry_local_speech(self: &Arc<Self>) -> Result<Value> {
         let _control = self.control.lock().await;
+        if let Some(voice) = crate::local_speech::LocalSpeechPolicy::load(&self.root)?.omni_voice {
+            let reader = self.provider.omni_reader(voice).ok_or_else(|| anyhow!("Omni 教学服务未就绪"))?;
+            let receipt = self.audio.configure_omni_reader(reader, self.audio.speech_epoch()).await?;
+            ensure!(receipt.applied, "Omni 朗读仍在进行或播放代次已改变");
+            self.notify("tts.status");
+            return Ok(json!({"ok":true,"mode":"owned_omni","queued":false}));
+        }
         self.queue_local_speech()
     }
     pub(super) async fn stop_local_speech(&self) -> Result<Value> {

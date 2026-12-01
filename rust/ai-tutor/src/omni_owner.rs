@@ -70,6 +70,11 @@ impl OwnedEndpoint {
             ))
             .bearer_auth(&self.token)
     }
+
+    pub fn speech(&self) -> reqwest::RequestBuilder {
+        self.client.post(format!("https://127.0.0.1:{}/v1/audio/speech", self.port))
+            .bearer_auth(&self.token)
+    }
 }
 
 async fn read_frame(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Value> {

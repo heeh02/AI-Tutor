@@ -28,6 +28,12 @@ pub struct RobotHomeProps {
 pub fn robot_home(props: &RobotHomeProps) -> Html {
     let en = props.ui_language == "en";
     let avatar = props.learner_name.chars().next().unwrap_or('?').to_string();
+    let (talk_action, talk_label) = match (props.has_session, en) {
+        (true, true) => (props.on_chat.clone(), "Start talking"),
+        (true, false) => (props.on_chat.clone(), "开始对话"),
+        (false, true) => (props.on_profile.clone(), "Choose a learner to start"),
+        (false, false) => (props.on_profile.clone(), "选择学习者开始对话"),
+    };
     html! {
         <section class="robot-home" id="learning-space" aria-label={if en {"AI Tutor home"} else {"AI Tutor 首页"}}>
             <h1 class="visually-hidden">{if en {"AI Tutor companion for children"} else {"AI Tutor 儿童成长陪伴空间"}}</h1>
@@ -42,7 +48,7 @@ pub fn robot_home(props: &RobotHomeProps) -> Html {
                     motion_identity={props.motion_identity.clone()} motion_command={props.motion_command.clone()} on_motion_event={props.on_motion_event.clone()}/>
             </div>
             <div class="home-primary-actions">
-                <button class="primary home-talk-button" type="button" disabled={!props.has_session} onclick={props.on_chat.clone()}><span class="home-action-icon">{icon("mic")}</span><span>{if en {"Start talking"} else {"开始对话"}}</span></button>
+                <button class="primary home-talk-button" type="button" onclick={talk_action}><span class="home-action-icon">{icon("mic")}</span><span>{talk_label}</span></button>
             </div>
         </section>
     }

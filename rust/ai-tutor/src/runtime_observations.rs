@@ -167,7 +167,7 @@ pub(crate) fn snapshot(root: &Path) -> Value {
 }
 
 pub(crate) fn output_endpoint(kind: &str) -> Endpoint {
-    match kind { "pcm" | "http_pcm" | "local_tts" | "qwen_pcm" | "cosy_pcm" | "http_fixture_pcm" => Endpoint::NativePcm,
+    match kind { "pcm" | "http_pcm" | "local_tts" | "qwen_pcm" | "cosy_pcm" | "omni_pcm" | "http_fixture_pcm" => Endpoint::NativePcm,
         "sapi" => Endpoint::Sapi, "browser" => Endpoint::BrowserMedia, _ => Endpoint::Unknown }
 }
 

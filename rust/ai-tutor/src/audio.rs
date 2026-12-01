@@ -20,6 +20,10 @@ mod render_reference;
 mod render_reference_diagnostic;
 use final_transcript::FinalAsrSlot;
 mod pcm_output;
+mod omni_speech;
+pub(crate) use omni_speech::OmniReader;
+use omni_speech::PcmVoice;
+pub(crate) use wav_pcm::MAX_WAV_BYTES as MAX_OMNI_WAV_BYTES;
 #[cfg(test)]
 pub(crate) mod recording_test;
 mod speech_output;
@@ -136,7 +140,7 @@ pub struct TtsConfigurationReceipt {
     pub engine_kind: Option<&'static str>,
 }
 struct TtsConfigurationRequest {
-    client: Option<Arc<streaming_tts::TtsClient>>,
+    client: Option<PcmVoice>,
     expected: u64,
     preparation: Option<TtsPreparationToken>,
     response: Response<TtsConfigurationReceipt>,
@@ -188,22 +192,26 @@ fn patch(info: &Arc<Mutex<Value>>, key: &str, value: Value) {
 
 impl AudioService {
     pub fn new(root: PathBuf) -> Self {
-        Self::with_initial_services(root, false, true)
+        Self::with_initial_services(root, false, true, None)
     }
     /// Future managed startup can keep SAPI available while a separate module
     /// prepares a streaming voice. This constructor does not start any service.
     pub fn new_with_deferred_tts(root: PathBuf) -> Self {
-        Self::with_initial_services(root, true, true)
+        Self::with_initial_services(root, true, true, None)
     }
     /// Workstation services require explicit lifecycle policies. Diagnostic
     /// constructors retain the legacy descriptor behavior for manual probes.
     pub fn new_for_workstation(root: PathBuf) -> Self {
-        Self::with_initial_services(root, true, false)
+        Self::with_initial_services(root, true, false, None)
+    }
+    pub(crate) fn with_workstation_voice(root: PathBuf, omni: Option<OmniReader>) -> Self {
+        Self::with_initial_services(root, true, false, omni)
     }
     fn with_initial_services(
         root: PathBuf,
         defer_initial_tts: bool,
         legacy_asr_descriptor: bool,
+        omni: Option<OmniReader>,
     ) -> Self {
         // No logging backend is enabled: suppress native token/text diagnostics.
         // Editable ASR text must not leak into server logs before confirmation.
@@ -277,6 +285,7 @@ impl AudioService {
                     speech_closing,
                     defer_initial_tts,
                     speech_reference,
+                    omni,
                 ) {
                     patch(&speech_info, "error", json!(error.to_string()));
                 }
@@ -390,7 +399,12 @@ impl AudioService {
         client: Option<Arc<streaming_tts::TtsClient>>,
         expected: u64,
     ) -> Result<TtsConfigurationReceipt> {
-        self.configure_tts_request(client, expected, None).await
+        self.configure_tts_request(client.map(PcmVoice::Streaming), expected, None).await
+    }
+    pub(crate) async fn configure_omni_reader(
+        &self, reader: OmniReader, expected: u64,
+    ) -> Result<TtsConfigurationReceipt> {
+        self.configure_tts_request(Some(PcmVoice::Omni(reader)), expected, None).await
     }
     pub(crate) async fn configure_prepared_tts(
         &self,
@@ -398,12 +412,12 @@ impl AudioService {
         expected: u64,
         preparation: TtsPreparationToken,
     ) -> Result<TtsConfigurationReceipt> {
-        self.configure_tts_request(Some(client), expected, Some(preparation))
+        self.configure_tts_request(Some(PcmVoice::Streaming(client)), expected, Some(preparation))
             .await
     }
     async fn configure_tts_request(
         &self,
-        client: Option<Arc<streaming_tts::TtsClient>>,
+        client: Option<PcmVoice>,
         expected: u64,
         preparation: Option<TtsPreparationToken>,
     ) -> Result<TtsConfigurationReceipt> {
@@ -796,9 +810,11 @@ impl AudioService {
                 params.set_print_realtime(false);
                 params.set_print_timestamps(false);
                 params.set_print_special(false);
-                params.set_initial_prompt(
-                    "主控、电机、测距、超声波、停车距离、绿灯。control, motor, distance, light.",
-                );
+                params.set_initial_prompt(if language.starts_with("zh") {
+                    "小宇，小澜。主控、电机、测距、超声波、停车距离、绿灯。"
+                } else {
+                    "Xiao Yu, Xiao Lan. Control, motor, distance, light."
+                });
                 let abort_gen = generation.clone();
                 let abort_devices = input_devices.clone();
                 let abort_binding = inference_binding.clone();
@@ -970,8 +986,14 @@ impl TestTtsRequest {
         client: &mut Option<Arc<streaming_tts::TtsClient>>,
         current_epoch: u64,
     ) -> TtsConfigurationReceipt {
-        speech_output::configure_tts_slot(client, self.0, current_epoch, false, false)
-            .expect("the installer must still own its receipt")
+        let mut slot = client.take().map(PcmVoice::Streaming);
+        let receipt = speech_output::configure_tts_slot(&mut slot, self.0, current_epoch, false, false)
+            .expect("the installer must still own its receipt");
+        *client = slot.map(|v| match v {
+            PcmVoice::Streaming(c) => c,
+            PcmVoice::Omni(_) => panic!("unexpected Omni reader in the standalone service fixture"),
+        });
+        receipt
     }
 }
 #[cfg(test)]

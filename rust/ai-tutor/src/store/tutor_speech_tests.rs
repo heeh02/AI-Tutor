@@ -123,7 +123,7 @@ fn stop_before_first_ack_durably_closes_only_speech_and_preserves_nonce() -> Res
 
 #[test]
 fn one_reserved_segment_real_receipts_and_exact_duplicates_control_prefix() -> Result<()> {
-    for engine_kind in ["qwen_pcm", "cosy_pcm"] {
+    for engine_kind in ["qwen_pcm", "cosy_pcm", "omni_pcm"] {
         let started = |work: &TutorSpeechWork| {
             let mut receipt = started(work);
             receipt.engine_kind = engine_kind;

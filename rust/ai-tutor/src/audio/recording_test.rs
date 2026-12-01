@@ -122,3 +122,35 @@ impl AudioService {
         (audio, owner)
     }
 }
+
+#[tokio::test]
+#[ignore = "requires a pinned Whisper model and a synthetic 16 kHz mono PCM fixture"]
+async fn synthetic_neural_voice_through_recording_and_real_whisper() -> Result<()> {
+    whisper_rs::install_logging_hooks();
+    let root = PathBuf::from(std::env::var("AI_TUTOR_TRIAL_MODEL_ROOT")?);
+    let file = PathBuf::from(std::env::var("AI_TUTOR_TRIAL_PCM16")?);
+    let language = std::env::var("AI_TUTOR_TRIAL_LANGUAGE")?;
+    anyhow::ensure!(matches!(language.as_str(), "zh" | "en"));
+    let size = file.metadata()?.len();
+    anyhow::ensure!(size % 2 == 0 && (16_000..=640_000).contains(&size));
+    let bytes = std::fs::read(file)?;
+    let (service, mut owner) = AudioService::recording_test_channel(root);
+    owner.samples = bytes.chunks_exact(2).map(|p| i16::from_le_bytes([p[0],p[1]]) as f32 / 32768.0).collect();
+    let task = async {
+        service.start_recording(None).await?;
+        service.stop_recording(&language).await
+    };
+    tokio::pin!(task);
+    let result = tokio::time::timeout(Duration::from_secs(90), async {
+        loop {
+            tokio::select! {
+                value = &mut task => return value,
+                _ = tokio::time::sleep(Duration::from_millis(3)) => owner.pump(),
+            }
+        }
+    }).await??;
+    anyhow::ensure!(result["requires_confirmation"] == true && result["text"].as_str().is_some_and(|t| !t.is_empty()));
+    anyhow::ensure!(owner.starts == 1 && owner.stops == 1);
+    println!("synthetic_whisper_result={result}");
+    Ok(())
+}

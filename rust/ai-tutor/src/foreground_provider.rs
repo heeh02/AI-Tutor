@@ -190,6 +190,14 @@ impl ForegroundRuntime {
 }
 
 impl KimiProvider {
+    pub(crate) fn omni_reader(&self, voice: String) -> Option<crate::audio::OmniReader> {
+        let service = self.foreground.omni.as_ref()?.clone();
+        Some(Arc::new(move |text| {
+            let service = service.clone();
+            let voice = voice.clone();
+            Box::pin(async move { service.read_verbatim(&text, &voice).await })
+        }))
+    }
     /// Only Workstation selects this policy. Explicit Kimi diagnostics keep new().
     pub(crate) fn new_for_workstation(root: PathBuf) -> Result<Self> {
         let mut provider = Self::new(&root)?;

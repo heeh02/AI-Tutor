@@ -8,6 +8,10 @@ pub(crate) const MAX_WAV_BASE64: usize = MAX_WAV_BYTES.div_ceil(3) * 4;
 /// Returns non-silent, decodable PCM frames. This is a media fact, never a
 /// playback receipt. Optional padded RIFF metadata is counted in the same bound.
 pub(crate) fn validate(bytes: &[u8]) -> Result<usize, &'static str> {
+    samples(bytes).map(|pcm| pcm.len() / 2)
+}
+
+pub(super) fn samples(bytes: &[u8]) -> Result<&[u8], &'static str> {
     if !(44..=MAX_WAV_BYTES).contains(&bytes.len())
         || &bytes[..4] != b"RIFF"
         || &bytes[8..12] != b"WAVE"
@@ -53,16 +57,16 @@ pub(crate) fn validate(bytes: &[u8]) -> Result<usize, &'static str> {
                 if !chunk.iter().any(|byte| *byte != 0) {
                     return Err("omni_audio_silent");
                 }
-                pcm_bytes = Some(len);
+                pcm_bytes = Some(chunk);
             }
             _ => {}
         }
     }
-    let len = pcm_bytes.ok_or("omni_audio_data")?;
-    if bytes.len() - len > MAX_CONTAINER_OVERHEAD {
+    let pcm = pcm_bytes.ok_or("omni_audio_data")?;
+    if bytes.len() - pcm.len() > MAX_CONTAINER_OVERHEAD {
         return Err("omni_audio_metadata_limit");
     }
-    Ok(len / 2)
+    Ok(pcm)
 }
 
 #[cfg(test)]
