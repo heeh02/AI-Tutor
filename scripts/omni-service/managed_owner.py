@@ -226,7 +226,12 @@ def main():
         def emit(value):
             print(json.dumps(value, separators=(",", ":")), file=protocol, flush=True)
 
-        with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as source:
+        # The control reader can block for the entire model lifetime. Keep it
+        # off fd 0: on Windows, native extensions inspect the CRT stdin handle
+        # during import and can deadlock behind a pending read on that fd.
+        with os.fdopen(os.dup(sys.stdin.fileno()), "rb", buffering=0) as source:
+            with open(os.devnull, "rb") as empty:
+                os.dup2(empty.fileno(), sys.stdin.fileno())
             return asyncio.run(run(args.instance, args.port, source, emit))
 
 

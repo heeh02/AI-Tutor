@@ -467,6 +467,26 @@ fn metadata_decoder() -> SegmentDecoder {
     SegmentDecoder::new_metadata(&request(), 7).unwrap()
 }
 
+#[test]
+fn compact_citations_bind_only_current_request_sources_and_preserve_spoken_text() -> Result<()> {
+    let mut decoder = metadata_decoder();
+    let mut row = segment(0, "Say @1 literally.");
+    row["used_evidence_ids"] = json!(["@1"]);
+    let emitted = decoder.push(&line(&row))?;
+    assert_eq!(emitted[0].used_evidence_ids(), &["e1"]);
+    let mut last = metadata_record(1);
+    last["reply"]["used_evidence_ids"] = json!(["@1"]);
+    decoder.push(&line(&last))?;
+    let reply = decoder.finish()?.into_reply();
+    assert_eq!(reply["reply_text"], "Say @1 literally.");
+    assert_eq!(reply["used_evidence_ids"], json!(["e1"]));
+    for invalid in ["@0","@01","@2","@+1"] {
+        row["used_evidence_ids"] = json!([invalid]);
+        assert!(metadata_decoder().push(&line(&row)).is_err());
+    }
+    Ok(())
+}
+
 fn metadata_rejection(value: &Value, newline: bool) -> Result<anyhow::Error> {
     let mut parser = metadata_decoder();
     ensure!(parser.push(&line(&segment(0, " exact 中文😀 ")))?.len() == 1);

@@ -216,6 +216,28 @@ fn metadata_prompt_changes_only_the_final_record_schema_and_keeps_request_data()
 }
 
 #[test]
+fn http_teaching_keeps_long_selected_history_and_uses_request_local_citation_labels() -> Result<()> {
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
+    ))?;
+    let policy = include_str!("../../../prompts/tutor_core.md");
+    let request = json!({"request_id":"long-history","context":{
+        "user_input":"请记住最新的项目名。",
+        "recent_delivered_dialogue":[{"text":"往".repeat(8000)},{"text":"事".repeat(8000)}],
+        "evidence":[{"event_id":"event_abc","content":{"text":"原文 @1"}}]
+    }});
+    let prompt = stream_prompt_metadata(policy, schema, &request)?;
+    assert!(prompt.chars().count() > 26_000);
+    let (_, data) = prompt.split_once("\n\nREQUEST_DATA:\n").unwrap();
+    let data: Value = serde_json::from_str(data)?;
+    assert_eq!(data["context"]["recent_delivered_dialogue"],request["context"]["recent_delivered_dialogue"]);
+    assert_eq!(data["context"]["evidence"][0]["citation_label"],"@1");
+    assert_eq!(data["context"]["evidence"][0]["content"]["text"],"原文 @1");
+    assert!(request["context"]["evidence"][0].get("citation_label").is_none());
+    Ok(())
+}
+
+#[test]
 fn metadata_prompt_rejects_incompatible_reply_schema_without_legacy_fallback() -> Result<()> {
     let policy = "Return one JSON object only, exactly matching the supplied TutorReply schema.";
     let request = json!({"request_id":"metadata-prompt","context":{"evidence":[]}});

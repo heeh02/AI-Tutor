@@ -124,6 +124,11 @@ impl AcceptedDemonstration {
             prior_seq = seq;
             let mut step = json!({"step_id":step_id,"kind":item["kind"],"source":item["source"],
                 "observation_seq":seq,"tick":tick,"layout_revision":layout});
+            let entity = item["target_entity_id"].as_str().context("demonstration_step_target")?;
+            let revision = item["target_revision"].as_u64().context("demonstration_target_revision")?;
+            ensure!(entity == goal.target_entity_id, "demonstration_step_target");
+            step["target_entity_id"] = json!(entity);
+            step["target_revision"] = json!(revision);
             match (s(item, "kind"), s(item, "source")) {
                 ("approach_entity" | "face_entity", "accepted_scene_observation") => {}
                 ("wave", "c1_renderer_completed") => {

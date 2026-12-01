@@ -342,7 +342,7 @@ fn stream_prompt(policy: &str, reply_schema: Value, request: &Value) -> Result<S
 }
 
 fn complete_prompt(policy: &str, reply_schema: Value, request: &Value) -> Result<String> {
-    build_prompt(policy, &reply_schema, request)
+    http_teaching_prompt(policy, &reply_schema, request)
 }
 
 /// Explicit metadata-final protocol. Legacy formatting above stays unchanged.
@@ -381,14 +381,22 @@ fn stream_prompt_metadata(
     );
     required.retain(|v| v.as_str() != Some("reply_text"));
     let policy = policy.replace(OLD_FORMAT,
-        "Return only newline-terminated JSONL records matching OUTPUT_SCHEMA using metadata_v2. Emit 1 to 12 segment records in order, then exactly one final_metadata record and no more text. Each segment is one short teachable sentence, 1 to 320 Unicode characters; keep the entire reply at most 1600 characters. Sequence starts at 0. Generate teaching text only in segment.text. final_metadata.reply must omit reply_text entirely, including null: provide only the other required reply metadata. The server derives standard TutorReply 1.0 reply_text from the exact concatenation of validated segment.text strings. Include language-appropriate sentence spacing in segment.text itself: an English sentence after another sentence normally starts with a space. No separator is inserted between segments. For used_evidence_ids copy exact event_id strings only from REQUEST_DATA.context.evidence, once each. Use [] for normal conversation, arithmetic, and facts from user_input or conversation history when no listed evidence item was used. Never cite a turn ID, request ID, a person's words, or an invented label. If context.evidence is empty all citation lists must be empty. final_metadata.reply.used_evidence_ids must include the union of the segment citations. Do not emit task or memory candidates before final_metadata. End every record, including final_metadata, with a newline.");
+        "Return only newline-terminated JSONL records matching OUTPUT_SCHEMA using metadata_v2. Emit 1 to 12 segment records in order, then exactly one final_metadata record and no more text. Each segment is one short teachable sentence, 1 to 320 Unicode characters; keep the entire reply at most 1600 characters. Sequence starts at 0. Generate teaching text only in segment.text. final_metadata.reply must omit reply_text entirely, including null: provide only the other required reply metadata. The server derives standard TutorReply 1.0 reply_text from the exact concatenation of validated segment.text strings. Include language-appropriate sentence spacing in segment.text itself: an English sentence after another sentence normally starts with a space. No separator is inserted between segments. In all used_evidence_ids and source_event_ids arrays, use only the short citation_label (for example @1) from a matching REQUEST_DATA.context.evidence entry, at most once. Copy only labels actually present. The server resolves these labels. Use [] for normal conversation, arithmetic, and facts from user_input or conversation history when no listed evidence item was used. Never cite a turn ID, request ID, a person's words, or an invented label. If context.evidence is empty all citation lists must be empty. final_metadata.reply.used_evidence_ids must include the union of the segment citations. Do not emit task or memory candidates before final_metadata. End every record, including final_metadata, with a newline.");
     let schema = json!({"oneOf":[
         {"type":"object","additionalProperties":false,"required":["schema_version","type","request_id","sequence","text","used_evidence_ids"],
          "properties":{"schema_version":{"const":"1.0"},"type":{"const":"segment"},"request_id":{"const":request["request_id"]},"sequence":{"type":"integer","minimum":0,"maximum":MAX_SEGMENTS-1},"text":{"type":"string","minLength":1,"maxLength":MAX_SEGMENT_CHARS},"used_evidence_ids":{"type":"array","maxItems":20,"uniqueItems":true,"items":{"type":"string"}}}},
         {"type":"object","additionalProperties":false,"required":["schema_version","type","request_id","segment_count","reply"],
          "properties":{"schema_version":{"const":"1.0"},"type":{"const":"final_metadata"},"request_id":{"const":request["request_id"]},"segment_count":{"type":"integer","minimum":1,"maximum":MAX_SEGMENTS},"reply":reply_schema}}
     ]});
-    build_prompt(&policy, &schema, request)
+    let mut labelled = request.clone();
+    if let Some(rows) = labelled["context"]["evidence"].as_array_mut() {
+        for (index, row) in rows.iter_mut().enumerate() {
+            if row["event_id"].as_str().is_some() {
+                row["citation_label"] = json!(format!("@{}", index + 1));
+            }
+        }
+    }
+    http_teaching_prompt(&policy, &schema, &labelled)
 }
 
 async fn publish(sender: &mpsc::Sender<TutorSegment>, segment: TutorSegment) -> Result<()> {

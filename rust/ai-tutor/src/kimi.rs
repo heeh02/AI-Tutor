@@ -538,6 +538,16 @@ pub fn parse_stream_json(bytes: &[u8]) -> Result<(String, Value)> {
     Ok((text, usage))
 }
 pub fn build_prompt(policy: &str, schema: &Value, request: &Value) -> Result<String> {
+    bounded_prompt(policy, schema, request, 26_000)
+}
+
+// HTTP requests carry JSON in the body. The selected context is already
+// bounded to whole records; reserve room for the stream schema and policy.
+fn http_teaching_prompt(policy: &str, schema: &Value, request: &Value) -> Result<String> {
+    bounded_prompt(policy, schema, request, 40_000)
+}
+
+fn bounded_prompt(policy: &str, schema: &Value, request: &Value, max_chars: usize) -> Result<String> {
     let mut data = request.clone();
     let object = data
         .as_object_mut()
@@ -552,7 +562,7 @@ pub fn build_prompt(policy: &str, schema: &Value, request: &Value) -> Result<Str
     let prompt =
         format!("{policy}{comparison_policy}\n\nOUTPUT_SCHEMA:\n{schema}\n\nREQUEST_DATA:\n{data}");
     ensure!(
-        prompt.chars().count() <= 26_000,
+        prompt.chars().count() <= max_chars,
         "教学上下文超过本机调用上限；未截断事实"
     );
     Ok(prompt)
