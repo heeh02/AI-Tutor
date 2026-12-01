@@ -112,6 +112,35 @@ def indexed_files(root, require_clean):
     return tracked
 
 
+def check_committed_blobs(root, commit, tracked):
+    # Git status may trust matching size and timestamps. Ask Git to hash the
+    # actual files with their clean filters so valid CRLF checkouts still match
+    # the commit. The source inventory separately retains their on-disk SHA-256.
+    names = sorted(tracked)
+    git = ["git", "--no-replace-objects", "-C", str(root)]
+
+    def git_objects(arguments, requests):
+        data = "".join(request + "\n" for request in requests).encode("utf-8")
+        try:
+            result = subprocess.run(git + arguments, input=data, capture_output=True, check=True).stdout.splitlines()
+        except subprocess.CalledProcessError as error:
+            raise ArtifactError("cannot compare tracked build inputs with their committed Git blobs") from error
+        if len(result) != len(requests):
+            raise ArtifactError("incomplete Git blob inventory for tracked build inputs")
+        return result
+
+    committed = git_objects(["cat-file", "--batch-check=%(objectname)"], [commit + ":" + name for name in names])
+    filtered = git_objects(["hash-object", "--stdin-paths"], names)
+    # Older commits can themselves contain CRLF. With autocrlf enabled the
+    # checkout preserves these bytes even when hash-object would normalize them.
+    unmatched = {name: expected for name, expected, actual in zip(names, committed, filtered) if actual != expected}
+    if unmatched:
+        raw = git_objects(["hash-object", "--no-filters", "--stdin-paths"], unmatched)
+        for name, actual in zip(unmatched, raw):
+            if actual != unmatched[name]:
+                raise ArtifactError(f"release input differs from its committed Git blob: {name}")
+
+
 def discovered_files(root):
     def visit(directory):
         for child in directory.iterdir():
@@ -186,6 +215,14 @@ def capture_snapshot(root, *, require_clean=False, staging=None):
         if assets.get(name):
             check_hash(name, assets[name], row["sha256"])
         records.append(row)
+    if require_clean:
+        check_committed_blobs(root, git["sha"], tracked)
+        # Git reads the paths independently. A restored or replaced file must
+        # not let the earlier raw inventory describe different bytes or modes.
+        for row in records:
+            name = row["path"]
+            if name in tracked and read_input(root / name, name, tracked[name]) != row:
+                raise ArtifactError(f"release input changed during Git blob verification: {name}")
     return {"schema_version": 1, "kind": "build_source_inputs", "git": git,
             "files": records, "sha256": inventory_digest(records)}
 

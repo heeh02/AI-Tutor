@@ -143,6 +143,55 @@ class SourceInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(source.ArtifactError, "hidden from normal Git status"):
             source.capture_snapshot(self.root, require_clean=True)
 
+    def test_release_rechecks_git_content_when_size_and_mtime_match_the_index(self):
+        name = "scripts/validation/场景 输入.json"
+        put(self.root, ".gitattributes", "scripts/validation/*.json text eol=crlf\n")
+        original = b'{"scenario":1}\r\n'
+        path = put(self.root, name, original)
+        legacy = "docs/legacy-evidence.txt"
+        legacy_bytes = b"an original CRLF receipt\r\n"
+        put(self.root, legacy, legacy_bytes)
+        # Exercise Git's stat cache even on systems with high-resolution ctime.
+        git(self.root, "config", "core.trustctime", "false")
+        git(self.root, "config", "core.checkStat", "minimal")
+        earlier = time.time() - 60
+        os.utime(path, (earlier, earlier))
+        init_repository(self.root)
+        git(self.root, "config", "core.autocrlf", "true")
+        self.assertEqual(git(self.root, "cat-file", "blob", "HEAD:" + name), original.replace(b"\r\n", b"\n"))
+        self.assertEqual(git(self.root, "cat-file", "blob", "HEAD:" + legacy), legacy_bytes)
+        snapshot = source.capture_snapshot(self.root, require_clean=True)
+        records = {row["path"]: row["sha256"] for row in snapshot["files"]}
+        self.assertEqual(records[name], hashlib.sha256(original).hexdigest())
+        self.assertEqual(records[legacy], hashlib.sha256(legacy_bytes).hexdigest())
+
+        previous = path.stat()
+        path.write_bytes(original.replace(b"1", b"2"))
+        os.utime(path, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+        self.assertEqual(path.stat().st_size, previous.st_size)
+        self.assertEqual(git(self.root, "status", "--porcelain"), b"")
+        result = subprocess.run(build_command(self.root, self.ui) + ["--release"], cwd=self.root,
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"}, capture_output=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"committed Git blob: {name}".encode(), result.stderr)
+        self.assertFalse(self.ui.exists())
+
+    def test_release_detects_tracked_file_replaced_between_git_and_raw_reads(self):
+        path = self.root / self.json_input
+        committed = path.read_bytes()
+        run = subprocess.run
+
+        def replace_after_git_read(argv, **kwargs):
+            result = run(argv, **kwargs)
+            if argv[-2:] == ["hash-object", "--stdin-paths"]:
+                path.write_bytes(b"[]\n")
+            return result
+
+        self.assertEqual(len(committed), len(b"[]\n"))
+        with mock.patch.object(subprocess, "run", side_effect=replace_after_git_read):
+            with self.assertRaisesRegex(source.ArtifactError, "changed during Git blob verification: " + self.json_input):
+                source.capture_snapshot(self.root, require_clean=True)
+
     def test_missing_tracked_file_and_replaced_ignored_pin_are_errors(self):
         path = self.root / "models/companion/whale.glb"
         original = path.read_bytes()

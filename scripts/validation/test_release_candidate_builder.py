@@ -234,6 +234,13 @@ file.write_text(json.dumps(receipt), encoding="ascii")
 $ErrorActionPreference='Stop'
 $target=$args[[Array]::IndexOf($args,'--target-dir')+1]
 if ($args -contains 'wasm32-unknown-unknown') {
+    if ($env:F_CANDIDATE_REPLACE_CORE) {
+        $native = [IO.File]::ReadAllText($env:F_CANDIDATE_NATIVE_TARGET)
+        $core = Join-Path $native 'x86_64-pc-windows-msvc/release/ai-tutor.exe'
+        $bytes = [IO.File]::ReadAllBytes($core)
+        $bytes[-1] = $bytes[-1] -bxor 1
+        [IO.File]::WriteAllBytes($core,$bytes)
+    }
     & $env:AI_TUTOR_BUILD_CARGO @args
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $env:AI_TUTOR_COMPILE_PYTHON $env:F_CANDIDATE_RECEIPT_WRITER @args
@@ -280,9 +287,10 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         helper.write_text(contents.replace(main_guard,fixture_observation+main_guard), encoding="utf-8")
         init_repository(self.root)
 
-    def run_candidate(self, destination, *extra_arguments, **env):
+    def run_candidate(self, destination, *extra_arguments, http=False, **env):
         return subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.builder),
-                               "-OutputDirectory", str(destination), "-PythonExecutable", sys.executable, "-NoHttpSmoke", *extra_arguments],
+                               "-OutputDirectory", str(destination), "-PythonExecutable", sys.executable,
+                               *([] if http else ["-NoHttpSmoke"]), *extra_arguments],
                               cwd=self.work, env={**self.env, **env}, capture_output=True, timeout=100)
 
     def test_unicode_candidate_is_published_only_after_both_source_checks(self):
@@ -345,6 +353,41 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         self.assertFalse(target.exists())
         self.assertEqual(self.retained.read_bytes(), b"retained")
         self.assertFalse((stages[0]/".source-check").exists())
+
+    def test_same_length_core_replaced_during_ui_build_cannot_become_the_candidate(self):
+        destination = self.work / "replaced core"
+        result = self.run_candidate(destination, F_CANDIDATE_REPLACE_CORE="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(destination.exists())
+        stage, = self.work.glob(".replaced core.build-*")
+        report = json.loads((stage / "release-build.json").read_bytes())
+        self.assertEqual(report["failed_phase"], "copying_native_outputs")
+        self.assertIn("Native compiler output changed before packaging: ai-tutor.exe", report["error"])
+        self.assertEqual(report["native_files"]["ai-tutor.exe"], hashlib.sha256(b"synthetic ai-tutor.exe").hexdigest())
+        self.assertFalse((stage / "candidate-manifest.json").exists())
+        self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
+
+    def test_changed_auxiliary_after_manifest_is_rejected_before_publication(self):
+        from test_release_source import put
+        put(self.root, "scripts/validation/release_http_smoke.py", """
+from pathlib import Path
+import sys
+binary = Path(sys.argv[sys.argv.index('--exe') + 1]).with_name('tutorctl.exe')
+data = binary.read_bytes()
+binary.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+""")
+        init_repository(self.root)
+        destination = self.work / "changed probe"
+        result = self.run_candidate(destination, http=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(destination.exists())
+        stage, = self.work.glob(".changed probe.build-*")
+        report = json.loads((stage / "release-build.json").read_bytes())
+        self.assertEqual(report["failed_phase"], "verifying_native_outputs")
+        self.assertIn("Native file changed before candidate publication: tutorctl.exe", report["error"])
+        self.assertNotEqual(report["native_files"]["tutorctl.exe"], hashlib.sha256((stage / "bin/tutorctl.exe").read_bytes()).hexdigest())
+        self.assertTrue((stage / "candidate-manifest.json").is_file())
+        self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
 
     def test_ui_compiler_receipt_must_match_the_selected_linker(self):
         destination = self.work / "bad receipt"

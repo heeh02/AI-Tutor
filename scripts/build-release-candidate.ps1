@@ -85,6 +85,14 @@ function Assert-CandidateDirectoryPath([string]$Path) {
         $taskInspect = [IO.Path]::GetDirectoryName($taskInspect)
     }
 }
+function Get-CandidateNativeDigest([string]$Path) {
+    Assert-CandidateDirectoryPath ([IO.Path]::GetDirectoryName($Path))
+    $file = [IO.FileInfo]::new($Path)
+    if (!$file.Exists -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -le 0) {
+        throw ('Expected an ordinary, non-empty native compiler output: ' + $file.Name)
+    }
+    return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
+}
 function Get-CandidatePhysicalDirectory([string]$Directory) {
     # Installation and publication use the same existing-ancestor checks and
     # GetLongPathNameW expansion. Scope the dot-source to this function.
@@ -222,6 +230,12 @@ try {
     [IO.File]::WriteAllText((Join-Path $taskPrivate 'native-argv.json'),$taskNativeRequest,[Text.UTF8Encoding]::new($false))
     Invoke-CandidateCommand $taskPowerShell (@('-NoProfile','-ExecutionPolicy','Bypass','-File',
         (Join-Path $taskRoot 'scripts/build-rust.ps1')) + $taskNativeArguments)
+    # Record the fresh native target while the successful compiler invocation
+    # is still the last build step. The UI build can take several minutes.
+    $taskReport.native_files = [ordered]@{}
+    foreach ($taskName in @('ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-calibrate-probe.exe')) {
+        $taskReport.native_files[$taskName] = Get-CandidateNativeDigest (Join-Path $taskNativeRelease $taskName)
+    }
     $taskReport.status = 'building_ui'
     Set-CandidateBuildVariable 'AI_TUTOR_COMPILE_RECEIPT' (Join-Path $taskCompilerReceipts 'ui.json')
     Set-CandidateBuildVariable 'AI_TUTOR_UI_COMPILE_ARGUMENTS' (Join-Path $taskPrivate 'ui-argv.json')
@@ -239,11 +253,17 @@ try {
     Invoke-CandidateSourceCheck 'check'
     $taskBin = Join-Path $taskOutput 'bin'
     New-Item -ItemType Directory -Path $taskBin | Out-Null
-    $taskReport.native_files = [ordered]@{}
-    foreach ($taskName in @('ai-tutor.exe','ptz-read-probe.exe','tutorctl.exe','ptz-calibrate-probe.exe')) {
+    $taskReport.status = 'copying_native_outputs'
+    foreach ($taskName in $taskReport.native_files.Keys) {
+        $taskSourceBinary = Join-Path $taskNativeRelease $taskName
+        if ((Get-CandidateNativeDigest $taskSourceBinary) -cne $taskReport.native_files[$taskName]) {
+            throw ('Native compiler output changed before packaging: ' + $taskName)
+        }
         $taskTarget = Join-Path $taskBin $taskName
-        Copy-Item -LiteralPath (Join-Path $taskNativeRelease $taskName) -Destination $taskTarget
-        $taskReport.native_files[$taskName] = (Get-FileHash -Algorithm SHA256 -LiteralPath $taskTarget).Hash.ToLowerInvariant()
+        [IO.File]::Copy($taskSourceBinary, $taskTarget)
+        if ((Get-CandidateNativeDigest $taskTarget) -cne $taskReport.native_files[$taskName]) {
+            throw ('Packaged native file differs from the compiler output: ' + $taskName)
+        }
     }
     $taskReport.program_files = [ordered]@{}
     foreach ($taskAsset in @(Get-CandidateProgramAssets $taskRoot)) {
@@ -290,6 +310,12 @@ try {
     $taskReport.status = 'verifying_source_and_compiler_receipts'
     Invoke-CandidateSourceCheck 'check' -CheckCompilerReceipts
     $taskReport.compiler_receipts = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $taskPrivate 'compiler-receipts.json')))
+    $taskReport.status = 'verifying_native_outputs'
+    foreach ($taskName in $taskReport.native_files.Keys) {
+        if ((Get-CandidateNativeDigest (Join-Path $taskBin $taskName)) -cne $taskReport.native_files[$taskName]) {
+            throw ('Native file changed before candidate publication: ' + $taskName)
+        }
+    }
     $taskReport.status = $taskCompletionStatus
     $taskReady = $true
 } catch {
