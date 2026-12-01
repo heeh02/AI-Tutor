@@ -5,12 +5,30 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import tarfile
 import tempfile
+from urllib.error import HTTPError
 import urllib.request
+import uuid
 
 from release_artifacts import ArtifactError, checked_path, check_hash, hash_file, read_json, safe_name
+
+
+def open_release_archive(url):
+    request = url
+    for attempt in range(2):
+        try:
+            return urllib.request.urlopen(request, timeout=45)
+        except HTTPError as error:
+            error.close()
+            if attempt == 1 or error.code != 618 or error.reason != 'jwt:expired':
+                raise
+            # The public release may have served a cached, expired signed
+            # redirect. Reopen the pinned entry with a fresh cache key.
+            request = urllib.request.Request(url + '?download_retry=' + uuid.uuid4().hex,
+                                             headers={'Cache-Control': 'no-cache', 'Pragma': 'no-cache'})
 
 
 def prepare(root, output):
@@ -20,7 +38,9 @@ def prepare(root, output):
     if platform.machine().lower() not in ('amd64', 'x86_64') or spec.get('schema_version') != 1:
         raise ArtifactError('only the pinned x64 build tools are supported')
     entry = spec['platforms'][host]
-    if not entry['url'].startswith('https://github.com/rustwasm/wasm-bindgen/releases/download/'+spec['wasm_bindgen']+'/'):
+    release = 'https://github.com/rustwasm/wasm-bindgen/releases/download/'+spec['wasm_bindgen']+'/'
+    url = entry['url']
+    if not url.startswith(release) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', url[len(release):]):
         raise ArtifactError('build tool URL differs from pinned version')
     safe_name(entry['member'])
     output = Path(os.path.abspath(output))
@@ -35,7 +55,7 @@ def prepare(root, output):
         with tempfile.TemporaryDirectory(prefix='pinned-bindgen-') as temp:
             archive = Path(temp)/'tool.tar.gz'
             size = 0
-            with urllib.request.urlopen(entry['url'], timeout=45) as response, archive.open('xb') as stream:
+            with open_release_archive(url) as response, archive.open('xb') as stream:
                 while chunk := response.read(1024*1024):
                     size += len(chunk)
                     if size > 64*1024*1024:

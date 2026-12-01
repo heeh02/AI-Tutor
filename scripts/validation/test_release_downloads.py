@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 import zipfile
 
 import release_download_assets as assets
@@ -178,6 +180,52 @@ class ToolDownloadTests(unittest.TestCase):
         self.assertEqual(first["binary_sha256"], digest(self.body))
         self.assertEqual(first["version"], self.version)
         self.assertEqual(cached, first)
+
+    def test_expired_release_redirect_refreshes_only_the_original_public_url(self):
+        expired = HTTPError("https://release-assets.githubusercontent.com/asset?jwt=expired-test-value",
+                            618, "jwt:expired", {}, io.BytesIO())
+        with patch.object(tools.urllib.request, "urlopen", side_effect=[expired, io.BytesIO(self.archive)]) as get:
+            with patch.object(tools.subprocess, "check_output", return_value=self.version) as execute:
+                result = tools.prepare(self.root, self.output)
+        self.assertEqual(get.call_count, 2)
+        first, second = get.call_args_list
+        self.assertEqual(first.args[0], self.entry["url"])
+        request = second.args[0]
+        refreshed = urlsplit(request.full_url)
+        self.assertEqual(refreshed._replace(query="").geturl(), self.entry["url"])
+        query = parse_qs(refreshed.query, strict_parsing=True)
+        self.assertEqual(set(query), {"download_retry"})
+        self.assertRegex(query["download_retry"][0], r"^[0-9a-f]{32}$")
+        self.assertEqual(request.get_header("Cache-control"), "no-cache")
+        self.assertNotIn("expired-test-value", request.full_url)
+        self.assertEqual([call.kwargs["timeout"] for call in (first, second)], [45, 45])
+        self.assertEqual(result["binary_sha256"], digest(self.body))
+        self.assertEqual(self.dest.read_bytes(), self.body)
+        execute.assert_called_once()
+
+    def test_only_one_expired_redirect_retry_and_no_publication_on_http_errors(self):
+        for status, reason, attempts in ((618, "jwt:expired", 2), (618, "other error", 1),
+                                         (403, "jwt:expired", 1), (404, "Not Found", 1)):
+            with self.subTest(status=status, reason=reason):
+                errors = [HTTPError(self.entry["url"], status, reason, {}, io.BytesIO()) for _ in range(attempts)]
+                with patch.object(tools.urllib.request, "urlopen", side_effect=errors) as get:
+                    with patch.object(tools.subprocess, "check_output") as execute:
+                        with self.assertRaises(HTTPError) as failed:
+                            tools.prepare(self.root, self.output)
+                self.assertEqual(failed.exception.code, status)
+                self.assertEqual(get.call_count, attempts)
+                execute.assert_not_called()
+                self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_invalid_archive_after_refresh_never_installs_or_retries_again(self):
+        expired = HTTPError(self.entry["url"], 618, "jwt:expired", {}, io.BytesIO())
+        with patch.object(tools.urllib.request, "urlopen", side_effect=[expired, io.BytesIO(b"untrusted mirror bytes")]) as get:
+            with patch.object(tools.subprocess, "check_output") as execute:
+                with self.assertRaisesRegex(ArtifactError, "SHA-256 mismatch for bindgen archive"):
+                    tools.prepare(self.root, self.output)
+        self.assertEqual(get.call_count, 2)
+        execute.assert_not_called()
+        self.assertEqual(list(self.output.iterdir()), [])
 
     def test_bad_archive_member_or_redirected_tool_is_never_installed_or_executed(self):
         for fault in ("archive", "member", "redirect"):
