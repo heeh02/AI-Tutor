@@ -305,6 +305,150 @@ test('after a reset, completion of an unrelated sink fence cannot present the pr
   assert.ok(receipts.some(r => r.fence === realSubmission && r.submitted_at_ms > submitted));
 });
 
+test('a renderer epoch change retires its Core observation and pending draw even when the actual root stays still', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const old = host.coreSnapshot(1), prev = h.robot.getMotionBinding();
+  assert.ok(h.robot._presentation.fence);
+  assert.equal(h.robot.setMotionProfile('xiaoyu_upper_body_v2'), true);
+  assert.ok(h.robot.getMotionBinding().execution_epoch > prev.execution_epoch);
+  const step = { observation_seq: old.observation_seq, tick: old.tick, layout_revision: old.layout_revision };
+  assert.throws(() => host.coreSnapshot(2), /scene_presentation_required/);
+  assert.throws(() => host.watchCoreDependencies('red', () => {}, step), /scene_grant_mismatch/);
+  h.frame(16); // Poll the previous epoch's outstanding fence.
+  assert.throws(() => host.coreSnapshot(2), /scene_presentation_required/);
+  h.frame(100);
+  h.frame(16);
+  const current = host.coreSnapshot(2);
+  assert.deepEqual(current.robot, old.robot);
+  assert.equal(current.tick, old.tick);
+});
+
+test('Core snapshot freshness is measured from submission even when its fence completes later', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const submitted = h.frame(100);
+  h.frame(170);
+  const draw = host.snapshot().last_presentation;
+  assert.equal(draw.submitted_at_ms, submitted);
+  assert.equal(draw.completed_at_ms, submitted + 170);
+  h.clock.now = submitted + 250;
+  host.coreSnapshot(1);
+  h.clock.now++;
+  assert.throws(() => host.coreSnapshot(2), /scene_presentation_required/);
+  h.frame(16);
+  assert.equal(host.coreSnapshot(2).observation_seq, 2);
+});
+
+test('a hidden, manually transformed or undrawable registered box cannot certify the current world', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const mesh = h.robot._scene.getObjectByName('scene_entity_red'), group = mesh.parent;
+  const hidden = [
+    [group, 'visible', false],
+    [mesh.material, 'visible', false],
+    [mesh.material, 'colorWrite', false],
+    [mesh.layers, 'mask', 0],
+    [mesh.geometry.drawRange, 'count', 0],
+  ];
+  for (const [object, key, value] of hidden) {
+    const original = object[key];
+    object[key] = value;
+    h.frame(100);
+    h.frame(100);
+    assert.throws(() => host.coreSnapshot(1), /scene_presentation_required/, key);
+    object[key] = original;
+  }
+  for (const object of [mesh, group]) {
+    object.updateMatrix();
+    object.matrixAutoUpdate = false;
+    object.matrix.setPosition(1, 0, 1);
+    object.matrixWorldNeedsUpdate = true;
+    h.frame(100);
+    h.frame(100);
+    assert.throws(() => host.coreSnapshot(1), /scene_presentation_required/);
+    object.matrixAutoUpdate = true;
+  }
+  h.frame(100);
+  h.frame(100);
+  assert.equal(host.coreSnapshot(1).entities[0].entity_id, 'red');
+});
+
+test('a non-unit quaternion that shrinks the rendered box, group or robot invalidates its readback', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const mesh = h.robot._scene.getObjectByName('scene_entity_red');
+  for (const node of [mesh, mesh.parent, getRoot(h.robot)]) {
+    const original = node.quaternion.clone();
+    node.quaternion.set(0.2, 0, 0, 0);
+    node.updateMatrix();
+    assert.ok(node.rotation.toArray().slice(0, 3).every(value => value === 0));
+    assert.ok(node.matrix.elements[5] < 0.95, 'actual matrix has shrunk despite zero Euler angles and unit scale');
+    h.frame(100);
+    h.frame(100);
+    assert.throws(() => host.coreSnapshot(1), /scene_presentation_required/);
+    node.quaternion.copy(original);
+  }
+  h.frame(100);
+  h.frame(100);
+  assert.equal(host.coreSnapshot(1).entities[0].entity_id, 'red');
+});
+
+test('a grant must name its original observation sequence even if layout and tick still agree', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const old = host.coreSnapshot(1);
+  const dependencies = { tick: old.tick, layout_revision: old.layout_revision };
+  assert.throws(() => host.watchCoreDependencies('red', () => {}, dependencies), /scene_grant_mismatch/);
+});
+
+test('a snapshot that fails wire encoding cannot establish a new grant observation', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  host.coreSnapshot(1);
+  host.upsertEntity({ ...target, id: 'local-zone', kind: 'zone', collidable: false, interactions: [] });
+  h.frame(100);
+  h.frame(100);
+  assert.throws(() => host.coreSnapshot(2), /scene_entity_kind/);
+  const world = host.snapshot().world;
+  assert.throws(() => host.watchCoreDependencies('red', () => {}, { observation_seq: 2, tick: world.tick,
+    layout_revision: world.layout_revision }), /scene_grant_mismatch/);
+});
+
+test('removing a replaced entity mesh releases its owned geometry and material exactly once', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const mesh = h.robot._scene.getObjectByName('scene_entity_red');
+  const owned = [mesh.geometry, mesh.material];
+  const replacements = [owned[0].clone(), owned[1].clone()];
+  const disposed = [];
+  for (const item of [...owned, ...replacements]) item.addEventListener('dispose', () => disposed.push(item));
+  [mesh.geometry, mesh.material] = replacements;
+  host.removeEntity('red');
+  host.dispose();
+  assert.deepEqual(disposed.map(item => item.uuid), owned.map(item => item.uuid));
+  for (const item of replacements) item.dispose();
+});
+
+test('a throwing mesh disposal listener still releases the remaining owned meshes and room', t => {
+  const h = mount(t), { host } = createHost(t, h, { entities: [target, { ...target,
+    id: 'second', kind: 'decoration', collidable: false, interactions: [] }] });
+  const scene = h.robot._scene, first = scene.getObjectByName('scene_entity_red'), next = scene.getObjectByName('scene_entity_second');
+  const rug = scene.getObjectByName('companion_rug'), releases = [];
+  for (const item of [first.geometry,first.material,next.geometry,next.material,rug.geometry]) {
+    item.addEventListener('dispose', () => releases.push(item.uuid));
+  }
+  first.geometry.addEventListener('dispose', () => { throw Error('controlled geometry disposal failure'); });
+  host.dispose();
+  assert.deepEqual(releases.slice().sort(), [first.geometry,first.material,next.geometry,next.material,rug.geometry].map(r => r.uuid).sort());
+  assert.equal(host.snapshot().resources.entity_meshes, 0);
+  assert.equal(host.snapshot().cleanup_error, 'controlled geometry disposal failure');
+});
+
+test('retirement inside a dependency observer leaves the old scene content disposed', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const observed = host.coreSnapshot(1);
+  host.watchCoreDependencies('red', () => host.dispose(), observed);
+  assert.equal(host.moveEntity('red', { x: 1.16, z: 0.8 }), true);
+  const state = host.snapshot();
+  assert.equal(state.disposed, true);
+  assert.deepEqual(state.resources, { entity_meshes: 0, presentation_timers: 0, root_owner: false });
+  assert.equal(h.robot._scene.getObjectByName('companion_semantic_world'), undefined);
+});
+
 test('scene.onBeforeRender changing the actual root or root owner invalidates that individual submission', t => {
   const h = mount(t), receipts = [];
   const a = lowLevel(h, { onPresented: receipt => receipts.push(receipt) });
@@ -504,7 +648,7 @@ test('Core short translations use the real footprint, exact endpoint and stable 
   const initial = host.coreSnapshot(1);
   const digest = 'a'.repeat(64);
   const step = { step_id: 'core-step-1', kind: 'approach_entity', tick: initial.tick,
-    layout_revision: initial.layout_revision, dependency_digest: digest,
+    observation_seq: initial.observation_seq, layout_revision: initial.layout_revision, dependency_digest: digest,
     skill: { start: initial.robot, kind: 'approach_entity', target_entity_id: 'red', duration_ms: 500,
       to: { x: initial.robot.x + 0.3, z: initial.robot.z }, dependency_digest: digest } };
   const scope = { identity, ownerToken: bound.token, signal: new AbortController().signal, deadline: h.clock.now + 2500 };
@@ -538,7 +682,7 @@ test('retiring a product mount or missing a presentation cannot finish its Core 
   const skill = { kind: 'face_entity', start: initial.robot, target_entity_id: 'red', duration_ms: 400,
     to_yaw_rad: 1, dependency_digest: digest };
   const step = { step_id: 'turn-1', kind: 'face_entity', tick: initial.tick,
-    layout_revision: initial.layout_revision, dependency_digest: digest, skill };
+    observation_seq: initial.observation_seq, layout_revision: initial.layout_revision, dependency_digest: digest, skill };
   const job = host.executeCoreStep(step, { identity, ownerToken: bound.token, deadline: h.clock.now + 2450 });
   const stopped = assert.rejects(job);
   h.frame(251);
@@ -552,12 +696,37 @@ function issuedTranslation(h, host) {
   assert.equal(bound.ok, true);
   const s = host.coreSnapshot(1), digest = 'c'.repeat(64);
   const step = { kind: 'approach_entity', step_id: 'granted-translation', tick: s.tick,
-    layout_revision: s.layout_revision, dependency_digest: digest,
+    observation_seq: s.observation_seq, layout_revision: s.layout_revision, dependency_digest: digest,
     skill: { kind: 'approach_entity', start: s.robot, target_entity_id: 'red', duration_ms: 500,
       dependency_digest: digest, to: { x: s.robot.x + 0.25, z: s.robot.z } } };
   const run = host.executeCoreStep(step, { identity, ownerToken: bound.token, deadline: h.clock.now + 2500 });
   return { run, step, original: s };
 }
+
+test('an independent local request with a matching step ID cannot release the active Core root', async t => {
+  const h = mount(t), { host, goal } = createHost(t, h);
+  const { run, step } = issuedTranslation(h, host);
+  const outcome = run.catch(e => e);
+  assert.equal(host.start(goal(step.step_id)).reason, 'scene_owner_busy');
+  assert.equal(host.snapshot().resources.root_owner, true);
+  for (let i = 0; i < 6; i++) { h.frame(100); await tickPromises(); }
+  const proof = await outcome;
+  assert.equal(proof.robot.x, step.skill.to.x);
+});
+
+test('pausing an executing Core step synchronously freezes the real root', async t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const { run, original } = issuedTranslation(h, host);
+  const outcome = run.then(() => 'completed', e => e.reason);
+  h.frame(100);
+  const frozen = checkRoot(h, host).actual_root;
+  assert.ok(frozen.x > original.robot.x);
+  host.pause('input');
+  assert.equal(host.snapshot().resources.root_owner, false);
+  h.frame(100);
+  assert.deepEqual(checkRoot(h, host).actual_root, frozen);
+  assert.equal(await outcome, 'input');
+});
 
 const post = { id: 'post', kind: 'obstacle', x: 0.55, z: 1.5,
   halfX: 0.025, halfZ: 0.025, height: 0.35, collidable: true, interactions: [] };
@@ -671,6 +840,10 @@ test('two independent registered props select opposite arms and bounded six-axis
     assert.equal(host.inspectTarget(item.targetId, item).pointing.status, 'missed', 'prop was fixed before solving');
     assertCandidate(item);
   }
+  const conflict = planned({ ...right, requestId: left.requestId });
+  assert.equal(conflict.status, 'unsupported');
+  assert.equal(conflict.reason, 'pointing_request_conflict');
+  assert.equal(conflict.plan, undefined);
   robot._characters.robot._elbows[1].rotation.x = -32 * Math.PI / 180;
   assertCandidate(fixture.cases.find(c => c.id === 'nonzero_elbow'));
   const out = planned({ ...right, maxDistance: 0.12 });

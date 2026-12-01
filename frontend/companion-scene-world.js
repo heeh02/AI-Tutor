@@ -91,7 +91,9 @@ function readEntity(value, footprint) {
   const minZ = entity.z - entity.halfZ, maxZ = entity.z + entity.halfZ;
   // Each face and the relative displacement between any two boxes must be representable.
   const span = 2 * (Math.max(Math.abs(minX), Math.abs(maxX)) + Math.max(Math.abs(minZ), Math.abs(maxZ)));
+  // BoxGeometry stores half-dimensions in Float32 position attributes.
   if (minX >= maxX || minZ >= maxZ || !Number.isFinite(span)
+      || Math.fround(entity.halfX) === 0 || Math.fround(entity.halfZ) === 0 || (entity.height > 0 && Math.fround(entity.height / 2) === 0)
       || ![entity.halfX * 2, entity.halfZ * 2, entity.height].every(n => Number.isFinite(Math.fround(n)))) {
     throw new RangeError('entity bounds exceed representable scene geometry');
   }

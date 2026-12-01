@@ -1,7 +1,7 @@
 // Read-only scene geometry. Candidates operate on detached CPU transforms.
 import * as THREE from './vendor/three/three.module.min.js';
 import { isMotionId, motionCapabilities, validateMotionPlan, XIAOYU_UPPER_BODY_V2 } from './companion-motion-plan.js';
-import { DEG, localDegrees, xiaoyuArmAxes } from './companion-wave-rig.js';
+import { DEG, hasRigidRotation, localDegrees, xiaoyuArmAxes } from './companion-wave-rig.js';
 
 export const SCENE_POINTING_VERSION = 'b_scene_point_readback_v1';
 export const SCENE_POINT_CANDIDATE_VERSION = 'b_scene_point_candidate_v1';
@@ -86,13 +86,22 @@ function visitVertices(mesh, fn) {
   return true;
 }
 
+function hitMaterial(hit) {
+  return Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex] : hit.object.material;
+}
+
+function altersDepthOrder(m) {
+  return m && (!m.depthTest || m.polygonOffset || (m.depthFunc !== THREE.LessEqualDepth && m.depthFunc !== THREE.LessDepth));
+}
+
 function appearance(hit) {
-  const m = Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex] : hit.object.material;
-  if (!m || !m.visible || (m.transparent && m.opacity === 0 && !m.depthWrite)) return 'skip';
+  const m = hitMaterial(hit);
+  if (!m || !m.visible || (m.transparent && m.opacity === 0 && !m.depthWrite && !m.stencilWrite
+      && m.blending === THREE.NormalBlending)) return 'skip';
   // Per-pixel alpha, clipping, transmission and custom shaders require raster
   // evidence. They cannot be treated as a solid visible surface by a CPU ray.
   if (m.transparent || m.alphaTest > 0 || m.alphaHash || m.alphaMap || m.transmission > 0 || m.clippingPlanes?.length
-      || m.isShadowMaterial || m.wireframe || m.stencilWrite || !m.colorWrite || !m.depthTest || !m.depthWrite
+      || m.isShadowMaterial || m.wireframe || m.stencilWrite || !m.colorWrite || altersDepthOrder(m) || !m.depthWrite
       || (m.blending !== THREE.NormalBlending && m.blending !== THREE.NoBlending)) return 'uncertain';
   return 'solid';
 }
@@ -118,7 +127,7 @@ function obstruction(hit) {
     distance: hit.distance, point: xyz(hit.point) };
 }
 
-function cameraVisibility(camera, meshes, point, subject, allowSameSurface) {
+function cameraVisibility(camera, meshes, depthExceptions, point, subject, allowSameSurface) {
   const ndc = point.clone().project(camera);
   if (!finite(ndc) || Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1 || ndc.z < -1 || ndc.z > 1) return { status: 'offscreen' };
   const ray = new THREE.Raycaster();
@@ -128,14 +137,23 @@ function cameraVisibility(camera, meshes, point, subject, allowSameSurface) {
   if (!Number.isFinite(distance) || distance < 0) return { status: 'offscreen' };
   ray.far = distance + EPS;
   // A mesh closer than the camera's near clipping plane does not appear.
-  const surface = firstSurface(ray, meshes, h => {
+  const inClipRange = h => {
     const z = h.point.clone().project(camera).z;
     return z >= -1 && z <= 1;
-  });
+  };
+  const surface = firstSurface(ray, meshes, inClipRange);
   if (!surface) return { status: 'visibility_unconfirmed' };
   if (surface.kind === 'uncertain') return { status: 'visibility_unconfirmed', obstruction: obstruction(surface.hit) };
   if (!belongs(surface.hit.object, subject) || (!allowSameSurface && surface.hit.distance < distance - EPS)) {
     return { status: 'occluded', obstruction: obstruction(surface.hit) };
+  }
+  // A later draw can paint over this pixel even from behind the visible
+  // surface when its depth comparison or depth offset changes the ordering.
+  if (depthExceptions.length) {
+    ray.near = surface.hit.distance;
+    ray.far = Infinity;
+    const overlay = firstSurface(ray, depthExceptions, h => altersDepthOrder(hitMaterial(h)) && inClipRange(h));
+    if (overlay) return { status: 'visibility_unconfirmed', obstruction: obstruction(overlay.hit) };
   }
   return { status: 'visible', ndc: xyz(ndc) };
 }
@@ -175,6 +193,7 @@ export function inspectScenePointing({ scene, camera, robotRoot, wrist, finger, 
   if (camera.isArrayCamera || camera.reversedDepth || camera.coordinateSystem !== THREE.WebGLCoordinateSystem) {
     return record('unsupported', { reason: 'camera_projection' });
   }
+  if (scene.overrideMaterial) return record('visibility_unconfirmed', { reason: 'scene_override_material' });
   const meshes = sceneMeshes(scene, true);
   if (!meshes) return record('unsupported', { reason: 'unsupported_scene_or_budget' });
   if (!meshes.includes(tip) || !meshes.some(m => belongs(m, target))) return record('unsupported', { reason: 'hidden_geometry' });
@@ -200,9 +219,10 @@ export function inspectScenePointing({ scene, camera, robotRoot, wrist, finger, 
   if (targetSurface.kind !== 'solid') return record('visibility_unconfirmed', { ...fields, reason: 'target_material' });
   if (!front || front.kind === 'uncertain') return record('visibility_unconfirmed', { ...fields, reason: 'pointing_ray_material' });
   if (!belongs(front.hit.object, target)) return record('occluded', { ...fields, stage: 'pointing_ray', obstruction: fields.first_hit });
-  const targetView = cameraVisibility(camera, observable, targetSurface.hit.point, target, false);
+  const depthExceptions = observable.filter(m => Array.isArray(m.material) ? m.material.some(altersDepthOrder) : altersDepthOrder(m.material));
+  const targetView = cameraVisibility(camera, observable, depthExceptions, targetSurface.hit.point, target, false);
   if (targetView.status !== 'visible') return record(targetView.status, { ...fields, stage: 'camera_target', obstruction: targetView.obstruction });
-  const fingerView = cameraVisibility(camera, observable, origin, tip, true);
+  const fingerView = cameraVisibility(camera, observable, depthExceptions, origin, tip, true);
   if (fingerView.status !== 'visible') return record(fingerView.status, { ...fields, stage: 'camera_fingertip', obstruction: fingerView.obstruction });
   return record('ray_target', { ...fields, finger_ndc: fingerView.ndc, target_ndc: targetView.ndc });
 }
@@ -210,7 +230,7 @@ export function inspectScenePointing({ scene, camera, robotRoot, wrist, finger, 
 function maxStretch(node) {
   let factor = 1;
   for (let n = node, depth = 0; n; n = n.parent) {
-    if (++depth > MAX_DEPTH || !n.matrixAutoUpdate || !n.matrixWorldAutoUpdate
+    if (++depth > MAX_DEPTH || !n.matrixAutoUpdate || !n.matrixWorldAutoUpdate || !hasRigidRotation(n)
         || !finite(n.scale) || Math.min(n.scale.x, n.scale.y, n.scale.z) <= 0) return null;
     factor *= Math.max(n.scale.x, n.scale.y, n.scale.z);
   }
@@ -249,7 +269,7 @@ export function measureSceneArmReach({ scene, robotRoot, shoulder, elbow, wrist,
     }
     const parentStretch = maxStretch(m.parent);
     let extent = 0;
-    if (parentStretch === null || !m.matrixAutoUpdate || !m.matrixWorldAutoUpdate || !finite(m.scale) || !visitVertices(m, local => {
+    if (parentStretch === null || !m.matrixAutoUpdate || !m.matrixWorldAutoUpdate || !hasRigidRotation(m) || !finite(m.scale) || !visitVertices(m, local => {
       extent = Math.max(extent, Math.hypot(local.x * m.scale.x, local.y * m.scale.y, local.z * m.scale.z) * parentStretch);
     })) return record('unsupported', { reason: 'invalid_hand_geometry' });
     hand = Math.max(hand, edges + extent);
@@ -276,7 +296,7 @@ const candidateResult = (status, fields = {}) => ({ version: SCENE_POINT_CANDIDA
 
 function visibleArmFrame(node) {
   for (let n = node, depth = 0; n; n = n.parent) {
-    if (++depth > MAX_DEPTH || !n.visible || !n.matrixAutoUpdate || !n.matrixWorldAutoUpdate || n.rotation.order !== 'XYZ'
+    if (++depth > MAX_DEPTH || !n.visible || !n.matrixAutoUpdate || !n.matrixWorldAutoUpdate || n.rotation.order !== 'XYZ' || !hasRigidRotation(n)
         || !finite(n.position) || !finite(n.scale) || Math.min(n.scale.x, n.scale.y, n.scale.z) <= 0
         || ![n.rotation.x, n.rotation.y, n.rotation.z].every(Number.isFinite)) return false;
   }
@@ -347,9 +367,10 @@ function wireJoints(channels, values) {
   return joints;
 }
 
-// For the registered floor blocks aim at a measured surface on the top face.
-// A hollow or overhanging mesh may have no surface on this line.
-function targetAim(c, meshes) {
+// Start at the centre of the registered prop. Bounded samples on the same
+// upper surface let a visible part of a block remain a pointing target when
+// another prop or a foreground rail covers only its centre.
+function targetAims(c, meshes) {
   const surfaces = meshes.filter(m => belongs(m, c.target) && c.camera.layers.test(m.layers));
   if (!surfaces.length) return { status: 'offscreen', reason: 'target_camera_layers' };
   const bounds = new THREE.Box3();
@@ -357,14 +378,25 @@ function targetAim(c, meshes) {
     return { status: 'unsupported', reason: 'invalid_target_geometry' };
   }
   if (bounds.isEmpty()) return { status: 'unsupported', reason: 'empty_target' };
-  const from = bounds.getCenter(new THREE.Vector3());
-  from.y = bounds.max.y + Math.max(0.1, bounds.max.y - bounds.min.y);
-  const ray = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0));
+  const centre = bounds.getCenter(new THREE.Vector3());
+  centre.y = bounds.max.y + Math.max(0.1, bounds.max.y - bounds.min.y);
+  const dx = (bounds.max.x - bounds.min.x) / 3, dz = (bounds.max.z - bounds.min.z) / 3;
+  const offsets = [[dx, 0], [-dx, 0]], cross = [[0, dz], [0, -dz]];
+  const samples = [[0, 0], ...(dz > dx ? [...cross, ...offsets] : [...offsets, ...cross])];
+  const ray = new THREE.Raycaster(centre.clone(), new THREE.Vector3(0, -1, 0));
   ray.layers.mask = c.camera.layers.mask;
-  const surface = firstSurface(ray, surfaces);
-  if (!surface) return { status: 'no_solution', reason: 'no_aim_surface' };
-  if (surface.kind !== 'solid') return { status: 'visibility_unconfirmed', reason: 'target_material' };
-  return { point: surface.hit.point };
+  const points = [];
+  let uncertain = false;
+  for (const [x, z] of samples) {
+    ray.ray.origin.set(centre.x + x, centre.y, centre.z + z);
+    const surface = firstSurface(ray, surfaces);
+    if (!surface) continue;
+    if (surface.kind !== 'solid') { uncertain = true; continue; }
+    const point = surface.hit.point;
+    if (!points.some(p => p.distanceToSquared(point) <= EPS * EPS)) points.push(point);
+  }
+  if (points.length) return { points };
+  return uncertain ? { status: 'visibility_unconfirmed', reason: 'target_material' } : { status: 'no_solution', reason: 'no_aim_surface' };
 }
 
 // The arm rotates upstream of the fixed finger/cap. The outer cap point
@@ -432,6 +464,7 @@ export function solveScenePointingCandidate(context = {}) {
   if ((!camera?.isPerspectiveCamera && !camera?.isOrthographicCamera) || camera.isArrayCamera || camera.reversedDepth
       || camera.coordinateSystem !== THREE.WebGLCoordinateSystem) return candidateResult('unsupported', { reason: 'camera_projection' });
   const fields = { target_id: targetId, target_revision: targetRevision, side: c.side, finger_index: c.finger.userData.index };
+  if (scene.overrideMaterial) return candidateResult('visibility_unconfirmed', { ...fields, reason: 'scene_override_material' });
   const meshes = sceneMeshes(scene, true);
   if (!meshes || !meshes.includes(c.tip)) return candidateResult('unsupported', { ...fields, reason: 'unsupported_scene_or_budget' });
   if (matrixRoles.some(role => {
@@ -444,8 +477,8 @@ export function solveScenePointingCandidate(context = {}) {
   if (meshes.some(m => camera.layers.test(m.layers) && !staticVertices(m))) {
     return candidateResult('visibility_unconfirmed', { ...fields, reason: 'deformed_or_custom_geometry' });
   }
-  const aim = targetAim(c, meshes), emitter = fingertipRay(c.finger, c.tip, camera);
-  if (aim.status) return candidateResult(aim.status, { ...fields, reason: aim.reason });
+  const aims = targetAims(c, meshes), emitter = fingertipRay(c.finger, c.tip, camera);
+  if (aims.status) return candidateResult(aims.status, { ...fields, reason: aims.reason });
   if (emitter.status) return candidateResult(emitter.status, { ...fields, reason: emitter.reason });
   const capLocal = c.tip.worldToLocal(emitter.origin.clone());
   const virtual = predictionScene(c), channels = pointingChannels(virtual);
@@ -453,20 +486,32 @@ export function solveScenePointingCandidate(context = {}) {
   if (channels.some(a => a.degrees < a.min || a.degrees > a.max)) return candidateResult('unsupported', { ...fields, reason: 'start_outside_limits' });
   const matrices = Object.fromEntries(matrixRoles.map(role => [role, c[role].matrixWorld.toArray()]));
   fields.start_pose = { ...matrices, joints: wireJoints(channels, start) };
-  fields.aim_point = xyz(aim.point);
-  const evaluate = forwardEvaluator(virtual, channels, capLocal, aim.point, maxDistance);
   const budget = { count: 0 };
   const seeds = [start, [32, -26, 28, 48, -15, 12], [20, 12, -32, 78, 16, -20]];
+  const pending = seeds.map(seed => ({ aim: aims.points[0], seed }));
+  const alternatives = aims.points.slice(1);
   let failure = null, closest = null;
-  for (const seed of seeds) {
+  while (pending.length || alternatives.length) {
     if (budget.count >= POINT_SEARCH.maxEvaluations - 1) break;
+    if (!pending.length) pending.push(...alternatives.splice(0).map(aim => ({ aim, seed: start })));
+    const { aim, seed } = pending.shift();
+    fields.aim_point = xyz(aim);
+    const evaluate = forwardEvaluator(virtual, channels, capLocal, aim, maxDistance);
     const { angles, solution } = fitPointing(seed, channels, evaluate, budget);
     if (!Number.isFinite(solution.score)) return candidateResult('unsupported', { ...fields, reason: 'invalid_forward_transform' });
-    if (!closest || solution.score < closest.score) closest = solution;
+    if (!closest || solution.score < closest.solution.score) closest = { solution, aim };
     if (solution.angle > POINT_SEARCH.maxAngle || solution.miss > POINT_SEARCH.maxMiss
         || solution.forward < POINT_SEARCH.minClearance || solution.forward > maxDistance) continue;
     const observed = inspectScenePointing(virtual);
-    if (observed.status !== 'ray_target') { failure ??= { observed, solution }; continue; }
+    if (observed.status !== 'ray_target') {
+      failure ??= { observed, solution, aim };
+      // An accurate but hidden ray supplies a nearby starting posture. Try
+      // other patches before spending more of the shared budget on that ray.
+      if (observed.stage === 'camera_target' || observed.stage === 'pointing_ray') {
+        pending.unshift(...alternatives.splice(0).map(aim => ({ aim, seed: angles })));
+      }
+      continue;
+    }
     if (observed.hit.distance < POINT_SEARCH.minClearance || observed.hit.distance > maxDistance) continue;
     const span = Math.max(...angles.map((v, i) => Math.abs(v - start[i])));
     const duration = Math.max(400, Math.ceil(1000 * span / POINT_SEARCH.speedDegPerSecond));
@@ -477,8 +522,9 @@ export function solveScenePointingCandidate(context = {}) {
       solver: { evaluations: budget.count, angular_error_rad: solution.angle, perpendicular_error: solution.miss },
       predicted: { ...observed, source: 'predicted_three_scene_geometry' } });
   }
-  const best = failure?.solution ?? closest;
-  const solver = { evaluations: budget.count, angular_error_rad: best.angle, perpendicular_error: best.miss };
+  const best = failure ?? closest;
+  fields.aim_point = xyz(best.aim);
+  const solver = { evaluations: budget.count, angular_error_rad: best.solution.angle, perpendicular_error: best.solution.miss };
   if (failure && ['offscreen', 'occluded', 'visibility_unconfirmed', 'unsupported'].includes(failure.observed.status)) {
     const { observed } = failure;
     return candidateResult(observed.status, { ...fields, solver, reason: observed.reason ?? observed.stage,

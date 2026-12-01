@@ -35,7 +35,7 @@ globalThis.requestAnimationFrame = callback => { frames.set(++frameId, callback)
 globalThis.cancelAnimationFrame = id => frames.delete(id);
 const definitions = new Map();
 globalThis.customElements = { get: name => definitions.get(name), define: (name, ctor) => definitions.set(name, ctor) };
-const { AiTutorRoom } = await import('../home-environment.js');
+const { AiTutorRoom, CompanionRoomGeometry } = await import('../home-environment.js');
 
 class Sink {
   constructor() { this.domElement = new Node(); this.renders = 0; this.sizes = 0; this.disposals = 0; }
@@ -131,4 +131,85 @@ test('zero-area or hidden room waits for a visible draw before announcing ready'
   room.clientHeight = 0; room._resizeObserver.callback([]);
   room._syncPlayback();
   assert.equal(room._renderer.renders, 1);
+});
+
+test('context lost during a draw cannot replace fallback with a ready notification', () => {
+  const room = createRoom(); room.connectedCallback();
+  const events = [];
+  room.addEventListener('room-ready', () => events.push('ready'));
+  room.addEventListener('room-error', event => events.push(event.detail.reason));
+  room._renderer.render = () => {
+    room._contextLost = true;
+    room._activateFallback('context-lost');
+  };
+  assert.equal(room._renderSafely(), false);
+  assert.deepEqual(events, ['context-lost']);
+  assert.equal(room.dataset.renderState, 'fallback');
+  assert.equal(room._fallback.hidden, false);
+});
+
+test('unreported context loss or lost visibility during drawing cannot announce ready', () => {
+  for (const invalidate of [
+    room => { room._renderer.getContext = () => ({ isContextLost: () => true }); },
+    () => { document.hidden = true; },
+    room => { room.clientWidth = 0; },
+  ]) {
+    const room = createRoom(); room.connectedCallback();
+    room._fallback.hidden = false; room.dataset.renderState = 'loading';
+    const events = [];
+    room.addEventListener('room-ready', () => events.push('ready'));
+    room._renderer.render = () => invalidate(room);
+    assert.equal(room._renderSafely(), false);
+    assert.deepEqual(events, []);
+    assert.equal(room._fallback.hidden, false);
+    room.disconnectedCallback(); document.hidden = false;
+  }
+});
+
+test('a throwing resource listener does not prevent renderer retirement or error fallback', () => {
+  const room = createRoom(); room.connectedCallback();
+  const old = room._renderer, mesh = room._roomGeometry.mesh;
+  const disposalError = new Error('controlled disposal listener failure');
+  mesh.material.addEventListener('dispose', () => { throw disposalError; });
+  let forceLoss = 0, lateResource = 0;
+  old.forceContextLoss = () => { forceLoss++; };
+  room._textures.add({ dispose() { lateResource++; } });
+  old.fail = true;
+  const events = [];
+  room.addEventListener('room-error', event => events.push(event.detail.reason));
+  assert.doesNotThrow(() => room._renderSafely());
+  assert.equal(old.disposals, 1);
+  assert.equal(forceLoss, 1);
+  assert.equal(lateResource, 1);
+  assert.equal(room._stage.children.length, 0);
+  assert.equal(room._textures.size, 0);
+  assert.deepEqual(events, ['render-failed']);
+  assert.equal(room._fallback.hidden, false);
+  assert.equal(room._lastDisposeError, disposalError);
+});
+
+test('room geometry releases all owned resources when a dispose callback throws or reenters', () => {
+  // Exercise the production disposer with real Three objects; building textures
+  // is unrelated to this ownership boundary and would require a canvas backend.
+  const geometry = Object.create(CompanionRoomGeometry.prototype);
+  const root = geometry.root = new THREE.Group(), parent = new THREE.Group();
+  const materialA = new THREE.MeshBasicMaterial(), materialB = new THREE.MeshBasicMaterial();
+  const texture = new THREE.Texture(), meshGeometry = new THREE.BoxGeometry();
+  root.add(new THREE.Mesh(meshGeometry, materialA)); parent.add(root);
+  Object.assign(geometry, { disposed: false, _materials: new Set([materialA, materialB]),
+    _textures: new Set([texture]), _geometries: new Set([meshGeometry]), _curtains: [{}],
+    _renderer: {}, rug: root.children[0] });
+  const released = [], disposalError = new Error('controlled material disposal failure');
+  materialA.addEventListener('dispose', () => { released.push('materialA'); geometry.dispose(); throw disposalError; });
+  materialB.addEventListener('dispose', () => released.push('materialB'));
+  texture.addEventListener('dispose', () => released.push('texture'));
+  meshGeometry.addEventListener('dispose', () => released.push('geometry'));
+  assert.doesNotThrow(() => geometry.dispose());
+  assert.deepEqual(released, ['materialA', 'materialB', 'texture', 'geometry']);
+  assert.equal(geometry._disposeError, disposalError);
+  assert.equal(parent.children.length, 0);
+  assert.equal(root.children.length, 0);
+  assert.equal(geometry._materials.size + geometry._textures.size + geometry._geometries.size, 0);
+  assert.equal(geometry.rug, null);
+  assert.equal(geometry._renderer, null);
 });

@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage, requestedWebglBackend } from './companion-webgl-fixture.mjs';
 import { inspectDist, probeRequestedWebgl, requireRequestedWebgl, runnerInputs, saveBrowserEvidence, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
 import { verifySuppressedClaim, verifySuppressedPlanning } from './companion-v12-product-reentry.mjs';
+import { installRendererFrameDiagnostics } from './companion-frame-diagnostics.mjs';
 
 const [origin, sourceDist, targetDist] = process.argv.slice(2);
 const surface = process.env.B_PRODUCT_WAVE_PAGE || 'voice';
@@ -28,7 +29,7 @@ const report = { status: 'FAIL', requested_backend: requestedWebglBackend, scope
 const apiPath = url => new URL(url).pathname;
 async function exerciseApp() {
   report.stage = 'candidate';
-  report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-product-reentry.mjs']);
+  report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-product-reentry.mjs', './companion-frame-diagnostics.mjs']);
   await mkdir(dirname(targetDist), { recursive: true });
   await cp(sourceDist, targetDist, { recursive: true, force: false, errorOnExist: true });
   report.assets = await inspectDist(targetDist);
@@ -40,6 +41,7 @@ async function exerciseApp() {
   page = await browser.newPage({ viewport: { width: 1024, height: 1000 }, deviceScaleFactor: screenDpr,
     reducedMotion: scenario === 'reduced-motion' ? 'reduce' : 'no-preference' });
   report.observed = watchBrowser(page);
+  await page.addInitScript(installRendererFrameDiagnostics);
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => {
     const path = apiPath(request.url());
@@ -158,6 +160,7 @@ async function exerciseApp() {
     document.addEventListener('click', barrier, true);
   });
   report.stage = 'gesture_admission';
+  await page.evaluate(() => globalThis.__bRendererFrameTrace?.mark('gesture_admission'));
   const interrupt = scenario === 'record-start' || scenario === 'activity-change';
   const trigger = () => input === 'keyboard' ? button.press('Enter') : button.click({ timeout: 8000 });
   if (scenario === 'reenter-planning') report.suppressed = await verifySuppressedPlanning(page, robot, trigger, requests);
@@ -287,6 +290,11 @@ try {
   if (page) {
     report.readiness_events = await page.evaluate(() => window.waveReadiness).catch(() => []);
     report.owner_states = await page.evaluate(() => window.waveOwners).catch(() => []);
+    report.frame_trace = await page.evaluate(() => {
+      const trace = globalThis.__bRendererFrameTrace?.snapshot();
+      globalThis.__bRendererFrameTrace?.release();
+      return trace;
+    }).catch(() => null);
   }
   try { await saveBrowserEvidence('product-' + scenario, report, page, { images, captureTerminal: scenario === 'complete' }); }
   finally { await browser?.close(); }

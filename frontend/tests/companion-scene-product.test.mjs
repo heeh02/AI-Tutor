@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { productHarness } from './fixtures/companion-product-harness.mjs';
@@ -277,6 +278,94 @@ test('an authoritative cancel lease of 600 ms releases the new opportunity at th
   assert.equal((await successor).status, 'blocked');
 });
 
+for (const result of ['unavailable', 'queued']) {
+  test('an inconclusive ' + result + ' readback preserves the original unknown claim lease across mounts', async t => {
+    const h = productHarness(t, 'lease-read-' + result), original = h.mount();
+    await h.pump(() => ready(original));
+    const intent = h.intent(original);
+    h.intercept = path => {
+      if (path === 'scene/claim') return Promise.reject(new TypeError('claim reply lost'));
+      if (path === 'scene/status' || (path === 'scene/recover' && result === 'unavailable')) {
+        return h.response({ detail: 'service_unavailable' }, 503);
+      }
+    };
+    const first = original.applySceneIntent(intent);
+    await h.pump(() => !original.activity.active);
+    await first;
+    assert.equal(original.activity.waitingForRelease(), true);
+    original.setConnected(false);
+    const next = h.mount();
+    await h.pump(() => next.nodes?.robot.getRendererDiagnostics().state === 'ready');
+    const read = next.applySceneIntent({ ...intent, decision: 'readback' });
+    await h.pump(() => !next.activity.active);
+    await read;
+    assert.equal(h.count('scene/recover'), 1);
+    assert.equal(next.activity.waitingForRelease(), true, 'an inconclusive read cannot release the body');
+    const later = { ...intent, opportunity_seq: 8, opportunity_key: 'after-uncertain-read' };
+    await assert.rejects(next.applySceneIntent(later), { reason: 'scene_busy' });
+    assert.equal(h.count('scene/create'), 1);
+    assert.equal(h.count('scene/claim'), 1);
+    await h.pump(() => !next.activity.waitingForRelease(), 330);
+  });
+}
+
+test('a withdrawal on an overlapping mount synchronously stops the original opportunity owner', async t => {
+  const h = productHarness(t, 'overlapping-withdrawal'), original = h.mount(), next = h.mount();
+  await h.pump(() => ready(original) && ready(next));
+  const intent = h.intent(original), pending = Promise.withResolvers();
+  h.intercept = path => path === 'scene/claim' ? pending.promise : undefined;
+  const first = consume(original.applySceneIntent(intent));
+  await h.pump(() => h.count('scene/claim') === 1);
+  const duplicate = consume(next.applySceneIntent(intent));
+  const withdrawal = next.applySceneIntent({ ...intent, decision: 'rejected' });
+  assert.equal(Boolean(original.activity.active), false, 'original owner retired before the rejection returns');
+  assert.equal(next.activity.active, null);
+  await withdrawal;
+  await h.pump(() => h.count('scene/cancel') === 1);
+  const claim = h.calls.find(c => c.path === 'scene/claim');
+  assert.deepEqual(h.calls.find(c => c.path === 'scene/cancel').data, claim.data);
+  pending.resolve(h.response(h.tasks.get(claim.data.task_id)));
+  await Promise.all([first, duplicate]);
+  assert.equal(h.count('renderer/register'), 1);
+  assert.equal(h.count('scene/create'), 1);
+  assert.equal(h.count('scene/claim'), 1);
+  assert.equal(h.facts.at(-1).outcome, 'interrupted');
+  assert.equal(h.facts.at(-1).interrupted_by, null);
+});
+
+test('synchronous owner retirement holds a new opportunity on both mounts until the original cancel settles', async t => {
+  const h = productHarness(t, 'stop-reentry'), demo = h.mount(), next = h.mount();
+  await h.pump(() => ready(demo) && ready(next));
+  const intent = h.intent(demo), create = Promise.withResolvers(), cancel = Promise.withResolvers();
+  h.intercept = (path, data) => {
+    if (path === 'scene/create' && h.count(path) === 1) {
+      h.tasks.set(data.task_id, { ...h.envelope(data), task_id: data.task_id, goal: data.goal, status: 'queued', completed_prefix: [] });
+      return create.promise;
+    }
+    if (path === 'scene/cancel') return cancel.promise;
+  };
+  const first = consume(demo.applySceneIntent(intent));
+  await h.pump(() => h.count('scene/create') === 1);
+  const reentries = [];
+  demo.nodes.robot.addEventListener('motion-owner-state', e => {
+    if (e.detail.phase !== 'retired' || reentries.length) return;
+    for (const element of [demo,next]) reentries.push(consume(element.applySceneIntent({ ...intent,
+      opportunity_key: 'new-' + reentries.length, opportunity_seq: intent.opportunity_seq + reentries.length + 1 })));
+  });
+  demo.activity.stop();
+  await h.pump(() => h.count('scene/cancel') === 1);
+  assert.equal(reentries.length, 2);
+  assert.equal(h.count('scene/create'), 1, 'neither renderer can start while cancel is pending');
+  assert.equal(demo.activity.active, null);
+  assert.equal(next.activity.active, null);
+  assert.deepEqual((await Promise.all(reentries)).map(r => r.reason), ['scene_busy','scene_busy']);
+  const task = h.tasks.get('intent-' + intent.opportunity_key);
+  cancel.resolve(h.response({ ...task, status: 'cancelled', step: null }));
+  create.resolve(h.response(task));
+  await first;
+  assert.equal(next.activity.waitingForRelease(), false);
+});
+
 test('whole-task timeout during an unanswered claim reads the original tuple without sending Scene or C1 cancel', async t => {
   const h = productHarness(t, 'task-timeout'), demo = h.mount();
   await h.pump(() => ready(demo));
@@ -354,6 +443,348 @@ test('readback of opportunity A cannot take over while B awaits a cancel acknowl
 });
 
 const sceneJournalKey = 'ai-tutor.scene-opportunities.v1';
+
+const activityCapability = {
+  available: true, contract_version: 'companion_scene_task_v1', backend_id: 'kinematic_v1',
+  snapshot_version: 'companion_scene_snapshot_room_v1', virtual_only: true, actuator_execution: false,
+  activity_intents: { available: true, contract_version: 'companion_activity_scene_intent_v1',
+    proposal_version: 'companion_scene_proposal_v1', source_contract: 'learning_submission_v2',
+    skills: ['approach_face', 'approach_face_wave'], creator: 'bound_renderer_bridge',
+    max_steps: 64, max_replans: 4, max_task_duration_ms: 60000, active_pointing: false }
+};
+
+function teachingOffer(h, demo) {
+  const { runtime_id, layout_revision } = demo.activity.host.snapshot().world;
+  const { target_entity_id, target_revision } = demo.getSceneTargets()[0];
+  const issued_at_ms = Date.now();
+  const guard = { schema_version: 'companion_teaching_scene_projection_v1', identity: structuredClone(h.identity), activity_id: h.activityId,
+    scene_instance_id: runtime_id, layout_revision, issued_at_ms, expires_at_ms: issued_at_ms + 60000 };
+  const intent = { schema_version: 'companion_activity_scene_intent_v1', opportunity_id: 'teaching-request-1',
+    source: { client_submission_id: 'input-1', original_generation: 2 },
+    expected_target: { entity_id: target_entity_id, revision: target_revision },
+    proposal: { schema_version: 'companion_scene_proposal_v1', skill: 'approach_face', target: { only_target: true },
+      budget: { max_steps: 16, max_replans: 2, timeout_ms: 20000 } } };
+  const id = 'activity-' + createHash('sha256').update(intent.opportunity_id).digest('hex');
+  return { intent, guard, id };
+}
+
+function activityView(h, data, offer) {
+  const { snapshot } = h.calls.findLast(c => c.path === 'scene/observe').data;
+  return { ...h.envelope(data), task_id: offer.id, goal: { target_entity_id: 'red-block',
+    max_distance: snapshot.robot.radius + 0.12, yaw_tolerance_rad: 0.08, wave: offer.intent.proposal.skill === 'approach_face_wave' },
+    status: 'queued', reason: null, steps_issued: 0, replans: 0, step: null, task_remaining_ms: 20000,
+    verified_effects: null, completed_prefix: [], unconfirmed_step: null,
+    intent_digest: 'a'.repeat(64), budget: structuredClone(offer.intent.proposal.budget),
+    source_event: { request_id: offer.intent.opportunity_id, event_id: 'event-input-1', event_version: 1 } };
+}
+
+test('negotiated teaching acceptance sends the complete source and budget to the sole create and reuses its hashed task', async t => {
+  const h = productHarness(t, 'a13-wire'), demo = h.mount(), held = Promise.withResolvers();
+  await h.pump(() => ready(demo));
+  assert.equal(demo.getTeachingSceneContext(), null);
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  const offer = teachingOffer(h, demo), { intent, guard, id } = offer;
+  assert.deepEqual(demo.getTeachingSceneContext(), { schema_version: 'companion_teaching_scene_bridge_v1',
+    scene_instance_id: guard.scene_instance_id, layout_revision: guard.layout_revision, targets: [intent.expected_target] });
+  assert.deepEqual(h.calls, []);
+  h.intercept = (path, data) => {
+    if (path === 'scene/create') {
+      h.tasks.set(id, activityView(h, data, offer));
+      return held.promise;
+    }
+  };
+  const first = demo.acceptTeachingSceneProposal(intent, guard);
+  const duplicate = demo.acceptTeachingSceneProposal(structuredClone(intent), structuredClone(guard));
+  await h.pump(() => h.count('scene/create') === 1);
+  const creation = h.calls.find(c => c.path === 'scene/create').data;
+  assert.deepEqual(Object.keys(creation).sort(), ['activity_intent','backend','expected_identity','protocol_version','renderer','scope']);
+  assert.deepEqual(creation.activity_intent, intent);
+  assert.equal(demo.activity.active.id, id);
+  const changed = structuredClone(intent);
+  changed.proposal.budget.max_steps++;
+  await assert.rejects(demo.acceptTeachingSceneProposal(changed, guard), { reason: 'scene_intent_conflict' });
+  held.resolve(h.response(h.tasks.get(id)));
+  await h.pump(() => !demo.activity.active);
+  await Promise.all([first, duplicate]);
+  assert.equal(h.facts.at(-1).task_id, id);
+  assert.equal(h.facts.at(-1).outcome, 'blocked');
+  const read = demo.acceptTeachingSceneProposal(intent, guard);
+  await h.pump(() => !demo.activity.active);
+  assert.equal((await read).status, 'blocked');
+  const saved = JSON.parse(sessionStorage.getItem(sceneJournalKey));
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0].owner.renderer, creation.renderer);
+  assert.equal(h.count('scene/create'), 1);
+  assert.equal(h.count('scene/claim'), 1);
+  assert.deepEqual(h.calls.find(c => c.path === 'scene/status').data, h.calls.find(c => c.path === 'scene/claim').data);
+});
+
+test('absence, expiry, changed scope, a stale layout or an invalid complete teaching proposal cannot dispatch', async t => {
+  const h = productHarness(t, 'a13-gates'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const { intent, guard } = teachingOffer(h, demo);
+  for (const edit of [cap => delete cap.activity_intents, cap => { cap.actuator_execution = true; },
+    cap => { cap.activity_intents.active_pointing = true; }, cap => { cap.activity_intents.max_steps--; },
+    cap => { cap.activity_intents.skills = ['approach_face','approach_face']; },
+    cap => { cap.activity_intents.source_contract = 'unknown'; }]) {
+    const cap = structuredClone(activityCapability);
+    edit(cap);
+    demo.setAttribute('scene-capability', JSON.stringify(cap));
+    assert.equal(demo.getTeachingSceneContext(), null);
+    await assert.rejects(demo.acceptTeachingSceneProposal(intent, guard));
+  }
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  for (const edit of [(i, g) => { g.activity_id = 'different'; }, (i, g) => { g.identity.generation++; },
+    (i, g) => { g.scene_instance_id = 'old-room'; }, (i, g) => { g.layout_revision++; },
+    (i, g) => { g.issued_at_ms -= 60000; g.expires_at_ms = Date.now() - 1; },
+    (i, g) => { g.expires_at_ms += 1; }, i => { i.expected_target.revision++; },
+    i => { i.proposal.target = { entity_id: 'missing' }; }, i => { i.proposal.skill = 'point'; },
+    i => { i.proposal.budget.max_replans = 5; }, i => { i.proposal.budget.max_steps = 1.5; },
+    i => { i.source.event_id = 'untrusted-event'; }, i => { i.proposal.target.permit = true; }]) {
+    const value = structuredClone(intent), current = structuredClone(guard);
+    edit(value, current);
+    await assert.rejects(demo.acceptTeachingSceneProposal(value, current));
+  }
+  assert.equal(h.count('scene/create') + h.count('scene/claim'), 0);
+  assert.deepEqual(h.calls, []);
+});
+
+test('the verified capability works before connection and after a delayed robot definition', async t => {
+  const h = productHarness(t, 'a13-upgrade', { lateRobot: true }), Product = customElements.get('ai-tutor-scene-demo');
+  const demo = new Product();
+  t.after(() => demo.setConnected(false));
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  demo.setAttribute('identity', JSON.stringify(h.identity));
+  demo.setAttribute('activity-id', h.activityId);
+  demo.setConnected(true);
+  assert.equal(demo.getTeachingSceneContext(), null);
+  h.defineRobot();
+  await turn();
+  assert.deepEqual(demo.getTeachingSceneContext()?.targets, [{ entity_id: 'red-block', revision: 1 }]);
+  demo.setAttribute('scene-capability', '{}');
+  assert.equal(demo.getTeachingSceneContext(), null);
+  assert.deepEqual(h.calls, []);
+});
+
+for (const interrupt of ['capability', 'remount', 'caller-mutation']) {
+  test('teaching approval during asynchronous SHA-256 handles ' + interrupt, async t => {
+    const h = productHarness(t, 'a13-hash-' + interrupt), demo = h.mount();
+    await h.pump(() => ready(demo));
+    demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+    const offer = teachingOffer(h, demo), original = structuredClone(offer), held = Promise.withResolvers();
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    t.mock.method(crypto.subtle, 'digest', async (...args) => { await held.promise; return digest(...args); });
+    h.intercept = (path, data) => {
+      if (path !== 'scene/create') return;
+      h.tasks.set(original.id, activityView(h, data, original));
+      return h.response(h.tasks.get(original.id));
+    };
+    const result = consume(demo.acceptTeachingSceneProposal(offer.intent, offer.guard));
+    assert.ok(demo.activity.active, 'the original owner reserves the decision before awaiting the hash');
+    if (interrupt === 'capability') {
+      demo.setAttribute('scene-capability', '{}');
+      assert.equal(demo.activity.active, null);
+      demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+    } else if (interrupt === 'remount') {
+      demo.setConnected(false);
+      demo.setConnected(true);
+    } else {
+      offer.intent.source.client_submission_id = 'changed';
+      offer.intent.expected_target.revision++;
+      offer.intent.proposal.budget.timeout_ms = 1;
+      offer.guard.identity.generation++;
+      offer.guard.expires_at_ms = 1;
+    }
+    held.resolve();
+    await h.pump(() => !demo.activity.active);
+    await result;
+    if (interrupt === 'caller-mutation') {
+      assert.deepEqual(h.calls.find(c => c.path === 'scene/create').data.activity_intent, original.intent);
+      assert.equal(h.count('scene/create'), 1);
+    } else {
+      const read = await demo.acceptTeachingSceneProposal(original.intent, original.guard);
+      assert.equal(read.status, 'unknown');
+      assert.equal(h.count('scene/create') + h.count('scene/claim') + h.count('renderer/register'), 0);
+    }
+  });
+}
+
+test('an A13 goal-free archive is a status or original-owner recover result, and cannot authorize a claim or publish a teaching fact', async t => {
+  const h = productHarness(t, 'a13-archive'), original = h.mount();
+  await h.pump(() => ready(original));
+  original.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  const offer = teachingOffer(h, original);
+  offer.intent.proposal.skill = 'approach_face_wave';
+  let owner, alter;
+  h.intercept = (path, data) => {
+    if (path === 'scene/create') owner = { ...data.renderer };
+    if (!['scene/create','scene/status','scene/recover'].includes(path)) return;
+    const sample = { target_entity_id: 'red-block', target_revision: 1, observation_seq: 9, tick: 21, layout_revision: 1 };
+    const view = { ...h.envelope(data), task_id: offer.id, status: 'completed', reason: null, steps_issued: 1, replans: 0,
+      verified_effects: { ...sample, source: 'accepted_scene_observation', arrived: true, facing: true }, unconfirmed_step: null,
+      verified_interruption: null, invalidated_steps: [], last_c1_receipt: null,
+      stage_counts: { target_selections: 1, compile_calls: 1, step_grants: 1 },
+      completed_prefix: [{ ...sample, kind: 'wave', step_id: 'archived-wave', source: 'c1_renderer_completed',
+        c1_execution_id: 'wave-' + owner.execution_epoch + '-archived-wave', c1_receipt_seq: 2 }],
+      read_only: true, can_execute: false, automatic_replay: false, task_remaining_ms: 0, step: null };
+    alter?.(view, data);
+    return h.response(view);
+  };
+  const first = original.acceptTeachingSceneProposal(offer.intent, offer.guard);
+  await h.pump(() => !original.activity.active);
+  assert.equal((await first).read_only, true);
+  assert.equal(h.count('scene/status'), 1, 'the create response itself was inadmissible');
+  assert.deepEqual(h.facts, []);
+  original.setConnected(false);
+  const next = h.mount();
+  next.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  const recover = async () => {
+    const pending = next.acceptTeachingSceneProposal(offer.intent, offer.guard);
+    await h.pump(() => !next.activity.active);
+    return pending;
+  };
+  const archived = await recover();
+  assert.equal(archived.read_only, true);
+  assert.equal(next.dataset.scenePhase, 'completed');
+  assert.equal(next.dataset.sceneReason, 'scene_archived_result');
+  const recovery = h.calls.find(c => c.path === 'scene/recover').data;
+  assert.equal(recovery.task_id, offer.id);
+  assert.deepEqual(recovery.previous_owner.renderer, owner);
+  assert.notDeepEqual(recovery.renderer, owner);
+  assert.deepEqual(h.facts, []);
+  for (alter of [v => { v.read_only = false; }, v => { v.can_execute = true; }, v => { v.automatic_replay = true; },
+    v => { v.task_remaining_ms = 1; }, v => { v.step = { step_id: 'grant' }; }, v => { v.status = 'queued'; },
+    v => { v.steps_issued = 17; }, v => { v.replans = 3; }, v => { v.permit = 'other'; },
+    v => { v.task_id = 'foreign-task'; }, v => { v.identity.generation++; }, v => { v.renderer = owner; },
+    v => { v.completed_prefix[0].c1_execution_id = 'wrong-execution'; },
+    v => { v.completed_prefix[0].c1_receipt_seq = 1; }, v => { v.verified_effects.target_revision++; },
+    v => { v.verified_effects.source = 'model'; }, v => { v.verified_effects.tick = 0; },
+    v => {
+      delete v.read_only; delete v.can_execute; delete v.automatic_replay;
+      v.goal = JSON.parse(sessionStorage.getItem(sceneJournalKey))[0].wireGoal;
+      v.budget = offer.intent.proposal.budget; v.intent_digest = 'a'.repeat(64);
+    }]) {
+    assert.equal((await recover()).status, 'unknown');
+    assert.equal(next.dataset.scenePhase, 'unknown');
+  }
+  assert.equal(h.count('scene/create'), 1);
+  assert.equal(h.count('scene/claim') + h.count('motion/claim') + h.count('scene/finish'), 0);
+  assert.equal(next.activity.host.snapshot().world.tick, 0);
+  assert.ok(h.facts.every(f => f.outcome === 'unknown' && f.arrived === null && f.facing === null));
+});
+
+test('withdrawing the teaching advertisement during a dispatched claim synchronously freezes its owner and cancels its hashed task', async t => {
+  const h = productHarness(t, 'a13-revoke'), demo = h.mount(), claim = Promise.withResolvers();
+  await h.pump(() => ready(demo));
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  const offer = teachingOffer(h, demo);
+  h.intercept = (path, data) => {
+    if (path === 'scene/create') {
+      h.tasks.set(offer.id, activityView(h, data, offer));
+      return h.response(h.tasks.get(offer.id));
+    }
+    if (path === 'scene/claim') return claim.promise;
+  };
+  const run = consume(demo.acceptTeachingSceneProposal(offer.intent, offer.guard));
+  await h.pump(() => h.count('scene/claim') === 1);
+  demo.setAttribute('scene-capability', JSON.stringify({ ...activityCapability, activity_intents: { available: false } }));
+  assert.equal(demo.activity.active, null);
+  assert.equal(demo.getTeachingSceneContext(), null);
+  await h.pump(() => h.count('scene/cancel') === 1);
+  const cancel = h.calls.find(c => c.path === 'scene/cancel').data;
+  assert.equal(cancel.task_id, offer.id);
+  assert.deepEqual(cancel, h.calls.find(c => c.path === 'scene/claim').data);
+  claim.resolve(h.response({}));
+  await run;
+  assert.equal(h.facts.at(-1).outcome, 'interrupted');
+  assert.equal(h.facts.at(-1).interrupted_by, null);
+  assert.deepEqual([h.count('scene/create'), h.count('scene/claim'), h.count('scene/finish')], [1,1,0]);
+});
+
+test('an A13 create reply with a mismatched source, budget or digest yields only a read of the original task', async t => {
+  const h = productHarness(t, 'a13-bad-live'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  for (const [index, change] of [v => { v.source_event.request_id = 'other'; }, v => { v.source_event.event_version = 0; },
+    v => { v.budget.max_steps++; }, v => { delete v.intent_digest; }].entries()) {
+    const offer = teachingOffer(h, demo);
+    offer.intent.opportunity_id += '-' + index;
+    offer.id = 'activity-' + createHash('sha256').update(offer.intent.opportunity_id).digest('hex');
+    h.intercept = (path, data) => {
+      if (path !== 'scene/create') return;
+      const view = activityView(h, data, offer);
+      change(view);
+      return h.response(view);
+    };
+    const result = demo.acceptTeachingSceneProposal(offer.intent, offer.guard);
+    await h.pump(() => !demo.activity.active);
+    assert.equal((await result).status, 'unknown');
+    assert.equal(h.calls.findLast(c => c.path === 'scene/status').data.task_id, offer.id);
+  }
+  assert.equal(h.count('scene/claim'), 0);
+  assert.equal(h.count('scene/create'), h.count('scene/status'));
+  assert.ok(h.facts.every(f => f.outcome === 'unknown' && f.arrived === null));
+});
+
+function satisfiedView(h, data, offer) {
+  const sample = h.calls.findLast(c => c.path === 'scene/observe').data.snapshot;
+  return { ...activityView(h, data, offer), status: 'completed', task_remaining_ms: 0,
+    verified_effects: { target_entity_id: offer.intent.expected_target.entity_id, target_revision: offer.intent.expected_target.revision,
+      observation_seq: sample.observation_seq, tick: sample.tick, layout_revision: sample.layout_revision,
+      source: 'accepted_scene_observation', arrived: true, facing: true } };
+}
+
+test('an explicit A13 create conflict survives remount and cannot turn the prior task into this selection’s teaching fact', async t => {
+  const h = productHarness(t, 'a13-conflict'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  const offer = teachingOffer(h, demo);
+  h.intercept = (path, data) => {
+    if (path === 'scene/create') return h.response({ detail: 'scene_task_conflict' }, 409);
+    if (path === 'scene/status' || path === 'scene/recover') return h.response(satisfiedView(h, data, offer));
+  };
+  const acceptance = consume(demo.acceptTeachingSceneProposal(offer.intent, offer.guard));
+  await h.pump(() => !demo.activity.active);
+  assert.equal((await acceptance).reason, 'scene_task_conflict');
+  assert.equal(JSON.parse(sessionStorage.getItem(sceneJournalKey))[0].createConflict, true);
+  demo.setConnected(false);
+  const next = h.mount();
+  next.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  await assert.rejects(next.acceptTeachingSceneProposal(offer.intent, offer.guard), { reason: 'scene_task_conflict' });
+  assert.deepEqual([h.count('scene/create'), h.count('scene/claim'), h.count('scene/status'), h.count('scene/recover')], [1,0,0,0]);
+  assert.ok(h.facts.every(f => f.outcome === 'unknown' && f.arrived === null && f.facing === null));
+});
+
+test('a source-unverified A13 cancel reply cannot publish arrived or facing after the original input was revoked', async t => {
+  const h = productHarness(t, 'a13-cancel-source'), demo = h.mount(), claim = Promise.withResolvers();
+  await h.pump(() => ready(demo));
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  const offer = teachingOffer(h, demo);
+  h.intercept = (path, data) => {
+    if (path === 'scene/create') return h.response(activityView(h, data, offer));
+    if (path === 'scene/claim') return claim.promise;
+    if (path === 'scene/cancel') {
+      const view = satisfiedView(h, data, offer);
+      delete view.source_event;
+      return h.response(view);
+    }
+    if (path === 'scene/status') return h.response({ detail: 'scene_intent_source_unavailable' }, 409);
+  };
+  const run = demo.acceptTeachingSceneProposal(offer.intent, offer.guard);
+  await h.pump(() => h.count('scene/claim') === 1);
+  demo.activity.stop();
+  await h.pump(() => !demo.activity.stopPending);
+  const cancel = h.calls.find(c => c.path === 'scene/cancel'), read = h.calls.find(c => c.path === 'scene/status');
+  assert.equal(cancel.data.task_id, offer.id);
+  assert.deepEqual(cancel.data, read.data);
+  claim.resolve(h.response({}));
+  assert.equal((await run).status, 'unknown');
+  assert.equal(demo.dataset.scenePhase, 'unknown');
+  assert.equal(h.facts.at(-1).arrived, null);
+  assert.equal(h.facts.at(-1).facing, null);
+  assert.equal(h.count('scene/create'), 1);
+  assert.equal(h.count('scene/claim'), 1);
+});
 
 for (const outcome of ['acknowledged', 'wrong-execution', 'original-c1-deadline']) {
   test('a Scene wave reconciles the original delayed terminal C1 receipt: ' + outcome, async t => {
@@ -505,6 +936,75 @@ test('storage quota failure rejects an accepted opportunity before creating or c
   await assert.rejects(demo.applySceneIntent(h.intent(demo)), { reason: 'scene_intent_history_unavailable' });
   assert.equal(sessionStorage.getItem(sceneJournalKey), null);
   assert.deepEqual(h.calls, []);
+});
+
+test('a failed journal write leaves no ghost sequence, and readback of a stored owner needs no new write', async t => {
+  const h = productHarness(t, 'journal-retry'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const intent = h.intent(demo), save = sessionStorage.setItem.bind(sessionStorage);
+  let writable = false;
+  t.mock.method(sessionStorage, 'setItem', (key, value) => {
+    if (!writable) throw new DOMException('Storage unavailable', 'QuotaExceededError');
+    return save(key, value);
+  });
+  await assert.rejects(demo.applySceneIntent({ ...intent, opportunity_key: 'not-stored', opportunity_seq: 90 }),
+    { reason: 'scene_intent_history_unavailable' });
+  writable = true;
+  const accepted = demo.applySceneIntent(intent);
+  await h.pump(() => !demo.activity.active);
+  assert.equal((await accepted).status, 'blocked');
+  writable = false;
+  const lookup = demo.applySceneIntent({ ...intent, decision: 'readback' });
+  await h.pump(() => !demo.activity.active);
+  assert.equal((await lookup).status, 'blocked');
+  assert.equal(h.count('scene/status'), 1);
+  assert.equal(h.count('scene/create'), 1);
+});
+
+test('a missing or rolled-back session journal cannot replay an opportunity from a cached preview', async t => {
+  const h = productHarness(t, 'journal-integrity'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const intent = h.intent(demo), storage = sessionStorage;
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: null });
+  await assert.rejects(demo.applySceneIntent(intent), { reason: 'scene_intent_history_unavailable' });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: storage });
+  await demo.applySceneIntent({ ...intent, decision: 'preview' });
+  const preview = JSON.parse(storage.getItem(sceneJournalKey))[0];
+  const rejected = { ...preview, intent: { ...preview.intent, decision: 'rejected' } };
+  storage.setItem(sceneJournalKey, JSON.stringify([rejected]));
+  assert.equal((await demo.applySceneIntent(intent)).status, 'rejected');
+  for (const invalid of [[preview], [preview, rejected], [], [{ ...preview, owner: {} }]]) {
+    storage.setItem(sceneJournalKey, JSON.stringify(invalid));
+    await assert.rejects(demo.applySceneIntent(intent), { reason: 'scene_intent_history_unavailable' });
+  }
+  assert.deepEqual(h.calls, []);
+});
+
+test('replayed remaining time for the same unconfirmed step cannot renew its first confirmed lease', async t => {
+  const h = productHarness(t, 'lease-replay'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  const intent = h.intent(demo), claim = Promise.withResolvers();
+  h.intercept = (path, data) => {
+    if (path === 'scene/claim') return claim.promise;
+    if (path === 'scene/cancel' || path === 'scene/recover') return h.response({ ...h.tasks.get(data.task_id), ...h.envelope(data),
+      status: 'cancelled', step: null, unconfirmed_step: { step_id: 'same-lease', status: 'unknown', lease_remaining_ms: 600 } });
+  };
+  const run = consume(demo.applySceneIntent(intent));
+  await h.pump(() => h.count('scene/claim') === 1);
+  demo.activity.stop();
+  await h.pump(() => !demo.activity.stopPending);
+  const originalDeadline = h.clock.now + 600;
+  assert.equal(demo.activity.waitingForRelease(), true);
+  demo.setConnected(false);
+  const next = h.mount();
+  await h.pump(() => h.clock.now >= originalDeadline - 200);
+  const lookup = next.applySceneIntent({ ...intent, decision: 'readback' });
+  await h.pump(() => !next.activity.active);
+  await lookup;
+  await h.pump(() => h.clock.now >= originalDeadline + 16);
+  assert.equal(next.activity.waitingForRelease(), false);
+  claim.resolve(h.response({}));
+  await run;
 });
 
 async function residentAtCoreRestart(t, pattern) {

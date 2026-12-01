@@ -185,9 +185,7 @@ export class CompanionSceneController {
     r.grant = grant;
     r.deadline = Math.min(r.deadline, grant.deadline_ms);
     const now = this.#clock();
-    const reason = this.#gate(r, now);
-    if (this.#active !== r) return;
-    if (reason) { this.#stop(r, 'interrupted', reason); return; }
+    if (!this.#canContinue(r, now)) return;
     const token = this.#world.acquireAdvancer({ backend: 'kinematic', instanceId: this.#instance });
     if (this.#active !== r) { if (token) this.#world.releaseAdvancer(token); return; }
     if (!token) { this.#stop(r, 'interrupted', 'advancer_busy'); return; }
@@ -215,20 +213,38 @@ export class CompanionSceneController {
     this.#publish(r);
   }
 
-  #gate(r, now) {
+  #clockFailure(r, now) {
     if (!time(now) || now < r.lastAt) return 'clock_reversed';
     if (now >= r.deadline) return 'deadline_expired';
+    return r.token && now - r.lastAt > MAX_PRESENTATION_GAP_MS ? 'frame_gap' : null;
+  }
+
+  #gate(r, now) {
+    const timing = this.#clockFailure(r, now);
+    if (timing) return timing;
     if (this.#root.isCurrent() !== true) return 'owner_lost';
     if (r.grant && this.#authority.isCurrent(r.goal, r.grant) !== true) return 'authorization_retired';
     const dep = this.#world.validateDependencies(r.goal.dependencies);
     if (dep !== 'current') return dep || 'invalid_dependencies';
     if (r.token) {
-      if (typeof this.#world.ownsAdvancer === 'function') return this.#world.ownsAdvancer(r.token) === true ? null : 'stale_advancer';
-      const { x, z, yaw } = this.#world.snapshot().robot;
-      const check = this.#world.advanceRobot(r.token, { x, z, yaw }, { dependencies: r.goal.dependencies });
-      if (check.status !== 'unchanged') return check.status || 'stale_advancer';
+      if (typeof this.#world.ownsAdvancer === 'function') {
+        if (this.#world.ownsAdvancer(r.token) !== true) return 'stale_advancer';
+      } else {
+        const { x, z, yaw } = this.#world.snapshot().robot;
+        const check = this.#world.advanceRobot(r.token, { x, z, yaw }, { dependencies: r.goal.dependencies });
+        if (check.status !== 'unchanged') return check.status || 'stale_advancer';
+      }
     }
-    return null;
+    // Synchronous authority and scene ports can consume part of the same frame.
+    return this.#clockFailure(r, Math.max(now, this.#clock()));
+  }
+
+  #canContinue(r, now) {
+    if (this.#active !== r) return false;
+    const reason = this.#gate(r, now);
+    if (this.#active !== r) return false;
+    if (reason) this.#stop(r, reason === 'frame_gap' ? 'paused' : 'interrupted', reason);
+    return !reason;
   }
 
   // An entity edit is not a presented frame. It may revoke a step while its
@@ -247,14 +263,9 @@ export class CompanionSceneController {
     if (!r || r.closing || this.#advancing) return this.snapshot();
     this.#advancing = true;
     try {
-      const reason = this.#gate(r, now);
-      if (this.#active !== r) return this.snapshot();
-      if (reason) this.#stop(r, 'interrupted', reason);
-      else if (r.status === 'running' || r.status === 'reporting') {
+      if (this.#canContinue(r, now) && (r.status === 'running' || r.status === 'reporting')) {
         const elapsed = now - r.lastAt;
-        r.lastAt = now;
-        if (elapsed > MAX_PRESENTATION_GAP_MS) this.#stop(r, 'paused', 'frame_gap');
-        else if (r.status === 'running') {
+        if (r.status === 'running') {
           const steps = r.fraction + elapsed * HZ / 1000;
           const whole = Math.floor(steps + 1e-9);
           r.fraction = Math.max(0, steps - whole);
@@ -262,6 +273,9 @@ export class CompanionSceneController {
             this.#step(r, now);
           }
         }
+        // Keep the previous frame's time until this frame's reads and writes
+        // are done. Resetting it at entry would give a slow port a second window.
+        if (this.#active === r) r.lastAt = now;
       }
     } catch { this.#unknown(r, 'scene_port_error'); }
     finally { this.#advancing = false; }
@@ -269,11 +283,8 @@ export class CompanionSceneController {
   }
 
   #step(r, now) {
-    const reason = this.#gate(r, Math.max(now, this.#clock()));
-    if (this.#active !== r) return;
-    if (reason) { this.#stop(r, 'interrupted', reason); return; }
     const scene = this.#world.snapshot(), pose = poseOf(this.#root.read());
-    if (this.#active !== r) return;
+    if (!this.#canContinue(r, Math.max(now, this.#clock()))) return;
     if (!samePose(pose, poseOf(scene.robot))) { this.#finish(r, 'interrupted', 'root_mismatch'); return; }
     const target = scene.entities.find(e => e.id === r.goal.target_id);
     if (!target) { this.#finish(r, 'blocked', 'target_missing'); return; }
@@ -295,7 +306,7 @@ export class CompanionSceneController {
       if (this.#active !== r) return;
       if (proof.status !== 'unchanged') { this.#finish(r, 'interrupted', proof.status); return; }
       const actual = poseOf(this.#root.read());
-      if (this.#active !== r) return;
+      if (!this.#canContinue(r, Math.max(now, this.#clock()))) return;
       if (!samePose(actual, pose)) { this.#finish(r, 'interrupted', 'root_mismatch'); return; }
       r.evidence = { source: 'actual_root_readback', runtime_id: scene.runtime_id, tick: proof.tick,
         observation_seq: proof.observation_seq, robot: actual, target: { id: target.id, x: target.x, z: target.z, revision: target.revision },
@@ -332,7 +343,7 @@ export class CompanionSceneController {
 
   #apply(r, before, next, now) {
     if (!poseOf(next) || !this.#world.canTravel(before, next)) { this.#finish(r, 'blocked', 'blocked'); return; }
-    if (this.#active !== r) return;
+    if (!this.#canContinue(r, Math.max(now, this.#clock()))) return;
     // Give the world only the value read from the object. A failed or partial
     // write is restored while this same root lease and step are still current.
     let actual, status = 'root_write_failed';
@@ -347,15 +358,11 @@ export class CompanionSceneController {
       actual = poseOf(this.#root.read());
       if (wrote === false || !samePose(actual, poseOf(next))) status = 'root_mismatch';
       else {
-        const reason = this.#gate(r, Math.max(now, this.#clock()));
+        if (!this.#canContinue(r, Math.max(now, this.#clock()))) return;
+        const committed = this.#world.advanceRobot(r.token, { x: actual.x, z: actual.z, yaw: actual.yaw }, { dependencies: r.goal.dependencies });
         if (this.#active !== r) return;
-        if (reason) status = reason;
-        else {
-          const committed = this.#world.advanceRobot(r.token, { x: actual.x, z: actual.z, yaw: actual.yaw }, { dependencies: r.goal.dependencies });
-          if (this.#active !== r) return;
-          if (committed.status === 'advanced' && samePose(poseOf(this.#world.snapshot().robot), actual)) return;
-          status = committed.status === 'advanced' ? 'world_mismatch' : committed.status;
-        }
+        if (committed.status === 'advanced' && samePose(poseOf(this.#world.snapshot().robot), actual)) return;
+        status = committed.status === 'advanced' ? 'world_mismatch' : committed.status;
       }
     } catch { status = 'root_write_failed'; }
     if (this.#active !== r) return;
@@ -396,14 +403,13 @@ export class CompanionSceneController {
   }
 
   #evidenceFailure(r) {
-    const now = this.#clock(), reason = this.#gate(r, now);
-    if (reason) return reason;
-    if (now - r.lastAt > MAX_PRESENTATION_GAP_MS) return 'frame_gap';
     const actual = poseOf(this.#root.read()), world = this.#world.snapshot();
+    if (this.#active !== r) return 'owner_lost';
+    const reason = this.#gate(r, this.#clock());
+    if (reason) return reason;
     if (!samePose(r.evidence.robot, actual) || !samePose(r.evidence.robot, poseOf(world.robot))) return 'root_mismatch';
     if (world.tick !== r.evidence.tick) return 'observation_changed';
-    const deps = this.#world.validateDependencies(r.goal.dependencies);
-    return deps === 'current' ? null : deps;
+    return null;
   }
 
   #close(r, status, reason) {

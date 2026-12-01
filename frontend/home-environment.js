@@ -113,13 +113,18 @@ export class CompanionRoomGeometry {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.root.removeFromParent();
-    this.root.traverse(object => object.shadow?.dispose());
-    for (const material of this._materials) material.dispose();
-    for (const texture of this._textures) texture.dispose();
-    for (const geometry of this._geometries) geometry.dispose();
+    const materials = [...this._materials], textures = [...this._textures], geometries = [...this._geometries];
     this._materials.clear(); this._textures.clear(); this._geometries.clear();
-    this.root.clear(); this._curtains = []; this.rug = null; this._renderer = null;
+    this._curtains = []; this.rug = null; this._renderer = null;
+    let firstError = null;
+    const release = action => { try { action(); } catch (error) { firstError ??= error; } };
+    release(() => this.root.removeFromParent());
+    release(() => this.root.traverse(object => release(() => object.shadow?.dispose())));
+    for (const material of materials) release(() => material.dispose());
+    for (const texture of textures) release(() => texture.dispose());
+    for (const geometry of geometries) release(() => geometry.dispose());
+    release(() => this.root.clear());
+    this._disposeError = firstError;
   }
 
   _geometry(geometry) {
@@ -613,10 +618,12 @@ class AiTutorRoom extends HTMLElement {
   _renderSafely() {
     const generation = this._mountGeneration, renderer = this._renderer;
     const current = () => this._connected && this._mountGeneration === generation && this._renderer === renderer;
+    const visible = () => current() && this._viewport && this.clientWidth > 0 && this.clientHeight > 0
+      && this._inView && !document.hidden && !this._contextLost && !renderer?.getContext?.()?.isContextLost?.();
     try {
-      if (!this._render() || !current()) return false;
+      if (!visible() || !this._render() || !visible()) return false;
       this._markReady();
-      return current();
+      return Boolean(visible());
     } catch {
       if (!current()) return false;
       this._disposeGraphics();
@@ -687,6 +694,8 @@ class AiTutorRoom extends HTMLElement {
     // Drop the old references before dispose events can synchronously request
     // another mount. That request is serviced after every old resource retires.
     const room = this._roomGeometry, scene = this._scene, renderer = this._renderer;
+    const materials = [...this._materials], textures = [...this._textures], geometries = [...this._geometries];
+    this._materials.clear(); this._textures.clear(); this._geometries.clear();
     this._roomGeometry = null;
     this._renderer = null;
     this._scene = null;
@@ -695,23 +704,24 @@ class AiTutorRoom extends HTMLElement {
     this._curtains = [];
     this._lastFrame = 0;
     this._elapsed = 0;
+    let firstError = null;
+    const release = action => { try { action(); } catch (error) { firstError ??= error; } };
     try {
-      room?.dispose();
-      scene?.traverse(object => object.shadow?.dispose());
-      for (const material of this._materials) material.dispose();
-      for (const texture of this._textures) texture.dispose();
-      for (const geometry of this._geometries) geometry.dispose();
-      this._materials.clear();
-      this._textures.clear();
-      this._geometries.clear();
+      release(() => room?.dispose());
+      firstError ??= room?._disposeError ?? null;
+      release(() => scene?.traverse(object => release(() => object.shadow?.dispose())));
+      for (const material of materials) release(() => material.dispose());
+      for (const texture of textures) release(() => texture.dispose());
+      for (const geometry of geometries) release(() => geometry.dispose());
       if (renderer) {
-        if (!renderer.getContext?.()?.isContextLost?.()) renderer.resetState?.();
-        renderer.dispose();
-        renderer.forceContextLoss();
-        renderer.domElement.remove();
+        release(() => { if (!renderer.getContext?.()?.isContextLost?.()) renderer.resetState?.(); });
+        release(() => renderer.dispose());
+        release(() => renderer.forceContextLoss());
+        release(() => renderer.domElement.remove());
       }
-      scene?.clear();
+      release(() => scene?.clear());
     } finally {
+      this._lastDisposeError = firstError;
       this._releasingGraphics = false;
       const reconnect = this._reconnectRequested;
       this._reconnectRequested = false;

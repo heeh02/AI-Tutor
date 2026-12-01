@@ -17,6 +17,12 @@ export function localDegrees(value, sign = 1) {
   return degrees === 0 ? 0 : degrees; // JSON encodes both Euler zero signs as 0.
 }
 
+// Three builds each local matrix from the quaternion. A non-unit quaternion
+// can scale or shear a limb even when its Euler coordinates and scale look valid.
+export function hasRigidRotation(node) {
+  return Math.abs(node.quaternion.lengthSq() - 1) <= 64 * Number.EPSILON;
+}
+
 // A constant-speed ramp with short continuous acceleration/deceleration.
 function lift(progress) {
   const p = Math.min(progress, 1 - progress) / RAMP;
@@ -39,6 +45,7 @@ export function visibleBranch(scene, ...nodes) {
 
 function localFrame(node) {
   return node.isObject3D === true && node.rotation.order === 'XYZ' && node.matrixAutoUpdate && node.matrixWorldAutoUpdate
+    && hasRigidRotation(node)
     && Number.isFinite(node.position.x) && Number.isFinite(node.position.y) && Number.isFinite(node.position.z)
     && Number.isFinite(node.rotation.x) && Number.isFinite(node.rotation.y) && Number.isFinite(node.rotation.z)
     && Number.isFinite(node.scale.x) && Number.isFinite(node.scale.y) && Number.isFinite(node.scale.z)

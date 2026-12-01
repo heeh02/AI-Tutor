@@ -86,6 +86,18 @@ test('constructor and edits check representable geometry, collision height, IDs 
   assert.equal(world().upsertEntity({ ...red, height: 20 }), true);
 });
 
+test('a dimension that collapses in the actual Float32 box vertices cannot publish a solid or revoke a pending step', () => {
+  const scene = world(), before = scene.snapshot(), dependency = scene.dependenciesFor('red');
+  const box = entity('extra', 'obstacle', 0, 0);
+  for (const change of [{ halfX: 1e-60 }, { halfZ: 1e-60 }, { height: 1e-60 }]) {
+    assert.throws(() => scene.upsertEntity({ ...box, ...change }), /representable/);
+    assert.equal(scene.snapshot(), before);
+    assert.equal(scene.validateCoreDependencies(dependency, before.solid_revision), 'current');
+  }
+  const floorMarker = { ...box, id: 'marker', kind: 'decoration', collidable: false, height: 0 };
+  assert.ok(scene.upsertEntity(floorMarker), 'an intentionally flat noncollidable marker remains supported');
+});
+
 test('root bounds and independent footprint support admit the measured room edges exactly once', () => {
   const scene = world({
     robot: { x: -1.25, z: 0.55, yaw: 0 },

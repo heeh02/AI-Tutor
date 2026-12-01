@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromiumLaunchOptions, finishInitialDraw, playwrightPackage, requestedWebglBackend } from './companion-webgl-fixture.mjs';
 import { fixtureDpr, inspectDist, probeRequestedWebgl, requireRequestedWebgl, runnerInputs, saveBrowserEvidence, sha256, watchBrowser, webglInfo } from './companion-v12-browser-evidence.mjs';
 import { faultCases, installFaultProbe, runFaultCase } from './companion-v12-c1-faults.mjs';
+import { installRendererFrameDiagnostics } from './companion-frame-diagnostics.mjs';
 
 const [origin, dist] = process.argv.slice(2);
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -30,7 +31,7 @@ const shell = `<!doctype html><meta charset="utf-8"><title>C1 HTTP fixture</titl
 let browser, page;
 try {
   report.stage = 'candidate';
-  report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-c1-faults.mjs']);
+  report.inputs = await runnerInputs(import.meta.url, ['./companion-v12-c1-faults.mjs', './companion-frame-diagnostics.mjs']);
   if (sourceDist) {
     await cp(sourceDist, dist, { recursive: true, force: false, errorOnExist: true });
     report.assets = await inspectDist(dist);
@@ -55,6 +56,7 @@ try {
   page = await browser.newPage({ viewport: { width: 500, height: 410 }, deviceScaleFactor: fixtureDpr, reducedMotion: 'no-preference' });
   page.setDefaultTimeout(9000);
   report.network = watchBrowser(page);
+  await page.addInitScript(installRendererFrameDiagnostics);
   if (sourceDist) {
     // Authenticate the isolated browser context against Core, then supply only
     // the test document. Every module byte and all API calls use its real HTTP.
@@ -127,6 +129,7 @@ try {
       const interrupt = instruction === 'right';
       report.stage = 'gesture_admission';
       const result = await page.evaluate(async ([action, instruction]) => {
+        globalThis.__bRendererFrameTrace?.mark('gesture_' + instruction);
         const index = c1.calls.length;
         const result = await c1.bridge.requestMotion({ action, instruction });
         return { ...result, operations: c1.calls.slice(index).map(call => [call.op, call.status, call.reply.detail]) };
@@ -211,5 +214,10 @@ try {
   console.error('B_WAVE_STAGE ' + JSON.stringify(report.wave_diagnostic));
   throw error;
 } finally {
+  if (page && !page.isClosed()) report.frame_trace = await page.evaluate(() => {
+    const trace = globalThis.__bRendererFrameTrace?.snapshot();
+    globalThis.__bRendererFrameTrace?.release();
+    return trace;
+  }).catch(() => null);
   try { await saveBrowserEvidence('c1-http', report, page); } finally { await browser?.close(); }
 }

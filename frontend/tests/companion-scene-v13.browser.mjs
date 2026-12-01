@@ -238,27 +238,47 @@ async function trial(page, name, result, wire, pins, sizes) {
     return;
   }
   if (name === 'context-loss') {
+    await page.waitForFunction(() => !!document.querySelector('ai-tutor-scene-demo')?.nodes.robot.getMotionBinding());
     result.context = await demo.evaluate(el => {
       const robot = el.nodes.robot, gl = robot._renderer.getContext();
       const ext = gl.getExtension('WEBGL_lose_context');
       if (!ext) throw Error('WEBGL_lose_context unavailable');
-      window.__v13ctx = { restore: () => ext.restoreContext(), events: [], old: robot.getMotionBinding() };
-      for (const type of ['webglcontextlost','webglcontextrestored']) gl.canvas.addEventListener(type,
-        e => window.__v13ctx.events.push({ type, trusted: e.isTrusted, at: performance.now() }), { once: true });
+      const host = el.activity.host, old = robot.getMotionBinding();
+      window.__v13ctx = { restore: () => ext.restoreContext(), events: [] };
+      for (const type of ['webglcontextlost','webglcontextrestored']) gl.canvas.addEventListener(type, event => {
+        const row = { type, trusted: event.isTrusted, at: performance.now(), readback: null };
+        try { host.coreSnapshot(1); row.readback = 'available'; }
+        catch (error) { row.readback = error.reason ?? error.message; }
+        window.__v13ctx.events.push(row);
+      }, { once: true });
       ext.loseContext();
-      return { injected: 'WEBGL_lose_context', previous_epoch: window.__v13ctx.old?.execution_epoch };
+      return { injected: 'WEBGL_lose_context', previous_epoch: old.execution_epoch, renderer: old.renderer_instance_id };
     });
     await page.waitForFunction(() => window.__v13ctx.events.some(e => e.type === 'webglcontextlost'));
     result.lost = await demo.evaluate(sceneSnapshot);
     assert.equal(result.lost.graphics.state, 'unavailable');
     assert.equal(result.lost.graphics.resources.raf_pending, 0);
+    assert.equal(result.lost.last_draw, null);
     await page.evaluate(() => window.__v13ctx.restore());
     await page.waitForFunction(() => window.__v13ctx.events.some(e => e.type === 'webglcontextrestored'));
     await page.waitForFunction(() => document.querySelector('ai-tutor-scene-demo')?.nodes?.start.disabled === false);
     result.restored = await demo.evaluate(sceneSnapshot);
+    result.context.current = await demo.evaluate(el => {
+      const { renderer_instance_id, execution_epoch } = el.nodes.robot.getMotionBinding();
+      const snapshot = el.activity.host.coreSnapshot(1);
+      return { renderer_instance_id, execution_epoch, scene_instance_id: snapshot.scene_instance_id };
+    });
     result.context.events = await page.evaluate(() => window.__v13ctx.events);
     assert.ok(result.context.events.every(e => e.trusted));
-    assert.ok(result.restored.graphics.gpu_completed_draws > 0);
+    assert.deepEqual(result.context.events.map(e => [e.type, e.readback]), [
+      ['webglcontextlost', 'scene_presentation_required'], ['webglcontextrestored', 'scene_presentation_required'],
+    ]);
+    const restoredAt = result.context.events[1].at;
+    assert.equal(result.context.current.renderer_instance_id, result.context.renderer);
+    assert.ok(result.context.current.execution_epoch > result.context.previous_epoch);
+    assert.equal(result.context.current.scene_instance_id, result.initial.bound);
+    assert.ok(result.restored.last_draw?.meshes_match_world && result.restored.last_draw.submitted_at_ms >= restoredAt);
+    assert.ok(result.restored.graphics.gpu_completed_draws > result.lost.graphics.gpu_completed_draws);
     assert.equal(wire.creates.length, 0);
     return;
   }
