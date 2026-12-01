@@ -474,12 +474,13 @@ def exercise_candidate(bundles, powershell, output, report, control):
 
         exercise_profiles(launch, lambda label, lid, sid: capture_archive(project, output, label, lid, sid, report), report)
     finally:
-        stages = [row for row in report["stages"] if "pid" in row]
-        reaped = all(row.get("owned_process_reaped") is True for row in stages)
-        report["cleanup"]["owned_product_processes_reaped"] = reaped
-        ensure(reaped, "Database process cleanup was not confirmed")
-        fixture.remove()
-        report["cleanup"]["fixture_removed"] = True
+        with fixture.handles:
+            stages = [row for row in report["stages"] if "pid" in row]
+            reaped = all(row.get("owned_process_reaped") is True for row in stages)
+            report["cleanup"]["owned_product_processes_reaped"] = reaped
+            ensure(reaped, "Database process cleanup was not confirmed")
+            fixture.remove()
+            report["cleanup"]["fixture_removed"] = True
 
 
 def check_profile_sources(snapshot, report, label):

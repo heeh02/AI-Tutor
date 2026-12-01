@@ -1,6 +1,6 @@
 """Install an externally pinned release bundle in an owned disposable project."""
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
 import hashlib
 import json
@@ -53,6 +53,8 @@ class InstallFixture:
     path: Path
     nonce: str
     identity: os.stat_result
+    marker_identity: os.stat_result
+    handles: ExitStack
 
     @classmethod
     def create(cls, prefix):
@@ -60,15 +62,30 @@ class InstallFixture:
         path = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
         identity = path.stat()
         nonce = uuid.uuid4().hex
-        with (path/"owner.txt").open("x", encoding="ascii") as marker:
-            marker.write(nonce)
-        return cls(path, nonce, identity)
+        marker_path = path/"owner.txt"
+        with ExitStack() as handles:
+            # POSIX can immediately reuse a deleted directory's inode. Keep it
+            # pinned even if the fixture is renamed, removed or recreated.
+            if os.name == "posix":
+                directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+                handles.callback(os.close, directory)
+                ensure(os.path.samestat(identity, os.fstat(directory)), "Installation fixture ownership changed")
+            with marker_path.open("x", encoding="ascii") as writer:
+                writer.write(nonce)
+            # A read-only handle permits the Windows PowerShell driver's
+            # ReadAllText, while retaining the original marker's file identity.
+            marker = handles.enter_context(marker_path.open("rb"))
+            return cls(path, nonce, identity, os.fstat(marker.fileno()), handles.pop_all())
 
     def remove(self):
-        path = checked_path(self.path, directory=True)
-        ensure(os.path.samestat(self.identity, path.stat()), "Installation fixture ownership changed")
-        with checked_path(path/"owner.txt").open("rb") as marker:
-            ensure(marker.read(len(self.nonce)+1) == self.nonce.encode("ascii"), "Installation fixture ownership changed")
+        try:
+            path = checked_path(self.path, directory=True)
+            ensure(os.path.samestat(self.identity, path.stat()), "Installation fixture ownership changed")
+            with checked_path(path/"owner.txt").open("rb") as marker:
+                ensure(os.path.samestat(self.marker_identity, os.fstat(marker.fileno()))
+                       and marker.read(len(self.nonce)+1) == self.nonce.encode("ascii"), "Installation fixture ownership changed")
+        finally:
+            self.handles.close()
         shutil.rmtree(path)
         ensure(not os.path.lexists(path), "Installation fixture removal was not confirmed")
 
@@ -438,14 +455,15 @@ def exercise(current, previous, scenario, report, powershell, driver=invoke_driv
         if scenario in ("fresh", "upgrade"):
             start_installed(current, "installed_current")
     finally:
-        processes = [stage for smoke in report.get("post_install_smokes", []) for stage in smoke["stages"]]
-        if "live_upgrade" in report:
-            processes += [report["live_upgrade"]["other_installation"], *report["live_upgrade"]["replacements"]]
-        reaped = all(stage.get("owned_process_reaped") is True for stage in processes if "pid" in stage)
-        report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
-        ensure(reaped, "Owned product process cleanup was not confirmed")
-        owned.remove()
-        report["cleanup"].update(confirmed=True, fixture_removed=True)
+        with owned.handles:
+            processes = [stage for smoke in report.get("post_install_smokes", []) for stage in smoke["stages"]]
+            if "live_upgrade" in report:
+                processes += [report["live_upgrade"]["other_installation"], *report["live_upgrade"]["replacements"]]
+            reaped = all(stage.get("owned_process_reaped") is True for stage in processes if "pid" in stage)
+            report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
+            ensure(reaped, "Owned product process cleanup was not confirmed")
+            owned.remove()
+            report["cleanup"].update(confirmed=True, fixture_removed=True)
 
 
 def run_installed(project, bundle, report, label):
@@ -743,13 +761,14 @@ def exercise_uninstall(bundle, report, powershell, *, control=None, launch_insta
             check_live_uninstall(bundle, control, fixture, account, powershell, obs["live"])
             sequence.append("live_removed")
     finally:
-        live = obs.get("live", {})
-        reaped = all(stage.get("owned_process_reaped") is True for key in ("owner", "witness")
-                     if (stage := live.get(key, {})) and "pid" in stage)
-        report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
-        ensure(reaped, "Uninstall process cleanup was not confirmed")
-        owned.remove()
-        report["cleanup"].update(confirmed=True, fixture_removed=True)
+        with owned.handles:
+            live = obs.get("live", {})
+            reaped = all(stage.get("owned_process_reaped") is True for key in ("owner", "witness")
+                         if (stage := live.get(key, {})) and "pid" in stage)
+            report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
+            ensure(reaped, "Uninstall process cleanup was not confirmed")
+            owned.remove()
+            report["cleanup"].update(confirmed=True, fixture_removed=True)
 
 
 def verify_live_install_files(project, current, outgoing, incoming, receipt, backups_before):

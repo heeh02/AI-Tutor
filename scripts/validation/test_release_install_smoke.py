@@ -589,29 +589,49 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         self.assertTrue(report["cleanup"]["confirmed"])
 
     def test_cleanup_preserves_fixture_when_ownership_changes(self):
-        for change in ("replaced_directory", "changed_marker"):
+        for change in ("replaced_directory", "removed_directory", "recreated_marker", "changed_marker"):
             with self.subTest(change=change), tempfile.TemporaryDirectory(dir=self.work) as test_root:
                 witness = None
+                replacement_blocked = False
 
                 def replace(pwsh, root, fixture, nonce, label, fault):
-                    nonlocal witness
-                    if change == "replaced_directory":
-                        fixture.rename(Path(test_root)/"original")
-                        fixture.mkdir()
-                        (fixture/"owner.txt").write_text(nonce, encoding="ascii")
-                    else:
-                        (fixture/"owner.txt").write_text("different owner", encoding="ascii")
+                    nonlocal witness, replacement_blocked
+                    marker = fixture/"owner.txt"
+                    try:
+                        if change in ("replaced_directory", "removed_directory"):
+                            if change == "removed_directory":
+                                shutil.rmtree(fixture)
+                            else:
+                                fixture.rename(Path(test_root)/"original")
+                            fixture.mkdir()
+                            marker.write_text(nonce, encoding="ascii")
+                        elif change == "recreated_marker":
+                            marker.unlink()
+                            marker.write_text(nonce, encoding="ascii")
+                        else:
+                            marker.write_text("different owner", encoding="ascii")
+                    except PermissionError:
+                        if os.name != "nt":
+                            raise
+                        # Windows may prevent replacing an open owner marker or
+                        # its containing directory in the first place.
+                        replacement_blocked = True
+                        raise smoke.ArtifactError("filesystem kept the original fixture")
                     witness = fixture/"other-owner.txt"
                     witness.write_bytes(b"preserve this file")
                     raise smoke.ArtifactError("stop fixture")
 
                 report = {"stages": []}
                 with patch.object(tempfile, "gettempdir", return_value=test_root), self.assertRaisesRegex(
-                        smoke.ArtifactError, "ownership changed"):
+                        smoke.ArtifactError, "ownership changed|filesystem kept the original fixture"):
                     smoke.exercise(self.current, None, "fresh", report, "unused", driver=replace)
-                self.assertEqual(witness.read_bytes(), b"preserve this file")
-                self.assertFalse(report["cleanup"]["confirmed"])
-                self.assertFalse(report["cleanup"]["fixture_removed"])
+                if replacement_blocked:
+                    self.assertTrue(report["cleanup"]["confirmed"])
+                    self.assertTrue(report["cleanup"]["fixture_removed"])
+                else:
+                    self.assertEqual(witness.read_bytes(), b"preserve this file")
+                    self.assertFalse(report["cleanup"]["confirmed"])
+                    self.assertFalse(report["cleanup"]["fixture_removed"])
 
     def test_failed_staging_preserves_existing_files_and_removes_only_its_own_copy(self):
         source, staged = self.work/"incoming", self.work/"staged"
