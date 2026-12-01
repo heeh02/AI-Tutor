@@ -215,6 +215,7 @@ impl Store {
             state["last_delivered_hint"]=json!(prefix);
             state["last_delivered_turn_id"]=stream["turn_id"].clone();
             self.checkpoint(sid,&state)?;
+            self.link_displayed_scene_demonstrations(sid,s(&stream,"turn_id"),Some(sequence as i64))?;
             Ok(())
         })
     }

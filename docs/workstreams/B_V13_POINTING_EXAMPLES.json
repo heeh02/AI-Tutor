@@ -1,0 +1,316 @@
+{
+  "version": "b_scene_point_examples_v1",
+  "kind": "fixed_inputs_and_expected_fields",
+  "rig_version": "xiaoyu_upper_body_v2",
+  "camera": "production_room_camera",
+  "robot": { "x": 0, "y": 0, "z": 0.55, "yaw": 0 },
+  "footprint": { "radius": 1.0135693293413723, "maxObstacleHeight": 0.5 },
+  "entities": [
+    { "id": "red-block", "kind": "target", "x": -1.45, "z": 1.36, "halfX": 0.095, "halfZ": 0.095, "height": 0.36, "collidable": true, "label": "红色方块", "interactions": ["approach_entity", "face_entity"] },
+    { "id": "blue-block", "kind": "target", "x": 1.72, "z": 1.87, "halfX": 0.14, "halfZ": 0.10, "height": 0.46, "collidable": true, "label": "蓝色长方块", "interactions": ["approach_entity", "face_entity"] }
+  ],
+  "cases": [
+    { "id": "left_near", "targetId": "red-block", "targetRevision": 1, "side": "left", "fingerIndex": 1, "requestId": "point-red-1", "expect": { "version": "b_scene_point_candidate_v1", "status": "candidate_ready", "executed": false, "target_id": "red-block", "target_revision": 1, "side": "left", "finger_index": 1, "predicted": { "status": "ray_target" }, "plan": { "plan_id": "point-red-1", "protocol_version": 1, "action": null, "root_motion": { "kind": "stay" } } } },
+    { "id": "right_far", "targetId": "blue-block", "targetRevision": 1, "side": "right", "fingerIndex": 1, "requestId": "point-blue-1", "expect": { "status": "candidate_ready", "target_id": "blue-block", "side": "right", "executed": false } },
+    { "id": "nonzero_elbow", "setup": { "side": "right", "elbow_bend_deg": 32 }, "targetId": "blue-block", "targetRevision": 1, "side": "right", "fingerIndex": 1, "requestId": "point-bent-1", "expect": { "status": "candidate_ready", "executed": false } },
+    { "id": "out_of_range", "targetId": "blue-block", "targetRevision": 1, "side": "right", "requestId": "point-short-1", "maxDistance": 0.12, "expect": { "status": "no_solution", "executed": false }, "has_plan": false },
+    { "id": "wrong_rig", "rigVersion": "xiaoyu_wave_v1", "targetId": "red-block", "targetRevision": 1, "side": "left", "requestId": "point-wrong-1", "expect": { "status": "unsupported", "executed": false }, "has_plan": false },
+    { "id": "moved_same_id", "setup": { "move": "blue-block", "x": 1.82, "z": 1.81 }, "targetId": "blue-block", "targetRevision": 1, "side": "right", "requestId": "point-stale-1", "expect": { "status": "target_changed", "executed": false }, "has_plan": false },
+    { "id": "removed_target", "setup": { "remove": "red-block" }, "targetId": "red-block", "targetRevision": 1, "side": "left", "requestId": "point-gone-1", "expect": { "status": "target_missing", "executed": false }, "has_plan": false }
+  ],
+  "readback_cases": [
+    { "change": "solid foreground before target", "status": "occluded" },
+    { "change": "camera points away after the authorized motion", "status": "offscreen" },
+    { "change": "transparent depth-writing surface on camera ray", "status": "visibility_unconfirmed" },
+    { "change": "new revision after solving, same entity ID", "status": "target_changed" },
+    { "change": "old owner or old completed GPU fence", "scene_pointing_verified": false }
+  ],
+  "measured_cpu": {
+    "runtime": "v24.22.3",
+    "boundary": "Real production Three.js model, fixed room and teaching props, CPU raycasts on detached joint poses. Controlled draw receiver. No Core claim or GPU execution in this sample.",
+    "cases": [
+      {
+        "case": "left_near",
+        "initial_readback": "missed",
+        "status": "candidate_ready",
+        "executed": false,
+        "solver": {
+          "evaluations": 182,
+          "angular_error_rad": 0.0020947346296879285,
+          "perpendicular_error": 0.0010458299382532718
+        },
+        "duration_ms": 400,
+        "first_hit": {
+          "entity_id": "red-block",
+          "mesh": "scene_entity_red-block",
+          "distance": 0.4998274836382984,
+          "point": {
+            "x": -1.4504209510663664,
+            "y": 0.3600000071525573,
+            "z": 1.3611102070830148
+          }
+        }
+      },
+      {
+        "case": "right_far",
+        "initial_readback": "missed",
+        "status": "candidate_ready",
+        "executed": false,
+        "solver": {
+          "evaluations": 194,
+          "angular_error_rad": 0.0026229201421996877,
+          "perpendicular_error": 0.002087262296076379
+        },
+        "duration_ms": 400,
+        "first_hit": {
+          "entity_id": "blue-block",
+          "mesh": "scene_entity_blue-block",
+          "distance": 0.7928784793199699,
+          "point": {
+            "x": 1.7182057562847983,
+            "y": 0.4600000041723251,
+            "z": 1.8669122292578182
+          }
+        }
+      },
+      {
+        "case": "occluder",
+        "initial_readback": null,
+        "status": "occluded",
+        "reason": "pointing_ray",
+        "executed": false,
+        "solver": {
+          "evaluations": 518,
+          "angular_error_rad": 0.0026229201421996877,
+          "perpendicular_error": 0.002087262296076379
+        },
+        "first_hit": {
+          "entity_id": null,
+          "mesh": "closed-display-case",
+          "distance": 0.714265662375437,
+          "point": {
+            "x": 1.6781352952030888,
+            "y": 0.5050000059604646,
+            "z": 1.8164213095224708
+          }
+        }
+      },
+      {
+        "case": "transparent",
+        "initial_readback": null,
+        "status": "visibility_unconfirmed",
+        "reason": "pointing_ray_material",
+        "executed": false,
+        "solver": {
+          "evaluations": 518,
+          "angular_error_rad": 0.0026229201421996877,
+          "perpendicular_error": 0.002087262296076379
+        },
+        "first_hit": null
+      },
+      {
+        "case": "offscreen",
+        "initial_readback": null,
+        "status": "offscreen",
+        "reason": "camera_target",
+        "executed": false,
+        "solver": {
+          "evaluations": 518,
+          "angular_error_rad": 0.0026229201421996877,
+          "perpendicular_error": 0.002087262296076379
+        },
+        "first_hit": {
+          "entity_id": "blue-block",
+          "mesh": "scene_entity_blue-block",
+          "distance": 0.7928784793199699,
+          "point": {
+            "x": 1.7182057562847983,
+            "y": 0.4600000041723251,
+            "z": 1.8669122292578182
+          }
+        }
+      },
+      {
+        "case": "nonzero_elbow",
+        "initial_readback": "missed",
+        "status": "candidate_ready",
+        "executed": false,
+        "solver": {
+          "evaluations": 206,
+          "angular_error_rad": 0.0024190835358238313,
+          "perpendicular_error": 0.002047132949449604
+        },
+        "duration_ms": 480,
+        "first_hit": {
+          "entity_id": "blue-block",
+          "mesh": "scene_entity_blue-block",
+          "distance": 0.8477578752538263,
+          "point": {
+            "x": 1.7223011497030907,
+            "y": 0.4600000041723251,
+            "z": 1.8710930515617386
+          }
+        }
+      },
+      {
+        "case": "out_of_range",
+        "initial_readback": "missed",
+        "status": "no_solution",
+        "reason": "outside_arm_plus_ray_range",
+        "executed": false,
+        "solver": {
+          "evaluations": 750,
+          "angular_error_rad": 0.015648743881407398,
+          "perpendicular_error": 0.012319152356339413
+        },
+        "arm_reach_upper_bound": 1.2562010586140702,
+        "target_distance_lower_bound": 1.9101700859005528
+      },
+      {
+        "case": "wrong_rig",
+        "initial_readback": "missed",
+        "status": "unsupported",
+        "reason": "invalid_rig_or_articulation",
+        "executed": false
+      },
+      {
+        "case": "moved_same_id",
+        "initial_readback": "target_changed",
+        "status": "target_changed",
+        "reason": "target_changed",
+        "executed": false
+      },
+      {
+        "case": "removed_target",
+        "initial_readback": "target_missing",
+        "status": "target_missing",
+        "reason": "target_missing",
+        "executed": false
+      }
+    ],
+    "full_positive_example": {
+      "version": "b_scene_point_candidate_v1",
+      "status": "candidate_ready",
+      "executed": false,
+      "target_id": "red-block",
+      "target_revision": 1,
+      "side": "left",
+      "finger_index": 1,
+      "start_pose": {
+        "robotRoot": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0.55, 1],
+        "shoulder": [1.3145363520937032, -0.11986936378453737, -0.005051202833925531, 0, 0.11986878068364036, 1.3145460545364807, -0.00038199475102038464, 0, 0.005065021381647078, -7.828449860842679e-05, 1.319990280051312, 0, -0.8447178053976583, 1.7484336336418371, 0.5730414679255452, 1],
+        "elbow": [1.3145363520937032, -0.11986936378453737, -0.005051202833925531, 0, 0.11961812899331015, 1.3137437166661599, -0.046571988752091606, 0, 0.009256470186795316, 0.04592148240285122, 1.3191685014483956, 0, -0.885473190830096, 1.3014879750994337, 0.5731713461408922, 1],
+        "wrist": [1.3145363520937032, -0.11986936378453737, -0.005051202833925531, 0, 0.11961812899331015, 1.3137437166661599, -0.046571988752091606, 0, 0.009256470186795316, 0.04592148240285122, 1.3191685014483956, 0, -0.91997731883442, 0.9214207269143044, 0.6130605929079667, 1],
+        "finger": [1.3145363520937032, -0.11986936378453737, -0.005051202833925531, 0, 0.11961812899331015, 1.3137437166661599, -0.046571988752091606, 0, 0.009256470186795316, 0.04592148240285122, 1.3191685014483956, 0, -0.9772956697388159, 0.6692757352708583, 0.6486568320172744, 1],
+        "tip": [1.3145363520937032, -0.11986936378453737, -0.005051202833925531, 0, 0.09808686577451431, 1.077269847666251, -0.038189030776715115, 0, 0.008515952571851691, 0.042247763810623125, 1.213635021332524, 0, -0.9885027479834398, 0.5459675118338506, 0.6583112729657646, 1],
+        "target": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1.45, 0.18, 1.36, 1],
+        "joints": {
+          "shoulder_left": {
+            "lift": 5.2102146462233,
+            "swing": 0.003398008616810595,
+            "twist": 0
+          },
+          "elbow_left": {
+            "bend": 2.0053522829578814
+          },
+          "wrist_left": {
+            "pitch": 0,
+            "yaw": 0
+          }
+        }
+      },
+      "aim_point": {
+        "x": -1.45,
+        "y": 0.36000000715255737,
+        "z": 1.36
+      },
+      "plan": {
+        "protocol_version": 1,
+        "plan_id": "point-red-1",
+        "duration_ms": 400,
+        "action": null,
+        "root_motion": {
+          "kind": "stay"
+        },
+        "keyframes": [
+          {
+            "at_ms": 400,
+            "joints": {
+              "elbow_left": {
+                "bend": 0
+              },
+              "shoulder_left": {
+                "lift": 33.7102146462233,
+                "swing": -23.99660199138319,
+                "twist": -6.75
+              },
+              "wrist_left": {
+                "pitch": 0,
+                "yaw": -25.6875
+              }
+            }
+          }
+        ]
+      },
+      "solver": {
+        "evaluations": 182,
+        "angular_error_rad": 0.0020947346296879285,
+        "perpendicular_error": 0.0010458299382532718
+      },
+      "predicted": {
+        "version": "b_scene_point_readback_v1",
+        "source": "predicted_three_scene_geometry",
+        "status": "ray_target",
+        "target_id": "red-block",
+        "target_revision": 1,
+        "ray": {
+          "origin": {
+            "x": -1.3845808639933315,
+            "y": 0.7998356822755941,
+            "z": 1.1329936245567305
+          },
+          "direction": {
+            "x": -0.13172562379679054,
+            "y": -0.8799749704066396,
+            "z": 0.4563906347562142
+          },
+          "range": 8
+        },
+        "first_hit": {
+          "entity_id": "red-block",
+          "mesh": "scene_entity_red-block",
+          "distance": 0.4998274836382984,
+          "point": {
+            "x": -1.4504209510663664,
+            "y": 0.3600000071525573,
+            "z": 1.3611102070830148
+          }
+        },
+        "hit": {
+          "point": {
+            "x": -1.4504209510663664,
+            "y": 0.3600000071525573,
+            "z": 1.3611102070830148
+          },
+          "distance": 0.4998274836382984
+        },
+        "finger_ndc": {
+          "x": -0.3160628457187249,
+          "y": -0.16403438261120917,
+          "z": 0.9886802561237972
+        },
+        "target_ndc": {
+          "x": -0.34379748448927605,
+          "y": -0.2703935667864269,
+          "z": 0.9886313898315163
+        }
+      }
+    },
+    "full_rejection_example": {
+      "version": "b_scene_point_candidate_v1",
+      "status": "unsupported",
+      "executed": false,
+      "reason": "invalid_rig_or_articulation"
+    }
+  }
+}

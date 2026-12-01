@@ -9,6 +9,7 @@ use uuid::Uuid;
 mod activity_continuation;
 mod activity_selection;
 mod consolidation;
+mod demonstration;
 mod education;
 mod embeddings;
 mod experiments;
@@ -24,12 +25,14 @@ mod memory_policy;
 mod memory_review;
 mod question_lifecycle;
 mod request_context;
+mod restore;
 mod selective_forget;
 mod submission_receipts;
 mod tutor_delivery;
 mod tutor_speech;
 pub use activity_selection::{ActivityStartIntent, ConfirmedInputSource};
 pub use consolidation::MemoryJobLimits;
+pub use demonstration::SceneQuestionBinding;
 pub use embeddings::{
     CandidateRanking, EligibleMemoryEmbedding, EmbeddingCoverage, EmbeddingExclusion,
     MemoryEmbeddingSnapshot, QueryEmbedding, RecallCandidate,
@@ -91,9 +94,14 @@ pub(crate) fn model_evidence_content(content: &Value) -> Value {
 /// Only accepted words are projected; caller-specific references and budgets
 /// can omit the content without changing the source kind or version.
 pub(crate) fn model_source_projection(source: &Value) -> Value {
+    let content = if s(source, "event_kind") == "companion_demonstration" {
+        Store::demonstration_context_fact(source).unwrap_or(Value::Null)
+    } else {
+        model_evidence_content(&source["content"])
+    };
     json!({"event_id":source["event_id"],"event_version":source["event_version"],
         "event_kind":source["event_kind"],"source_type":source["source_type"],
-        "content":model_evidence_content(&source["content"])})
+        "content":content})
 }
 
 pub struct Store {
@@ -130,7 +138,6 @@ impl Store {
         CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
         UPDATE turns SET status='cancelled' WHERE status IN('generated','generating');
         UPDATE turns SET status='speech_interrupted' WHERE status='speech_started';
-        UPDATE sessions SET status='idle',generation=generation+1 WHERE status='generating';
         UPDATE provider_runs SET status='interrupted' WHERE status='running';")?;
         store.migrate_education()?;
         store.migrate_activity_selection()?;
@@ -143,9 +150,11 @@ impl Store {
         store.migrate_learner_answers()?;
         store.migrate_question_lifecycle()?;
         store.migrate_submission_receipts()?;
+        store.recover_interrupted_session_generations()?;
         store.migrate_selective_forget()?;
         store.migrate_tutor_request_contexts()?;
         store.migrate_forget_confirmation_receipts_v2()?;
+        store.migrate_demonstrations()?;
         store.migrate_experiments()?;
         store.migrate_help_preference_receipts()?;
         Ok(())
@@ -179,6 +188,21 @@ impl Store {
     }
     pub fn one(&self, sql: &str, args: impl Params) -> Result<Option<Value>> {
         Ok(self.rows(sql, args)?.into_iter().next())
+    }
+    /// A coherent read view without taking SQLite's writer reservation. Recovery
+    /// status can therefore read the last committed receipt while a different
+    /// connection holds an unrelated write transaction.
+    pub(crate) fn read_snapshot<T>(&self, action: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.db.is_autocommit() {
+            return action();
+        }
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Deferred,
+        )?;
+        let value = action()?;
+        transaction.commit()?;
+        Ok(value)
     }
     pub(crate) fn tx<T>(&self, action: impl FnOnce() -> Result<T>) -> Result<T> {
         let outer = self.db.is_autocommit();
@@ -553,7 +577,8 @@ impl Store {
                 ]
                 .contains(&s(&turn, "status"))
             {
-                return self.acknowledge_existing_whole_display(&session, &turn);
+                self.acknowledge_existing_whole_display(&session, &turn)?;
+                return self.link_displayed_scene_demonstrations(sid, tid, None);
             }
             self.db.execute(
                 "UPDATE turns SET status=? WHERE turn_id=?",
@@ -564,6 +589,9 @@ impl Store {
                 state["last_delivered_hint"] = turn["content"].clone();
                 state["last_delivered_turn_id"] = json!(tid);
                 self.checkpoint(sid, &state)?;
+            }
+            if status == "shown" {
+                self.link_displayed_scene_demonstrations(sid, tid, None)?;
             }
             Ok(())
         })
@@ -818,6 +846,9 @@ impl Store {
         let mut ids=strings(&candidate["source_event_ids"]);if ids.is_empty()||ids.len()>8{return Ok(None)}
         let mut record_epoch=epoch;
         let sources=self.source_events(lid,&ids)?;let unique:HashSet<_>=ids.iter().collect();if sources.len()!=unique.len(){return Ok(None)}
+        // A virtual companion's execution is not a learner report, including in
+        // simulator fixtures where both otherwise share source_type=simulated.
+        if sources.iter().any(|row|s(row,"event_kind")=="companion_demonstration") {return Ok(None)}
         if !self.candidate_versions_match(candidate, &sources)? { return Ok(None); }
         if self.validate_structured_answer_candidate(candidate, &sources).is_err() { return Ok(None); }
         if self.summary_is_suppressed(lid,s(candidate,"kind"),s(candidate,"scope"),s(candidate,"content"),&ids)? { return Ok(None); }

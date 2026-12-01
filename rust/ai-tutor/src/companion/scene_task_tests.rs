@@ -245,15 +245,50 @@ fn an_impossible_motion_invalidates_the_original_grant_and_retains_the_stop_barr
 fn exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance_recovery_writes() {
     let req = intent("same", false);
     let old = &req.owner;
-    let now = Instant::now();
-    let mut k = ready(&req, &room(), now);
-    let granted = k.claim(old, "same", now).unwrap();
+    let start = Instant::now();
+    let mut k = ready(&req, &room(), start);
+    let granted = k.claim(old, "same", start).unwrap();
+    let original = lease(&granted);
+    assert!(original > 10);
+    assert!(granted["step"]["skill"].is_object());
+    let live_read = k.recover(old, old, "same", start).unwrap();
+    assert_eq!(live_read["status"], "awaiting_result");
+    assert_eq!(live_read["unconfirmed_step"]["step_id"], task_id(&granted));
+    assert_eq!(
+        live_read["unconfirmed_step"]["lease_remaining_ms"],
+        original
+    );
+    assert_eq!(live_read["task_remaining_ms"], 0);
+    assert_eq!(live_read["read_only"], true);
+    assert_eq!(live_read["can_execute"], false);
+    assert!(live_read["step"].is_null());
+    assert_eq!(
+        k.status(old, "same", start).unwrap()["step"],
+        granted["step"]
+    );
+    let now = at(start, 2);
+    let remaining_at_bind = original - 2;
+    for _ in 0..2 {
+        let view = k.recover(old, old, "same", now).unwrap();
+        assert_eq!(
+            view["unconfirmed_step"],
+            json!({"step_id":task_id(&granted),
+            "kind":granted["step"]["kind"],"status":"unknown","lease_remaining_ms":remaining_at_bind})
+        );
+        assert!(view["step"].is_null());
+        assert_eq!(view["can_execute"], false);
+    }
     let mut next = old.clone();
     next.backend.instance_id = "new-room".into();
     assert!(k.bind(&next, None, now).is_err());
     k.bind(&next, Some(old), now).unwrap();
     let archive = k.recover(&next, old, "same", now).unwrap();
     assert_eq!(archive["status"], "unknown");
+    assert!(archive["step"].is_null());
+    assert_eq!(
+        archive["unconfirmed_step"]["lease_remaining_ms"],
+        remaining_at_bind
+    );
     assert_eq!(archive["unconfirmed_step"]["step_id"], task_id(&granted));
     assert!(k.bind(old, Some(&next), now).is_err());
     assert!(k.cancel(old, "same", at(now, 1)).is_err());
@@ -272,6 +307,36 @@ fn exact_owner_replacement_preserves_terminal_evidence_and_prevents_old_instance
     fresh.owner = next.clone();
     k.create(&next, &fresh, now).unwrap();
     assert!(k.claim(&next, "same", now).is_err());
+    for _ in 0..2 {
+        let view = k.recover(&next, old, "same", at(now, 7)).unwrap();
+        assert_eq!(
+            view["unconfirmed_step"]["lease_remaining_ms"],
+            remaining_at_bind - 7
+        );
+        assert_eq!(view["task_remaining_ms"], 0);
+        assert_eq!(view["can_execute"], false);
+        assert!(view["step"].is_null());
+    }
+
+    // The full previous task moves out of memory at the second replacement.
+    // The matching original resource hold still belongs to this process.
+    let mut third = next.clone();
+    third.backend.instance_id = "third-room".into();
+    k.bind(&third, Some(&next), at(now, 7)).unwrap();
+    let expiry = at(start, original);
+    for (instant, expected) in [
+        (at(now, 8), remaining_at_bind - 8),
+        (expiry - Duration::from_nanos(1), 1),
+        (expiry, 0),
+    ] {
+        let view = k.recover(&third, old, "same", instant).unwrap();
+        assert_eq!(view["unconfirmed_step"]["step_id"], task_id(&granted));
+        assert_eq!(view["unconfirmed_step"]["lease_remaining_ms"], expected);
+        assert!(view["step"].is_null());
+        assert_eq!(view["read_only"], true);
+        assert_eq!(view["can_execute"], false);
+        assert_eq!(view["task_remaining_ms"], 0);
+    }
 }
 
 #[test]
@@ -425,4 +490,304 @@ fn a_fresh_capture_near_the_task_deadline_cannot_authorize_an_unfinishable_step(
         assert_eq!(blocked["reason"], "scene_task_deadline");
         assert_eq!(blocked["steps_issued"], 0);
     }
+}
+
+#[test]
+fn an_edit_during_measured_motion_waits_for_a_stationary_sample_and_preserves_the_proved_prefix() {
+    for remove_target in [false, true] {
+        let request = intent("dynamic", false);
+        let owner = &request.owner;
+        let start = Instant::now();
+        let mut snapshot = room();
+        let mut kernel = ready(&request, &snapshot, start);
+        let first = kernel.claim(owner, "dynamic", start).unwrap();
+        let first_end = first["step"]["skill"]["duration_ms"].as_u64().unwrap();
+        let to = &first["step"]["skill"]["to"];
+        snapshot.robot.x = to["x"].as_f64().unwrap();
+        snapshot.robot.z = to["z"].as_f64().unwrap();
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        kernel
+            .observe(owner, snapshot.clone(), at(start, first_end))
+            .unwrap();
+        let prefix = kernel
+            .finish_spatial(owner, "dynamic", task_id(&first), at(start, first_end))
+            .unwrap()["completed_prefix"]
+            .clone();
+        let second = kernel
+            .claim(owner, "dynamic", at(start, first_end))
+            .unwrap();
+        let issued = at(start, first_end);
+        let target = &second["step"]["skill"]["to"];
+        let dx = target["x"].as_f64().unwrap() - snapshot.robot.x;
+        let dz = target["z"].as_f64().unwrap() - snapshot.robot.z;
+        let elapsed = second["step"]["skill"]["duration_ms"].as_u64().unwrap();
+        snapshot.robot.x += dx * 0.1;
+        snapshot.robot.z += dz * 0.1;
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        snapshot.layout_revision += 1;
+        if remove_target {
+            snapshot.entities.clear();
+        } else {
+            snapshot.entities[0].z += 0.25;
+            snapshot.entities[0].revision += 1;
+        }
+        let edit = kernel
+            .observe(owner, snapshot.clone(), at(issued, elapsed / 4))
+            .unwrap();
+        assert_eq!(edit["revoked_step_id"], task_id(&second));
+        let waiting = kernel
+            .status(owner, "dynamic", at(issued, elapsed / 4))
+            .unwrap();
+        assert_eq!(waiting["awaiting_stopped_observation"], true);
+        assert_eq!(waiting["completed_prefix"], prefix);
+        assert!(
+            kernel
+                .finish_spatial(owner, "dynamic", task_id(&second), at(issued, elapsed / 4))
+                .is_err()
+        );
+        let expiry = at(issued, lease(&second));
+        assert!(kernel.claim(owner, "dynamic", expiry).is_err());
+        // The first post-expiry measurement still reports travel. A duplicate of it does not prove a stop.
+        snapshot.robot.x += dx * 0.1;
+        snapshot.robot.z += dz * 0.1;
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        kernel.observe(owner, snapshot.clone(), expiry).unwrap();
+        assert_eq!(
+            kernel
+                .observe(owner, snapshot.clone(), at(expiry, 1))
+                .unwrap()["replay"],
+            true
+        );
+        assert!(kernel.claim(owner, "dynamic", at(expiry, 1)).is_err());
+        snapshot.observation_seq += 1;
+        kernel
+            .observe(owner, snapshot.clone(), at(expiry, 2))
+            .unwrap();
+        let outcome = kernel.status(owner, "dynamic", at(expiry, 2)).unwrap();
+        assert_eq!(outcome["invalidated_steps"][0]["step_id"], task_id(&second));
+        assert_eq!(
+            outcome["invalidated_steps"][0]["stopped_observation_seq"],
+            snapshot.observation_seq
+        );
+        assert_eq!(outcome["completed_prefix"], prefix);
+        if remove_target {
+            assert_eq!(outcome["reason"], "scene_target_missing");
+        } else {
+            let new = kernel.claim(owner, "dynamic", at(expiry, 2)).unwrap();
+            assert_ne!(task_id(&new), task_id(&second));
+            assert_eq!(new["step"]["skill"]["start"], json!(snapshot.robot));
+            assert_eq!(new["replans"], 1);
+        }
+    }
+}
+
+#[test]
+fn durable_recovery_keeps_confirmed_facts_and_never_reopens_the_previous_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let request = intent("original", false);
+    let owner = &request.owner;
+    let start = Instant::now();
+    let mut snapshot = room();
+    let (prefix, lost_step) = {
+        let mut kernel = SceneTaskKernel::default();
+        kernel.attach_recovery(&path, start).unwrap();
+        kernel.bind(owner, None, start).unwrap();
+        kernel.observe(owner, snapshot.clone(), start).unwrap();
+        kernel.create(owner, &request, start).unwrap();
+        let first = kernel.claim(owner, "original", start).unwrap();
+        let at_end = at(
+            start,
+            first["step"]["skill"]["duration_ms"].as_u64().unwrap(),
+        );
+        let to = &first["step"]["skill"]["to"];
+        snapshot.robot.x = to["x"].as_f64().unwrap();
+        snapshot.robot.z = to["z"].as_f64().unwrap();
+        snapshot.tick += 1;
+        snapshot.observation_seq += 1;
+        kernel.observe(owner, snapshot.clone(), at_end).unwrap();
+        let observed = kernel
+            .finish_spatial(owner, "original", task_id(&first), at_end)
+            .unwrap();
+        let second = kernel.claim(owner, "original", at_end).unwrap();
+        (
+            observed["completed_prefix"].clone(),
+            task_id(&second).to_owned(),
+        )
+    };
+    let mut kernel = SceneTaskKernel::default();
+    let boot = at(start, 1000);
+    kernel.attach_recovery(&path, boot).unwrap();
+    let mut fresh = intent("new", false);
+    fresh.owner.renderer.execution_epoch += 1;
+    fresh.owner.backend.instance_id = "fresh-room".into();
+    let next = &fresh.owner;
+    kernel.bind(next, None, boot).unwrap();
+    snapshot.scene_instance_id = next.backend.instance_id.clone();
+    kernel.observe(next, snapshot.clone(), boot).unwrap();
+    kernel.create(next, &fresh, boot).unwrap();
+    let observer = rusqlite::Connection::open(&path).unwrap();
+    let read_version = || {
+        observer
+            .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = read_version();
+    for _ in 0..300 {
+        let view = kernel.recover(next, owner, "original", boot).unwrap();
+        assert_eq!(view["completed_prefix"], prefix);
+        assert_eq!(view["status"], "unknown");
+        assert_eq!(view["reason"], "scene_core_restarted");
+        assert_eq!(view["unconfirmed_step"]["step_id"], lost_step);
+        assert_eq!(view["unconfirmed_step"]["lease_remaining_ms"], 0);
+        assert_eq!(view["automatic_replay"], false);
+        assert!(view["step"].is_null());
+        kernel.status(next, "new", boot).unwrap();
+        kernel.attach_recovery(&path, at(boot, 4000)).unwrap();
+    }
+    assert_eq!(read_version(), before, "polls performed a durable write");
+    assert!(kernel.claim(next, "new", at(boot, 4999)).is_err());
+    snapshot.observation_seq += 1;
+    kernel
+        .observe(next, snapshot.clone(), at(boot, 4999))
+        .unwrap();
+    assert_eq!(
+        kernel
+            .claim(next, "new", at(boot, 5000))
+            .unwrap_err()
+            .to_string(),
+        "scene_observation_after_release_required"
+    );
+    snapshot.observation_seq += 1;
+    kernel.observe(next, snapshot, at(boot, 5001)).unwrap();
+    let granted = kernel.claim(next, "new", at(boot, 5001)).unwrap();
+    assert_ne!(task_id(&granted), lost_step);
+    assert!(kernel.cancel(owner, "original", at(boot, 5002)).is_err());
+}
+
+#[test]
+fn a_legacy_manual_identifier_that_looks_like_an_opportunity_remains_a_manual_task() {
+    let id = format!("activity-{}", "f".repeat(64));
+    let manual = intent(&id, false);
+    let now = Instant::now();
+    let mut kernel = ready(&manual, &room(), now);
+    assert_eq!(
+        kernel.create(&manual.owner, &manual, now).unwrap()["status"],
+        "queued"
+    );
+    assert!(kernel.claim(&manual.owner, &id, now).unwrap()["step"].is_object());
+}
+
+#[test]
+fn a_transient_insert_failure_keeps_cancel_before_create_in_memory_until_it_is_durable() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let request = intent("late-create", false);
+    let owner = &request.owner;
+    let mut kernel = SceneTaskKernel::default();
+    kernel.attach_recovery(&path, start).unwrap();
+    kernel.bind(owner, None, start).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TRIGGER unavailable BEFORE INSERT ON scene_recovery_v1 BEGIN SELECT RAISE(ABORT,'test unavailable'); END;").unwrap();
+    assert!(kernel.cancel(owner, &request.task_id, start).is_err());
+    assert!(kernel.create(owner, &request, at(start, 1)).is_err());
+    db.execute_batch("DROP TRIGGER unavailable").unwrap();
+    let late = kernel.create(owner, &request, at(start, 2)).unwrap();
+    assert_eq!(late["status"], "cancelled");
+    assert_eq!(late["steps_issued"], 0);
+    assert!(kernel.claim(owner, &request.task_id, at(start, 2)).is_err());
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM scene_recovery_v1", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn a_manual_replay_cannot_erase_an_opportunity_cancel_when_a_renderer_is_replaced() {
+    let mut request = intent("manual", false);
+    let owner = request.owner.clone();
+    let mut wire = owner.as_value();
+    wire["activity_intent"] = json!({"schema_version":"companion_activity_scene_intent_v1",
+        "opportunity_id":"teaching-key","source":{"client_submission_id":"input-1","original_generation":2},
+        "expected_target":{"entity_id":"red","revision":1},"proposal":{"schema_version":"companion_scene_proposal_v1",
+        "skill":"approach_face","target":{"entity_id":"red"},"budget":{"max_steps":4,"max_replans":1,"timeout_ms":10000}}});
+    let proposed = ActivitySceneCreate::from_wire(&wire).unwrap();
+    request.task_id = proposed.task_id();
+    let rig = ExecutionRig::from_wire("companion_motion_c1_v2",&json!({"rig_id":"xiaoyu_lite",
+        "rig_version":"upper_limb_v1","named_actions":["wave"],"keyframes":{"kind":"single_arm_v1","sides":["left"]}})).unwrap();
+    let now = Instant::now();
+    let mut kernel = SceneTaskKernel::default();
+    kernel.bind(&owner, None, now).unwrap();
+    kernel.cancel(&owner, &request.task_id, now).unwrap();
+    let manual = kernel.create(&owner, &request, now).unwrap();
+    assert_eq!(manual["status"], "cancelled");
+    let mut next = owner.clone();
+    next.renderer.renderer_instance_id = "next-mount".into();
+    next.renderer.execution_epoch += 1;
+    kernel.bind(&next, Some(&owner), now).unwrap();
+    let mut fresh_wire = next.as_value();
+    fresh_wire["activity_intent"] = wire["activity_intent"].clone();
+    let late = ActivitySceneCreate::from_wire(&fresh_wire).unwrap();
+    assert_eq!(
+        kernel
+            .create_activity(&late, &rig, now)
+            .unwrap_err()
+            .to_string(),
+        "scene_task_conflict"
+    );
+    assert!(kernel.claim(&next, &request.task_id, now).is_err());
+    assert_eq!(
+        kernel
+            .recover(&next, &owner, &request.task_id, now)
+            .unwrap()["steps_issued"],
+        0
+    );
+}
+
+#[test]
+fn recovery_capacity_preserves_the_last_existing_request_and_rejects_an_additional_key() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.sqlite3");
+    let first = intent("first", false);
+    let owner = &first.owner;
+    let mut kernel = SceneTaskKernel::default();
+    kernel.attach_recovery(&path, start).unwrap();
+    kernel.bind(owner, None, start).unwrap();
+    kernel.create(owner, &first, start).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let limit = (MAX_OWNER_TRANSITIONS + 1) * MAX_SCENE_TASKS;
+    // Fill only unrelated historical rows. The task under test went through the real create path.
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i+1<?1)
+         INSERT INTO scene_recovery_v1(owner_hash,task_hash,scope_hash,content_hash,facts,may_hold)
+         SELECT 'historical',printf('%08d',i),'scope',NULL,'{}',0 FROM n",
+        [limit],
+    )
+    .unwrap();
+    let later = intent("over", false);
+    assert_eq!(
+        kernel.create(owner, &later, start).unwrap_err().to_string(),
+        "scene_recovery_history_limit"
+    );
+    assert_eq!(
+        kernel.cancel(owner, &first.task_id, start).unwrap()["status"],
+        "cancelled"
+    );
+    assert_eq!(
+        kernel.create(owner, &first, start).unwrap()["status"],
+        "cancelled"
+    );
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM scene_recovery_v1", [], |r| r
+            .get::<_, usize>(0))
+            .unwrap(),
+        limit
+    );
 }

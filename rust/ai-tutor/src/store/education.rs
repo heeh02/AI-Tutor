@@ -356,9 +356,16 @@ impl Store {
             ids.sort();
             ids.dedup();
             for batch in ids.chunks(100) {
+                let sources = self.source_events(lid, batch)?;
                 ensure!(
-                    self.source_events(lid, batch)?.len() == batch.len(),
+                    sources.len() == batch.len(),
                     "快状态引用了无效或其他档案来源"
+                );
+                ensure!(
+                    sources
+                        .iter()
+                        .all(|source| source["event_kind"] != "companion_demonstration"),
+                    "伙伴演示只支持已核实的虚拟动作"
                 );
             }
             for field in ["reported_result", "stage"] {

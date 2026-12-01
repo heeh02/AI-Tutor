@@ -305,6 +305,150 @@ test('after a reset, completion of an unrelated sink fence cannot present the pr
   assert.ok(receipts.some(r => r.fence === realSubmission && r.submitted_at_ms > submitted));
 });
 
+test('a renderer epoch change retires its Core observation and pending draw even when the actual root stays still', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const old = host.coreSnapshot(1), prev = h.robot.getMotionBinding();
+  assert.ok(h.robot._presentation.fence);
+  assert.equal(h.robot.setMotionProfile('xiaoyu_upper_body_v2'), true);
+  assert.ok(h.robot.getMotionBinding().execution_epoch > prev.execution_epoch);
+  const step = { observation_seq: old.observation_seq, tick: old.tick, layout_revision: old.layout_revision };
+  assert.throws(() => host.coreSnapshot(2), /scene_presentation_required/);
+  assert.throws(() => host.watchCoreDependencies('red', () => {}, step), /scene_grant_mismatch/);
+  h.frame(16); // Poll the previous epoch's outstanding fence.
+  assert.throws(() => host.coreSnapshot(2), /scene_presentation_required/);
+  h.frame(100);
+  h.frame(16);
+  const current = host.coreSnapshot(2);
+  assert.deepEqual(current.robot, old.robot);
+  assert.equal(current.tick, old.tick);
+});
+
+test('Core snapshot freshness is measured from submission even when its fence completes later', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const submitted = h.frame(100);
+  h.frame(170);
+  const draw = host.snapshot().last_presentation;
+  assert.equal(draw.submitted_at_ms, submitted);
+  assert.equal(draw.completed_at_ms, submitted + 170);
+  h.clock.now = submitted + 250;
+  host.coreSnapshot(1);
+  h.clock.now++;
+  assert.throws(() => host.coreSnapshot(2), /scene_presentation_required/);
+  h.frame(16);
+  assert.equal(host.coreSnapshot(2).observation_seq, 2);
+});
+
+test('a hidden, manually transformed or undrawable registered box cannot certify the current world', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const mesh = h.robot._scene.getObjectByName('scene_entity_red'), group = mesh.parent;
+  const hidden = [
+    [group, 'visible', false],
+    [mesh.material, 'visible', false],
+    [mesh.material, 'colorWrite', false],
+    [mesh.layers, 'mask', 0],
+    [mesh.geometry.drawRange, 'count', 0],
+  ];
+  for (const [object, key, value] of hidden) {
+    const original = object[key];
+    object[key] = value;
+    h.frame(100);
+    h.frame(100);
+    assert.throws(() => host.coreSnapshot(1), /scene_presentation_required/, key);
+    object[key] = original;
+  }
+  for (const object of [mesh, group]) {
+    object.updateMatrix();
+    object.matrixAutoUpdate = false;
+    object.matrix.setPosition(1, 0, 1);
+    object.matrixWorldNeedsUpdate = true;
+    h.frame(100);
+    h.frame(100);
+    assert.throws(() => host.coreSnapshot(1), /scene_presentation_required/);
+    object.matrixAutoUpdate = true;
+  }
+  h.frame(100);
+  h.frame(100);
+  assert.equal(host.coreSnapshot(1).entities[0].entity_id, 'red');
+});
+
+test('a non-unit quaternion that shrinks the rendered box, group or robot invalidates its readback', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const mesh = h.robot._scene.getObjectByName('scene_entity_red');
+  for (const node of [mesh, mesh.parent, getRoot(h.robot)]) {
+    const original = node.quaternion.clone();
+    node.quaternion.set(0.2, 0, 0, 0);
+    node.updateMatrix();
+    assert.ok(node.rotation.toArray().slice(0, 3).every(value => value === 0));
+    assert.ok(node.matrix.elements[5] < 0.95, 'actual matrix has shrunk despite zero Euler angles and unit scale');
+    h.frame(100);
+    h.frame(100);
+    assert.throws(() => host.coreSnapshot(1), /scene_presentation_required/);
+    node.quaternion.copy(original);
+  }
+  h.frame(100);
+  h.frame(100);
+  assert.equal(host.coreSnapshot(1).entities[0].entity_id, 'red');
+});
+
+test('a grant must name its original observation sequence even if layout and tick still agree', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const old = host.coreSnapshot(1);
+  const dependencies = { tick: old.tick, layout_revision: old.layout_revision };
+  assert.throws(() => host.watchCoreDependencies('red', () => {}, dependencies), /scene_grant_mismatch/);
+});
+
+test('a snapshot that fails wire encoding cannot establish a new grant observation', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  host.coreSnapshot(1);
+  host.upsertEntity({ ...target, id: 'local-zone', kind: 'zone', collidable: false, interactions: [] });
+  h.frame(100);
+  h.frame(100);
+  assert.throws(() => host.coreSnapshot(2), /scene_entity_kind/);
+  const world = host.snapshot().world;
+  assert.throws(() => host.watchCoreDependencies('red', () => {}, { observation_seq: 2, tick: world.tick,
+    layout_revision: world.layout_revision }), /scene_grant_mismatch/);
+});
+
+test('removing a replaced entity mesh releases its owned geometry and material exactly once', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const mesh = h.robot._scene.getObjectByName('scene_entity_red');
+  const owned = [mesh.geometry, mesh.material];
+  const replacements = [owned[0].clone(), owned[1].clone()];
+  const disposed = [];
+  for (const item of [...owned, ...replacements]) item.addEventListener('dispose', () => disposed.push(item));
+  [mesh.geometry, mesh.material] = replacements;
+  host.removeEntity('red');
+  host.dispose();
+  assert.deepEqual(disposed.map(item => item.uuid), owned.map(item => item.uuid));
+  for (const item of replacements) item.dispose();
+});
+
+test('a throwing mesh disposal listener still releases the remaining owned meshes and room', t => {
+  const h = mount(t), { host } = createHost(t, h, { entities: [target, { ...target,
+    id: 'second', kind: 'decoration', collidable: false, interactions: [] }] });
+  const scene = h.robot._scene, first = scene.getObjectByName('scene_entity_red'), next = scene.getObjectByName('scene_entity_second');
+  const rug = scene.getObjectByName('companion_rug'), releases = [];
+  for (const item of [first.geometry,first.material,next.geometry,next.material,rug.geometry]) {
+    item.addEventListener('dispose', () => releases.push(item.uuid));
+  }
+  first.geometry.addEventListener('dispose', () => { throw Error('controlled geometry disposal failure'); });
+  host.dispose();
+  assert.deepEqual(releases.slice().sort(), [first.geometry,first.material,next.geometry,next.material,rug.geometry].map(r => r.uuid).sort());
+  assert.equal(host.snapshot().resources.entity_meshes, 0);
+  assert.equal(host.snapshot().cleanup_error, 'controlled geometry disposal failure');
+});
+
+test('retirement inside a dependency observer leaves the old scene content disposed', t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const observed = host.coreSnapshot(1);
+  host.watchCoreDependencies('red', () => host.dispose(), observed);
+  assert.equal(host.moveEntity('red', { x: 1.16, z: 0.8 }), true);
+  const state = host.snapshot();
+  assert.equal(state.disposed, true);
+  assert.deepEqual(state.resources, { entity_meshes: 0, presentation_timers: 0, root_owner: false });
+  assert.equal(h.robot._scene.getObjectByName('companion_semantic_world'), undefined);
+});
+
 test('scene.onBeforeRender changing the actual root or root owner invalidates that individual submission', t => {
   const h = mount(t), receipts = [];
   const a = lowLevel(h, { onPresented: receipt => receipts.push(receipt) });
@@ -504,7 +648,7 @@ test('Core short translations use the real footprint, exact endpoint and stable 
   const initial = host.coreSnapshot(1);
   const digest = 'a'.repeat(64);
   const step = { step_id: 'core-step-1', kind: 'approach_entity', tick: initial.tick,
-    layout_revision: initial.layout_revision, dependency_digest: digest,
+    observation_seq: initial.observation_seq, layout_revision: initial.layout_revision, dependency_digest: digest,
     skill: { start: initial.robot, kind: 'approach_entity', target_entity_id: 'red', duration_ms: 500,
       to: { x: initial.robot.x + 0.3, z: initial.robot.z }, dependency_digest: digest } };
   const scope = { identity, ownerToken: bound.token, signal: new AbortController().signal, deadline: h.clock.now + 2500 };
@@ -538,11 +682,222 @@ test('retiring a product mount or missing a presentation cannot finish its Core 
   const skill = { kind: 'face_entity', start: initial.robot, target_entity_id: 'red', duration_ms: 400,
     to_yaw_rad: 1, dependency_digest: digest };
   const step = { step_id: 'turn-1', kind: 'face_entity', tick: initial.tick,
-    layout_revision: initial.layout_revision, dependency_digest: digest, skill };
+    observation_seq: initial.observation_seq, layout_revision: initial.layout_revision, dependency_digest: digest, skill };
   const job = host.executeCoreStep(step, { identity, ownerToken: bound.token, deadline: h.clock.now + 2450 });
   const stopped = assert.rejects(job);
   h.frame(251);
   await stopped;
   assert.equal(host.snapshot().resources.root_owner, false);
   assert.equal(host.snapshot().world.robot.yaw, initial.robot.yaw_rad);
+});
+
+function issuedTranslation(h, host) {
+  const bound = h.robot.acquireMotionOwner(c1Owner(h.robot));
+  assert.equal(bound.ok, true);
+  const s = host.coreSnapshot(1), digest = 'c'.repeat(64);
+  const step = { kind: 'approach_entity', step_id: 'granted-translation', tick: s.tick,
+    observation_seq: s.observation_seq, layout_revision: s.layout_revision, dependency_digest: digest,
+    skill: { kind: 'approach_entity', start: s.robot, target_entity_id: 'red', duration_ms: 500,
+      dependency_digest: digest, to: { x: s.robot.x + 0.25, z: s.robot.z } } };
+  const run = host.executeCoreStep(step, { identity, ownerToken: bound.token, deadline: h.clock.now + 2500 });
+  return { run, step, original: s };
+}
+
+test('an independent local request with a matching step ID cannot release the active Core root', async t => {
+  const h = mount(t), { host, goal } = createHost(t, h);
+  const { run, step } = issuedTranslation(h, host);
+  const outcome = run.catch(e => e);
+  assert.equal(host.start(goal(step.step_id)).reason, 'scene_owner_busy');
+  assert.equal(host.snapshot().resources.root_owner, true);
+  for (let i = 0; i < 6; i++) { h.frame(100); await tickPromises(); }
+  const proof = await outcome;
+  assert.equal(proof.robot.x, step.skill.to.x);
+});
+
+test('pausing an executing Core step synchronously freezes the real root', async t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const { run, original } = issuedTranslation(h, host);
+  const outcome = run.then(() => 'completed', e => e.reason);
+  h.frame(100);
+  const frozen = checkRoot(h, host).actual_root;
+  assert.ok(frozen.x > original.robot.x);
+  host.pause('input');
+  assert.equal(host.snapshot().resources.root_owner, false);
+  h.frame(100);
+  assert.deepEqual(checkRoot(h, host).actual_root, frozen);
+  assert.equal(await outcome, 'input');
+});
+
+const post = { id: 'post', kind: 'obstacle', x: 0.55, z: 1.5,
+  halfX: 0.025, halfZ: 0.025, height: 0.35, collidable: true, interactions: [] };
+for (const [name, edit, reason] of [
+  ['target moved', host => host.moveEntity('red', { x: 1.13, z: 0.8 }), 'target_changed'],
+  ['target removed', host => host.removeEntity('red'), 'target_missing'],
+  ['obstacle moved into corridor', host => host.moveEntity('post', { x: 0, z: 0.85 }), 'collision_changed']
+]) {
+  test('an executing Core translation stops synchronously after ' + name, async t => {
+    const h = mount(t), { host } = createHost(t, h, { entities: [target, post] });
+    const { run, original } = issuedTranslation(h, host);
+    const stopped = assert.rejects(run, cause => cause.reason === reason);
+    h.frame(100);
+    const frozen = checkRoot(h, host);
+    assert.ok(frozen.actual_root.x > original.robot.x, 'actual root advanced before the edit');
+    assert.equal(edit(host), true);
+    assert.equal(host.snapshot().resources.root_owner, false, 'the change releases the original step in the same call');
+    await stopped;
+    h.frame(16);
+    assert.deepEqual(checkRoot(h, host).actual_root, frozen.actual_root);
+    assert.equal(host.snapshot().world.tick, frozen.world.tick);
+  });
+}
+
+test('a late completed draw cannot confirm a translation after its target changes during the fence wait', async t => {
+  const h = mount(t), { host } = createHost(t, h);
+  const { run, step } = issuedTranslation(h, host);
+  const stale = run.then(() => null, cause => cause.reason);
+  const renderer = h.robot._renderer, render = renderer.render.bind(renderer);
+  t.mock.method(renderer, 'render', (...args) => {
+    if (checkRoot(h, host).actual_root.x === step.skill.to.x) renderer.signaled = false;
+    return render(...args);
+  });
+  for (let i = 0; i < 16 && checkRoot(h, host).actual_root.x !== step.skill.to.x; i++) {
+    h.frame(50);
+    await tickPromises();
+  }
+  assert.equal(checkRoot(h, host).actual_root.x, step.skill.to.x);
+  assert.ok(host.snapshot().resources.root_owner);
+  assert.ok(host.moveEntity('red', { x: 1.15, z: 0.8 }));
+  assert.equal(host.snapshot().resources.root_owner, false);
+  h.robot._renderer.signaled = true;
+  h.frame(16);
+  assert.equal(await stale, 'target_changed');
+  assert.equal(host.snapshot().resources.presentation_timers, 0);
+});
+
+test('editing a noncollidable decoration preserves the original step and its measured endpoint', async t => {
+  const prop = { ...post, id: 'paint', kind: 'decoration', collidable: false };
+  const h = mount(t), { host } = createHost(t, h, { entities: [target, prop] });
+  const { run, step } = issuedTranslation(h, host);
+  h.frame(100);
+  const collision = host.snapshot().world.collision_revision;
+  assert.equal(host.moveEntity('paint', { x: 0.45, z: 1.4 }), true);
+  assert.equal(host.snapshot().world.collision_revision, collision);
+  assert.equal(host.snapshot().resources.root_owner, true);
+  for (let i = 0; i < 6; i++) { h.frame(100); await tickPromises(); }
+  const proof = await run;
+  assert.equal(proof.robot.x, step.skill.to.x);
+  assert.equal(proof.meshes_match_world, true);
+});
+
+test('two independent registered props select opposite arms and bounded six-axis plans without changing live matrices', async t => {
+  const { default: fixture } = await import('../../docs/workstreams/B_V13_POINTING_EXAMPLES.json', { with: { type: 'json' } });
+  const { x, z, yaw } = fixture.robot;
+  const h = mount(t), { host } = createHost(t, h, { initialPose: { x, z, yaw }, entities: fixture.entities });
+  const robot = h.robot, root = getRoot(robot);
+  const snapshot = () => {
+    const result = [];
+    root.traverse(n => result.push([n.uuid, ...n.position.toArray(), ...n.quaternion.toArray(), ...n.scale.toArray()]));
+    return result;
+  };
+  const left = fixture.cases.find(c => c.id === 'left_near'), right = fixture.cases.find(c => c.id === 'right_far');
+  const planned = item => host.planPointingCandidate(item.targetId, item);
+  assert.equal(planned(left).status, 'unsupported', 'C1 named wave does not advertise the v2 limb axes');
+  assert.equal(robot.setMotionProfile(fixture.rig_version), true);
+  assert.deepEqual(host.snapshot().world.robot, { ...fixture.robot, radius: fixture.footprint.radius });
+  function assertCandidate(item) {
+    const before = snapshot(), state = host.snapshot(), result = planned(item);
+    assert.deepEqual(snapshot(), before, 'candidate search leaves every live local matrix unchanged');
+    assert.deepEqual(host.snapshot(), state, 'planning creates no world tick or root owner');
+    assert.equal(result.status, 'candidate_ready', JSON.stringify({ reason: result.reason, solver: result.solver }));
+    assert.equal(result.executed, false);
+    assert.equal(result.target_id, item.targetId);
+    assert.equal(result.target_revision, item.targetRevision);
+    assert.equal(result.predicted.source, 'predicted_three_scene_geometry');
+    assert.equal(result.predicted.status, 'ray_target');
+    assert.equal(result.predicted.first_hit.entity_id, item.targetId);
+    assert.ok(result.predicted.hit.distance >= 0.10 && result.predicted.hit.distance <= 8);
+    assert.ok(result.solver.evaluations > 0 && result.solver.evaluations <= 1024);
+    assert.ok(result.solver.angular_error_rad <= 0.012 && result.solver.perpendicular_error <= 0.012);
+    assert.deepEqual(result.plan.root_motion, { kind: 'stay' });
+    assert.equal(result.plan.action, null);
+    assert.equal(result.plan.plan_id, item.requestId);
+    assert.equal(result.plan.keyframes.length, 1);
+    const end = result.plan.keyframes[0];
+    assert.equal(end.at_ms, result.plan.duration_ms);
+    assert.equal(Object.values(end.joints).flatMap(Object.keys).length, 6);
+    for (const [joint, axes] of Object.entries(end.joints)) {
+      assert.ok(joint.endsWith('_' + item.side), joint);
+      for (const [axis, value] of Object.entries(axes)) {
+        assert.ok(Math.abs(value - result.start_pose.joints[joint][axis]) <= 75 * end.at_ms / 1000 + 1e-7);
+      }
+    }
+  }
+  for (const item of [left, right]) {
+    const mesh = robot._scene.getObjectByName('scene_entity_' + item.targetId);
+    const prop = fixture.entities.find(e => e.id === item.targetId);
+    assert.deepEqual(mesh.position.toArray(), [prop.x, prop.height / 2, prop.z]);
+    assert.ok(item.side === 'left' ? mesh.material.color.r > mesh.material.color.b : mesh.material.color.b > mesh.material.color.r);
+    assert.equal(host.inspectTarget(item.targetId, item).pointing.status, 'missed', 'prop was fixed before solving');
+    assertCandidate(item);
+  }
+  const conflict = planned({ ...right, requestId: left.requestId });
+  assert.equal(conflict.status, 'unsupported');
+  assert.equal(conflict.reason, 'pointing_request_conflict');
+  assert.equal(conflict.plan, undefined);
+  robot._characters.robot._elbows[1].rotation.x = -32 * Math.PI / 180;
+  assertCandidate(fixture.cases.find(c => c.id === 'nonzero_elbow'));
+  const out = planned({ ...right, maxDistance: 0.12 });
+  assert.equal(out.status, 'no_solution');
+  assert.equal(out.plan, undefined);
+  assert.ok(host.moveEntity(right.targetId, { x: 1.82, z: 1.81 }));
+  assert.equal(planned(right).status, 'target_changed');
+  assert.ok(host.removeEntity(left.targetId));
+  assert.equal(planned(left).status, 'target_missing');
+});
+
+test('only an unchanged robot and camera can attest articulation on a completed draw for the current mount', async t => {
+  const h = mount(t), draws = [];
+  const callbacks = { create: () => ({ group: new THREE.Group(), dispose() {} }), onPresented: d => draws.push(d) };
+  const port = lowLevel(h, callbacks);
+  assert.equal(port.ok, true);
+  t.after(() => port.dispose());
+  h.warm();
+  const original = port.readArticulation();
+  assert.equal(original.version, 'b_scene_articulation_v1');
+  assert.equal(original.stamp, h.robot.getSceneArticulationState().stamp);
+  assert.ok(draws.some(d => d.articulation?.version === original.version));
+  const renderer = h.robot._renderer, render = renderer.render.bind(renderer);
+  let perturb, mutationTime;
+  t.mock.method(renderer, 'render', (...args) => {
+    const value = render(...args);
+    if (perturb) { const fn = perturb; perturb = null; mutationTime = h.clock.now; fn(); }
+    return value;
+  });
+  for (const change of [
+    () => { h.robot._characters.robot._wrists[1].rotation.z += 0.07; },
+    () => { h.robot._camera.position.x += 0.1; },
+    () => { h.robot._camera.fov += 2; h.robot._camera.updateProjectionMatrix(); }
+  ]) {
+    perturb = change; mutationTime = null;
+    for (let i = 0; i < 10 && mutationTime === null; i++) { h.frame(32); await tickPromises(); }
+    assert.notEqual(mutationTime, null);
+    for (let i = 0; i < 8 && !draws.some(d => d.submitted_at_ms === mutationTime); i++) {
+      h.frame(32); await tickPromises();
+    }
+    const draw = draws.find(d => d.submitted_at_ms === mutationTime);
+    assert.equal(draw?.source, 'webgl_gpu_completed');
+    assert.equal(draw.articulation, null, 'valid GPU completion retains no unverifiable articulation stamp');
+  }
+  h.robot.disconnectedCallback();
+  assert.equal(port.readArticulation(), null);
+  h.robot.connectedCallback();
+  h.robot._intersectionObserver.callback([{ isIntersecting: true }]);
+  h.warm();
+  const successor = lowLevel(h, callbacks);
+  assert.equal(successor.ok, true);
+  t.after(() => successor.dispose());
+  const fresh = successor.readArticulation();
+  assert.notEqual(fresh.stamp, original.stamp);
+  assert.notEqual(fresh.binding.renderer_instance_id, original.binding.renderer_instance_id);
+  assert.ok(fresh.mount_generation > original.mount_generation);
 });

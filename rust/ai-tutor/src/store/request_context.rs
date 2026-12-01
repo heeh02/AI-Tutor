@@ -14,6 +14,24 @@ fn list<'a>(value: &'a Value, field: &str) -> Result<&'a Vec<Value>> {
         .ok_or_else(|| anyhow!("教学请求的记录列表无效"))
 }
 
+// The stored turn can come from an interrupted older client. A single shown
+// segment witnesses only its own words. The entire displayed prefix must agree
+// with the turn before that turn can be sent as dialogue or as a legacy hint.
+const DELIVERED_TURNS_VIEW: &str = "CREATE VIEW tutor_context_delivered_turns AS
+    SELECT t.* FROM turns t WHERE t.status IN('shown','speech_started','speech_completed','speech_interrupted')
+    AND (t.role='user' OR (t.role='assistant' AND (
+        (EXISTS(SELECT 1 FROM tutor_context_whole_displays d WHERE d.turn_id=t.turn_id
+            AND d.learner_id=t.learner_id AND d.session_id=t.session_id AND d.generation=t.generation)
+         AND NOT EXISTS(SELECT 1 FROM tutor_streams st WHERE st.turn_id=t.turn_id OR st.request_id=t.request_id))
+        OR EXISTS(SELECT 1 FROM tutor_streams st JOIN learners l ON l.learner_id=st.learner_id AND l.epoch=st.learner_epoch
+            WHERE st.request_id=t.request_id AND st.turn_id=t.turn_id AND st.learner_id=t.learner_id
+            AND st.session_id=t.session_id AND st.generation=t.generation
+            AND typeof(st.shown_through)='integer' AND st.shown_through>=0
+            AND (SELECT COUNT(*)=st.shown_through+1 AND group_concat(prefix.text,'')=t.content
+                 FROM (SELECT seg.text FROM tutor_segments seg WHERE seg.request_id=st.request_id
+                     AND seg.shown=1 AND typeof(seg.sequence)='integer'
+                     AND seg.sequence BETWEEN 0 AND st.shown_through ORDER BY seg.sequence) prefix)))))";
+
 impl Store {
     pub(super) fn migrate_tutor_request_contexts(&self) -> Result<()> {
         let new_display_ledger = self.one(
@@ -52,14 +70,6 @@ impl Store {
              CREATE TRIGGER IF NOT EXISTS tutor_context_display_owner_delete AFTER DELETE ON learners BEGIN
                 DELETE FROM tutor_context_whole_displays WHERE learner_id=OLD.learner_id;
              END;
-             CREATE VIEW IF NOT EXISTS tutor_context_delivered_turns AS
-                SELECT t.* FROM turns t WHERE t.status IN('shown','speech_started','speech_completed','speech_interrupted')
-                AND (t.role='user' OR (t.role='assistant' AND (EXISTS(
-                    SELECT 1 FROM tutor_context_whole_displays d WHERE d.turn_id=t.turn_id AND d.learner_id=t.learner_id
-                    AND d.session_id=t.session_id AND d.generation=t.generation)
-                    OR EXISTS(SELECT 1 FROM tutor_streams st JOIN tutor_segments seg ON seg.request_id=st.request_id
-                    WHERE st.turn_id=t.turn_id AND st.learner_id=t.learner_id AND st.session_id=t.session_id
-                    AND st.generation=t.generation AND seg.shown=1 AND seg.sequence<=st.shown_through))));
              CREATE TABLE IF NOT EXISTS withdrawn_tutor_requests(
                 namespace TEXT NOT NULL,learner_id TEXT NOT NULL,session_id TEXT NOT NULL,request_id TEXT NOT NULL,
                 PRIMARY KEY(learner_id,session_id,request_id,namespace));
@@ -93,6 +103,12 @@ impl Store {
                 DELETE FROM tutor_request_context_inputs WHERE learner_id=OLD.learner_id;
              END;"
         )?;
+        let prior_view = self.one("SELECT sql FROM sqlite_schema WHERE type='view' AND name='tutor_context_delivered_turns'", [])?;
+        if prior_view.as_ref().and_then(|row| row["sql"].as_str()) != Some(DELIVERED_TURNS_VIEW) {
+            self.db
+                .execute_batch("DROP VIEW IF EXISTS tutor_context_delivered_turns")?;
+            self.db.execute_batch(DELIVERED_TURNS_VIEW)?;
+        }
         if new_display_ledger {
             // A legacy speech transition alone is ambiguous. Keep identifiable
             // prior whole-text displays and the exact old question receipts.
@@ -306,10 +322,13 @@ impl Store {
             for projected in list(context,"evidence")? {
                 let eid=s(projected,"event_id");
                 let row=self.source_events(lid,&[eid.to_owned()])?.pop().ok_or_else(||anyhow!("请求来源已失效"))?;
-                ensure!(allowed.contains(s(&row,"activity_id")) || outside.contains(eid), "请求来源不属于授权活动");
                 let depth = if row["session_id"] == sid { Some(0) } else {
                     chain.iter().position(|link| link["source_session_id"] == row["session_id"]).map(|i| i+1)
                 };
+                // An old database can repeat an activity ID across distinct sessions.
+                // Only an actual session in the selected chain or an explicitly
+                // included state, comparison or preference source authorizes this row.
+                ensure!(depth.is_some() || outside.contains(eid), "请求来源不属于授权活动");
                 let relation = match depth { Some(0) => "current", Some(_) => "selected_ancestor", None => "outside_selected_chain" };
                 ensure!(projected["session_relation"] == relation && projected["ancestor_depth"] == json!(depth),
                     "请求历史活动的续做授权已变化");
@@ -318,7 +337,7 @@ impl Store {
                     ensure!(row[field]==projected[field],"请求来源版本或身份不一致");
                 }
                 if let Some(content)=projected.get("content") {
-                    ensure!(*content==model_evidence_content(&row["content"]),"请求中的原话已变化");
+                    ensure!(*content==model_source_projection(&row)["content"],"请求中的原话已变化");
                 }
                 if eid==s(context,"current_user_event_id") {
                     ensure!(row["session_id"]==sid && row["content"]["text"]==context["user_input"] &&

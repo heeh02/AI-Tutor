@@ -24,8 +24,12 @@ TESTS = (
     "submission_receipts", "answer_sources_v2", "question_lifecycle",
     "forget_receipts", "withdrawal_races", "e12_context_consistency",
     "learning_projection_v2", "e12_migration", "e12_scale",
+    "e13_submission_recovery", "e13_crash_recovery", "e13_legacy_migration",
+    "e13_restore", "e13_forget_recovery", "e13_memory_scope",
+    "e13_source_withdrawal", "e13_demonstration", "e13_demonstration_lineage",
+    "e13_status_http", "e13_demonstration_http", "e13_store_crash",
 )
-DEPENDENCIES = ("anyhow", "axum", "chrono", "rusqlite", "serde_json", "tempfile", "tokio", "tower")
+DEPENDENCIES = ("anyhow", "axum", "chrono", "http", "reqwest", "rusqlite", "serde_json", "sha2", "tempfile", "tokio", "tower")
 
 
 def main():
@@ -42,9 +46,15 @@ def main():
     repo = Path(__file__).resolve().parents[3]
     lock_bytes = (repo / "Cargo.lock").read_bytes()
     packages = tomllib.loads(lock_bytes.decode())["package"]
+    product = next(p for p in packages if p["name"] == "ai-tutor")
+    declared = {entry.split()[0]: entry.split()[1:2] for entry in product["dependencies"]}
     versions = {}
     for name in DEPENDENCIES:
         matches = [p["version"] for p in packages if p["name"] == name]
+        # The lock may contain an older transitive version (notably http 0.2).
+        # Use the exact version named by the product root, never the newest cache.
+        if len(matches) > 1 and declared.get(name):
+            matches = [version for version in matches if version == declared[name][0]]
         if len(matches) != 1:
             raise RuntimeError(f"Expected one locked version for {name}: {matches}")
         versions[name] = matches[0]
@@ -58,8 +68,11 @@ def main():
         ]
         for name, version in versions.items():
             features = {"axum": ["ws", "macros"], "tokio": ["full", "test-util"],
-                        "tower": ["util"], "rusqlite": ["bundled"]}.get(name)
+                        "tower": ["util"], "rusqlite": ["bundled"],
+                        "reqwest": ["json", "rustls-tls", "stream"]}.get(name)
             extra = f", features = {json.dumps(features)}" if features else ""
+            if name == "reqwest":
+                extra += ", default-features = false"
             manifest.append(f'{name} = {{ version = "={version}"{extra} }}')
         manifest += [
             '', '[patch.crates-io]',

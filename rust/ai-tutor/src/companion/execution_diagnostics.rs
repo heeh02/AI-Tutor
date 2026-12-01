@@ -162,6 +162,7 @@ fn error_reason(error: &anyhow::Error) -> &'static str {
         "motion_receipt_reason",
         "motion_execution_unknown",
         "motion_receipt_out_of_order",
+        "motion_receipt_clock_regressed",
         "motion_receipt_conflict",
         "motion_completed_before_started",
         "motion_receipt_transition",
@@ -343,9 +344,18 @@ impl ExecutionDiagnostics {
                 }
             }
         }
+        let observation_clock = mount.and_then(|m| {
+            m.observation.as_ref().map(|sample| {
+            let age = observed_age(now, sample.received);
+            json!({"observation_seq":sample.sequence,"active_mount_epoch":m.binding.execution_epoch,
+                "age_ms":age.map(age_ms),"clock_ordered":age.is_some(),
+                "root_fresh":!m.retired && age.is_some_and(|d| d<=FRESHNESS),
+                "joint_pose_present":sample.joint_pose.is_some()})
+        })
+        });
         let events:Vec<_>=self.events.iter().map(|e| json!({"stage":e.stage,"reason":e.reason,
             "request_tag":e.tag,"active_mount_epoch":e.active_mount_epoch,"receipt_seq":e.receipt_seq,"age_ms":age_ms(elapsed(now,e.when)),"location":e.location})).collect();
-        json!({"schema_version":"motion_execution_diagnostics_v1","read_only":true,
+        json!({"schema_version":"motion_execution_diagnostics_v1","read_only":true,"last_accepted_observation_clock":observation_clock,
             "capacity":{"mount_ids":mount_ids,"max_mount_ids":MAX_MOUNTS,"request_ids":records,"max_request_ids_per_mount":MAX_REQUESTS_PER_MOUNT,
                 "planning":planning,"ready":ready,"replay_barriers":replay_barriers,"observations":observed,"max_observations_per_mount":1,
                 "event_limit":EVENT_LIMIT,"events_recorded":self.events_total},

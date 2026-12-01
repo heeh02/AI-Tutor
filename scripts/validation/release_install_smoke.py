@@ -1,7 +1,8 @@
 """Install an externally pinned release bundle in an owned disposable project."""
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -45,6 +46,48 @@ def ensure(condition, message):
 def product(condition, message):
     if not condition:
         raise InstallAssertion(message)
+
+
+@dataclass(frozen=True)
+class InstallFixture:
+    path: Path
+    nonce: str
+    identity: os.stat_result
+    marker_identity: os.stat_result
+    handles: ExitStack
+
+    @classmethod
+    def create(cls, prefix):
+        parent = Path(tempfile.gettempdir()).resolve(strict=True)
+        path = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+        identity = path.stat()
+        nonce = uuid.uuid4().hex
+        marker_path = path/"owner.txt"
+        with ExitStack() as handles:
+            # POSIX can immediately reuse a deleted directory's inode. Keep it
+            # pinned even if the fixture is renamed, removed or recreated.
+            if os.name == "posix":
+                directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+                handles.callback(os.close, directory)
+                ensure(os.path.samestat(identity, os.fstat(directory)), "Installation fixture ownership changed")
+            with marker_path.open("x", encoding="ascii") as writer:
+                writer.write(nonce)
+            # A read-only handle permits the Windows PowerShell driver's
+            # ReadAllText, while retaining the original marker's file identity.
+            marker = handles.enter_context(marker_path.open("rb"))
+            return cls(path, nonce, identity, os.fstat(marker.fileno()), handles.pop_all())
+
+    def remove(self):
+        try:
+            path = checked_path(self.path, directory=True)
+            ensure(os.path.samestat(self.identity, path.stat()), "Installation fixture ownership changed")
+            with checked_path(path/"owner.txt").open("rb") as marker:
+                ensure(os.path.samestat(self.marker_identity, os.fstat(marker.fileno()))
+                       and marker.read(len(self.nonce)+1) == self.nonce.encode("ascii"), "Installation fixture ownership changed")
+        finally:
+            self.handles.close()
+        shutil.rmtree(path)
+        ensure(not os.path.lexists(path), "Installation fixture removal was not confirmed")
 
 
 def files_under(directory, *, prefix=""):
@@ -152,11 +195,29 @@ def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
 
 
 def copy_checked(source, destination, pin):
-    checked_path(source)
+    source = checked_path(source)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    ensure(not destination.exists(), "Duplicate prepared input")
-    shutil.copyfile(source, destination)
-    check_hash(source.name, pin, hash_file(destination))
+    parent = checked_path(destination.parent, directory=True).stat()
+    try:
+        target = destination.open("xb")
+    except FileExistsError as error:
+        raise ArtifactError("Duplicate prepared input") from error
+    identity = None
+    try:
+        with target:
+            identity = os.fstat(target.fileno())
+            with source.open("rb") as original:
+                shutil.copyfileobj(original, target, length=1024*1024)
+        check_hash(source.name, pin, hash_file(destination))
+        ensure(os.path.samestat(identity, destination.lstat()), "Prepared input ownership changed")
+    except BaseException:
+        # A full volume or bad digest can leave a partial file. Only unlink the
+        # entry created by this call, never an existing or subsequently replaced one.
+        if (identity is not None and os.path.lexists(destination)
+                and os.path.samestat(parent, destination.parent.stat())
+                and os.path.samestat(identity, destination.lstat())):
+            destination.unlink()
+        raise
 
 
 def stage_bundle(project, label, bundle):
@@ -296,13 +357,11 @@ def diagnostic_excerpt(message, root, fixture, nonce):
 
 
 def exercise(current, previous, scenario, report, powershell, driver=invoke_driver, launch_installed=False):
-    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
-    fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-install-", dir=temp_root))
+    owned = InstallFixture.create("ai-tutor-release-install-")
+    fixture, nonce = owned.path, owned.nonce
     project = fixture / PROJECT_NAME
     account = fixture / "synthetic local profile"
-    nonce = uuid.uuid4().hex
     try:
-        (fixture / "owner.txt").write_text(nonce, encoding="ascii")
         protected = seed_protected(project, account)
         initial = retained_snapshot(protected)
         report["protected_before"] = initial
@@ -396,14 +455,15 @@ def exercise(current, previous, scenario, report, powershell, driver=invoke_driv
         if scenario in ("fresh", "upgrade"):
             start_installed(current, "installed_current")
     finally:
-        processes = [stage for smoke in report.get("post_install_smokes", []) for stage in smoke["stages"]]
-        if "live_upgrade" in report:
-            processes += [report["live_upgrade"]["other_installation"], *report["live_upgrade"]["replacements"]]
-        reaped = all(stage.get("owned_process_reaped") is True for stage in processes if "pid" in stage)
-        report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
-        ensure(reaped, "Owned product process cleanup was not confirmed")
-        shutil.rmtree(fixture)
-        report["cleanup"].update(confirmed=not fixture.exists(), fixture_removed=not fixture.exists())
+        with owned.handles:
+            processes = [stage for smoke in report.get("post_install_smokes", []) for stage in smoke["stages"]]
+            if "live_upgrade" in report:
+                processes += [report["live_upgrade"]["other_installation"], *report["live_upgrade"]["replacements"]]
+            reaped = all(stage.get("owned_process_reaped") is True for stage in processes if "pid" in stage)
+            report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
+            ensure(reaped, "Owned product process cleanup was not confirmed")
+            owned.remove()
+            report["cleanup"].update(confirmed=True, fixture_removed=True)
 
 
 def run_installed(project, bundle, report, label):
@@ -507,16 +567,132 @@ def check_live_uninstall(bundle, control, fixture, account, powershell, live):
             "Live uninstall process cleanup was incomplete")
 
 
+REFUSAL_TARGET = "bin/tutorctl.exe"
+MODIFIED_PROGRAM = b"changed synthetic managed program\n"
+REMOVAL_PROTECTED = {"database", "policy", "credential", "unknown_bin", "unknown_ui", "model", "log", "prior_backup"}
+TRANSACTION_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{32}")
+
+
+def matches_protected(snapshot, baseline):
+    return (isinstance(snapshot, dict) and type(snapshot.get("synthetic_rows")) is int
+            and snapshot == baseline)
+
+
+def check_refusal(row, expected, bundle, protected):
+    ensure(isinstance(row, dict) and row.get("target") == REFUSAL_TARGET and row.get("before") == row.get("after") == expected,
+           "Inventory refusal did not preserve the measured managed files")
+    receipt = row.get("receipt")
+    ensure(isinstance(receipt, dict) and type(receipt.get("exit_code")) is int and receipt["exit_code"] == 1
+           and type(receipt.get("uninstall_result_version")) is int and receipt["uninstall_result_version"] == 1,
+           "Inventory refusal lacks the failed public uninstall receipt")
+    pins, action, recovery = (receipt.get(key) for key in ("bundle", "uninstallation", "recovery"))
+    ensure(isinstance(pins, dict) and pins.get("candidate_manifest_sha256") == bundle.manifest_sha256
+           and pins.get("build_report_sha256") == bundle.build_sha256
+           and isinstance(action, dict) and action.get("status") == "not_removed" and action.get("phase") == "preflight"
+           and action.get("reason") == "inventory_mismatch" and type(action.get("removed_files")) is int
+           and action["removed_files"] == 0 and "backup" in action and action["backup"] is None
+           and isinstance(recovery, dict) and type(recovery.get("schema_version")) is int and recovery["schema_version"] == 1
+           and recovery.get("status") == "none" and "transaction_id" in recovery and recovery["transaction_id"] is None,
+           "Inventory refusal did not reject the selected program before removal")
+    ensure(row.get("backup_names_before") == row.get("backup_names_after") == ["older-backup"]
+           and row.get("active_journals") == [] and matches_protected(row.get("protected"), protected),
+           "Inventory refusal changed a backup, journal, or protected fixture")
+
+
+def verify_inventory_refusals(data, bundle):
+    """Validate the additional v1.3 private evidence before granting coverage."""
+    ensure(isinstance(data, dict), "Missing uninstall evidence")
+    protected = data.get("protected_before")
+    ensure(isinstance(protected, dict) and protected.get("sqlite_integrity") == "ok"
+           and type(protected.get("synthetic_rows")) is int and protected["synthetic_rows"] == 1
+           and matches_protected(data.get("protected_after"), protected), "Unverified protected SQLite state")
+    hashes = protected.get("sha256")
+    ensure(isinstance(hashes, dict) and hashes.keys() == REMOVAL_PROTECTED and
+           all(isinstance(pin, str) and re.fullmatch("[0-9a-f]{64}", pin) for pin in hashes.values()),
+           "Missing protected file digests")
+    refusals = data.get("inventory_refusals")
+    ensure(isinstance(refusals, dict) and set(refusals) == {"missing", "modified"}, "Missing inventory refusal cases")
+    missing = dict(bundle.expected)
+    original = missing.pop(REFUSAL_TARGET)
+    modified_pin = hashlib.sha256(MODIFIED_PROGRAM).hexdigest()
+    ensure(original != modified_pin, "Modified program matches the frozen candidate")
+    check_refusal(refusals["missing"], missing, bundle, protected)
+    check_refusal(refusals["modified"], {**missing, REFUSAL_TARGET: modified_pin}, bundle, protected)
+    first_file = "bin/ai-tutor.exe"
+    ids = set()
+    for label in ("precommit", "committed"):
+        row = data.get(label)
+        ensure(isinstance(row, dict) and matches_protected(row.get("protected_at_interruption"), protected)
+               and matches_protected(row.get("protected_after_recovery"), protected),
+               "Missing or changed protected files at an interruption checkpoint")
+        recovery = row.get("recovery")
+        tid = row.get("transaction_id")
+        ensure(isinstance(recovery, dict) and isinstance(tid, str) and TRANSACTION_ID.fullmatch(tid)
+               and tid == recovery.get("transaction_id") and tid not in ids, "Removal journal and recovery identities differ")
+        ids.add(tid)
+        is_precommit = label == "precommit"
+        backup = {first_file: bundle.expected[first_file]} if is_precommit else bundle.expected
+        remaining = {name: pin for name, pin in bundle.expected.items() if name not in backup}
+        ensure(row.get("backup_at_interruption") == backup and row.get("backup") == ({} if is_precommit else bundle.expected)
+               and row.get("remaining") == remaining and recovery.get("status") == ("rolled_back" if is_precommit else "committed") and
+               row.get("restored" if is_precommit else "backup") == bundle.expected, "Removal interruption file maps differ")
+    return {"inventory_refusals_verified": 2, "interruption_backups_verified": 2,
+            "protected_checkpoints_verified": 6, "protected_files_per_checkpoint": len(hashes)}
+
+
+def exercise_inventory_refusals(project, account, bundle, powershell, control, protected, obs):
+    target = checked_path(project/REFUSAL_TARGET)
+    source = checked_path(bundle.directory/REFUSAL_TARGET)
+    cases = obs["inventory_refusals"] = {}
+    for damage in ("missing", "modified"):
+        if damage == "missing":
+            target.unlink()
+        else:
+            target.write_bytes(MODIFIED_PROGRAM)
+        row = cases[damage] = {"target": REFUSAL_TARGET, "before": observed_managed(project, bundle),
+                               "backup_names_before": sorted(backup_names(project))}
+        row["receipt"] = public_program_command(powershell, control, account, project, bundle, "uninstall")
+        row.update(after=observed_managed(project, bundle), backup_names_after=sorted(backup_names(project)),
+                   active_journals=sorted(path.name for path in (project/"runtime/program-install-journals").iterdir()),
+                   protected=retained_snapshot(protected))
+        expected = dict(bundle.expected)
+        if damage == "missing":
+            del expected[REFUSAL_TARGET]
+        else:
+            expected[REFUSAL_TARGET] = hashlib.sha256(MODIFIED_PROGRAM).hexdigest()
+        try:
+            check_refusal(row, expected, bundle, obs["protected_before"])
+        except ArtifactError as error:
+            raise InstallAssertion(str(error)) from error
+        # Restore only the fixture-owned target and re-check the original package.
+        shutil.copyfile(source, target)
+        product(observed_managed(project, bundle) == bundle.expected, "Could not restore the candidate between refusal cases")
+
+
+def interrupted_removal_backup(project, phase, bundle):
+    journals = list(checked_path(project/"runtime/program-install-journals", directory=True).iterdir())
+    product(len(journals) == 1, "Interrupted removal did not leave one active journal")
+    journal = checked_path(journals[0], directory=True)
+    match = re.fullmatch(r"v1-(.+)[.]"+phase, journal.name)
+    product(match is not None and TRANSACTION_ID.fullmatch(match[1]), "Uninstall journal has the wrong transaction phase")
+    plan, _ = read_json(journal/"plan.json")
+    entries = plan.get("entries")
+    product(plan.get("transaction_id") == match[1] and isinstance(entries, list) and len(entries) == len(bundle.expected)
+            and all(isinstance(entry, dict) and entry.get("remove") is True and entry.get("ui_tree") is False
+                    and "new" in entry and entry["new"] is None for entry in entries)
+            and {e.get("relative"): e.get("old") for e in entries} == bundle.expected,
+            "Interrupted removal journal does not match the frozen per-file inventory")
+    return match[1], files_under(project/"runtime/program-backups"/match[1])
+
+
 def exercise_uninstall(bundle, report, powershell, *, control=None, launch_installed=True):
     control = control or bundle.root
-    temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
-    fixture = Path(tempfile.mkdtemp(prefix="ai-tutor-release-uninstall-", dir=temp_root))
+    owned = InstallFixture.create("ai-tutor-release-uninstall-")
+    fixture, nonce = owned.path, owned.nonce
     project, account = fixture/"cold project", fixture/"synthetic profile"
-    nonce = uuid.uuid4().hex
     sequence = []
     obs = report["uninstall"] = {"sequence": sequence}
     try:
-        (fixture/"owner.txt").write_text(nonce, encoding="ascii")
         protected = seed_protected(project, account)
         installed = public_program_command(powershell, control, account, project, bundle, "install")
         obs["managed_before"] = observed_managed(project, bundle)
@@ -531,9 +707,10 @@ def exercise_uninstall(bundle, report, powershell, *, control=None, launch_insta
                 handle.write(("retained synthetic "+label).encode("ascii"))
             protected[label] = dest
         obs["protected_before"] = retained_snapshot(protected)
+        exercise_inventory_refusals(project, account, bundle, powershell, control, protected, obs)
         (fixture/"uninstall-input.json").write_text(json.dumps({"bundle": str(bundle.directory), "checkout": str(bundle.root),
             "manifest": bundle.manifest_sha256, "build": bundle.build_sha256, "python": sys.executable}), encoding="utf-8")
-        env = {**os.environ, "LOCALAPPDATA": str(account), "TMP": str(temp_root), "TEMP": str(temp_root), "TMPDIR": str(temp_root)}
+        env = {**os.environ, "LOCALAPPDATA": str(account), "TMP": str(fixture.parent), "TEMP": str(fixture.parent), "TMPDIR": str(fixture.parent)}
         for label, fault, phase, recovered in (("precommit", "uninstall_replacing", "replacing", "rolled_back"),
                                               ("committed", "uninstall_committed", "committed", "committed")):
             before = backup_names(project)
@@ -543,24 +720,32 @@ def exercise_uninstall(bundle, report, powershell, *, control=None, launch_insta
             row = obs[label] = {"interruption": interrupt_driver(command, env, fixture, nonce, fault)["interruption"],
                                 "remaining": observed_managed(project, bundle)}
             expected = {k: v for k, v in bundle.expected.items() if k != "bin/ai-tutor.exe"} if phase == "replacing" else {}
-            product(row["remaining"] == expected, "Uninstall stopped outside its declared file boundary")
+            row["transaction_id"], row["backup_at_interruption"] = interrupted_removal_backup(project, phase, bundle)
+            row["protected_at_interruption"] = retained_snapshot(protected)
+            expected_backup = {name: pin for name, pin in bundle.expected.items() if name not in expected}
+            product(row["remaining"] == expected and row["backup_at_interruption"] == expected_backup
+                    and row["protected_at_interruption"] == obs["protected_before"], "Uninstall stopped outside its declared file boundary")
             sequence.append("interrupted_"+phase)
             receipt = public_program_command(powershell, control, account, project, bundle, "recover")
             row["recovery"] = receipt["recovery"]
             tid = row["recovery"]["transaction_id"]
-            product(receipt["exit_code"] == 0 and row["recovery"]["status"] == recovered and isinstance(tid, str)
-                    and re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{32}", tid), "Uninstall recovery decision differs")
+            product(receipt["exit_code"] == 0 and row["recovery"]["status"] == recovered and tid == row["transaction_id"],
+                    "Uninstall recovery decision or transaction identity differs")
             product(not any((project/"runtime/program-install-journals").iterdir()),
                     "Uninstall recovery left an active transaction")
             if phase == "replacing":
                 row["restored"] = observed_managed(project, bundle)
-                product(row["restored"] == bundle.expected, "Interrupted removal lost installed bytes")
+                backup = project/"runtime/program-backups"/tid
+                row["backup"] = files_under(backup) if os.path.lexists(backup) else {}
+                product(row["restored"] == bundle.expected and row["backup"] == {},
+                        "Interrupted removal did not return every backed-up file to the installation")
                 sequence.append("recovered_rollback")
             else:
                 row["backup"] = removal_backup(project, before, project/"runtime/program-backups"/tid, bundle.expected)
                 product(not observed_managed(project, bundle), "Committed removal restored a released program")
                 sequence.append("recovered_commit")
-            product(retained_snapshot(protected) == obs["protected_before"], "Uninstall recovery changed protected data")
+            row["protected_after_recovery"] = retained_snapshot(protected)
+            product(row["protected_after_recovery"] == obs["protected_before"], "Uninstall recovery changed protected data")
         before = backup_names(project)
         obs["repeated"] = public_program_command(powershell, control, account, project, bundle, "uninstall")
         repeated = obs["repeated"]["uninstallation"]
@@ -570,18 +755,20 @@ def exercise_uninstall(bundle, report, powershell, *, control=None, launch_insta
         sequence.append("already_absent")
         obs["protected_after"] = retained_snapshot(protected)
         product(obs["protected_before"] == obs["protected_after"], "Removal changed protected files")
+        verify_inventory_refusals(obs, bundle)
         if launch_installed:
             obs["live"] = {}
             check_live_uninstall(bundle, control, fixture, account, powershell, obs["live"])
             sequence.append("live_removed")
     finally:
-        live = obs.get("live", {})
-        reaped = all(stage.get("owned_process_reaped") is True for key in ("owner", "witness")
-                     if (stage := live.get(key, {})) and "pid" in stage)
-        report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
-        ensure(reaped, "Uninstall process cleanup was not confirmed")
-        shutil.rmtree(fixture)
-        report["cleanup"].update(confirmed=not fixture.exists(), fixture_removed=not fixture.exists())
+        with owned.handles:
+            live = obs.get("live", {})
+            reaped = all(stage.get("owned_process_reaped") is True for key in ("owner", "witness")
+                         if (stage := live.get(key, {})) and "pid" in stage)
+            report["cleanup"] = {"confirmed": False, "fixture_removed": False, "owned_product_processes_reaped": reaped}
+            ensure(reaped, "Uninstall process cleanup was not confirmed")
+            owned.remove()
+            report["cleanup"].update(confirmed=True, fixture_removed=True)
 
 
 def verify_live_install_files(project, current, outgoing, incoming, receipt, backups_before):

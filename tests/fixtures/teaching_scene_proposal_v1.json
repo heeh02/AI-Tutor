@@ -1,0 +1,63 @@
+{
+  "contract_status": "PROPOSED",
+  "source_base": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "capability": {"available": true, "contract_version": "companion_scene_task_v1", "backend_id": "kinematic_v1", "snapshot_version": "companion_scene_snapshot_room_v1", "virtual_only": true, "actuator_execution": false},
+  "request": {
+    "request_id": "request_scene_fixture", "learner_id": "synthetic-learner", "session_id": "synthetic-session", "generation": 3,
+    "context": {"namespace": "simulator", "learner_epoch": 1, "activity_id": "activity-blocks", "language": "zh", "evidence": []}
+  },
+  "owner": {
+    "protocol_version": "companion_scene_task_v1",
+    "expected_identity": {"namespace": "simulator", "learner_id": "synthetic-learner", "learner_epoch": 1, "session_id": "synthetic-session", "generation": 3},
+    "scope": {"activity_id": "activity-blocks"},
+    "renderer": {"renderer_instance_id": "scene-tab", "execution_epoch": 1, "rig_version": "wave_stay_v1"},
+    "backend": {"kind": "kinematic_v1", "instance_id": "synthetic-room"}
+  },
+  "snapshot": {
+    "schema_version": "companion_scene_snapshot_room_v1", "scene_instance_id": "synthetic-room", "layout_revision": 1, "observation_seq": 1, "tick": 0,
+    "robot": {"x": -0.4, "z": 0.65, "yaw_rad": 0.0, "radius": 0.125},
+    "entities": [{"entity_id": "red-block", "revision": 1, "kind": "target", "x": 0.65, "z": 0.65, "half_x": 0.08, "half_z": 0.08}]
+  },
+  "model_input": {
+    "schema_version": "teaching_scene_proposal_v1", "purpose": "identify_target",
+    "scene": {"contract_version": "companion_scene_task_v1", "backend_id": "kinematic_v1", "snapshot_version": "companion_scene_snapshot_room_v1", "virtual_only": true, "actuator_execution": false},
+    "target_entity_ids": ["red-block"], "allowed_skills": ["approach_entity", "face_entity", "wave"],
+    "budget": {"max_proposals": 1, "max_targets": 1, "max_skills": 3}
+  },
+  "legacy_reply": {
+    "schema_version": "1.0", "request_id": "request_scene_fixture", "reply_text": "请留意小宇接下来会面向哪件物体。",
+    "teaching_move": "ask_observation", "task_update_candidates": [], "memory_candidates": [], "used_evidence_ids": [], "needs_clarification": false
+  },
+  "valid_decision": {
+    "schema_version": "teaching_scene_proposal_v1",
+    "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"]}
+  },
+  "no_decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": null},
+  "preview": {
+    "schema_version": "teaching_scene_proposal_v1", "opportunity_key": "request_scene_fixture", "purpose": "identify_target",
+    "target_revision": 1, "skills": ["approach_entity", "face_entity", "wave"],
+    "goal": {"target_entity_id": "red-block", "max_distance": 0.245, "yaw_tolerance_rad": 0.08, "wave": true}
+  },
+  "invalid_decisions": [
+    {"case": "undeclared_whale", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "whale", "skills": ["approach_entity", "face_entity", "wave"]}}},
+    {"case": "old_version", "decision": {"schema_version": "teaching_scene_proposal_v0", "proposal": null}},
+    {"case": "missing_explicit_proposal", "decision": {"schema_version": "teaching_scene_proposal_v1"}},
+    {"case": "answer_or_grade_as_purpose", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "grade_learner", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"]}}},
+    {"case": "unknown_skill", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "grasp"]}}},
+    {"case": "reordered_skills", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["wave", "approach_entity", "face_entity"]}}},
+    {"case": "too_many_skills", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave", "wave"]}}},
+    {"case": "multiple_targets", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": ["red-block", "blue-block"], "skills": ["approach_entity", "face_entity", "wave"]}}},
+    {"case": "multiple_proposals", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": [{"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"]}, {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"]}]}},
+    {"case": "overlong_target_id", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "skills": ["approach_entity", "face_entity", "wave"]}}},
+    {"case": "out_of_range_parameter", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"], "max_distance": -1}}},
+    {"case": "out_of_range_budget", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"], "budget": {"max_targets": 100}}}},
+    {"case": "forged_proposal_identity", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"], "expected_identity": {"namespace": "simulator", "generation": 4}}}},
+    {"case": "forged_execution", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"], "execution_id": "unauthorized"}}},
+    {"case": "forged_terminal", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": null, "status": "completed"}},
+    {"case": "script", "decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": {"purpose": "identify_target", "target_entity_id": "red-block", "skills": ["approach_entity", "face_entity", "wave"], "script": "move()"}}}
+  ],
+  "completion": {
+    "schema_version": "teaching_scene_continuation_v1", "opportunity_key": "request_scene_fixture", "branch": "ask_observation",
+    "verified": {"arrived": true, "facing": true, "waved": true}, "prompt": "刚才小宇面向哪件物体挥手？"
+  }
+}

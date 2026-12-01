@@ -1,4 +1,5 @@
 import contextlib
+import copy
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -587,6 +588,104 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
             smoke.exercise(self.current, None, "fresh", report, "unused", driver=changed_policy)
         self.assertTrue(report["cleanup"]["confirmed"])
 
+    def test_cleanup_preserves_fixture_when_ownership_changes(self):
+        for change in ("replaced_directory", "removed_directory", "recreated_marker", "changed_marker"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory(dir=self.work) as test_root:
+                witness = None
+                replacement_blocked = False
+
+                def replace(pwsh, root, fixture, nonce, label, fault):
+                    nonlocal witness, replacement_blocked
+                    marker = fixture/"owner.txt"
+                    try:
+                        if change in ("replaced_directory", "removed_directory"):
+                            if change == "removed_directory":
+                                shutil.rmtree(fixture)
+                            else:
+                                fixture.rename(Path(test_root)/"original")
+                            fixture.mkdir()
+                            marker.write_text(nonce, encoding="ascii")
+                        elif change == "recreated_marker":
+                            marker.unlink()
+                            marker.write_text(nonce, encoding="ascii")
+                        else:
+                            marker.write_text("different owner", encoding="ascii")
+                    except PermissionError:
+                        if os.name != "nt":
+                            raise
+                        # Windows may prevent replacing an open owner marker or
+                        # its containing directory in the first place.
+                        replacement_blocked = True
+                        raise smoke.ArtifactError("filesystem kept the original fixture")
+                    witness = fixture/"other-owner.txt"
+                    witness.write_bytes(b"preserve this file")
+                    raise smoke.ArtifactError("stop fixture")
+
+                report = {"stages": []}
+                with patch.object(tempfile, "gettempdir", return_value=test_root), self.assertRaisesRegex(
+                        smoke.ArtifactError, "ownership changed|filesystem kept the original fixture"):
+                    smoke.exercise(self.current, None, "fresh", report, "unused", driver=replace)
+                if replacement_blocked:
+                    self.assertTrue(report["cleanup"]["confirmed"])
+                    self.assertTrue(report["cleanup"]["fixture_removed"])
+                else:
+                    self.assertEqual(witness.read_bytes(), b"preserve this file")
+                    self.assertFalse(report["cleanup"]["confirmed"])
+                    self.assertFalse(report["cleanup"]["fixture_removed"])
+
+    def test_failed_staging_preserves_existing_files_and_removes_only_its_own_copy(self):
+        source, staged = self.work/"incoming", self.work/"staged"
+        source.write_bytes(b"candidate")
+        pin = artifacts.hash_file(source)
+        with self.assertRaisesRegex(smoke.ArtifactError, "SHA-256 mismatch"):
+            smoke.copy_checked(source, staged, "0"*64)
+        self.assertFalse(staged.exists())
+        staged.write_bytes(b"other owner")
+        with self.assertRaisesRegex(smoke.ArtifactError, "Duplicate prepared input"):
+            smoke.copy_checked(source, staged, pin)
+        self.assertEqual(staged.read_bytes(), b"other owner")
+
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("unshare") and shutil.which("mount"),
+                         "Requires a private Linux mount namespace and tmpfs")
+    def test_real_enospc_discards_partial_staged_file_on_private_tmpfs(self):
+        # The mount exists only in this child's namespace. Its entire capacity is
+        # 1 MiB; never exercise exhaustion on the runner's existing filesystems.
+        mountpoint, source = self.work/"bounded", self.work/"payload"
+        mountpoint.mkdir()
+        source.write_bytes(b"x"*(2*1024*1024))
+        namespace = ["unshare", "--user", "--map-root-user", "--mount", "--propagation", "private"]
+        probe = subprocess.run([*namespace, "mount", "-t", "tmpfs", "-o", "size=1m,nodev,nosuid,noexec",
+                                "tmpfs", str(mountpoint)], capture_output=True, text=True, timeout=10)
+        if probe.returncode:
+            self.skipTest("Private 1 MiB tmpfs unavailable: "+probe.stderr.strip())
+        prepare = 'mount -t tmpfs -o size=1m,nodev,nosuid,noexec tmpfs "$1" && shift && exec "$@"'
+        child = """import errno, os, sys
+from pathlib import Path
+from release_artifacts import hash_file
+from release_install_smoke import copy_checked
+volume, source = map(Path, sys.argv[1:])
+stats = os.statvfs(volume)
+assert stats.f_blocks * stats.f_frsize == 1024*1024 and os.path.ismount(volume)
+installed = volume/"previous-program"
+installed.write_bytes(b"previous release")
+staged = volume/"incoming"
+try:
+    copy_checked(source, staged, hash_file(source))
+except OSError as error:
+    assert error.errno == errno.ENOSPC, error
+else:
+    raise AssertionError("A 2 MiB copy unexpectedly fit")
+assert not staged.exists() and installed.read_bytes() == b"previous release"
+assert set(volume.iterdir()) == {installed}
+copy_checked(installed, volume/"retry", hash_file(installed))
+assert (volume/"retry").read_bytes() == installed.read_bytes()
+"""
+        command = [*namespace, "sh", "-ec", prepare, "bounded-volume", str(mountpoint), sys.executable,
+                   "-B", "-c", child, str(mountpoint), str(source)]
+        run = subprocess.run(command, cwd=HERE, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(list(mountpoint.iterdir()), [])
+
     def test_child_uses_the_same_system_temp_and_retains_redacted_bounded_errors(self):
         temp_root = Path(tempfile.gettempdir()).resolve(strict=True)
         with tempfile.TemporaryDirectory(prefix="ai-tutor-release-install-", dir=temp_root) as directory:
@@ -659,6 +758,7 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         smoke.exercise_uninstall(self.current, report, POWERSHELL, control=ROOT, launch_installed=False)
         observed = report["uninstall"]
         self.assertEqual(observed["precommit"]["restored"], self.current.expected)
+        self.assertEqual(observed["precommit"]["backup"], {})
         self.assertEqual(observed["committed"]["backup"], self.current.expected)
         self.assertEqual(observed["committed"]["remaining"], {})
         self.assertEqual(observed["protected_before"], observed["protected_after"])
@@ -666,6 +766,31 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         self.assertEqual(observed["repeated"]["uninstallation"]["status"], "already_absent")
         self.assertEqual(report["cleanup"]["confirmed"], True)
         self.assertNotIn("live", observed)
+
+        coverage = smoke.verify_inventory_refusals(observed, self.current)
+        self.assertEqual(coverage, {"inventory_refusals_verified": 2, "interruption_backups_verified": 2,
+                                   "protected_files_per_checkpoint": 8, "protected_checkpoints_verified": 6})
+        for section, key in (("missing", "before"), ("modified", "protected"), ("modified", "active_journals"),
+                             ("precommit", "backup_at_interruption"), ("committed", "transaction_id"),
+                             ("committed", "protected_after_recovery")):
+            damaged = copy.deepcopy(observed)
+            row = damaged["inventory_refusals"][section] if section in ("missing", "modified") else damaged[section]
+            del row[key]
+            with self.subTest(section=section, key=key), self.assertRaises(artifacts.ArtifactError):
+                smoke.verify_inventory_refusals(damaged, self.current)
+        for mutate in (lambda d: d["inventory_refusals"]["modified"]["before"].update(self.current.expected),
+                       lambda d: d["inventory_refusals"]["missing"]["receipt"].update(exit_code=0),
+                       lambda d: d["inventory_refusals"]["missing"].update(backup_names_after=["added"]),
+                       lambda d: d["precommit"].update(transaction_id=d["committed"]["transaction_id"]),
+                       lambda d: d["precommit"].update(backup=d["precommit"]["backup_at_interruption"]),
+                       lambda d: d["inventory_refusals"]["missing"]["protected"].update(synthetic_rows=True),
+                       lambda d: d["precommit"]["protected_at_interruption"].update(synthetic_rows=True),
+                       lambda d: d["protected_after"].update(synthetic_rows=True),
+                       lambda d: d["committed"]["protected_at_interruption"]["sha256"].update(unknown_ui="0"*64)):
+            damaged = copy.deepcopy(observed)
+            mutate(damaged)
+            with self.assertRaises(artifacts.ArtifactError):
+                smoke.verify_inventory_refusals(damaged, self.current)
 
     @unittest.skipUnless(POWERSHELL, "PowerShell required for frozen uninstall")
     def test_public_uninstall_is_bound_to_all_pins_and_refuses_partial_or_modified_program(self):
@@ -783,6 +908,32 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         self.assertEqual(report["protected_before"], report["protected_after"])
         self.assertNotIn("post_install_smokes", report)  # synthetic EXEs never execute
         self.assertTrue(report["cleanup"]["confirmed"])
+
+    @unittest.skipUnless(POWERSHELL, "PowerShell needed for interrupted publication")
+    def test_rollback_preserves_an_unregistered_file_added_to_a_new_program_directory(self):
+        temp = Path(tempfile.gettempdir()).resolve(strict=True)
+        with tempfile.TemporaryDirectory(dir=temp, prefix="ai-tutor-release-install-") as directory:
+            fixture = Path(directory)
+            nonce = uuid.uuid4().hex
+            (fixture/"owner.txt").write_text(nonce, encoding="ascii")
+            project = fixture/smoke.PROJECT_NAME
+            protected = smoke.seed_protected(project, fixture/"synthetic local profile")
+            for role, bundle in (("previous", self.previous), ("current", self.current)):
+                smoke.stage_bundle(fixture, role, bundle)
+            def run(role, fault=False):
+                return smoke.invoke_driver(POWERSHELL, self.current.root, fixture, nonce, role, fault)
+            self.assertEqual(run("previous")["install"]["exit_code"], 0)
+            self.assertFalse((project/"bin/omni-service").exists())
+            run("current", "crash_omni")
+            extra = "bin/omni-service/operator-extension.py"
+            (project/extra).write_bytes(b"synthetic independent extension")
+            protected["extension"] = project/extra
+            before = smoke.retained_snapshot(protected)
+            result = run("current", "recover")["install"]
+            self.assertEqual((result["exit_code"], result["recovery"]["status"]), (0, "rolled_back"), result["installation"])
+            self.assertEqual(smoke.installed_files(project), {**self.previous.expected, extra: before["sha256"]["extension"]})
+            self.assertEqual(smoke.retained_snapshot(protected), before)
+            self.assertEqual(run("current", "recover")["install"]["recovery"]["status"], "none")
 
     @unittest.skipUnless(os.name == "nt" and POWERSHELL, "Actual Windows file-sharing semantics required")
     def test_real_second_target_lock_restores_every_byte(self):

@@ -578,3 +578,61 @@ fn post_receipt_sample_and_candidate_timeout_use_exact_core_instants() -> Result
     assert_eq!(expired["status"], "candidate_expired");
     Ok(())
 }
+
+#[test]
+fn one_nanosecond_future_observation_cannot_consume_a_sequence_segment() -> Result<()> {
+    let mut f = Fixture::new();
+    let mut seq = f.compile(vec![named("wave", 1200), named("nod", 200)], 0)?;
+    let at = f.at(1);
+    let future = at + Duration::from_nanos(1);
+    let data = f.msg(json!({"observation_seq":1,"position":[0,0,0],"yaw_deg":0}));
+    f.kernel.observe(&f.identity, &data, future)?;
+    assert_eq!(
+        seq.claim(
+            &mut f.kernel,
+            &f.identity,
+            &f.renderer,
+            0,
+            WORLD,
+            LITE_RIG_VERSION,
+            at
+        )
+        .unwrap_err()
+        .to_string(),
+        "motion_start_pose_future"
+    );
+    let ready = seq.status(&mut f.kernel, &f.identity, &f.renderer, future)?;
+    assert_eq!(ready["completed_prefix"], 0);
+    assert_eq!(ready["status"], "awaiting_observation");
+    let valid = seq.claim(
+        &mut f.kernel,
+        &f.identity,
+        &f.renderer,
+        0,
+        WORLD,
+        LITE_RIG_VERSION,
+        future,
+    )?;
+    assert_eq!(valid["segment"]["status"], "authorized");
+    Ok(())
+}
+
+#[test]
+fn durable_gate_can_read_only_an_existing_compiled_child_before_grant() -> Result<()> {
+    let mut f = Fixture::new();
+    let mut sequence = f.compile(vec![named("nod", 200), named("wave", 1200)], 0)?;
+    let first = sequence.segment_request_id(0)?.to_owned();
+    assert_ne!(first, sequence.segment_request_id(1)?);
+    assert_eq!(
+        sequence.segment_request_id(2).unwrap_err().to_string(),
+        "motion_sequence_segment_order"
+    );
+    assert!(sequence.segment_request_id(usize::MAX).is_err());
+    assert_eq!(f.status(&mut sequence, 0)?["completed_prefix"], 0);
+    f.observe(1, None, 1)?;
+    assert_eq!(
+        f.claim(&mut sequence, 0, 1)?["segment"]["request_id"],
+        first
+    );
+    Ok(())
+}

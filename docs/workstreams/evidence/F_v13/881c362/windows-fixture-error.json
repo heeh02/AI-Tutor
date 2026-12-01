@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "kind": "windows_fixture_failure_observation",
+  "source_sha": "881c362d8f036406b4c609526deeebe4aff30ce8",
+  "run_id": 46605244672,
+  "job_id": 142496288241,
+  "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46605244672/job/142496288241",
+  "status": "FAIL",
+  "exit_code": 1,
+  "python": "3.12.10",
+  "test_methods_run": 370,
+  "passed": 364,
+  "skipped": 5,
+  "test_method_failures": 1,
+  "test_method_errors": 0,
+  "suite_setup_errors": 0,
+  "duration_seconds": 518.044,
+  "archive_tests": {
+    "passed": 15,
+    "failed": 1,
+    "file_record_tests_passed": 5
+  },
+  "native_stat_observation": {
+    "same_file": true,
+    "different_fields": [
+      "st_ctime_ns"
+    ]
+  },
+  "full_job_log": {
+    "retention": "GitHub job log; bounded excerpt archived here",
+    "bytes": 148834,
+    "sha256": "f5e276c1ff2a41f77e7eb937292b8b2f052a814dd3c4b193cb8512a6a0eb7d39"
+  },
+  "excerpt": {
+    "path": "windows-fixture-error-excerpt.txt",
+    "bytes": 1512,
+    "sha256": "7f839ec409c49e76d2ae075a9df283f4d3a2b095fded35b4d974bddf8023e1d8"
+  },
+  "failure": "The copy-audit test expected ValueError but the lexical-path fault-injection selector did not establish that its deletion actually occurred. No fixture source/normalized path spelling was recorded in this run. The repair checks samefile identity and explicitly asserts injection before asserting no seal."
+}

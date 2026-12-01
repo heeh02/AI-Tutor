@@ -1,0 +1,21 @@
+--- a/rust/ai-tutor/src/companion_scene_api.rs
++++ b/rust/ai-tutor/src/companion_scene_api.rs
+@@ -153,10 +153,16 @@
+                     grant_time,
+                 )
+             }
+-            SceneOperation::Status(key) => scenes.status(&key.owner, &key.task_id, &mut c1, now),
++            SceneOperation::Status(key) => {
++                let result = scenes.status(&key.owner, &key.task_id, &mut c1, now)?;
++                self.persist_scene_demonstration(&mut scenes, &mut c1, &key.owner, &key.task_id, now)?;
++                Ok(result)
++            },
+             SceneOperation::Cancel(key) => scenes.cancel(&key.owner, &key.task_id, &mut c1, now),
+             SceneOperation::Finish(key, step) => {
+-                scenes.finish(&key.owner, &key.task_id, &step, &mut c1, now)
++                let result = scenes.finish(&key.owner, &key.task_id, &step, &mut c1, now)?;
++                self.persist_scene_demonstration(&mut scenes, &mut c1, &key.owner, &key.task_id, now)?;
++                Ok(result)
+             }
+             SceneOperation::Recover(key, previous) => {
+                 scenes.recover(&key.owner, &previous, &key.task_id, now)

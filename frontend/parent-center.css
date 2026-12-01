@@ -195,6 +195,12 @@
 .parent-privacy h3 { color: #42647d; font-size: 13px; font-weight: 600; }
 .parent-privacy p { max-width: 800px; margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.9; }
 .parent-privacy .danger-link { align-self: center; max-width: 220px; white-space: normal; text-align: left; }
+.parent-data-flows { margin-top: 8px; overflow-wrap: anywhere; }
+.parent-data-flows summary { display: list-item; min-height: 44px; padding-block: 12px; color: #365b73; cursor: pointer; }
+.parent-data-flows dl { display: grid; gap: 4px; }
+.parent-data-flows dt { margin-top: 8px; font-size: 13px; font-weight: 600; }
+.parent-data-flows dd { margin: 0; color: #425b6c; font-size: 13px; line-height: 1.6; }
+.parent-data-flows summary:focus-visible { outline: 2px solid #285f84; outline-offset: 2px; }
 .parent-teacher-tools {
   margin-top: 12px;
   overflow: hidden;

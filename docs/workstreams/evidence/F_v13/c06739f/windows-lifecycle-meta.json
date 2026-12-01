@@ -1,0 +1,54 @@
+{
+  "run_id": 46514884639,
+  "workflow_job": 142213053413,
+  "source": "c06739fefadf56ef9084e53a24d9489eec732f43",
+  "previous_source": "17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216",
+  "private_receipts": {
+    "cases": {
+      "upgrade": {
+        "exit_code": 0,
+        "sha256": "23c06e23bbb194e7d838ee777d0343fb33628f3ad206bd93fb966e51fbdd26f7",
+        "bytes": 48254
+      },
+      "rollback": {
+        "exit_code": 0,
+        "sha256": "6c581c9c6ab1486c9c403d5804f740a955e38ed6d7ffb10e626a4aad6077b871",
+        "bytes": 20181
+      },
+      "recovery": {
+        "exit_code": 0,
+        "sha256": "044dbc7152f094533cfecf5032ed145d3b69537ca479bd1b04489bb4b07b5881",
+        "bytes": 78426
+      }
+    },
+    "uninstall_sha256": "3083fbe7aa512d1b43a333e2e5def6bbda6e97a564ab8144e2587858f4b0ffae",
+    "database_sha256": "52fabfdd7636118522d3b3b5e2452fbdad49825bfb86258848849977ff2b74c6"
+  },
+  "artifacts": {
+    "cases": {
+      "artifact_id": "15428298686",
+      "zip_bytes": 922,
+      "zip_sha256": "a1cc60a06b59b5613513a0d6f14b39d1391e88904dc32892087ed8977f9f8430",
+      "member": "public.json",
+      "json_bytes": 2005,
+      "json_sha256": "f7ffab92712e97b69d6b90c8835fa67ba1d020adcf15142ae0e2609c9e101ffa"
+    },
+    "uninstall": {
+      "artifact_id": "15428308693",
+      "zip_bytes": 1026,
+      "zip_sha256": "423ad1e36eb3994f88452ee69ecfc07aae330320f8a14a7a67c38778126cf713",
+      "member": "public-uninstall.json",
+      "json_bytes": 1951,
+      "json_sha256": "32b95d908cbaacc8be15cdd043588b19402b959f78f0f1910987f028c5fae777"
+    },
+    "database": {
+      "artifact_id": "15429946984",
+      "zip_bytes": 906,
+      "zip_sha256": "3336caabc43f834a78128db10f64aa5b5e99c904729ac75230523f52d795cdb3",
+      "member": "database-public.json",
+      "json_bytes": 1366,
+      "json_sha256": "fb6308206db74a5ee0e5925340839d971ec7c0d72e06e795a5f92b8a0b155fdb"
+    }
+  },
+  "reviewed_correlation": "three producer exits, SHA-256 and byte counts; independent uninstall and database producer pins; two checkout, manifest, build and executable pins; files only from the named Actions run"
+}

@@ -115,6 +115,7 @@ export class XiaoYuUpperBodyRig extends XiaoYuWaveRig {
       axes: { pitch: [head, 'x', 1], yaw: [head, 'y', 1], roll: [head, 'z', 1] },
     };
     this.drawnArms = {};
+    this.pendingPresentation = null;
     for (const side of SIDES) {
       const part = this.parts[side + '_arm'];
       const size = part.path.length * TRANSFORM_SIZE;
@@ -133,16 +134,20 @@ export class XiaoYuUpperBodyRig extends XiaoYuWaveRig {
   }
 
   beforePresentation() {
+    const ticket = this.pendingPresentation = {};
     for (const side of SIDES) {
       const arm = this.drawnArms[side];
       arm.pendingVisible = arm.part.attached();
       if (arm.pendingVisible) this._readArm(arm, arm.pending);
     }
+    return ticket;
   }
 
   // Keep only successful draws with stable pivots across the renderer call.
   // A nested scene callback may have changed a pivot after it was submitted.
-  rememberPresentation() {
+  rememberPresentation(ticket = this.pendingPresentation) {
+    if (!ticket || ticket !== this.pendingPresentation) return false;
+    this.pendingPresentation = null;
     for (const side of SIDES) {
       const arm = this.drawnArms[side];
       arm.visible = arm.pendingVisible && arm.part.attached();
@@ -151,6 +156,7 @@ export class XiaoYuUpperBodyRig extends XiaoYuWaveRig {
         arm.visible = arm.values.every((value, i) => value === arm.pending[i]);
       }
     }
+    return true;
   }
 
   sampleGuardPose(side, frozen) {

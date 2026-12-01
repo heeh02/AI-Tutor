@@ -210,6 +210,7 @@ pub enum Msg {
     OpenForget(ForgetSelection),
     CloseForget,
     ForgetApplied((ForgetOwner, Value)),
+    EvidenceRevoked(ForgetOwner),
     LearningSaved,
     CheckSubmission,
     SubmissionChecked(SubmissionAttempt, Result<(u16, Value), String>),
@@ -286,6 +287,7 @@ pub struct App {
     pub comparison_focus: u64,
     pub recording_draft: RecordingDraft,
     pub learning_refresh: u64,
+    pub evidence_invalidation: u64,
     learning_polled_at_ms: u64,
     pub turn_recovery: Recovery,
     pub saved_submissions: Vec<SavedIntent>,
@@ -313,6 +315,7 @@ pub struct App {
     state_seq: u64,
     state_started_at_ms: u64,
     state_loading: bool,
+    state_checked: bool,
     action_seq: u64,
     submission_pending: Option<u64>,
     refresh_after_action: Option<u64>,
@@ -583,15 +586,10 @@ impl App {
     }
     pub fn scene_scope(&self) -> Option<MotionScope> {
         let capability = &self.data["capabilities"]["companion_scene"];
-        if capability["available"] != true
-            || capability["contract_version"] != "companion_scene_task_v1"
-            || capability["snapshot_version"] != "companion_scene_snapshot_room_v1"
-            || capability["backend_id"] != "kinematic_v1"
-            || capability["virtual_only"] != true
-            || capability["actuator_execution"] != false
-        {
+        if !crate::scene_workflow::scene_capable(capability) {
             return None;
         }
+        crate::scene_workflow::id(&self.data["session"]["activity_id"])?;
         MotionScope::capture(
             &self.data,
             self.selected_activity,
@@ -600,28 +598,67 @@ impl App {
         )
     }
     pub fn scene_blocked(&self) -> bool {
-        !self.online
-            || hidden()
-            || !self.busy.is_empty()
-            || self.teacher
-            || self.activity_transition_pending()
-            || self.comparison_saving()
-            || self.sending_request()
-            || self.recording
+        self.scene_block_reason().is_some()
+    }
+    pub fn connecting_first_time(&self) -> bool {
+        !self.state_checked
+    }
+    pub fn scene_block_reason(&self) -> Option<crate::scene_workflow::SceneBlock> {
+        use crate::scene_workflow::SceneBlock;
+        if !self.online {
+            return Some(SceneBlock::Offline);
+        }
+        if hidden() {
+            return Some(SceneBlock::Hidden);
+        }
+        if self.recording
             || self.record_start_pending
             || self.transcribing
             || self.answer_capture_active()
+            || self.data["audio"]["recording"] == true
+            || matches!(
+                self.data["audio"]["state"].as_str(),
+                Some("recording" | "transcribing")
+            )
+            || matches!(
+                self.voice_loop.phase,
+                crate::voice_loop::Phase::Starting
+                    | crate::voice_loop::Phase::Listening
+                    | crate::voice_loop::Phase::Finalizing
+            )
+        {
+            return Some(SceneBlock::Recording);
+        }
+        if matches!(
+            self.data["audio"]["state"].as_str(),
+            Some("synthesizing" | "preparing" | "speaking" | "playing")
+        ) || matches!(
+            self.browser_audio.borrow().phase(),
+            AudioPhase::Starting | AudioPhase::Playing
+        ) {
+            return Some(SceneBlock::ReadAloud);
+        }
+        if self.teacher {
+            return Some(SceneBlock::Teacher);
+        }
+        (!self.busy.is_empty()
+            || self.activity_transition_pending()
+            || self.comparison_saving()
+            || self.sending_request()
             || self.delete_target.is_some()
             || self.forget_selection.is_some()
-            || matches!(self.data["session"]["status"].as_str(), Some("generating" | "running"))
-            || matches!(self.data["audio"]["state"].as_str(), Some("synthesizing" | "preparing" | "speaking" | "playing"))
-            || matches!(self.browser_audio.borrow().phase(), AudioPhase::Starting | AudioPhase::Playing)
+            || matches!(
+                self.data["session"]["status"].as_str(),
+                Some("generating" | "running")
+            ))
+        .then_some(SceneBlock::Busy)
     }
     pub fn motion_lease_wait(&self) -> bool {
         self.motion_session.enabled() && self.motion_readiness.lease_wait(Self::motion_now())
     }
     pub fn can_plan_motion(&self) -> bool {
         self.online
+            && self.scene_block_reason().is_none()
             && self.busy.is_empty()
             && !self.motion_intent.busy()
             && (!self.motion_session.enabled()
@@ -1475,6 +1512,7 @@ impl App {
             }
             if self.form_payload().is_some() {
                 self.teacher = true;
+                self.stop_motion(ctx, MotionCancelReason::Preempted);
                 self.error = t(
                     &self.ui_language,
                     "请先保存当前模块或观察报告，再继续过去的活动。",
@@ -2091,6 +2129,7 @@ impl Component for App {
             comparison_focus: 0,
             recording_draft: RecordingDraft::default(),
             learning_refresh: 0,
+            evidence_invalidation: 0,
             learning_polled_at_ms: 0,
             turn_recovery: Recovery::new(Operation::Turn),
             saved_submissions: Vec::new(),
@@ -2118,6 +2157,7 @@ impl Component for App {
             state_seq: 0,
             state_started_at_ms: 0,
             state_loading: false,
+            state_checked: false,
             action_seq: 0,
             submission_pending: None,
             refresh_after_action: None,
@@ -2341,6 +2381,7 @@ impl Component for App {
                     return false;
                 }
                 self.state_loading = false;
+                self.state_checked = true;
                 match result {
                     Ok(data) => {
                         if self
@@ -2458,6 +2499,28 @@ impl Component for App {
                         {
                             self.learning_polled_at_ms = now;
                             self.learning_refresh = self.learning_refresh.wrapping_add(1);
+                            if !hidden() {
+                                let supported = submission_recovery::available(
+                                    &self.data["capabilities"]["submission_recovery"],
+                                );
+                                if let Some(attempt) =
+                                    self.turn_recovery.begin_accepted_read(&owner, supported)
+                                {
+                                    ctx.link().send_future(async move {
+                                        let result = if attempt.live() {
+                                            crate::api::request(
+                                                attempt.read_path(),
+                                                "POST",
+                                                Some(attempt.read_body()),
+                                            )
+                                            .await
+                                        } else {
+                                            Err(String::new())
+                                        };
+                                        Msg::SubmissionChecked(attempt, result)
+                                    });
+                                }
+                            }
                         }
                         if let Some(capture) = self.answer_voice.capture() {
                             let media_retired =
@@ -2816,6 +2879,7 @@ impl Component for App {
             Msg::ToggleTeacher => {
                 self.teacher = !self.teacher;
                 if self.teacher {
+                    self.stop_motion(ctx, MotionCancelReason::Preempted);
                     self.scroll_to_top = true;
                 } else {
                     self.focus_request = Some(FocusTarget::TeacherToggle);
@@ -2834,6 +2898,7 @@ impl Component for App {
             }
             Msg::OpenModuleConfirmation => {
                 self.teacher = true;
+                self.stop_motion(ctx, MotionCancelReason::Preempted);
                 self.focus_request = Some(FocusTarget::Modules);
             }
             Msg::FocusTodayPlan => {
@@ -4085,11 +4150,28 @@ impl Component for App {
                 self.learning_refresh = self.learning_refresh.wrapping_add(1);
                 ctx.link().send_message(Msg::FetchState(true));
             }
+            Msg::EvidenceRevoked(owner) => {
+                let current = self.forget_owner();
+                if !owner.valid()
+                    || !owner.same_scope(&current)
+                    || current.generation < owner.generation
+                {
+                    return false;
+                }
+                self.evidence_invalidation = self.evidence_invalidation.wrapping_add(1);
+                self.learning_refresh = self.learning_refresh.wrapping_add(1);
+            }
             Msg::CheckSubmission => self.check_submission(ctx),
             Msg::SubmissionChecked(attempt, result) => {
+                let previous = self.turn_recovery.status();
                 let (status, reply) = result.unwrap_or((0, Value::Null));
                 if !self.turn_recovery.finish_read(&attempt, status, &reply) {
                     return false;
+                }
+                if previous == Some(SubmissionStatus::Accepted)
+                    && self.turn_recovery.status() == Some(SubmissionStatus::Accepted)
+                {
+                    return true;
                 }
                 if matches!(
                     self.turn_recovery.status(),
@@ -4097,6 +4179,11 @@ impl Component for App {
                 ) {
                     self.recording_draft
                         .retire_submission(attempt.nonce(), &mut self.input);
+                }
+                if previous != Some(SubmissionStatus::Revoked)
+                    && self.turn_recovery.status() == Some(SubmissionStatus::Revoked)
+                {
+                    self.evidence_invalidation = self.evidence_invalidation.wrapping_add(1);
                 }
                 ctx.link().send_message(Msg::FetchState(true));
             }
@@ -4145,22 +4232,14 @@ impl Component for App {
                     return false;
                 }
                 self.learning_refresh = self.learning_refresh.wrapping_add(1);
-                if let Some(nonce) = self.turn_recovery.nonce().map(str::to_owned) {
-                    if impact["submission_receipts"]
-                        .as_array()
-                        .is_some_and(|rows| {
-                            rows.iter().any(|row| {
-                                row["session_id"] == current.session_id
-                                    && row["activity_id"] == current.activity_id
-                                    && row["client_submission_id"] == nonce
-                                    && row["status"] == "accepted"
-                            })
-                        })
-                    {
+                self.evidence_invalidation = self.evidence_invalidation.wrapping_add(1);
+                if self.turn_recovery.reconcile_withdrawal(&current, &impact) {
+                    if let Some(nonce) = self.turn_recovery.nonce().map(str::to_owned) {
                         self.recording_draft
                             .retire_submission(&nonce, &mut self.input);
-                        ctx.link().send_message(Msg::CheckSubmission);
                     }
+                    self.recovery_checked_owner = None;
+                    ctx.link().send_message(Msg::CheckSubmission);
                 }
                 let affected = |turn: &str| {
                     impact["turn_ids"]

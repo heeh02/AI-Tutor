@@ -1,0 +1,42 @@
+{
+  "active_sources": [
+    "fixture-event",
+    "v1-second"
+  ],
+  "expected_confirmations": [
+    {
+      "confirmation_id": "confirm-summary",
+      "identity": {
+        "activity_id": "fixture-activity",
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "fixture-learner",
+        "namespace": "real",
+        "session_id": "fixture-session"
+      },
+      "mode": "forget_summary",
+      "preview_digest": "98046f8375a92f405f15dc6b1b5b8c8b6319bed499c8f52ad531eaacd5645234",
+      "schema_version": 2,
+      "target_id": "fixture-memory"
+    },
+    {
+      "confirmation_id": "confirm-source",
+      "identity": {
+        "activity_id": "fixture-activity",
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "fixture-learner",
+        "namespace": "real",
+        "session_id": "fixture-session"
+      },
+      "mode": "withdraw_source",
+      "preview_digest": "5db766d33b73e0eec98186f1136d276d884f1b08c5b296a7d295cfcf33d8620d",
+      "schema_version": 2,
+      "target_id": "v1-first"
+    }
+  ],
+  "namespace": "real",
+  "suppressed_summary": "fixture-memory",
+  "synthetic": true,
+  "withdrawn": "v1-first"
+}

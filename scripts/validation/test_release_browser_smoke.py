@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, Mock, PropertyMock, call, patch
 
 import release_artifacts as artifacts
 import release_browser_smoke as probe
+import release_graphics_diagnostics as graphics
 from test_release_artifacts import png, triangle_glb, WASM
 
 
@@ -87,8 +88,17 @@ class BrowserEvidence(unittest.TestCase):
     def drive(self, browser, session, candidate, args, report):
         for key in probe.CHECKS:
             report["checks"][key] = {"status":"PASS"}
+        seq = 0
         for name, body in self.bodies.items():
-            probe.asset_receipt(report, name, candidate["files"][name], 200, body)
+            for visit in (probe.MEDIA_VISITS if name in probe.WHALE_MEDIA else (None,)):
+                item = probe.asset_receipt(report, name, candidate["files"][name], 200, body)
+                if visit:
+                    seq += 1
+                    item.update(visit=visit, request_sequence=seq)
+        maps = {"shown":True, "imported":True, "drawn":{"full":1, "lips":1},
+                "full":[candidate["files"][probe.WHALE_MEDIA[1]]], "lips":[candidate["files"][probe.WHALE_MEDIA[2]]]}
+        report["checks"]["release_whale"]["material_texture_sha256"] = maps
+        report["checks"]["character_remount"]["reloaded_materials"] = dict(maps)
         for i, name in enumerate(probe.SCREENSHOTS):
             shot = args.output / name
             shot.write_bytes(png([10,10,10+i,255]))
@@ -187,6 +197,91 @@ class BrowserEvidence(unittest.TestCase):
                 self.assertTrue(row["cleanup"]["confirmed"])
                 self.assertNotIn("PRIVATE_SELECTOR", json.dumps(row))
                 self.assertNotIn("_browser_stage", row)
+
+
+    def test_each_mount_needs_its_own_natural_glb_response_and_actual_drawn_pngs(self):
+        for fault in ("wrong_lips", "undrawn_body", "same_length_glb", "missing_reload", "duplicate_request", "manual_fetch"):
+            with self.subTest(fault=fault):
+                self.args.output = self.args.output.parent/fault
+                self.args.report = self.args.report.parent/(fault+".json")
+                def damage(*args):
+                    self.drive(*args)
+                    report = args[-1]
+                    mesh = report["checks"]["character_remount"]["reloaded_materials"]
+                    responses = report["observed_assets"][probe.WHALE_MEDIA[0]]["responses"]
+                    if fault == "wrong_lips":
+                        mesh["lips"] = mesh["full"]
+                    elif fault == "undrawn_body":
+                        mesh["drawn"] = {"full":0, "lips":1}
+                    elif fault == "same_length_glb":
+                        original = self.bodies[probe.WHALE_MEDIA[0]]
+                        changed = original[:-1] + bytes([original[-1]^1])
+                        probe.asset_receipt(report, probe.WHALE_MEDIA[0], digest(original), 200, changed)
+                    elif fault == "missing_reload":
+                        responses.pop(1)
+                    elif fault == "duplicate_request":
+                        responses[1]["request_sequence"] = responses[0]["request_sequence"]
+                    elif fault == "manual_fetch":
+                        responses[1]["request_source"] = "distribution_probe"
+                code, row = self.run_probe(damage)
+                self.assertEqual(code, 1 if fault in ("wrong_lips","undrawn_body","missing_reload") else 3)
+                self.assertFalse(row["passed"])
+
+    def test_media_visit_is_bound_at_request_start_even_if_completion_arrives_later(self):
+        name = probe.WHALE_MEDIA[0]
+        origin = "http://127.0.0.1:1"
+        report = {"observed_assets":{}}
+        watch, request, page = probe.BrowserResponses(origin, self.candidate["files"], report), Mock(), Mock()
+        request.method, request.url, request.frame = "GET", origin+"/"+name, page.main_frame
+        request.response.return_value.status = 200
+        request.response.return_value.body.return_value = self.bodies[name]
+        watch.visit = probe.MEDIA_VISITS[0]
+        watch.requested(request, page)
+        watch.visit = probe.MEDIA_VISITS[1]
+        watch.finished(request)
+        observed = report["observed_assets"][name]["responses"][0]
+        self.assertEqual((observed["visit"],observed["request_sequence"]),(probe.MEDIA_VISITS[0],1))
+        request.url += "?release_probe=distribution"
+        watch.requested(request, page)
+        watch.finished(request)
+        self.assertNotIn("visit",report["observed_assets"][name]["responses"][1])
+
+    def test_native_window_uses_browser_window_controls_and_restores_after_a_failure(self):
+        context, page = Mock(), Mock()
+        session = context.new_cdp_session.return_value
+        session.send.side_effect = lambda method, *rest: {'windowId':5,'bounds':{'windowState':'maximized'}} if method.endswith('ForTarget') else {}
+        with self.assertRaisesRegex(RuntimeError,'synthetic test only'):
+            with graphics.background_window(context,page,'native_window'):
+                raise RuntimeError('synthetic test only')
+        self.assertEqual([r.args for r in session.send.call_args_list], [
+            ('Browser.getWindowForTarget',), ('Browser.setWindowBounds',{'windowId':5,'bounds':{'windowState':'minimized'}}),
+            ('Browser.setWindowBounds',{'windowId':5,'bounds':{'windowState':'normal'}}),
+            ('Browser.setWindowBounds',{'windowId':5,'bounds':{'windowState':'maximized'}})])
+        page.bring_to_front.assert_called_once_with()
+        page.evaluate.assert_not_called()
+        session.detach.assert_called_once()
+        self.assertFalse(graphics.visibility_preflight(Mock(),'native_window',True)['available'])
+
+    def test_hardware_requires_an_identifiable_unmasked_renderer_and_oom_counts_are_bounded(self):
+        for renderer, expected in [('ANGLE (Google SwiftShader)','software'),('Intel(R) UHD Graphics','hardware'),
+                                   ('VMware NVIDIA virtual GPU','unverified'),('ANGLE','unverified')]:
+            self.assertEqual(graphics.backend({'unmasked':True,'renderer':renderer}),expected)
+            self.assertEqual(graphics.backend({'unmasked':False,'renderer':renderer}),'unverified')
+        path = self.args.report.parent/'memory.events'
+        # The Linux kernel emits LF-delimited bytes on every reader's host.
+        path.write_bytes(b'oom 4\noom_kill 2\noom_group_kill 0\nprivate 7\n')
+        self.assertEqual(graphics.oom_counts(path),{'oom':4,'oom_kill':2,'oom_group_kill':0})
+        path.write_bytes(b'oom_kill 2\n')
+        self.assertIsNone(graphics.oom_counts(path))
+        path.write_bytes(b'oom 1\noom_kill 0\n'+b'x'*2049)
+        self.assertIsNone(graphics.oom_counts(path))
+
+    def test_absent_host_cgroup_counters_remain_unavailable(self):
+        if os.name == 'nt':
+            self.assertIsNone(graphics.oom_counts())
+        else:
+            with patch.object(Path,'read_text',side_effect=FileNotFoundError):
+                self.assertIsNone(graphics.oom_counts())
 
     def test_stale_http_receipt_prevents_launch(self):
         self.args.http_report = self.args.report.with_name("old-http.json")
@@ -566,9 +661,14 @@ class BrowserEvidence(unittest.TestCase):
           const image = src => ({width:1,height:1,src});
           const material = (name,src) => ({name,map:{image:image(src)}});
           const mats = [material('GLTF_MAT_C02_Skin_Full',full.url), material('GLTF_MAT_C02_Projected_Lips',lips.url)];
-          const el = {_characters:{whale:{root:{visible:true,traverse(fn){fn({material:mats});}}},robot:{root:{visible:false}}}};
+          const mesh = {isMesh:true,material:mats,onAfterRender(){}}, renderer = {info:{render:{frame:8}}};
+          const el = {_renderer:renderer, _characters:{whale:{root:{visible:true,traverse(fn){fn(mesh);}}},robot:{root:{visible:false}}}};
           window.__releaseProbe.loaded.add(el);
-          assert.deepEqual(await readMaterials(el), {full:[input.fullPin],lips:[input.lipsPin],shown:true,imported:true});
+          assert.deepEqual(await readMaterials(el), {full:[input.fullPin],lips:[input.lipsPin],drawn:{full:0,lips:0},shown:true,imported:true});
+          mats.forEach(m => {m.visible = true; mesh.onAfterRender(renderer,null,null,{},m);});
+          assert.deepEqual((await readMaterials(el)).drawn, {full:1,lips:1});
+          renderer.info.render.frame++;
+          assert.deepEqual((await readMaterials(el)).drawn, {full:0,lips:0});
           mats[0].map.image.src = lips.url;
           assert.deepEqual((await readMaterials(el)).full,[input.lipsPin]);
           mats[0].map.image.src = 'blob:unobserved';

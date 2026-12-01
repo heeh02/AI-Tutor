@@ -25,6 +25,7 @@ import uuid
 from database_compatibility_smoke import isolated_environment
 from release_artifacts import ArtifactError, check_entry, hash_file, read_json, verify_candidate
 from release_evidence import webgl_stage
+from release_graphics_diagnostics import BrowserLifecycle, backend, background_window, visibility_preflight, visibility_state
 from release_http_smoke import HttpClient, SmokeFailure, read_owned_descriptor
 
 CHECKS = ("desktop_webgl", "footsteps_shadow", "reduced_motion", "hidden_restore",
@@ -34,6 +35,8 @@ SCREENSHOTS = ("left-support.png", "right-support.png", "desktop-walking.png", "
 # These optional host adapters are distributed independently of the Yew entry point.
 DISTRIBUTED_ADAPTERS = {"assets/companion-execution-bridge.js": "distributed_execution_bridge",
                          "assets/companion-c1-transport.js": "distributed_c1_transport"}
+WHALE_MEDIA = ("assets/whale-child.glb", "assets/whale-full.png", "assets/whale-lips.png")
+MEDIA_VISITS = ("first_home", "returned_home")
 REGISTER_RENDERER = "/api/companion/renderer/register"
 RETIRE_RENDERER = "/api/companion/motion/execution/cancel"
 PLAYBACK_STOP = "/api/audio/playback/stop"
@@ -104,10 +107,11 @@ OBSERVERS = """(textureSizes => {
     }
   }, true);
   const visibility = [];
-  document.addEventListener('visibilitychange', () => {
+  document.addEventListener('visibilitychange', event => {
+    if (!event.isTrusted) return;
     const el = document.querySelector('.home-robot-scene ai-tutor-robot');
     if (!el?.getPoseSnapshot || visibility.length >= 16) return;
-    const entry = {hidden:document.hidden, time:performance.now(), route:el.getPoseSnapshot().roaming};
+    const entry = {trusted:true, hidden:document.hidden, time:performance.now(), route:el.getPoseSnapshot().roaming};
     visibility.push(entry);
     if (!document.hidden) requestAnimationFrame(() => requestAnimationFrame(() => {
       entry.after = {time:performance.now(), route:el.getPoseSnapshot().roaming};
@@ -157,20 +161,35 @@ SNAPSHOT = """el => {
 }"""
 
 TEXTURES = """async el => {
-  const maps = {}, group = el._characters?.whale;
+  const maps = {}, drawn = {full:0,lips:0}, group = el._characters?.whale, renderer = el._renderer;
+  const observed = window.__releaseProbe;
+  const meshes = observed.materialDraws ||= new WeakMap();
   group?.root.traverse(obj => {
-    for (const m of [].concat(obj.material || [])) {
-      if (m.name === 'GLTF_MAT_C02_Skin_Full' || m.name === 'GLTF_MAT_C02_Projected_Lips') {
-        const im = m.map?.image;
-        (maps[m.name] ||= []).push(im?.width > 0 && im?.height > 0
-          ? window.__releaseProbe.urls.get(im.currentSrc || im.src) : null);
-      }
+    if (!obj.isMesh) return;
+    const matching = [].concat(obj.material || []).filter(m =>
+      m?.name === 'GLTF_MAT_C02_Skin_Full' || m?.name === 'GLTF_MAT_C02_Projected_Lips');
+    if (!matching.length) return;
+    let draws = meshes.get(obj);
+    if (!draws) {
+      draws = new Map();
+      meshes.set(obj, draws);
+      const previous = obj.onAfterRender;
+      obj.onAfterRender = function(r, scene, camera, geometry, material, group) {
+        previous.call(this, r, scene, camera, geometry, material, group);
+        if (r === renderer && material.visible && material.map?.image && matching.includes(material))
+          draws.set(material, {frame:r.info.render.frame, image:material.map.image});
+      };
+    }
+    for (const m of matching) {
+      const key = m.name === 'GLTF_MAT_C02_Skin_Full' ? 'full' : 'lips', im = m.map?.image;
+      (maps[key] ||= []).push(im?.width > 0 && im?.height > 0 ? observed.urls.get(im.currentSrc || im.src) : null);
+      const d = draws.get(m);
+      if (d && d.image === im && d.frame === renderer?.info.render.frame) drawn[key]++;
     }
   });
   const digest = async key => [...new Set(await Promise.all(maps[key] || []))];
-  return {full: await digest('GLTF_MAT_C02_Skin_Full'), lips: await digest('GLTF_MAT_C02_Projected_Lips'),
-          shown:!!(group?.root.visible && !el._characters?.robot?.root.visible),
-          imported:window.__releaseProbe.loaded.has(el)};
+  return {full: await digest('full'), lips: await digest('lips'), drawn,
+          shown:!!(group?.root.visible && !el._characters?.robot?.root.visible), imported:observed.loaded.has(el)};
 }"""
 
 
@@ -221,6 +240,7 @@ def asset_receipt(report, name, expected, status, body, request_source="applicat
         raise ProbeIssue("PRODUCT_ASSERTION", "browser_asset_http_status:" + name)
     if expected != digest:
         raise ProbeIssue("EXECUTOR_ERROR", "browser_asset_identity:" + name)
+    return item
 
 
 def loaded_files(files):
@@ -244,8 +264,13 @@ def open_browser(args, report):
         launcher = Path(binary).resolve()
         launcher_sha = hash_file(launcher)
         try:
-            browser = driver.chromium.launch(executable_path=str(binary), headless=args.headless,
-                                             timeout=20000, args=["--disable-background-networking", "--no-first-run"])
+            options = ["--disable-background-networking", "--no-first-run"]
+            if args.webgl_backend == "software":
+                options += ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+            defaults = (["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"]
+                        if args.window_mode == "native_window" and not args.headless else [])
+            browser = driver.chromium.launch(executable_path=str(binary), headless=args.headless, timeout=20000,
+                                             args=options, ignore_default_args=defaults)
         except Error as error:
             diagnostic = str(error).lower()
             if any(part in diagnostic for part in ("not found", "no such file", "doesn't exist", "exec format",
@@ -254,6 +279,9 @@ def open_browser(args, report):
                 missing("chromium_could_not_launch_on_this_host")
             raise ProbeIssue("EXECUTOR_ERROR", "chromium_launch_failed") from error
         report["cleanup"]["browser_started"] = True
+        lifecycle = BrowserLifecycle(browser)
+        report["browser_lifecycle"] = lifecycle.data
+        report["_lifecycle"] = lifecycle
         try:
             report["browser"] = {"engine": "chromium", "version": browser.version, "headless": args.headless,
                                  "launcher": launcher.name, "launcher_sha256": launcher_sha}
@@ -263,17 +291,29 @@ def open_browser(args, report):
                     const g = document.createElement('canvas').getContext('webgl2');
                     if (!g) return null;
                     const info = g.getExtension('WEBGL_debug_renderer_info');
-                    return {version:g.getParameter(g.VERSION),renderer:g.getParameter(
+                    const result = {version:g.getParameter(g.VERSION), unmasked:!!info, renderer:g.getParameter(
                       info ? info.UNMASKED_RENDERER_WEBGL : g.RENDERER)};
+                    g.getExtension('WEBGL_lose_context')?.loseContext();
+                    return result;
                 }""")
             if not gl:
                 missing("webgl2_context_unavailable_on_blank_page")
+            gl["backend"] = backend(gl)
             report["browser"]["webgl_preflight"] = gl
+            if args.webgl_backend != "auto" and gl["backend"] != args.webgl_backend:
+                missing("requested_webgl_backend_unavailable")
+            report["_browser_stage"] = "window_preflight"
+            report["browser"]["visibility_preflight"] = visibility_preflight(browser, args.window_mode, args.headless)
             yield browser
         finally:
             with failure_at(report, "owned_cleanup"):
-                browser.close()
-                report["cleanup"]["browser_closed"] = not browser.is_connected()
+                lifecycle.closing = True
+                try:
+                    browser.close()
+                finally:
+                    lifecycle.finish()
+                    report.pop("_lifecycle", None)
+                    report["cleanup"]["browser_closed"] = not browser.is_connected()
 
 
 def synthetic_session_identity(client):
@@ -292,7 +332,7 @@ def synthetic_session_identity(client):
 
 
 @contextmanager
-def owned_server(args, fixture, report):
+def owned_server(args, fixture, report, on_ready=None):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
@@ -315,6 +355,8 @@ def owned_server(args, fixture, report):
             reason = "EXECUTOR_ERROR" if "mismatch" in str(error) else "PRODUCT_ASSERTION"
             raise ProbeIssue(reason, str(error)) from error
         client = HttpClient(port, info["token"])
+        if on_ready is not None:
+            on_ready(process, descriptor, port)
         report["_browser_stage"] = "server_authentication"
         while True:
             try:
@@ -362,6 +404,18 @@ class BrowserResponses:
                                   and identity.get("namespace") == "simulator" else None)
         self.issues = []
         self.distribution_reads = set()
+        self.visit = None
+        self.media_requests = {}
+        self.media_sequence = 0
+
+    def requested(self, request, page):
+        if (self.visit in MEDIA_VISITS and request.method == "GET"
+                and request.url in {self.origin+"/"+name for name in WHALE_MEDIA} and request.frame == page.main_frame):
+            if self.media_sequence >= 32:
+                self.record_issue(ProbeIssue("EXECUTOR_ERROR", "media_request_limit"))
+                return
+            self.media_sequence += 1
+            self.media_requests[request] = (self.visit, self.media_sequence)
 
     def check_distributed_adapters(self, page):
         for name, stage in DISTRIBUTED_ADAPTERS.items():
@@ -460,7 +514,10 @@ class BrowserResponses:
             if name == "index.html":
                 self.report["document_csp"] = response.header_value("content-security-policy")
             source = "distribution_probe" if request.url in self.distribution_reads else "application"
-            asset_receipt(self.report, name, self.files[name], response.status, response.body(), source)
+            receipt = asset_receipt(self.report, name, self.files[name], response.status, response.body(), source)
+            media = self.media_requests.pop(request, None)
+            if media and source == "application":
+                receipt.update(visit=media[0], request_sequence=media[1])
         except ProbeIssue as issue:
             self.record_issue(issue)
         except Exception:
@@ -497,7 +554,7 @@ def wait_observation(page, callback, check, seconds, code):
         page.wait_for_timeout(80)
 
 
-def scene_checks(context, page, origin, candidate, args, report):
+def scene_checks(context, page, origin, candidate, args, report, watch):
     checks = report["checks"]
     report["active_check"] = "desktop_webgl"
     page.add_init_script(texture_observers(args.ui))
@@ -515,6 +572,14 @@ def scene_checks(context, page, origin, candidate, args, report):
                              and s["room"]["webgl"] and s["room"]["state"] == "ready" and s["room"]["triangles"] > 0,
                              25, "workbench_webgl_not_rendered")
     require(start["character"] == "robot" and start["box"]["width"] > 0, "robot_not_visible")
+    actual_gl = robot.evaluate("""el => {
+      const gl = el._renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return {unmasked:!!ext, renderer:gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)};
+    }""")
+    observed_backend = backend(actual_gl)
+    report["browser"]["product_backend"] = observed_backend
+    if args.webgl_backend != "auto" and observed_backend != args.webgl_backend:
+        missing("requested_webgl_backend_unavailable")
     checks["desktop_webgl"] = {"status": "PASS", "viewport": start["viewport"], "draws": start["draws"],
                                "triangles": start["triangles"], "room":start["room"], "canvas": start["box"]}
     report["active_check"] = "footsteps_shadow"
@@ -562,34 +627,34 @@ def scene_checks(context, page, origin, candidate, args, report):
     report["active_check"] = "hidden_restore"
     report["_browser_stage"] = "hidden_tab_observation"
     event_offset = page.evaluate("window.__releaseProbe.visibility.length")
-    cover = context.new_page()
-    try:
-        cover.bring_to_front()
-        end = time.monotonic() + 3
-        while not page.evaluate("document.hidden") and time.monotonic() < end:
-            page.wait_for_timeout(80)
-        if page.evaluate("document.hidden"):
-            report["_browser_stage"] = "hidden_motion_stability"
-            a = current()
-            page.wait_for_timeout(600)
-            b = current()
-            require(a["route"] == b["route"] and b["route"]["activity"] == "paused"
-                    and b["scheduled"] is False, "background_frames_or_route_advanced")
-            checks["hidden_restore"] = {"status": "PASS", "hidden_before": a["route"], "hidden_after": b["route"]}
-        else:
-            checks["hidden_restore"] = {"status": "NOT_RUN", "reason": "ENV_REQUIRED",
-                                        "error_code": "browser_did_not_hide_background_tab"}
-    finally:
-        with failure_at(report, "foreground_restore"):
-            cover.close()
-            page.bring_to_front()
+    preflight = report["browser"]["visibility_preflight"]
+    if not preflight["available"]:
+        checks["hidden_restore"] = {"status": "NOT_RUN", "reason": "ENV_REQUIRED", "error_code": preflight["reason"]}
+    else:
+        with background_window(context, page, args.window_mode):
+            if not visibility_state(page, True):
+                code = "native_window_visibility_unavailable" if args.window_mode == "native_window" else "browser_did_not_hide_background_tab"
+                checks["hidden_restore"] = {"status": "NOT_RUN", "reason": "ENV_REQUIRED", "error_code": code}
+            else:
+                report["_browser_stage"] = "hidden_motion_stability"
+                require(page.evaluate("n => window.__releaseProbe.visibility.slice(n).some(e => e.trusted && e.hidden)", event_offset),
+                        "trusted_visibility_event_missing")
+                a = current()
+                page.wait_for_timeout(600)
+                b = current()
+                require(a["hidden"] and b["hidden"] and a["frame"] == b["frame"] and a["route"] == b["route"]
+                        and b["route"]["activity"] == "paused" and b["scheduled"] is False,
+                        "background_frames_or_route_advanced")
+                checks["hidden_restore"] = {"status":"PASS", "trusted_hidden":True, "hidden_frame":b["frame"],
+                                            "hidden_before":a["route"], "hidden_after":b["route"]}
+            report["_browser_stage"] = "foreground_restore"
     report["_browser_stage"] = "restored_walking"
     resumed = wait_observation(page, current, lambda s: not s["hidden"] and s["route"]["activity"] == "walking",
                                18, "motion_did_not_resume")
     if checks["hidden_restore"]["status"] == "PASS":
         report["_browser_stage"] = "restored_frame"
         event = wait_observation(page, lambda: page.evaluate(
-            "offset => window.__releaseProbe.visibility.slice(offset).filter(e => !e.hidden && e.after).at(-1) || null",
+            "offset => window.__releaseProbe.visibility.slice(offset).filter(e => e.trusted && !e.hidden && e.after).at(-1) || null",
             event_offset),
             bool, 4, "restore_frame_not_observed")
         before = checks["hidden_restore"]["hidden_after"]
@@ -604,6 +669,7 @@ def scene_checks(context, page, origin, candidate, args, report):
     report["active_check"] = "release_whale"
     report["_browser_stage"] = "whale_switch"
     switch = page.locator("button.robot-character-switch").first
+    watch.visit = MEDIA_VISITS[0]
     switch.click()
     full = candidate["files"]["assets/whale-full.png"]
     lips = candidate["files"]["assets/whale-lips.png"]
@@ -611,10 +677,13 @@ def scene_checks(context, page, origin, candidate, args, report):
     def loaded(maps):
         checks[report["active_check"]]["material_texture_sha256"] = maps
         checks[report["active_check"]]["expected_texture_sha256"] = {"full":full, "lips":lips}
-        return maps["shown"] and maps["imported"] and maps["full"] == [full] and maps["lips"] == [lips]
+        return material_matches(maps, full, lips)
 
     report["_browser_stage"] = "whale_textures"
     whale = wait_observation(page, lambda: robot.evaluate(TEXTURES), loaded, 25, "pinned_whale_textures_not_displayed")
+    report["_browser_stage"] = "home_media_responses"
+    observe_media_visit(page, report, MEDIA_VISITS[0], candidate, args.ui)
+    watch.visit = None
     checks["release_whale"] = {"status": "PASS", "material_texture_sha256": whale}
     report["_browser_stage"] = "whale_capture"
     screenshot(page, args.output, "desktop-whale", report)
@@ -627,6 +696,7 @@ def scene_checks(context, page, origin, candidate, args, report):
         report["_browser_stage"] = "old_mount_disposal"
         page.wait_for_function("e => !e.isConnected && e._disposed && !e._frame", arg=old, timeout=10000)
         report["_browser_stage"] = "remount_home_navigation"
+        watch.visit = MEDIA_VISITS[1]
         page.locator('a[href="#/home"]:visible').first.click()
         report["_browser_stage"] = "remount_robot_visible"
         robot.wait_for(state="visible")
@@ -636,6 +706,9 @@ def scene_checks(context, page, origin, candidate, args, report):
             old.dispose()
     report["_browser_stage"] = "remount_textures"
     remounted = wait_observation(page, lambda: robot.evaluate(TEXTURES), loaded, 25, "remounted_whale_not_ready")
+    report["_browser_stage"] = "remount_media_responses"
+    observe_media_visit(page, report, MEDIA_VISITS[1], candidate, args.ui)
+    watch.visit = None
     report["_browser_stage"] = "robot_switch_back"
     switch.click()
     report["_browser_stage"] = "robot_switch_recovery"
@@ -680,12 +753,21 @@ def drive_browser(browser, session, candidate, args, report):
                 ws.close()
             context.route_web_socket("**/*", block_socket)
         page = context.new_page()
+        if report.get("_lifecycle"):
+            report["_lifecycle"].attach(page)
         page.on("pageerror", lambda error: watch.record_issue(ProbeIssue("PRODUCT_ASSERTION", "uncaught_browser_exception")))
+        page.on("request", lambda request: watch.requested(request, page))
         page.on("requestfinished", watch.finished)
         try:
-            scene_checks(context, page, origin, candidate, args, report)
+            scene_checks(context, page, origin, candidate, args, report, watch)
             watch.check_distributed_adapters(page)
-        except PlaywrightTimeout as error:
+        except Exception as error:
+            lifecycle = report.get("browser_lifecycle", {})
+            if lifecycle.get("page_crashes") or lifecycle.get("disconnected_before_close"):
+                code = "browser_page_crashed" if lifecycle.get("page_crashes") else "browser_disconnected"
+                raise ProbeIssue("EXECUTOR_ERROR", code) from error
+            if not isinstance(error, PlaywrightTimeout):
+                raise
             raise ProbeIssue("PRODUCT_ASSERTION", "workbench_dom_or_render_timeout") from error
         finally:
             watch.check()
@@ -722,7 +804,33 @@ def verify_http(path, digest, candidate):
     return report_sha
 
 
-def check_receipts(report, candidate, output):
+def material_matches(maps, full, lips):
+    return (isinstance(maps, dict) and maps.get("shown") is True and maps.get("imported") is True
+            and maps.get("full") == [full] and maps.get("lips") == [lips] and isinstance(maps.get("drawn"), dict)
+            and all(type(maps["drawn"].get(k)) is int and maps["drawn"][k] > 0 for k in ("full", "lips")))
+
+
+def visit_responses(report, candidate, sizes, visit):
+    records = {}
+    for name in WHALE_MEDIA:
+        rows = [r for r in report["observed_assets"].get(name, {}).get("responses", []) if r.get("visit") == visit]
+        if not rows:
+            return None
+        integrity(all(r.get("request_source") == "application" and r.get("http_status") == 200
+                      and r.get("sha256") == candidate["files"][name] and type(r.get("bytes")) is int
+                      and r["bytes"] == sizes[name] and type(r.get("request_sequence")) is int
+                      and 1 <= r["request_sequence"] <= 32 for r in rows), "invalid_network_receipt:" + name)
+        records[name] = rows
+    return records
+
+
+def observe_media_visit(page, report, visit, candidate, ui):
+    sizes = {name:(ui/name).stat().st_size for name in WHALE_MEDIA}
+    wait_observation(page, lambda: visit_responses(report, candidate, sizes, visit), bool, 5,
+                     "natural_whale_media_response_missing")
+
+
+def check_receipts(report, candidate, output, ui):
     files = candidate["files"]
     observed = report["observed_assets"]
     integrity(loaded_files(files).issubset(observed) and set(observed).issubset(files), "incomplete_network_receipts")
@@ -732,6 +840,18 @@ def check_receipts(report, candidate, output):
                       and (r.get("request_source") == "application"
                            or (name in DISTRIBUTED_ADAPTERS and r.get("request_source") == "distribution_probe"))
                       for r in record["responses"]), "invalid_network_receipt:" + name)
+    sizes = {name:(ui/name).stat().st_size for name in WHALE_MEDIA}
+    sequences = set()
+    for visit, key, material in [(MEDIA_VISITS[0], "release_whale", "material_texture_sha256"),
+                                 (MEDIA_VISITS[1], "character_remount", "reloaded_materials")]:
+        records = visit_responses(report, candidate, sizes, visit)
+        require(records, "natural_whale_media_response_missing")
+        for rows in records.values():
+            for row in rows:
+                integrity(row["request_sequence"] not in sequences, "duplicate_media_request")
+                sequences.add(row["request_sequence"])
+        require(material_matches(report["checks"][key].get(material), files[WHALE_MEDIA[1]], files[WHALE_MEDIA[2]]),
+                "pinned_whale_textures_not_displayed")
     shots = report["screenshots"]
     expected = set(SCREENSHOTS)
     integrity(len(shots) == len(expected) and {s["file"] for s in shots} == expected, "missing_screenshot_receipts")
@@ -755,8 +875,11 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
         check_entry(parent, directory=True)
     args.output.mkdir(exist_ok=False)
     digest = args.manifest_sha256.lower()
+    args.window_mode = getattr(args, "window_mode", "tab")
+    args.webgl_backend = getattr(args, "webgl_backend", "auto")
     real = browser_factory is open_browser and server_factory is owned_server and drive is drive_browser
     inputs = {"schema_version": 1, "headless": args.headless, "allow_device_enumeration": args.allow_device_enumeration,
+              "window_mode":args.window_mode, "webgl_backend":args.webgl_backend,
               "desktop_viewport": [1280,800], "narrow_viewport": [390,844], "namespace": "simulator"}
     report = {"schema_version": 1, "test_type": "release_browser_webgl", "browser_diagnostic_version": 1, "input": inputs,
               "input_sha256": hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
@@ -824,10 +947,10 @@ def run(args, browser_factory=open_browser, server_factory=owned_server, drive=d
                 report["candidate_unchanged_after_run"] = True
         report["_browser_stage"] = "scenario_receipts"
         integrity(set(report["checks"]) == set(CHECKS), "incomplete_scenario_receipts")
-        check_receipts(report, candidate, args.output)
+        check_receipts(report, candidate, args.output, args.ui)
         for check in report["checks"].values():
             if check.get("status") == "NOT_RUN" and check.get("reason") == "ENV_REQUIRED":
-                if check.get("error_code") == "browser_did_not_hide_background_tab":
+                if check is report["checks"]["hidden_restore"]:
                     report["_browser_stage"] = "hidden_tab_observation"
                 missing(check["error_code"])
             require(check.get("status") == "PASS", "browser_assertion_failed")
@@ -887,6 +1010,10 @@ def main():
     parser.add_argument("--browser-executable", type=Path)
     parser.add_argument("--http-report", type=Path, help="require a prior HTTP pass bound to this candidate")
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--window-mode", choices=("tab","native_window"), default="tab",
+                        help="background the tab or minimize the owned headed Chromium window")
+    parser.add_argument("--webgl-backend", choices=("auto","software","hardware"), default="auto",
+                        help="require a measured renderer class for this run")
     parser.add_argument("--allow-device-enumeration", action="store_true",
                         help="permit the page's two read-only device list requests for an authorized run")
     try:

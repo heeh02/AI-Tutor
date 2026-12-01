@@ -3,10 +3,12 @@ import argparse
 from contextlib import closing, suppress
 import hashlib
 import importlib.util
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
 import sqlite3
+import sys
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -37,6 +39,65 @@ MOTION = "/api/companion/motion/"
 
 def put_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def file_hash(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def browser_identity(browser, configured_executable=None):
+    identity = {
+        "version": browser.version, "playwright_version": version("playwright"),
+        "fixture_sha256": file_hash(Path(__file__)),
+        "launch_source": "CHROME_BIN" if configured_executable else "playwright_default",
+        "configured_executable_sha256": None,
+        "executable_sha256": None, "executable_sha256_source": None,
+    }
+    if configured_executable:
+        try:
+            identity["configured_executable_sha256"] = file_hash(Path(configured_executable))
+        except (OSError, ValueError) as exc:
+            identity["configured_executable_sha256_unavailable"] = type(exc).__name__
+
+    # The launcher may exec a different binary. Bind the image to the browser
+    # PID reported by this session, including when Chromium omits its argv.
+    session = None
+    stage = "browser_process_query"
+    try:
+        session = browser.new_browser_cdp_session()
+        info = session.send("SystemInfo.getProcessInfo")["processInfo"]
+        processes = [row for row in info if row["type"] == "browser"]
+        if len(processes) != 1 or type(processes[0].get("id")) is not int or processes[0]["id"] <= 0:
+            identity["executable_sha256_unavailable"] = "missing_or_ambiguous_browser_pid"
+            return identity
+        pid = processes[0]["id"]
+        stage = "running_image_lookup"
+        if sys.platform.startswith("linux"):
+            image = Path(f"/proc/{pid}/exe")
+            source = "cdp_browser_pid_linux_proc_exe"
+        else:
+            import psutil  # Optional on platforms without Linux procfs.
+            image = Path(psutil.Process(pid).exe())
+            if not image.is_absolute():
+                identity["executable_sha256_unavailable"] = "missing_process_image"
+                return identity
+            source = "cdp_browser_pid_psutil_exe"
+        stage = "running_image_hash"
+        identity["executable_sha256"] = file_hash(image)
+        identity["executable_sha256_source"] = source
+    except Exception as exc:
+        # Browser provenance is diagnostic. Keep its absence explicit and run
+        # the product assertions even on restricted CDP or OS process APIs.
+        identity["executable_sha256_unavailable"] = f"{stage}/{type(exc).__name__}"
+    finally:
+        if session is not None:
+            with suppress(Exception):
+                session.detach()
+    return identity
 
 
 def response_for(path, body_filter=lambda _: True):
@@ -390,6 +451,53 @@ def background_visibility(c, page):
                       session_id=sid, request_id=rid, generation=receipt["generation"])
 
 
+def check_popup_copy(c, original, body, saved, status_path):
+    # Inspect only pointer counts before WASM starts. Chromium itself copies the opener's sessionStorage.
+    c.context.add_init_script("""(() => {
+        if (window.opener && location.hostname === '127.0.0.1') {
+            const prefix = 'tutor.pending.tab.v2/';
+            window.d13CopiedTurnPointers = Object.keys(sessionStorage).filter(k =>
+                k.startsWith(prefix) && JSON.parse(k.slice(prefix.length))[0] === 'turn').length;
+        }
+    })()""")
+    reads = []
+    def observe(request):
+        if request.method == "POST" and urlsplit(request.url).path == status_path and request.frame.page != original:
+            reads.append(request.post_data_json)
+    c.context.on("request", observe)
+    try:
+        with original.expect_popup() as new_page:
+            assert original.evaluate("() => window.open('/#/records', '_blank') !== null")
+        copy = new_page.value
+        copy.set_default_timeout(20000)
+        expect(copy.locator(".connection.connected")).to_have_count(1)
+        assert copy.evaluate("() => Boolean(window.opener) && window.d13CopiedTurnPointers === 1")
+        # The new browsing context first demotes the copied pointer to a read-only choice.
+        expect(copy.locator("[data-submission-recovery='turn']")).to_have_count(0)
+        copy.reload(wait_until="domcontentloaded")
+        expect(copy.locator(".connection.connected")).to_have_count(1)
+        expect(copy.locator("[data-submission-recovery='turn']")).to_have_count(0)
+        options = copy.locator(".submission-recovery-discovery")
+        opened(options)
+        options.locator("[data-recovery-action='discover']").press("Enter")
+        chosen = options.locator("[data-recovery-action='select']")
+        expect(chosen).to_have_count(1)
+        assert not reads
+        receipt = submit(copy, status_path, lambda: chosen.press("Enter"))
+        verify_receipt(c, body, receipt, "turn", replayed=True)
+        assert receipt["submission_id"] == saved["submission_id"]
+        expected = {"schema_version":2, "identity":body["identity"], "client_submission_id":body["client_submission_id"]}
+        assert reads == [expected]
+        expect(copy.locator("[data-submission-recovery='turn']")).to_have_attribute("data-recovery-state","accepted")
+        expect(original.locator("[data-submission-recovery='turn']")).to_have_attribute("data-recovery-state","unknown")
+        copy.close()
+        original.bring_to_front()
+        c.evidence.update(popup_copied_pointer=True, popup_automatic_reads_before_choice=0,
+                          popup_explicit_receipt=receipt["submission_id"], original_still_pending=True)
+    finally:
+        c.context.remove_listener("request", observe)
+
+
 def turn_recovery(c, page):
     voice(page)
     state = c.state(page)
@@ -422,13 +530,22 @@ def turn_recovery(c, page):
     draft = page.locator(".voice-draft")
     opened(draft)
     draft.locator("textarea").fill(words)
-    draft.get_by_role("button", name="Send", exact=True).click()
+    with page.expect_event("requestfailed", predicate=lambda req:
+                           req.method == "POST" and urlsplit(req.url).path == path):
+        draft.get_by_role("button", name="Send", exact=True).press("Enter")
     panel = page.locator("[data-submission-recovery='turn']")
     expect(panel).to_have_attribute("data-recovery-state","unknown")
+    if supports_read and page.viewport_size["width"] == 390:
+        check = panel.locator("[data-recovery-action='check']")
+        tab_to(page, check)
+        c.evidence["narrow_turn_check"] = narrow_keyboard_control(check)
+        assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert len(upstream) == 1 and len(c.sent(path)) == 1
     if supports_read:
         body, = c.sent(path)
         verify_receipt(c, body, upstream[0], "turn", replayed=False)
+        if c.args.case == "popup-recovery":
+            check_popup_copy(c, page, body, upstream[0], status_path)
         page.unroute(rechecking, drop_read_while_disconnected)
         with page.expect_response(response_for(status_path)) as read:
             page.reload(wait_until="domcontentloaded")
@@ -609,11 +726,14 @@ def question_voice(c, page):
                           ordinary_turns=0, answers=0, teaching_streams=0)
         return
     for capture in ("confirm", "replace-question"):
-        start = submit(page, START, record.click)
+        if page.viewport_size["width"] == 390:
+            tab_to(page, record)
+            c.evidence.setdefault("narrow_question_record", []).append(narrow_keyboard_control(record))
+        start = submit(page, START, lambda: record.press("Enter"))
         target = c.sent(START)[-1]["answer_target"]
         assert target["question"] == {"event_id": q["event_id"], "event_version": q["event_version"]}
         assert target["identity"]["session_id"] == sid
-        end = submit(page, STOP, card.locator("[data-question-stop]").click)
+        end = submit(page, STOP, lambda: card.locator("[data-question-stop]").press("Enter"))
         assert start["session_generation"] == target["identity"]["generation"] + 1
         owned = {**target, "identity":{**target["identity"], "generation":start["session_generation"]}}
         assert start["answer_target"] == owned and end["answer_target"] == owned
@@ -697,6 +817,163 @@ def question_voice(c, page):
     c.evidence.update(ordinary_turns=0, answers=1, teaching_streams=0, discarded_old_recording=True)
 
 
+def question_ref(question):
+    return {key: question[key] for key in ("event_id", "event_version")}
+
+
+def learning_journey(c, page):
+    page.locator(".teacher-toggle").click()
+    opened(page.locator(".parent-teacher-tools"))
+    profile = page.get_by_label("Select profile", exact=False)
+    candidate = profile.locator("option").filter(has_text="D13 Journey")
+    expect(candidate).to_have_count(1)
+    lid = candidate.get_attribute("value")
+    assert lid and lid != c.state(page)["session"]["learner_id"]
+    selected = submit(page, "/api/sessions", lambda: profile.select_option(lid))
+    assert selected["learner_id"] == lid and selected["namespace"] == "simulator"
+    expect(profile).to_have_value(lid)
+    page.locator(".teacher-toggle").click()
+    sid = STORY.start_story(page, c.posts)
+    scope = c.state(page)["session"]
+    assert scope["learner_id"] == lid and scope["session_id"] == sid
+    disable_read_aloud(page)
+    first = teacher_question(page)
+    card = practice(page)
+    card.locator("[data-question-input]").fill(" 2/5 ")
+    typed_receipt = submit(page, ANSWER, card.locator("[data-question-confirm]").click)
+    typed, _ = answer_fact(c, page, typed_receipt)
+    assert typed_receipt["schema_version"] == 2 and typed_receipt["teaching"] == {"state":"not_requested"}
+    assert question_ref(typed["question"]) == question_ref(first)
+    expect(card.locator("[data-answer-kind='initial'] [data-answer-text]")).to_have_text("2/5")
+
+    start = submit(page, START, lambda: card.locator("[data-question-record]").press("Enter"))
+    end = submit(page, STOP, lambda: card.locator("[data-question-stop]").press("Enter"))
+    for key in ("session_id", "recording_generation", "session_generation", "language", "answer_target"):
+        assert start[key] == end[key]
+    assert end["answer_target"]["question"] == question_ref(first) and end["text"] == RAW_ASR
+    editor = card.locator("[data-question-review]")
+    expect(editor).to_have_value(RAW_ASR)
+    editor.fill(EDITED)
+    assert c.counts(sid) == {"user_turns":1, "answers":1, "teaching_streams":0, "provider_runs":0}
+    spoken_receipt = submit(page, ANSWER, lambda: card.locator("[data-question-confirm]").press("Enter"))
+    spoken, rid = answer_fact(c, page, spoken_receipt)
+    body = c.sent(ANSWER)[-1]
+    assert body["input_origin"] == {"kind":"confirmed_transcript","receipt_id":end["transcript_receipt_id"]}
+    assert body["identity"] == end["answer_target"]["identity"] and body["question"] == question_ref(first)
+    fact = c.input_fact(rid)
+    assert fact["kind"] == "learner_answer" and fact["source"]["input_source"] == "asr_confirmed"
+    assert fact["source"]["asr_transcript"] == RAW_ASR and fact["words"] == spoken["answer_text"] == EDITED
+    assert spoken["previous_answer"]["event_id"] == typed["event_id"]
+    assert c.counts(sid) == {"user_turns":2, "answers":2, "teaching_streams":0, "provider_runs":0}
+
+    second = c.page("records")
+    second.locator(".teacher-toggle").click()
+    opened(second.locator(".parent-teacher-tools"))
+    teacher = second.locator(".teacher-panel .learning-question")
+    closed = submit(second, "/api/learning/questions", teacher.locator("[data-question-close]").click)
+    assert closed["status"] == "closed" and closed["question"] == question_ref(first)
+    second.locator(".teacher-toggle").click()
+    replacement = teacher_question(second)
+    assert replacement["text"] == first["text"] and question_ref(replacement) != question_ref(first)
+    records = second.locator("main.records-view")
+    history = submit(second, "/api/learning/questions/history", records.locator("[data-question-history]").click)
+    assert [(question_ref(q), q["status"]) for q in history["questions"]] == [
+        (question_ref(replacement), "open"), (question_ref(first), "closed")]
+    detail = submit(second, "/api/learning/questions/detail", records.locator("[data-question-history-item]").nth(1).click)
+    assert detail["lifecycle"]["status"] == "closed" and detail["can_answer"] is False
+    assert question_ref(detail["question"]) == question_ref(first)
+    assert [a["event_id"] for a in detail["attempts"]] == [typed["event_id"], spoken["event_id"]]
+    stored = records.locator("[data-question-history-detail] [data-answer-text]")
+    expect(stored).to_have_count(2)
+    assert stored.all_text_contents() == [" 2/5 ", EDITED]
+    evidence = submit(second, "/api/learning/evidence", records.locator("[data-parent-evidence]").click)
+    assert evidence["identity"]["learner_id"] == lid and evidence["identity"]["session_id"] == sid
+    seen = {r["event_id"]:r for r in evidence["records"]}
+    for attempt, kind in [(typed, "direct_answer"), (spoken, "revised_answer")]:
+        item = seen[attempt["event_id"]]
+        assert item["activity_id"] == scope["activity_id"] and item["evidence_kind"] == kind
+        assert item["source_refs"] == [question_ref(attempt)] and item["assessment"] == {"status":"ungraded","grading_source":None}
+        assert records.locator(f"[data-parent-evidence-kind='{kind}'] > blockquote").text_content() == attempt["answer_text"]
+    page.bring_to_front()
+    voice(page)
+    draft = page.locator(".voice-draft")
+    opened(draft)
+    draft.locator("textarea").fill("Let's review my answers.")
+    turn = f"/api/sessions/{sid}/turns"
+    receipt = submit(page, turn, draft.get_by_role("button", name="Send", exact=True).click)
+    verify_receipt(c, c.sent(turn)[0], receipt, "turn", replayed=False)
+    page.wait_for_function("""async ([sid,rid]) => {
+        const r = await fetch('/api/sessions/'+sid+'/streams/'+rid);
+        return r.ok && (await r.json()).final_validated === true;
+    }""", arg=[sid, receipt["request_id"]])
+    assert len(c.sent(turn)) == 1 and len(c.sent(ANSWER)) == 2 and len(c.sent(START)) == len(c.sent(STOP)) == 1
+    assert c.counts(sid) == {"user_turns":3, "answers":2, "teaching_streams":1, "provider_runs":1}
+    outbox = c.rows("""SELECT o.request_id FROM teaching_outbox_v2 o
+        JOIN submission_receipts_v2 r USING(request_id) WHERE r.session_id=?""", sid)
+    assert outbox == [{"request_id":receipt["request_id"]}]
+    c.evidence.update(learner_id=lid, session_id=sid, activity_id=scope["activity_id"],
+                      closed_question=question_ref(first), replacement_question=question_ref(replacement),
+                      typed_submission=typed_receipt["submission_id"], voice_submission=spoken_receipt["submission_id"],
+                      teaching_submission=receipt["submission_id"], closed_attempts_verified=2, source_rows_verified=2,
+                      answer_writes=2, ordinary_turn_writes=1, teaching_jobs=1)
+
+
+def late_activity(c, page):
+    first = teacher_question(page)
+    voice(page)
+    card = practice(page)
+    original = c.state(page)["session"]["session_id"]
+    selector = c.page("activities")
+    selector.locator("button[data-activity='curiosity']").click()
+    start_activity = selector.locator("button.activity-start")
+    expect(start_activity).to_be_enabled()
+    page.bring_to_front()
+    withheld = []
+
+    def hold_reply(route):
+        response = route.fetch(max_retries=0)
+        saved = successful(response)
+        verify_receipt(c, route.request.post_data_json, saved, "answer", replayed=False)
+        withheld.append((route, response, saved))
+
+    page.route(lambda url: urlsplit(url).path == ANSWER, hold_reply, times=1)
+    card.locator("[data-question-input]").fill("Old activity only.")
+    card.locator("[data-question-confirm]").click()
+    # Wait for the actual upstream write without delivering its response to the old component.
+    deadline = time.monotonic() + 20
+    while not withheld and time.monotonic() < deadline:
+        page.wait_for_timeout(20)
+    assert len(withheld) == 1, "Original answer was not committed before the activity switch"
+    with page.expect_response(response_for("/api/learning/questions/current",
+            lambda body: body["identity"]["session_id"] != original)) as new_read:
+        replacement = submit(selector, "/api/activities/start", start_activity.click)
+    assert replacement["session_id"] != original and successful(new_read.value)["identity"]["session_id"] == replacement["session_id"]
+    second = teacher_question(selector)
+    assert first["text"] == second["text"] and question_ref(first) != question_ref(second)
+    page.bring_to_front()
+    fresh = submit(page, "/api/learning/questions/current", card.locator("[data-question-refresh]").click)
+    assert question_ref(fresh["question"]) == question_ref(second)
+    draft = card.locator("[data-question-input]")
+    draft.fill("Keep the new activity draft.")
+    route, response, saved = withheld[0]
+    # Forward the exact Core reply, including its headers and bytes, after the new owner is mounted.
+    with page.expect_response(response_for(ANSWER)) as released:
+        route.fulfill(response=response)
+    assert successful(released.value) == saved
+    new = submit(page, "/api/learning/questions/current", card.locator("[data-question-refresh]").click)
+    assert not new["attempts"] and question_ref(new["question"]) == question_ref(second)
+    expect(draft).to_have_value("Keep the new activity draft.")
+    expect(card.locator("[data-answer-text]")).to_have_count(0)
+    expect(card.get_by_text("This answer was saved.", exact=True)).to_have_count(0)
+    assert c.counts(original) == dict(user_turns=1, answers=1, teaching_streams=0, provider_runs=0)
+    assert c.counts(replacement["session_id"]) == dict(user_turns=0, answers=0, teaching_streams=0, provider_runs=0)
+    assert len(c.sent(ANSWER)) == 1 and c.one("SELECT count(*) AS n FROM submission_receipts_v2 WHERE kind='answer'")["n"] == 1
+    c.evidence.update(old_session=original, new_session=replacement["session_id"],
+                      committed_submission=saved["submission_id"], old_question=question_ref(first),
+                      new_question=question_ref(second), old_answer_writes=1, new_answer_writes=0,
+                      new_draft_preserved=True, old_receipt_visible_in_new_activity=False)
+
+
 def memory_rows(page):
     page.locator(".teacher-toggle").click()
     for selector in (".parent-teacher-tools", ".teacher-full-records", ".memory-panel"):
@@ -705,6 +982,143 @@ def memory_rows(page):
     rows = page.locator(".memory-row")
     expect(rows).to_have_count(3)
     return rows
+
+
+def narrow_forget_preview(c, page, preview):
+    dialog = page.locator("#forget-dialog")
+    expect(dialog.locator("[data-forget-phase='ready']")).to_be_visible()
+    fields = dialog.locator("dl.evidence-fields")
+    observed = fields.evaluate("""el => Object.fromEntries([...el.querySelectorAll('dt')].map(
+        term => [term.textContent, term.nextElementSibling.textContent]))""")
+    counts = {label: len(preview["impact"][key]) for label, key in (
+        ("Summaries", "memories"), ("Original sources", "source_event_ids"), ("Conversation turns", "turn_ids"))}
+    assert all(observed.get(label) == str(n) for label, n in counts.items())
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    cancel = dialog.locator("#forget-cancel")
+    confirm = dialog.locator("#forget-confirm")
+    expect(cancel).to_be_focused()
+    page.keyboard.press("Tab")
+    focused_confirm = narrow_keyboard_control(confirm)
+    page.keyboard.press("Shift+Tab")
+    focused_cancel = narrow_keyboard_control(cancel)
+    c.evidence["narrow_forget_preview"] = {
+        "counts": counts, "confirm": focused_confirm, "cancel": focused_cancel,
+    }
+
+
+def check_forget_bootstrap_after_timeout(probe):
+    # Keep the original connection timeout. These separate assertions also give
+    # the public CI traceback a bounded location when private evidence stays local.
+    requests = probe["requests"]
+    assert probe.get("new_document"), "No main document navigation was observed"
+    assert requests["document"].get("ok", 0), "The new document did not return an OK response"
+    document = probe.get("document")
+    assert isinstance(document, dict), "The reloaded DOM could not be inspected"
+    if not document.get("mounted"):
+        assert document.get("root"), "No application root was observed in the new document"
+        assert requests.get("bootstrap", {}).get("ok", 0), "No successful bootstrap response was observed"
+        assert requests.get("bindings", {}).get("ok", 0), "No successful WASM bindings response was observed"
+        imports = requests.get("module_dependencies", {})
+        assert not (imports.get("failed") or imports.get("http_errors")), "An imported JS module failed"
+        assert requests.get("wasm", {}).get("ok", 0), "No successful WASM response was observed"
+        assert requests["wasm"]["finished"], "The WASM response did not finish"
+        assert not probe["page_errors"], "The new page reported a JS error before the app shell mounted"
+        raise AssertionError("The application shell did not mount")
+    state = requests.get("state", {})
+    assert state.get("started"), "No state request from the reloaded page was observed"
+    assert state.get("ok", 0), "No successful state response from the reloaded page was observed"
+    assert state.get("finished"), "The state response from the reloaded page did not finish"
+    assert not probe["page_errors"], "The new page reported a JS error after the app shell mounted"
+
+
+def reload_after_forget(c, page, expected, committed):
+    """Observe the new document's own bootstrap and state read on the existing deadline."""
+    paths = {"/": "document", "/assets/bootstrap.js": "bootstrap",
+             "/assets/tutor_ui.js": "bindings", "/assets/tutor_ui_bg.wasm": "wasm",
+             "/api/state": "state"}
+    observed = {}
+    responses = []
+    probe = {"stage": "reload", "requests": {}, "lost_commit_observed": True, "page_errors": 0}
+    c.evidence["forget_reload"] = probe
+
+    def started(request):
+        url = urlsplit(request.url)
+        if request.method != "GET" or (url.scheme, url.netloc) != (c.origin.scheme, c.origin.netloc):
+            return
+        key = paths.get(url.path)
+        if key is None and request.resource_type == "script" and url.path.startswith("/assets/"):
+            key = "module_dependencies"
+        if not key or request.frame != page.main_frame:
+            return
+        if key == "document" and request.is_navigation_request():
+            probe["new_document"] = True
+        if probe.get("new_document"):
+            observed[request] = key
+            counts = probe["requests"].setdefault(key, {"started": 0, "finished": 0, "failed": 0})
+            counts["started"] += 1
+
+    def response_seen(response):
+        key = observed.get(response.request)
+        if key:
+            counts = probe["requests"][key]
+            counts["last_status"] = response.status
+            if response.ok:
+                counts["ok"] = counts.get("ok", 0) + 1
+            elif response.status >= 400:
+                counts["http_errors"] = counts.get("http_errors", 0) + 1
+            if key == "state" and response.ok:
+                responses.append(response)
+
+    def ended(request, event):
+        if key := observed.get(request):
+            probe["requests"][key][event] += 1
+
+    def page_error(_error):
+        if probe.get("new_document"):
+            probe["page_errors"] += 1
+
+    def sample_document():
+        with suppress(Exception):
+            probe["document"] = page.evaluate("""() => ({
+                ready: document.readyState, hidden: document.hidden, root: !!document.getElementById('root'),
+                loading: !!document.querySelector('#root .app-loading'),
+                mounted: !!document.querySelector('#root .app-shell'),
+                connectionNodes: document.querySelectorAll('.connection').length,
+                connectedNodes: document.querySelectorAll('.connection.connected').length
+            })""")
+
+    listeners = [("request", started), ("response", response_seen), ("pageerror", page_error),
+                 ("requestfinished", lambda req: ended(req, "finished")),
+                 ("requestfailed", lambda req: ended(req, "failed"))]
+    for event, listener in listeners:
+        page.on(event, listener)
+    try:
+        page.reload(wait_until="domcontentloaded")
+        probe["stage"] = "connected_indicator"
+        try:
+            expect(page.locator(".connection.connected")).to_have_count(1)
+        except AssertionError:
+            sample_document()
+            check_forget_bootstrap_after_timeout(probe)
+            raise
+        probe["stage"] = "new_document_state"
+        generation = committed["generation_after"]
+        identity = expected["identity"]
+        assert generation >= identity["generation"]
+        # State must come from this tab's product GET after its navigation.
+        # An independent API client or the still-open second tab cannot satisfy it.
+        assert any(
+            isinstance(session, dict)
+            and all(session.get(k) == identity[k] for k in ("namespace", "learner_id", "session_id", "activity_id"))
+            and session.get("generation") == generation
+            for reply in responses for session in [successful(reply).get("session", {})]
+        ), probe
+        probe["stage"] = "connected_to_committed_generation"
+    finally:
+        for event, listener in listeners:
+            page.remove_listener(event, listener)
+        if "document" not in probe:
+            sample_document()
 
 
 def forget(c, page):
@@ -719,6 +1133,8 @@ def forget(c, page):
     assert original["mode"] == "withdraw_source"
     x, = original["impact"]["source_event_ids"]
     assert len(original["impact"]["memories"]) == 2
+    if page.viewport_size["width"] == 390:
+        narrow_forget_preview(c, page, original)
     selected = second_rows.filter(has_text="D12 lighthouse")
     other = submit(second, PREVIEW, selected.get_by_role("button", name="Forget this memory").click)
     assert not other["impact"]["source_event_ids"] and len(other["impact"]["memories"]) == 1
@@ -752,8 +1168,17 @@ def forget(c, page):
             finally:
                 route.abort("failed")
 
-        page.route(lambda url: urlsplit(url).path == COMMIT, lose_confirmation, times=1)
-        page.locator("#forget-confirm").press("Enter")
+        # A callable URL installs a catch-all Chromium interceptor. The exact
+        # URL and acknowledged removal keep that fault off the reload's assets.
+        commit_url = urljoin(c.args.url, COMMIT)
+        page.route(commit_url, lose_confirmation, times=1)
+        try:
+            with page.expect_event("requestfailed", predicate=lambda req:
+                                   req.method == "POST" and req.url == commit_url):
+                page.locator("#forget-confirm").press("Enter")
+        finally:
+            page.unroute(commit_url, lose_confirmation)
+        assert len(committed) == 1
         expect(page.locator("[data-forget-phase='unknown']")).to_be_visible()
         expect(page.get_by_role("button", name="Check this confirmation", exact=True)).to_be_enabled()
         status_path = "/api/learning/forget/status"
@@ -762,8 +1187,7 @@ def forget(c, page):
         assert not c.sent(status_path) and len(c.sent(COMMIT)) == 3
         # The forgotten target and its dialog disappear on reload. Use the
         # parent's saved receipt metadata without opening a new preview.
-        page.reload(wait_until="domcontentloaded")
-        expect(page.locator(".connection.connected")).to_have_count(1)
+        reload_after_forget(c, page, expected, committed[0])
         expect(page.locator("#forget-dialog")).to_have_count(0)
         page.locator("nav a[href='#/records']").click()
         recovery = page.locator("main.records-view [data-recovery-operation='forget']")
@@ -1156,6 +1580,228 @@ def motion_preempt(c, page):
                       old_session=sid, selected_session=selected["session_id"], teaching_requests=0)
 
 
+def stop_before_scene_create(c, page, demo, scene):
+    bind_url = urljoin(c.args.url, scene + "bind")
+    held = []
+
+    def hold_bind(route):
+        held.append(route)
+
+    page.route(bind_url, hold_bind, times=1)
+    upstream = None
+    release_attempted = False
+    try:
+        tab_to(page, demo.locator("[data-scene-start]"))
+        with page.expect_request(lambda r: r.method == "POST" and r.url == bind_url) as bound:
+            page.keyboard.press("Enter")
+        deadline = time.monotonic() + 20
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(20)
+        assert len(held) == 1 and held[0].request == bound.value
+        route, = held
+        upstream = route.fetch(max_retries=0)
+        registration = successful(upstream)
+        body = route.request.post_data_json
+        assert registration["protocol_version"] == body["protocol_version"] and registration["replay"] is False
+        assert registration["virtual_only"] is True and registration["actuator_execution"] is False
+        assert registration["identity"] == body["expected_identity"]
+        assert all(registration[k] == body[k] for k in ("scope", "renderer", "backend"))
+        assert demo.evaluate("el => el.activity.active.mayHaveTask") is False
+        tab_to(page, demo.locator("[data-scene-stop]"))
+        page.keyboard.down("Enter")
+        try:
+            expect(demo).to_have_attribute("data-scene-phase", "cancelled")
+            layout = demo.locator("[data-scene-layout]")
+            expect(layout).to_be_focused()
+            assert demo.evaluate("el => el.activity.lastStop.abort.signal.aborted")
+            # Chromium's Playwright adapter ignores a vanished interception ID.
+            # Other fulfillment errors must survive cleanup as the original failure.
+            release_attempted = True
+            route.fulfill(response=upstream)
+            delivered = route.request.response()
+            if delivered is None:
+                assert route.request.failure == "net::ERR_ABORTED", "The original bind did not report a browser cancellation"
+            else:
+                assert successful(delivered) == registration
+            layout.evaluate("""el => el.addEventListener('keydown', e => {
+                el.d13HeldEnter = e.isTrusted && e.repeat && e.key === 'Enter';
+            }, {once:true})""")
+            page.keyboard.down("Enter")
+            assert layout.evaluate("el => el.d13HeldEnter") is True
+        finally:
+            page.keyboard.up("Enter")
+        assert demo.evaluate("el => el.activity.active === null")
+        expect(demo.locator("[data-scene-stop]")).to_be_hidden()
+        expect(page.locator("[data-scene-recovery='check']")).to_have_count(0)
+        assert c.sent(scene + "bind") == [body]
+        counts = {op: len(c.sent(scene + op)) for op in ("create", "claim", "cancel")}
+        assert counts == {"create": 0, "claim": 0, "cancel": 0}
+        c.evidence["before_create_stop"] = {"runtime_id": registration["backend"]["instance_id"],
+            "binds": 1, "focus": "layout", "trusted_repeat": True, "aborted": True, **counts}
+    finally:
+        if held and not release_attempted:
+            if upstream is not None:
+                held[0].fulfill(response=upstream)
+            else:
+                held[0].abort("failed")
+        page.unroute(bind_url, hold_bind)
+
+
+def scene_navigation(c, page):
+    nav = page.locator("nav [data-scene-nav]")
+    expect(nav).to_be_visible()
+    tab_to(page, nav)
+    page.keyboard.press("Enter")
+    demo = page.locator("main.scene-view ai-tutor-scene-demo")
+    start = demo.locator("[data-scene-start]")
+    expect(start).to_be_enabled()
+    expect(page.locator("ai-tutor-robot")).to_have_count(1)
+    first_actor = demo.locator("ai-tutor-robot").element_handle()
+    assert first_actor and first_actor.evaluate("el => el.isConnected")
+    scene = "/api/companion/scene/"
+    assert not c.sent(scene+"create") and not c.sent(scene+"claim")
+    webgl_ready(page)
+    stop_before_scene_create(c, page, demo, scene)
+    tab_to(page, start)
+    # Keyboard input must go through the same bridge and unmodified capture deadline as a pointer.
+    def granted(response):
+        if not response.ok or not response_for(scene+"claim")(response):
+            return False
+        creates = c.sent(scene+"create")
+        return len(creates) == 1 and creates[0]["task_id"] == response.request.post_data_json["task_id"]
+
+    with page.expect_response(granted) as claimed:
+        page.keyboard.press("Enter")
+    grant = successful(claimed.value)
+    assert grant["status"] == "awaiting_result" and 0 < grant["step"]["lease_remaining_ms"] <= 5000
+    created, = c.sent(scene+"create")
+    task = created["task_id"]
+    assert grant["task_id"] == task
+    assert demo.evaluate("el => el.activity.runtimeId") == created["backend"]["instance_id"]
+    stop = demo.locator("[data-scene-stop]")
+    tab_to(page, stop)
+    expect(stop).to_be_focused()
+    if page.viewport_size["width"] == 390:
+        c.evidence["narrow_scene_stop"] = narrow_keyboard_control(stop)
+    with page.expect_response(response_for(scene+"cancel")) as cancellation:
+        page.keyboard.press("Enter")
+    cancelled = successful(cancellation.value)
+    assert cancelled["task_id"] == task and cancelled["status"] in ("unknown","cancelled")
+    expected = "unknown" if cancelled.get("unconfirmed_step") else cancelled["status"]
+    expect(demo).to_have_attribute("data-scene-phase", expected)
+    facts = page.locator("[data-scene-evidence]")
+    check = page.locator("[data-scene-recovery='check']")
+    expect(check).to_be_visible()
+    expect(check).to_be_focused()
+
+    def terminal_text(view):
+        if view.get("unconfirmed_step") or view["status"] == "unknown":
+            if view.get("reason") == "scene_dependencies_changed":
+                return "The target or layout changed. The last step of the original action is unconfirmed."
+            return "The result of the last step is still unconfirmed."
+        assert view["status"] == "cancelled"
+        return "The service confirmed that the action stopped."
+
+    expect(facts.locator("p").first).to_have_text(terminal_text(cancelled))
+    expect(facts).to_have_attribute("data-scene-evidence-scope", "current")
+    still = demo.evaluate("el => el.activity.host.snapshot().actual_root")
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    assert demo.evaluate("el => el.activity.host.snapshot().actual_root") == still
+    assert len(c.sent(scene+"cancel")) == 1
+    claims = list(c.sent(scene+"claim"))
+    assert claims and all(r["task_id"] == task for r in claims)
+    read = {k:v for k,v in created.items() if k != "goal"}
+    original_owner = {k:v for k,v in read.items() if k != "task_id"}
+    # Observe the controls before asking Core how much of its monotonically decreasing lease remains.
+    admission = demo.evaluate("""el => ({start_disabled:el.querySelector('[data-scene-start]').disabled,
+        renderer_blocked:el.getAttribute('blocked') === 'true',
+        lease_message:el.parentElement.querySelector('[data-scene-availability="lease"]') !== null})""")
+    actual = successful(page.request.post(urljoin(c.args.url, scene+"status"), data=read))
+    assert actual["task_id"] == task and actual["status"] in ("unknown","cancelled")
+    remaining = (actual.get("unconfirmed_step") or {}).get("lease_remaining_ms", 0)
+    assert type(remaining) is int and 0 <= remaining <= 5000
+    if remaining > 0:
+        assert all(admission.values()), (remaining, admission)
+
+    releases = []
+    def released(actor, view):
+        state = actor.evaluate("""el => {
+            const {buffer_width,buffer_height,resources} = el.getRendererDiagnostics();
+            return {connected:el.isConnected,buffer_width,buffer_height,resources};
+        }""")
+        assert state["connected"] is False and state["buffer_width"] == state["buffer_height"] == 0, state
+        for key in ("listeners","observers","timers","raf_pending","geometries","textures","programs","gpu_fences"):
+            assert state["resources"][key] == 0, state
+        releases.append({"view":view, **state})
+
+    # Exercise the page buttons that cross the renderer boundary and observe product-issued reads.
+    page.locator("[data-scene-voice]").press("Enter")
+    expect(page.locator("main.voice-view ai-tutor-robot")).to_have_count(1)
+    expect(page.locator("ai-tutor-robot")).to_have_count(1)
+    released(first_actor, "scene")
+    voice_actor = page.locator("main.voice-view ai-tutor-robot").element_handle()
+    readbacks = []
+
+    def record_readback(action, trigger):
+        def matches(response):
+            return (response.request.method == "POST" and urlsplit(response.url).path in (scene+"status",scene+"recover")
+                    and response.request.post_data_json.get("task_id") == task)
+        with page.expect_response(matches) as result:
+            action()
+        response = result.value
+        body = response.request.post_data_json
+        view = successful(response)
+        op = urlsplit(response.url).path.rsplit("/",1)[1]
+        if op == "status":
+            assert body == read
+        else:
+            assert body["previous_owner"] == original_owner and body["scope"] == read["scope"]
+            assert body["expected_identity"] == read["expected_identity"]
+            assert body["renderer"] != read["renderer"] or body["backend"] != read["backend"]
+        assert view["task_id"] == task and view["status"] in ("unknown","cancelled")
+        assert view["identity"] == body["expected_identity"] and view["scope"] == body["scope"]
+        assert view["renderer"] == body["renderer"] and view["backend"] == body["backend"]
+        assert view["virtual_only"] is True and view["actuator_execution"] is False
+        if view.get("read_only") is True:
+            assert "goal" not in view and view["can_execute"] is False and view["automatic_replay"] is False
+            assert view["step"] is None and view["task_remaining_ms"] == 0
+        else:
+            assert view["goal"] == actual["goal"]
+        assert view["completed_prefix"] == actual["completed_prefix"] and view["verified_effects"] == actual["verified_effects"]
+        runtime = demo.evaluate("el => el.activity?.runtimeId")
+        assert isinstance(runtime, str) and runtime and runtime != created["backend"]["instance_id"]
+        message = "This result belongs to the previously registered task. " + terminal_text(view)
+        expect(page.locator("[data-scene-readback-status]")).to_have_text(message)
+        expect(facts).to_have_attribute("data-scene-evidence-scope", "earlier-task")
+        expect(facts.locator("p").first).to_have_text(message)
+        readbacks.append({"trigger":trigger, "endpoint":op, "task_id":view["task_id"], "status":view["status"],
+                          "runtime_id":runtime, "evidence_scope":facts.get_attribute("data-scene-evidence-scope"),
+                          "read_only_archive":view.get("read_only") is True})
+
+    record_readback(lambda: page.locator("main.voice-view [data-scene-open]").press("Enter"), "remount")
+    expect(demo.locator("ai-tutor-robot")).to_have_count(1)
+    expect(page.locator("ai-tutor-robot")).to_have_count(1)
+    released(voice_actor, "voice")
+    expect(check).to_be_enabled()
+    record_readback(lambda: check.press("Enter"), "keyboard")
+    expect(check).to_be_focused()
+    expect(check).to_be_enabled()
+    last_actor = demo.locator("ai-tutor-robot").element_handle()
+    page.locator("[data-scene-close]").press("Enter")
+    expect(page.locator("main.home-view ai-tutor-robot")).to_have_count(1)
+    expect(page.locator("main.home-view [data-scene-open]")).to_be_enabled()
+    expect(page.locator("ai-tutor-robot")).to_have_count(1)
+    released(last_actor, "returned_scene")
+    assert c.sent(scene+"create") == [created] and c.sent(scene+"claim") == claims
+    assert not c.sent(ANSWER)
+    c.evidence.update(task_id=task, core_cancel=cancelled["status"], page_after_stop=expected,
+                      single_renderer=True, keyboard_stop=True, creates=1, automatic_new_tasks=0,
+                      original_runtime_id=created["backend"]["instance_id"], focused_after_stop=True, focused_after_check=True,
+                      granted_step=grant["step"]["step_id"], granted_lease_ms=grant["step"]["lease_remaining_ms"],
+                      claims_before_remount=len(claims), claims_after_remount=len(c.sent(scene+"claim")),
+                      released_renderers=releases, ui_readbacks=readbacks, terminal_admission={"remaining_ms":remaining,**admission})
+
+
 def tab_to(page, target):
     # Exercise native sequential navigation including the skip link. An element
     # that can only be focused programmatically fails this test.
@@ -1172,6 +1818,47 @@ def within_screen(page, locator):
     box = locator.bounding_box()
     assert box and box["x"] >= -1 and box["x"] + box["width"] <= page.viewport_size["width"] + 1, box
     return box
+
+
+def narrow_keyboard_control(target):
+    expect(target).to_be_focused()
+    facts = target.evaluate("""el => {
+        const r = el.getBoundingClientRect(), root = document.documentElement, s = getComputedStyle(el);
+        const hit = document.elementFromPoint((r.left+r.right)/2, (r.top+r.bottom)/2);
+        return {left:r.left, right:r.right, top:r.top, bottom:r.bottom,
+            viewport_width:root.clientWidth, viewport_height:root.clientHeight,
+            visible_outline:el.matches(':focus-visible') && s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0,
+            receives_pointer:hit !== null && el.contains(hit)};
+    }""")
+    assert -1 <= facts["left"] < facts["right"] <= facts["viewport_width"] + 1, facts
+    assert -1 <= facts["top"] < facts["bottom"] <= facts["viewport_height"] + 1, facts
+    assert facts["visible_outline"] and facts["receives_pointer"], facts
+    return facts
+
+
+def narrow_home(c, page, mode):
+    actor = page.locator("main.home-view .home-robot-scene ai-tutor-robot")
+    actor.scroll_into_view_if_needed()
+    page.wait_for_function("""() => ['ai-tutor-robot','ai-tutor-room'].every(tag =>
+        document.querySelector('main.home-view .home-robot-scene '+tag)?._renderer?.info.render.triangles > 0)""")
+    view = page.evaluate("""() => {
+        const root = document.documentElement;
+        const layers = ['ai-tutor-robot','ai-tutor-room'].map(tag => {
+          const renderer = document.querySelector('main.home-view .home-robot-scene '+tag)._renderer;
+          const rect = renderer.domElement.getBoundingClientRect();
+          return {left: rect.left, right: rect.right, width: rect.width, triangles: renderer.info.render.triangles};
+        });
+        return {width: innerWidth, height: innerHeight, clientWidth: root.clientWidth, scrollWidth: root.scrollWidth,
+                scrollHeight: root.scrollHeight, clientHeight: root.clientHeight, layers};
+    }""")
+    assert view["width"] == 390 and view["scrollHeight"] > view["clientHeight"], view
+    assert (view["clientWidth"] < view["width"]) == (mode == "classic"), view
+    assert view["scrollWidth"] <= view["clientWidth"] + 1, view
+    actor_layer, room = view["layers"]
+    assert all(layer["width"] > 0 and layer["triangles"] > 0 and layer["left"] >= -1
+               and layer["right"] <= view["width"] + 1 for layer in view["layers"]), view
+    assert abs(actor_layer["left"] - room["left"]) <= 1 and abs(actor_layer["right"] - room["right"]) <= 1
+    c.evidence["narrow_home"] = {"scrollbars":mode, **view}
 
 
 def accessibility(c, page):
@@ -1203,11 +1890,44 @@ def accessibility(c, page):
             page.keyboard.press("Home" if value == "zh" else "End")
         successful(switched.value)
         expect(language).to_have_value(value)
+        links = page.locator("nav.learning-nav a")
+        expect(links).to_have_text(["首页","活动","一起探索","成长记录"] if value == "zh" else
+                                  ["Home","Activities","Explore","Growth"])
+        boxes = links.evaluate_all("""nodes => nodes.map(link => {
+            const r = link.getBoundingClientRect(), label = link.querySelector('span:last-child');
+            return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height,
+                    clipped:label.scrollWidth > label.clientWidth + 1};
+        })""")
+        assert all(0 <= b["x"] < b["right"] <= 390 and b["bottom"] <= 844 and
+                   b["w"] >= 44 and b["h"] >= 44 and not b["clipped"] for b in boxes), boxes
+        assert max(b["y"] for b in boxes) - min(b["y"] for b in boxes) <= 1, boxes
+        c.evidence.setdefault("navigation_targets", {})[value] = boxes
         toggle = page.get_by_role("button",name=parent,exact=True)
         tab_to(page,toggle)
         within_screen(page,toggle)
         page.keyboard.press("Enter")
         expect(page.locator("#parent-center-title")).to_have_text(parent)
+        data_flows = page.locator(".parent-data-flows")
+        opened(data_flows)
+        expect(data_flows.locator("dt")).to_have_count(7)
+        for term in (("远端教学许可","Kimi 自动候选整理","保留候选摘要","本机记忆检索") if value == "zh" else
+                     ("Remote teaching permission","Automatic Kimi review","Keeping suggested summaries","Local memory search")):
+            expect(data_flows).to_contain_text(term)
+        assert data_flows.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if value == "en":
+            target = data_flows.locator("summary")
+            target.press("Tab")
+            target.focus()
+            target.scroll_into_view_if_needed()
+            session = c.context.new_cdp_session(page)
+            try:
+                session.send("Emulation.setPageScaleFactor", {"pageScaleFactor":1.5})
+                page.wait_for_function("visualViewport.scale >= 1.49")
+                expect(target).to_be_focused()
+                c.evidence["browser_visual_viewport_scale"] = page.evaluate("visualViewport.scale")
+            finally:
+                session.send("Emulation.setPageScaleFactor", {"pageScaleFactor":1})
+                session.detach()
         for name in (".parent-teacher-tools", ".teacher-full-records", ".diagnostics-panel"):
             opened(page.locator(name))
         catalog = c.state(page)["companion"]["capabilities"]["models"]
@@ -1248,7 +1968,9 @@ def accessibility(c, page):
 
 
 SCENARIOS = {"activity":activity, "background-visibility":background_visibility, "turn-recovery":turn_recovery, "recording":recording, "question":question, "question-voice":question_voice,
-             "forget":forget, "motion":motion, "motion-preempt":motion_preempt, "accessibility":accessibility}
+             "forget":forget, "motion":motion, "motion-preempt":motion_preempt, "accessibility":accessibility, "accessibility-classic":accessibility,
+             "learning-journey":learning_journey, "late-activity":late_activity, "scene-navigation":scene_navigation,
+             "popup-recovery":turn_recovery}
 
 
 def main():
@@ -1262,16 +1984,29 @@ def main():
     assert urlsplit(args.url).hostname == "127.0.0.1" and args.database.name == "simulator.sqlite3"
     expect.set_options(timeout=20000)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=args.case != "background-visibility", executable_path=os.environ.get("CHROME_BIN") or None,
-            args=["--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
-        mobile = args.case == "accessibility"
+        mode = os.environ.get("D13_SCROLLBARS")
+        if args.case in ("accessibility", "accessibility-classic") and not mode:
+            mode = "classic" if args.case.endswith("-classic") else "overlay"
+        assert mode in (None, "overlay", "classic")
+        args_chrome = ["--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]
+        if mode:
+            args_chrome.append("--" + ("enable" if mode == "overlay" else "disable") +
+                               "-features=OverlayScrollbar,FluentOverlayScrollbar")
+        configured_executable = os.environ.get("CHROME_BIN") or None
+        browser = playwright.chromium.launch(headless=args.case != "background-visibility",
+            executable_path=configured_executable, args=args_chrome,
+            ignore_default_args=["--hide-scrollbars"] if mode else None)
+        mobile = mode is not None
         context = browser.new_context(viewport=({"width":390,"height":844} if mobile else {"width":1230,"height":900}),
-                                      device_scale_factor=.65 if args.case in ("motion","motion-preempt") else 1,
+                                      device_scale_factor=.65 if args.case in ("motion","motion-preempt","scene-navigation") else 1,
                                       reduced_motion="reduce" if mobile else "no-preference")
         context.tracing.start(screenshots=True,snapshots=True,sources=True)
         case = Case(context,args)
         try:
+            case.evidence["browser_identity"] = browser_identity(browser, configured_executable)
             page = case.page()
+            if mobile:
+                narrow_home(case, page, mode)
             SCENARIOS[args.case](case,page)
             assert not case.page_errors, case.page_errors
             result = {"case":args.case,"browser":browser.version,"status":"PASS",**case.evidence}

@@ -1,6 +1,11 @@
 //! A submission journal contains correlation metadata only. Recovery checks a
 //! receipt; it never reconstructs a write request or redisplays submitted text.
-use crate::forget_preview_state::{valid_recovery_impact, ForgetOwner};
+use crate::{
+    forget_preview_state::{
+        valid_recovery_impact, DemonstrationLinkCounts, ForgetOwner, ForgetSelection,
+    },
+    teaching_request_evidence::TeachingRequest,
+};
 use serde_json::{json, Value};
 use std::{cell::Cell, rc::Rc};
 
@@ -10,6 +15,8 @@ const SUBMISSION_CONTRACT: &str = "learning_submission_v2";
 const FORGET_CONTRACT: &str = "forget_confirmation_v2";
 const TAB_PREFIX: &str = "tutor.pending.tab.v2/";
 const DEVICE_PREFIX: &str = "tutor.pending.intent.v2/";
+const CHOICE_PREFIX: &str = "tutor.pending.choice.v2/";
+const HISTORY_KEY: &str = "tutor.recovery.history-entry.v1";
 
 pub fn available(capability: &Value) -> bool {
     capability["available"] == true && capability["contract_version"] == SUBMISSION_CONTRACT
@@ -118,23 +125,15 @@ fn valid_token(value: &str, byte_limit: usize) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
 }
 
-fn valid_digest(value: &str) -> bool {
+pub(crate) fn valid_digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn same_scope(a: &ForgetOwner, b: &ForgetOwner) -> bool {
-    a.namespace == b.namespace
-        && a.learner_id == b.learner_id
-        && a.session_id == b.session_id
-        && a.activity_id == b.activity_id
-        && a.learner_epoch == b.learner_epoch
-}
-
 fn readable(original: &ForgetOwner, current: &ForgetOwner) -> bool {
-    current.valid() && same_scope(original, current) && current.generation >= original.generation
+    current.valid() && original.same_scope(current) && current.generation >= original.generation
 }
 
 fn parse_owner(value: &Value) -> Option<ForgetOwner> {
@@ -258,6 +257,14 @@ impl Entry {
             self.nonce
         )
     }
+
+    fn choice_key(&self) -> String {
+        choice_key(&scope(self.operation, &self.owner), &self.nonce)
+    }
+}
+
+fn choice_key(scope: &str, nonce: &str) -> String {
+    format!("{CHOICE_PREFIX}{scope}/{nonce}")
 }
 
 // JSON object keys are sorted recursively, independent of a serde_json feature
@@ -484,7 +491,7 @@ fn request_digest(op: Operation, owner: &ForgetOwner, nonce: &str, body: &Value)
 
 // FIPS 180-4 SHA-256. The UI crate has no hash dependency. Keep this synchronous
 // so the check, metadata save and one-time dispatch claim share one UI action.
-fn sha256(input: &[u8]) -> String {
+pub(crate) fn sha256(input: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
         0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
@@ -562,6 +569,9 @@ enum Area {
 }
 
 trait Store {
+    fn prepare_tab(&self) -> Result<(), RecoveryError> {
+        Ok(())
+    }
     fn get(&self, area: Area, key: &str) -> Result<Option<String>, RecoveryError>;
     fn put(&self, area: Area, key: &str, value: &str) -> Result<(), RecoveryError>;
     fn remove(&self, area: Area, key: &str) -> Result<(), RecoveryError>;
@@ -570,8 +580,77 @@ trait Store {
 
 struct BrowserStore;
 
+/// Session storage is cloned on window.open. Only the original browsing
+/// history may automatically reopen a checkpoint. All copies remain readable.
+fn prepare_history(
+    store: &dyn Store,
+    entries: Option<(&str, &[String])>,
+    reload: bool,
+) -> Result<(), RecoveryError> {
+    let previous = store.get(Area::Tab, HISTORY_KEY)?;
+    let same_context = match (entries, previous.as_ref()) {
+        (Some((_, keys)), Some(key)) => keys.contains(key),
+        _ => reload,
+    };
+    if !same_context {
+        for key in store.keys(Area::Tab)? {
+            let is_activity = key.starts_with(crate::activity_start::CHECKPOINT_PREFIX);
+            let scope = key.strip_prefix(TAB_PREFIX);
+            if scope.is_none() && !is_activity {
+                continue;
+            }
+            let Some(raw) = store.get(Area::Tab, &key)? else {
+                continue;
+            };
+            if let Some(scope) = scope {
+                let value: Option<Value> = serde_json::from_str(&raw).ok();
+                let nonce = value
+                    .as_ref()
+                    .and_then(|v| v["nonce"].as_str())
+                    .filter(|t| valid_token(t, 128));
+                if let Some(nonce) = nonce {
+                    store.put(Area::Tab, &choice_key(scope, nonce), &raw)?;
+                }
+                store.remove(Area::Tab, &key)?;
+            } else {
+                match crate::activity_start::detached_checkpoint(&raw) {
+                    Some(held) if held != raw => store.put(Area::Tab, &key, &held)?,
+                    None => store.remove(Area::Tab, &key)?,
+                    _ => {}
+                }
+            }
+        }
+    }
+    if let Some((current, _)) = entries {
+        if previous.as_deref() != Some(current) {
+            // Copied write checkpoints have already been detached. Updating
+            // the history hint is optional, including on a read-only reload.
+            let _ = store.put(Area::Tab, HISTORY_KEY, current);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_arch = "wasm32")]
 impl BrowserStore {
+    fn navigation_entries(window: &web_sys::Window) -> Option<(String, Vec<String>)> {
+        use js_sys::{Array, Function, Reflect};
+        use wasm_bindgen::JsCast;
+        let nav = Reflect::get(window, &"navigation".into()).ok()?;
+        let current = Reflect::get(&nav, &"currentEntry".into()).ok()?;
+        let key = Reflect::get(&current, &"key".into()).ok()?.as_string()?;
+        let list = Reflect::get(&nav, &"entries".into())
+            .ok()?
+            .dyn_into::<Function>()
+            .ok()?;
+        let entries = list.call0(&nav).ok()?.dyn_into::<Array>().ok()?;
+        let keys: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| Reflect::get(&entry, &"key".into()).ok()?.as_string())
+            .collect();
+        (!key.is_empty() && keys.contains(&key)).then_some((key, keys))
+    }
+
     fn object(area: Area) -> Result<wasm_bindgen::JsValue, RecoveryError> {
         let window = web_sys::window().ok_or(RecoveryError::Storage)?;
         let name = match area {
@@ -601,6 +680,35 @@ impl BrowserStore {
 
 #[cfg(target_arch = "wasm32")]
 impl Store for BrowserStore {
+    fn prepare_tab(&self) -> Result<(), RecoveryError> {
+        thread_local! { static PREPARED: Cell<bool> = const { Cell::new(false) }; }
+        PREPARED.with(|prepared| {
+            if prepared.get() {
+                return Ok(());
+            }
+            let window = web_sys::window().ok_or(RecoveryError::Storage)?;
+            let entries = Self::navigation_entries(&window);
+            let reload = window
+                .performance()
+                .and_then(|performance| {
+                    let entry = performance.get_entries_by_type("navigation").get(0);
+                    js_sys::Reflect::get(&entry, &"type".into())
+                        .ok()?
+                        .as_string()
+                })
+                .as_deref()
+                == Some("reload");
+            prepare_history(
+                self,
+                entries
+                    .as_ref()
+                    .map(|(id, keys)| (id.as_str(), keys.as_slice())),
+                reload,
+            )?;
+            prepared.set(true);
+            Ok(())
+        })
+    }
     fn get(&self, area: Area, key: &str) -> Result<Option<String>, RecoveryError> {
         let store = Self::object(area)?;
         let value = Self::method(&store, "getItem")?
@@ -671,12 +779,15 @@ impl Store for BrowserStore {
 }
 
 pub(crate) fn tab_get(key: &str) -> Result<Option<String>, RecoveryError> {
+    BrowserStore.prepare_tab()?;
     BrowserStore.get(Area::Tab, key)
 }
 pub(crate) fn tab_set(key: &str, value: &str) -> Result<(), RecoveryError> {
+    BrowserStore.prepare_tab()?;
     BrowserStore.put(Area::Tab, key, value)
 }
 pub(crate) fn tab_remove(key: &str) -> Result<(), RecoveryError> {
+    BrowserStore.prepare_tab()?;
     BrowserStore.remove(Area::Tab, key)
 }
 
@@ -699,6 +810,7 @@ impl SavedIntent {
 pub struct Attempt {
     entry: Entry,
     current: ForgetOwner,
+    selected_source_version: Option<u64>,
     live: Rc<Cell<bool>>,
     write: bool,
     used: Rc<Cell<bool>>,
@@ -753,9 +865,31 @@ impl Attempt {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+struct SubmissionFact {
+    id: String,
+    request_id: String,
+    event_id: String,
+    event_version: i64,
+    turn_id: String,
+    generation: i64,
+}
+
+impl SubmissionFact {
+    fn matches_impact(&self, row: &Value) -> bool {
+        row["request_id"] == self.request_id
+            && row["event_id"] == self.event_id
+            && row["event_version"] == self.event_version
+            && row["turn_id"] == self.turn_id
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
 struct Verified {
     status: Status,
-    result_id: Option<String>,
+    submission: Option<SubmissionFact>,
+    teaching_request: Option<TeachingRequest>,
+    scene_allowed: bool,
+    forget_links: Option<DemonstrationLinkCounts>,
 }
 
 // Store::receipt_projection checks the live fact and returns metadata only.
@@ -808,13 +942,18 @@ fn receipt(
                 &value["impact"],
                 target["mode"].as_str()?,
                 target["target_id"].as_str()?,
+                &entry.owner,
+                attempt.selected_source_version,
             )
         {
             return None;
         }
         return Some(Verified {
             status: Status::Accepted,
-            result_id: Some(entry.nonce.clone()),
+            submission: None,
+            teaching_request: None,
+            scene_allowed: false,
+            forget_links: DemonstrationLinkCounts::from_impact(&value["impact"]),
         });
     }
     let keys = [
@@ -878,10 +1017,25 @@ fn receipt(
         "revoked" => Status::Revoked,
         _ => return None,
     };
+    let teaching_request = if status == Status::Accepted && entry.operation == Operation::Turn {
+        TeachingRequest::from_receipt(&entry.owner, value)
+    } else {
+        None
+    };
+    let scene_allowed = teaching_request.is_some() && value["teaching"]["state"] != "revoked";
     Some(Verified {
         status,
-        result_id: (status == Status::Accepted)
-            .then(|| value["submission_id"].as_str().unwrap().to_owned()),
+        submission: Some(SubmissionFact {
+            id: value["submission_id"].as_str()?.to_owned(),
+            request_id: value["request_id"].as_str()?.to_owned(),
+            event_id: value["event_id"].as_str()?.to_owned(),
+            event_version: value["event_version"].as_i64()?,
+            turn_id: value["turn_id"].as_str()?.to_owned(),
+            generation: value["generation"].as_i64()?,
+        }),
+        teaching_request,
+        scene_allowed,
+        forget_links: None,
     })
 }
 
@@ -891,8 +1045,12 @@ pub struct Recovery {
     owner: Option<ForgetOwner>,
     entry: Option<Entry>,
     status: Option<Status>,
-    result_id: Option<String>,
+    // A transient read failure hides the outcome but keeps the immutable
+    // receipt identifiers available for the next comparison in this tab.
+    verified: Option<Verified>,
+    withdrawal_confirmed: bool,
     unreadable: bool,
+    volatile_read: bool,
     write: Option<Rc<Cell<bool>>>,
     read: Option<Rc<Cell<bool>>>,
 }
@@ -909,8 +1067,10 @@ impl Recovery {
             owner: None,
             entry: None,
             status: None,
-            result_id: None,
+            verified: None,
+            withdrawal_confirmed: false,
             unreadable: false,
+            volatile_read: false,
             write: None,
             read: None,
         }
@@ -922,8 +1082,66 @@ impl Recovery {
     pub fn nonce(&self) -> Option<&str> {
         self.entry.as_ref().map(|entry| entry.nonce.as_str())
     }
+    fn current_receipt(&self) -> Option<&Verified> {
+        self.verified
+            .as_ref()
+            .filter(|v| self.status == Some(v.status))
+    }
     pub fn result_id(&self) -> Option<&str> {
-        self.result_id.as_deref()
+        let verified = self
+            .current_receipt()
+            .filter(|v| v.status == Status::Accepted)?;
+        if self.operation == Operation::Forget && self.negotiated() {
+            return self.nonce();
+        }
+        Some(&verified.submission.as_ref()?.id)
+    }
+    pub(crate) fn teaching_request(&self) -> Option<&TeachingRequest> {
+        self.current_receipt()?.teaching_request.as_ref()
+    }
+    pub(crate) fn forget_demonstration_impact(&self, english: bool) -> Option<String> {
+        let counts = self
+            .current_receipt()?
+            .forget_links
+            .as_ref()?
+            .summary(english);
+        Some(if english {
+            format!("Affected demonstration links — {counts}.")
+        } else {
+            format!("受影响的演示关联{counts}。")
+        })
+    }
+    pub(crate) fn teaching_scene_origin(&self, current: &ForgetOwner) -> Option<(String, Value)> {
+        let entry = self.entry.as_ref()?;
+        let fact = self
+            .current_receipt()
+            .filter(|v| v.scene_allowed)?
+            .submission
+            .as_ref()?;
+        (self.owner.as_ref().is_some_and(|last| readable(last, current))
+            && current.generation == fact.generation)
+            .then(|| (fact.request_id.clone(), json!({"client_submission_id":entry.nonce,"original_generation":entry.owner.generation})))
+    }
+    pub(crate) fn answer_event(&self) -> Option<(&str, i64)> {
+        let fact = self.current_receipt()?.submission.as_ref()?;
+        (self.operation == Operation::Answer)
+            .then_some((fact.event_id.as_str(), fact.event_version))
+    }
+    pub(crate) fn read_checkpoint_warning(&self, english: bool) -> Option<&'static str> {
+        self.volatile_read.then_some(if english {
+            "Keep this tab open to check the receipt. Your browser could not keep its reference after a reload."
+        } else {
+            "请保留这个标签页以核对原回执。浏览器未能保存刷新后找回它所需的信息。"
+        })
+    }
+    pub(crate) fn matches_forget_selection(&self, selection: &ForgetSelection) -> bool {
+        self.entry.as_ref().is_some_and(|entry| {
+            readable(&entry.owner, &selection.owner)
+                && entry.forget_target.as_ref().is_some_and(|target| {
+                    target["mode"] == selection.root.operation()
+                        && target["target_id"] == selection.root.id()
+                })
+        })
     }
     pub fn negotiated(&self) -> bool {
         self.entry.as_ref().is_some_and(|entry| entry.negotiated)
@@ -950,9 +1168,11 @@ impl Recovery {
         Self::invalidate(&mut self.read);
         self.owner = None;
         self.unreadable = false;
+        self.volatile_read = false;
         self.entry = None;
         self.status = None;
-        self.result_id = None;
+        self.verified = None;
+        self.withdrawal_confirmed = false;
     }
 
     /// Same-activity poll bumps can be the effect of the write currently in
@@ -974,7 +1194,7 @@ impl Recovery {
         if let Some(previous) = self
             .owner
             .as_ref()
-            .filter(|previous| same_scope(previous, owner))
+            .filter(|previous| previous.same_scope(owner))
         {
             if owner.generation < previous.generation {
                 return Err(RecoveryError::Invalid);
@@ -991,6 +1211,7 @@ impl Recovery {
             };
         }
         self.reset();
+        self.store.prepare_tab()?;
         let raw = self.store.get(Area::Tab, &self.tab_key(owner))?;
         self.owner = Some(owner.clone());
         if let Some(raw) = raw {
@@ -1004,27 +1225,77 @@ impl Recovery {
         Ok(())
     }
 
+    /// A verified forget commit lists the receipts withdrawn by its transaction.
+    /// Retire callbacks started before it, then check the original receipt again.
+    pub(crate) fn reconcile_withdrawal(&mut self, current: &ForgetOwner, impact: &Value) -> bool {
+        let Some(entry) = &self.entry else {
+            return false;
+        };
+        if self.operation == Operation::Forget
+            || !entry.negotiated
+            || self.status == Some(Status::Revoked)
+            || !self
+                .owner
+                .as_ref()
+                .is_some_and(|last| readable(last, current))
+            || !impact["submission_receipts"]
+                .as_array()
+                .is_some_and(|rows| {
+                    rows.iter().any(|row| {
+                        row["status"] == "accepted"
+                            && row["client_submission_id"] == entry.nonce
+                            && row["session_id"] == entry.owner.session_id
+                            && row["activity_id"] == entry.owner.activity_id
+                            && self
+                                .verified
+                                .as_ref()
+                                .and_then(|v| v.submission.as_ref())
+                                .is_none_or(|fact| fact.matches_impact(row))
+                    })
+                })
+        {
+            return false;
+        }
+        self.owner = Some(current.clone());
+        Self::invalidate(&mut self.write);
+        Self::invalidate(&mut self.read);
+        self.withdrawal_confirmed = true;
+        self.keep_for_read();
+        self.apply(None);
+        true
+    }
+
     /// After a closed tab, the user can explicitly pick a saved intent. A
     /// newly opened tab never takes ownership of somebody else's write.
     pub fn saved_intents(&self, owner: &ForgetOwner) -> Result<Vec<SavedIntent>, RecoveryError> {
         if !owner.valid() {
             return Err(RecoveryError::Invalid);
         }
-        let prefix = format!("{DEVICE_PREFIX}{}/", scope(self.operation, owner));
+        self.store.prepare_tab()?;
+        let scope = scope(self.operation, owner);
         let mut entries = Vec::new();
-        for key in self
-            .store
-            .keys(Area::Device)?
-            .into_iter()
-            .filter(|key| key.starts_with(&prefix))
-        {
-            if let Some(entry) = self
+        for (area, prefix) in [(Area::Device, DEVICE_PREFIX), (Area::Tab, CHOICE_PREFIX)] {
+            let prefix = format!("{prefix}{scope}/");
+            for key in self
                 .store
-                .get(Area::Device, &key)?
-                .and_then(|raw| Entry::parse(&raw, self.operation, owner))
+                .keys(area)?
+                .into_iter()
+                .filter(|key| key.starts_with(&prefix))
             {
-                if key == entry.device_key() {
-                    entries.push(SavedIntent(entry));
+                if let Some(entry) = self
+                    .store
+                    .get(area, &key)?
+                    .and_then(|raw| Entry::parse(&raw, self.operation, owner))
+                {
+                    let correct_key = if area == Area::Device {
+                        entry.device_key()
+                    } else {
+                        entry.choice_key()
+                    };
+                    let saved = SavedIntent(entry);
+                    if key == correct_key && !entries.contains(&saved) {
+                        entries.push(saved);
+                    }
                 }
             }
         }
@@ -1042,25 +1313,38 @@ impl Recovery {
         saved: &SavedIntent,
     ) -> Result<(), RecoveryError> {
         self.restore(owner)?;
-        if self.entry.as_ref().is_some_and(|e| e != &saved.0) {
+        if self.write.is_some()
+            || (self.read.is_some() && self.status != Some(Status::Accepted))
+            || (self.status.is_some_and(Status::unresolved)
+                && self.entry.as_ref().is_some_and(|e| e != &saved.0))
+        {
             return Err(RecoveryError::Busy);
         }
         let entry = &saved.0;
+        let raw = entry.stored();
         if entry.operation != self.operation
             || !readable(&entry.owner, owner)
-            || self
+            || (self
                 .store
                 .get(Area::Device, &entry.device_key())?
                 .as_deref()
-                != Some(entry.stored().as_str())
+                != Some(&raw)
+                && self.store.get(Area::Tab, &entry.choice_key())?.as_deref() != Some(&raw))
         {
             return Err(RecoveryError::Invalid);
         }
-        self.store
-            .put(Area::Tab, &self.tab_key(owner), &entry.stored())?;
+        self.check_tab_checkpoint(owner)?;
+        // The record was just verified in device storage or the detached
+        // choices. A denied tab write still permits this explicit status read.
+        let _ = self.store.put(Area::Tab, &self.tab_key(owner), &raw);
+        Self::invalidate(&mut self.read);
+        if self.entry.as_ref() != Some(entry) {
+            self.verified = None;
+            self.withdrawal_confirmed = false;
+        }
         self.entry = Some(entry.clone());
         self.status = Some(Status::Unknown);
-        self.result_id = None;
+        self.volatile_read = false;
         Ok(())
     }
 
@@ -1088,6 +1372,7 @@ impl Recovery {
         if self.entry.as_ref().is_some_and(|e| e.nonce == nonce) {
             return Err(RecoveryError::Invalid);
         }
+        self.check_tab_checkpoint(owner)?;
         let entry = Entry {
             operation: self.operation,
             owner: owner.clone(),
@@ -1099,7 +1384,9 @@ impl Recovery {
         };
         let key = entry.device_key();
         // Even identical stored metadata is a previous action: only read it.
-        if self.store.get(Area::Device, &key)?.is_some() {
+        if self.store.get(Area::Device, &key)?.is_some()
+            || self.store.get(Area::Tab, &entry.choice_key())?.is_some()
+        {
             return Err(RecoveryError::Invalid);
         }
         if self.entry.is_some() {
@@ -1115,14 +1402,31 @@ impl Recovery {
         self.write = Some(live.clone());
         self.entry = Some(entry.clone());
         self.status = Some(Status::Pending);
-        self.result_id = None;
+        self.verified = None;
+        self.withdrawal_confirmed = false;
         Ok(Attempt {
             entry,
             current: owner.clone(),
+            selected_source_version: None,
             live,
             write: true,
             used: Rc::default(),
         })
+    }
+
+    /// Two mounted components may have opened the same tab journal at
+    /// different times. An older view cannot replace a newer pending pointer.
+    fn check_tab_checkpoint(&self, owner: &ForgetOwner) -> Result<(), RecoveryError> {
+        if let Some(raw) = self.store.get(Area::Tab, &self.tab_key(owner))? {
+            if self
+                .entry
+                .as_ref()
+                .is_none_or(|entry| raw != entry.stored())
+            {
+                return Err(RecoveryError::Busy);
+            }
+        }
+        Ok(())
     }
 
     pub fn begin_read(&mut self, owner: &ForgetOwner, advertised: bool) -> Option<Attempt> {
@@ -1130,12 +1434,80 @@ impl Recovery {
         if !advertised || !self.can_read() {
             return None;
         }
+        if self.volatile_read {
+            self.keep_for_read();
+        }
+        self.read_attempt(owner)
+    }
+
+    pub(crate) fn begin_selected_forget_read(
+        &mut self,
+        owner: &ForgetOwner,
+        selection: &ForgetSelection,
+        advertised: bool,
+    ) -> Option<Attempt> {
+        self.restore(owner).ok()?;
+        if !self.matches_forget_selection(selection) {
+            return None;
+        }
+        let mut attempt = self.begin_read(owner, advertised)?;
+        // A dialog can still identify the chosen source version. An older
+        // journal by itself has only the original target and preview digest.
+        attempt.selected_source_version = selection.root.version();
+        Some(attempt)
+    }
+
+    /// Verify that a previously saved answer or turn still has its source.
+    /// A verified withdrawal in another tab may leave the generation unchanged.
+    pub(crate) fn begin_accepted_read(
+        &mut self,
+        owner: &ForgetOwner,
+        advertised: bool,
+    ) -> Option<Attempt> {
+        self.restore(owner).ok()?;
+        if !advertised
+            || self.operation == Operation::Forget
+            || !self.negotiated()
+            || self.status != Some(Status::Accepted)
+            || self.write.is_some()
+            || self.read.is_some()
+        {
+            return None;
+        }
+        self.read_attempt(owner)
+    }
+
+    pub(crate) fn cancel_accepted_read(&mut self) {
+        if self.status == Some(Status::Accepted) {
+            Self::invalidate(&mut self.read);
+        }
+    }
+
+    /// An activity's evidence changed, but this notice does not identify which
+    /// receipt was withdrawn. Retire an older read and verify the same intent
+    /// again without treating the notice itself as a revoked receipt.
+    pub(crate) fn invalidate_read_result(&mut self) -> bool {
+        if self.operation == Operation::Forget
+            || !self.negotiated()
+            || self.write.is_some()
+            || !matches!(self.status, Some(Status::Accepted | Status::Unknown))
+        {
+            return false;
+        }
+        Self::invalidate(&mut self.read);
+        self.keep_for_read();
+        self.apply(None);
+        true
+    }
+
+    fn read_attempt(&mut self, owner: &ForgetOwner) -> Option<Attempt> {
         let entry = self.entry.clone()?;
         let live = Rc::new(Cell::new(true));
         self.read = Some(live.clone());
         Some(Attempt {
             entry,
             current: owner.clone(),
+            selected_source_version: None,
             live,
             write: false,
             used: Rc::default(),
@@ -1153,13 +1525,14 @@ impl Recovery {
     }
 
     fn apply(&mut self, value: Option<Verified>) {
-        let value = value.unwrap_or(Verified {
-            status: Status::Unknown,
-            result_id: None,
-        });
-        self.status = Some(value.status);
-        self.result_id = value.result_id;
-        if !value.status.unresolved() {
+        let status = value.as_ref().map_or(Status::Unknown, |v| v.status);
+        self.status = Some(status);
+        if let Some(verified) = value {
+            self.withdrawal_confirmed |= status == Status::Revoked;
+            self.verified = Some(verified);
+        }
+        if !status.unresolved() {
+            self.volatile_read = false;
             if let Some(entry) = &self.entry {
                 // The server result is authoritative even when cleanup fails.
                 // Any leftover metadata is text-free and reopens as unknown.
@@ -1204,7 +1577,10 @@ impl Recovery {
         {
             Some(Verified {
                 status: Status::Accepted,
-                result_id: None,
+                submission: None,
+                teaching_request: None,
+                scene_allowed: false,
+                forget_links: None,
             })
         } else {
             None
@@ -1218,12 +1594,36 @@ impl Recovery {
             return false;
         }
         Self::invalidate(&mut self.read);
-        self.apply(
-            (status == 200)
-                .then(|| receipt(attempt, reply, &attempt.current, true))
-                .flatten(),
-        );
+        let verified = (status == 200)
+            .then(|| receipt(attempt, reply, &attempt.current, true))
+            .flatten()
+            .filter(|v| !self.withdrawal_confirmed || v.status == Status::Revoked)
+            .filter(|v| {
+                self.verified
+                    .as_ref()
+                    .and_then(|old| old.submission.as_ref())
+                    .is_none_or(|old| v.submission.as_ref() == Some(old))
+            });
+        if verified.is_none() && self.status == Some(Status::Accepted) {
+            self.keep_for_read();
+        }
+        self.apply(verified);
         true
+    }
+
+    /// Preserve the original, text-free lookup before starting an uncertain
+    /// recheck. A different mounted component may own this tab's newest pointer.
+    fn keep_for_read(&mut self) {
+        let Some(entry) = &self.entry else { return };
+        let raw = entry.stored();
+        let keep = |area, key: &str| match self.store.get(area, key) {
+            Ok(Some(present)) => present == raw,
+            Ok(None) => self.store.put(area, key, &raw).is_ok(),
+            Err(_) => false,
+        };
+        let on_device = keep(Area::Device, &entry.device_key());
+        let in_tab = keep(Area::Tab, &self.tab_key(&entry.owner));
+        self.volatile_read = !(in_tab || on_device || keep(Area::Tab, &entry.choice_key()));
     }
 
     fn remove_entry(&self, entry: &Entry) -> Result<(), RecoveryError> {
@@ -1231,6 +1631,7 @@ impl Recovery {
         for (area, key) in [
             (Area::Device, entry.device_key()),
             (Area::Tab, self.tab_key(&entry.owner)),
+            (Area::Tab, entry.choice_key()),
         ] {
             if self.store.get(area, &key)?.as_deref() == Some(raw.as_str()) {
                 self.store.remove(area, &key)?;
@@ -1251,7 +1652,7 @@ impl Recovery {
             Self::invalidate(&mut self.write);
             Self::invalidate(&mut self.read);
             self.status = Some(Status::Unknown);
-            self.result_id = None;
+            self.verified = None;
             self.dismiss()
         } else {
             self.remove_entry(&attempt.entry)
@@ -1268,11 +1669,13 @@ impl Recovery {
             }
         }
         self.unreadable = false;
+        self.volatile_read = false;
         Self::invalidate(&mut self.write);
         Self::invalidate(&mut self.read);
         self.entry = None;
         self.status = None;
-        self.result_id = None;
+        self.verified = None;
+        self.withdrawal_confirmed = false;
         Ok(())
     }
 }
@@ -1296,6 +1699,7 @@ mod tests {
         tab: Items,
         device: Items,
         fail_tab: Cell<bool>,
+        fail_device: Cell<bool>,
         fail_remove_tab: Cell<bool>,
     }
     impl TestStore {
@@ -1317,7 +1721,9 @@ mod tests {
             Ok(self.items(area).borrow().get(key).cloned())
         }
         fn put(&self, area: Area, key: &str, value: &str) -> Result<(), RecoveryError> {
-            if area == Area::Tab && self.fail_tab.get() {
+            if area == Area::Tab && self.fail_tab.get()
+                || area == Area::Device && self.fail_device.get()
+            {
                 return Err(RecoveryError::Storage);
             }
             self.items(area)
@@ -1621,6 +2027,436 @@ mod tests {
         let read = other.begin_read(&owner, true).unwrap();
         assert!(!read.write);
         assert!(read.write_body(&turn()).is_none());
+    }
+
+    #[test]
+    fn copied_session_storage_requires_selection_and_preserves_the_openers_journal() {
+        let original_tab = Rc::new(TestStore::default());
+        let owner = original();
+        let original_history = vec!["original-page".to_owned()];
+        prepare_history(
+            &*original_tab,
+            Some(("original-page", &original_history)),
+            false,
+        )
+        .unwrap();
+        let mut writer = Recovery::with_store(Operation::Turn, original_tab.clone());
+        let original_read = wait_for_read(&mut writer, &owner);
+        let tab_key = writer.tab_key(&owner);
+        let pointer = original_tab.get(Area::Tab, &tab_key).unwrap().unwrap();
+
+        let copy = original_tab.another_tab();
+        *copy.tab.borrow_mut() = original_tab.tab.borrow().clone();
+        let new_history = vec!["new-window".to_owned()];
+        prepare_history(&*copy, Some(("new-window", &new_history)), false).unwrap();
+        let mut reader = Recovery::with_store(Operation::Turn, copy.clone());
+        assert!(reader.begin_read(&owner, true).is_none());
+        assert_eq!(copy.get(Area::Tab, &tab_key).unwrap(), None);
+        assert_eq!(
+            original_tab.get(Area::Tab, &tab_key).unwrap(),
+            Some(pointer.clone())
+        );
+        assert!(original_read.live());
+        let entries = reader.saved_intents(&owner).unwrap();
+        assert_eq!(entries.len(), 1);
+        // Even if the other tab closes its device-wide reminder, this tab still
+        // has its copied metadata as an explicit read-only choice.
+        original_tab
+            .remove(Area::Device, &entries[0].0.device_key())
+            .unwrap();
+        let mut changed = turn();
+        changed["text"] = json!("different body");
+        assert_eq!(
+            reader.begin(&owner, "turn-01", &changed, true).unwrap_err(),
+            RecoveryError::Invalid
+        );
+        reader.select_saved(&owner, &entries[0]).unwrap();
+        let read = reader.begin_read(&owner, true).unwrap();
+        assert!(read.write_body(&turn()).is_none());
+        assert_eq!(read.read_body(), original_read.read_body());
+        prepare_history(&*copy, Some(("new-window", &new_history)), true).unwrap();
+        assert_eq!(
+            copy.get(Area::Tab, &tab_key).unwrap(),
+            Some(pointer.clone())
+        );
+        prepare_history(&*original_tab, None, true).unwrap();
+        assert_eq!(
+            original_tab.get(Area::Tab, &tab_key).unwrap(),
+            Some(pointer)
+        );
+    }
+
+    #[test]
+    fn stale_mounted_observer_cannot_displace_an_in_flight_tab_pointer() {
+        let store = Rc::new(TestStore::default());
+        let owner = original();
+        let mut observer = Recovery::with_store(Operation::Turn, store.clone());
+        observer.restore(&owner).unwrap();
+        let mut writer = Recovery::with_store(Operation::Turn, store.clone());
+        let write = writer.begin(&owner, "turn-01", &turn(), true).unwrap();
+        let mut second_body = turn();
+        second_body["client_submission_id"] = json!("turn-two");
+        assert_eq!(
+            observer
+                .begin(&owner, "turn-two", &second_body, true)
+                .unwrap_err(),
+            RecoveryError::Busy
+        );
+        let saved = writer.saved_intents(&owner).unwrap().pop().unwrap();
+        assert_eq!(
+            writer.select_saved(&owner, &saved),
+            Err(RecoveryError::Busy)
+        );
+        assert!(write.write_body(&turn()).is_some());
+        assert_eq!(
+            store.get(Area::Tab, &writer.tab_key(&owner)).unwrap(),
+            Some(write.entry.stored())
+        );
+    }
+
+    #[test]
+    fn withdrawal_rechecks_the_accepted_receipt_and_retires_older_results() {
+        let owner = original();
+        let store = Rc::new(TestStore::default());
+        let mut flow = Recovery::with_store(Operation::Turn, store.clone());
+        let first = wait_for_read(&mut flow, &owner);
+        let saved = response(&first, "accepted", json!({"generation":8}));
+        assert!(flow.finish_read(&first, 200, &saved));
+        assert!(flow.teaching_request().is_some());
+        let current = ForgetOwner {
+            generation: 8,
+            ..owner.clone()
+        };
+        assert_eq!(
+            flow.teaching_scene_origin(&current),
+            Some((
+                "request-1".into(),
+                json!({"client_submission_id":"turn-01","original_generation":7})
+            ))
+        );
+        assert_ne!(flow.result_id(), Some("request-1"));
+        assert!(flow.teaching_scene_origin(&owner).is_none());
+        let row = json!({"request_id":"request-1","client_submission_id":"turn-01","session_id":"s1","activity_id":"a1",
+            "event_id":"event-1","event_version":1,"turn_id":"turn-a","status":"accepted"});
+        assert!(!flow.reconcile_withdrawal(&owner, &json!({"teaching_outbox":[row]})));
+        let mut other = owner.clone();
+        other.activity_id = "a2".into();
+        let impact = json!({"submission_receipts":[row]});
+        assert!(!flow.reconcile_withdrawal(&other, &impact));
+        let mut unrelated = impact.clone();
+        unrelated["submission_receipts"][0]["event_version"] = json!(2);
+        assert!(!flow.reconcile_withdrawal(&owner, &unrelated));
+        assert_eq!(flow.status(), Some(Status::Accepted));
+        assert!(flow.reconcile_withdrawal(&owner, &impact));
+        assert_eq!(flow.status(), Some(Status::Unknown));
+        let mut reloaded = Recovery::with_store(Operation::Turn, store.clone());
+        let resumed = reloaded.begin_read(&owner, true).unwrap();
+        assert_eq!(resumed.read_body(), first.read_body());
+        assert_eq!(resumed.entry.digest, first.entry.digest);
+        assert!(resumed.write_body(&turn()).is_none());
+        assert!(!store.tab.borrow().values().any(|raw| raw.contains("海风")));
+        assert!(flow.teaching_request().is_none());
+        assert!(flow.teaching_scene_origin(&current).is_none());
+        let stale = flow.begin_read(&owner, true).unwrap();
+        assert!(flow.reconcile_withdrawal(&owner, &impact));
+        assert!(!flow.finish_read(&stale, 200, &saved));
+        let selected = flow.saved_intents(&owner).unwrap().pop().unwrap();
+        flow.select_saved(&owner, &selected).unwrap();
+        let after_withdrawal = flow.begin_read(&owner, true).unwrap();
+        assert!(flow.finish_read(&after_withdrawal, 200, &saved));
+        assert_eq!(flow.status(), Some(Status::Unknown));
+        assert!(flow.result_id().is_none() && flow.teaching_request().is_none());
+        assert!(flow.teaching_scene_origin(&current).is_none());
+        let check = flow.begin_read(&owner, true).unwrap();
+        assert!(check.write_body(&turn()).is_none());
+        assert_eq!(check.read_body(), first.read_body());
+        assert!(flow.finish_read(
+            &check,
+            200,
+            &response(&check, "revoked", json!({"generation":8}))
+        ));
+        assert_eq!(flow.status(), Some(Status::Revoked));
+        assert!(!flow.reconcile_withdrawal(&owner, &impact));
+    }
+
+    #[test]
+    fn retries_of_one_nonce_remain_bound_to_the_first_verified_receipt() {
+        let owner = original();
+        let mut flow = Recovery::with_store(Operation::Turn, Rc::new(TestStore::default()));
+        let initial = wait_for_read(&mut flow, &owner);
+        let saved = response(&initial, "accepted", json!({"generation":8}));
+        assert!(flow.finish_read(&initial, 200, &saved));
+        let read = flow.begin_accepted_read(&owner, true).unwrap();
+        assert!(flow.finish_read(&read, 503, &Value::Null));
+
+        let selected = flow.saved_intents(&owner).unwrap().pop().unwrap();
+        flow.select_saved(&owner, &selected).unwrap();
+        for (field, replacement) in [
+            ("submission_id", json!("other-submission")),
+            ("request_id", json!("other-request")),
+            ("event_id", json!("other-event")),
+            ("event_version", json!(2)),
+            ("turn_id", json!("other-turn")),
+            ("generation", json!(9)),
+        ] {
+            let read = flow.begin_read(&owner, true).unwrap();
+            let mut changed = response(&read, "revoked", json!({"generation":8}));
+            changed[field] = replacement;
+            assert!(flow.finish_read(&read, 200, &changed));
+            assert_eq!(flow.status(), Some(Status::Unknown), "{field}");
+            assert!(flow.result_id().is_none() && flow.teaching_request().is_none());
+        }
+        let read = flow.begin_read(&owner, true).unwrap();
+        assert!(flow.finish_read(&read, 200, &saved));
+        assert_eq!(flow.result_id(), Some("submission-one"));
+    }
+
+    #[test]
+    fn an_evidence_notice_fences_the_old_read_without_claiming_this_receipt_was_revoked() {
+        let owner = original();
+        let body = json!({"identity":owner.wire(),"request_id":"answer-1","question":{"event_id":"q","event_version":1},
+            "text":"my new answer","input":{"kind":"typed"},"revision":{"kind":"initial"},"hint":null});
+        let store = Rc::new(TestStore::default());
+        let mut flow = Recovery::with_store(Operation::Answer, store.clone());
+        let write = flow.begin(&owner, "answer-1", &body, true).unwrap();
+        assert!(!flow.invalidate_read_result());
+        assert!(write.write_body(&body).is_some());
+        let saved = response(&write, "accepted", json!({}));
+        assert!(flow.finish_write(&write, false, Some(&saved)));
+        let old_read = flow.begin_accepted_read(&owner, true).unwrap();
+        assert!(flow.invalidate_read_result());
+        assert!(!old_read.live());
+        assert!(!flow.finish_read(&old_read, 200, &saved));
+        assert_eq!(flow.status(), Some(Status::Unknown));
+        assert!(flow.answer_event().is_none());
+        assert!(!store
+            .device
+            .borrow()
+            .values()
+            .any(|raw| raw.contains("my new answer")));
+
+        let fresh = flow.begin_read(&owner, true).unwrap();
+        assert_eq!(fresh.read_body(), old_read.read_body());
+        assert!(fresh.write_body(&body).is_none());
+        assert!(flow.finish_read(&fresh, 200, &saved));
+        assert_eq!(flow.status(), Some(Status::Accepted));
+
+        assert!(flow.invalidate_read_result());
+        let fresh = flow.begin_read(&owner, true).unwrap();
+        let revoked = response(&fresh, "revoked", json!({}));
+        assert!(flow.finish_read(&fresh, 200, &revoked));
+        assert_eq!(flow.status(), Some(Status::Revoked));
+        assert!(!flow.invalidate_read_result());
+        assert_eq!(flow.status(), Some(Status::Revoked));
+    }
+
+    #[test]
+    fn two_tabs_recheck_the_same_accepted_answer_after_withdrawal_without_a_generation_bump() {
+        let owner = original();
+        let body = json!({"identity":owner.wire(),"request_id":"answer-1","question":{"event_id":"q","event_version":1},
+            "text":"my answer","input":{"kind":"typed"},"revision":{"kind":"initial"},"hint":null});
+        let store = Rc::new(TestStore::default());
+        let mut writer = Recovery::with_store(Operation::Answer, store.clone());
+        let mut second = Recovery::with_store(Operation::Answer, store.another_tab());
+        let action = writer.begin(&owner, "answer-1", &body, true).unwrap();
+        assert!(action.write_body(&body).is_some());
+        assert!(second.begin_accepted_read(&owner, true).is_none());
+        let chosen = second.saved_intents(&owner).unwrap().pop().unwrap();
+        second.select_saved(&owner, &chosen).unwrap();
+        let selected = second.begin_read(&owner, true).unwrap();
+        let saved = response(&selected, "accepted", json!({}));
+        assert!(writer.finish_write(&action, false, Some(&saved)));
+        assert!(second.finish_read(&selected, 200, &saved));
+        let removed = response(&selected, "revoked", json!({}));
+        for tab in [&mut writer, &mut second] {
+            assert_eq!(tab.answer_event(), Some(("event-1", 1)));
+            assert!(tab.begin_accepted_read(&owner, false).is_none());
+            let original_check = tab.begin_accepted_read(&owner, true).unwrap();
+            assert!(tab.begin_accepted_read(&owner, true).is_none());
+            assert!(original_check.write_body(&body).is_none());
+            assert_eq!(original_check.read_body(), selected.read_body());
+            assert!(tab.finish_read(&original_check, 200, &saved));
+            let check = tab.begin_accepted_read(&owner, true).unwrap();
+            assert!(tab.finish_read(&check, 200, &removed));
+            assert_eq!(tab.status(), Some(Status::Revoked));
+            assert!(tab.begin_accepted_read(&owner, true).is_none());
+        }
+        assert!(store.device.borrow().is_empty());
+    }
+
+    #[test]
+    fn readonly_history_marker_and_selected_device_record_still_allow_the_original_status_read() {
+        let store = Rc::new(TestStore::default());
+        let owner = original();
+        let mut flow = Recovery::with_store(Operation::Turn, store.clone());
+        let first = wait_for_read(&mut flow, &owner);
+        store.put(Area::Tab, HISTORY_KEY, "previous").unwrap();
+        store.fail_tab.set(true);
+        let history = vec!["previous".to_owned(), "current".to_owned()];
+        prepare_history(&*store, Some(("current", &history)), true).unwrap();
+        let mut reloaded = Recovery::with_store(Operation::Turn, store.clone());
+        assert_eq!(
+            reloaded.begin_read(&owner, true).unwrap().read_body(),
+            first.read_body()
+        );
+        let other_store = store.another_tab();
+        other_store.fail_tab.set(true);
+        let mut other = Recovery::with_store(Operation::Turn, other_store);
+        let saved = other.saved_intents(&owner).unwrap().pop().unwrap();
+        other.select_saved(&owner, &saved).unwrap();
+        assert!(other
+            .begin_read(&owner, true)
+            .unwrap()
+            .write_body(&turn())
+            .is_none());
+    }
+
+    #[test]
+    fn failed_recheck_preserves_the_original_and_never_replaces_another_editors_pointer() {
+        let store = Rc::new(TestStore::default());
+        let owner = original();
+        let mut older = Recovery::with_store(Operation::Turn, store.clone());
+        let first = wait_for_read(&mut older, &owner);
+        let saved = response(&first, "accepted", json!({"generation":8}));
+        assert!(older.finish_read(&first, 200, &saved));
+        let check = older.begin_accepted_read(&owner, true).unwrap();
+        let mut new_editor = Recovery::with_store(Operation::Turn, store.clone());
+        let mut new_body = turn();
+        new_body["client_submission_id"] = json!("turn-new");
+        new_body["text"] = json!("new independent draft");
+        let new_action = new_editor
+            .begin(&owner, "turn-new", &new_body, true)
+            .unwrap();
+        let mut mismatched = saved.clone();
+        mismatched["request_id"] = json!("other-request");
+        assert!(older.finish_read(&check, 200, &mismatched));
+        assert_eq!(older.status(), Some(Status::Unknown));
+        assert!(older.teaching_request().is_none());
+        assert_eq!(
+            store.get(Area::Tab, &older.tab_key(&owner)).unwrap(),
+            Some(new_action.entry.stored())
+        );
+        assert_eq!(
+            store.get(Area::Device, &first.entry.device_key()).unwrap(),
+            Some(first.entry.stored())
+        );
+        assert!(new_action.write_body(&new_body).is_some());
+        let retry = older.begin_read(&owner, true).unwrap();
+        assert_eq!(retry.read_body(), first.read_body());
+        assert!(older.finish_read(&retry, 200, &saved));
+        let volatile = older.begin_accepted_read(&owner, true).unwrap();
+        store.fail_device.set(true);
+        store.fail_tab.set(true);
+        assert!(older.finish_read(&volatile, 0, &Value::Null));
+        assert!(older.read_checkpoint_warning(false).is_some());
+        store.fail_device.set(false);
+        let retry = older.begin_read(&owner, true).unwrap();
+        assert!(older.read_checkpoint_warning(false).is_none());
+        assert_eq!(retry.read_body(), first.read_body());
+        assert!(older.finish_read(
+            &retry,
+            200,
+            &response(&retry, "revoked", json!({"generation":8}))
+        ));
+        assert_eq!(
+            store.get(Area::Tab, &older.tab_key(&owner)).unwrap(),
+            Some(new_action.entry.stored())
+        );
+    }
+
+    #[test]
+    fn a_forget_receipt_belongs_to_its_original_target_and_operation() {
+        use crate::forget_preview_state::ForgetRoot;
+        let owner = original();
+        let body = json!({"identity":owner.wire(),"mode":"withdraw_source","target_id":"a","learner_epoch":3,"preview_digest":"a".repeat(64)});
+        let mut flow = Recovery::with_store(Operation::Forget, Rc::new(TestStore::default()));
+        let write = flow.begin(&owner, "consent", &body, true).unwrap();
+        assert!(flow.finish_write(&write, false, None));
+        let mut selection = ForgetSelection {
+            owner: owner.clone(),
+            root: ForgetRoot::Source {
+                event_id: "a".into(),
+                event_version: 1,
+            },
+            label: "same words".into(),
+        };
+        assert!(flow.matches_forget_selection(&selection));
+        selection.root = ForgetRoot::Source {
+            event_id: "b".into(),
+            event_version: 1,
+        };
+        assert!(!flow.matches_forget_selection(&selection));
+        selection.root = ForgetRoot::Summary {
+            memory_id: "a".into(),
+        };
+        assert!(!flow.matches_forget_selection(&selection));
+    }
+
+    #[test]
+    fn recovered_forget_links_check_the_selected_version_and_expose_only_approved_counts() {
+        use crate::forget_preview_state::ForgetRoot;
+        let owner = original();
+        let store = Rc::new(TestStore::default());
+        let body = json!({"identity":owner.wire(),"mode":"withdraw_source","target_id":"q-old",
+            "learner_epoch":owner.learner_epoch,"preview_digest":"a".repeat(64)});
+        let mut original_tab = Recovery::with_store(Operation::Forget, store.clone());
+        let write = original_tab
+            .begin(&owner, "forget-graph", &body, true)
+            .unwrap();
+        assert!(write.write_body(&body).is_some());
+        let mut accepted = response(&write, "committed", json!({}));
+        accepted["impact"]["demonstration_links"] = json!([{
+            "event_id":format!("event_scene_{}", "b".repeat(64)),"event_version":1,
+            "namespace":owner.namespace,"learner_id":owner.learner_id,
+            "session_id":owner.session_id,"activity_id":owner.activity_id,
+            "question_event_id":"q-old","question_version":3,
+            "hint_turn_id":"","hint_generation":null,"hint_sequence":-1,"hint_digest":null,
+            "preceding_answer_id":null,"preceding_answer_version":null}]);
+        assert!(original_tab.finish_write(&write, false, None));
+        drop(original_tab);
+        for area in [Area::Tab, Area::Device] {
+            for raw in store.items(area).borrow().values() {
+                assert!(!raw.contains("event_scene_") && !raw.contains("demonstration_links"));
+            }
+        }
+        let mut recovered = Recovery::with_store(Operation::Forget, store);
+        let mut selection = ForgetSelection {
+            owner: owner.clone(),
+            label: "Earlier question".into(),
+            root: ForgetRoot::Source {
+                event_id: "q-old".into(),
+                event_version: 4,
+            },
+        };
+        let changed = recovered
+            .begin_selected_forget_read(&owner, &selection, true)
+            .unwrap();
+        assert!(recovered.finish_read(&changed, 200, &accepted));
+        assert_eq!(recovered.status(), Some(Status::Unknown));
+        assert!(recovered.forget_demonstration_impact(false).is_none());
+        selection.root = ForgetRoot::Source {
+            event_id: "q-old".into(),
+            event_version: 3,
+        };
+        let wrong_digest = recovered
+            .begin_selected_forget_read(&owner, &selection, true)
+            .unwrap();
+        let mut substituted = accepted.clone();
+        substituted["preview_digest"] = json!("c".repeat(64));
+        assert!(recovered.finish_read(&wrong_digest, 200, &substituted));
+        assert_eq!(recovered.status(), Some(Status::Unknown));
+        let correct = recovered
+            .begin_selected_forget_read(&owner, &selection, true)
+            .unwrap();
+        assert_eq!(correct.read_body(), write.read_body());
+        assert!(correct.write_body(&body).is_none());
+        assert!(recovered.finish_read(&correct, 200, &accepted));
+        assert_eq!(recovered.status(), Some(Status::Accepted));
+        let zh = recovered.forget_demonstration_impact(false).unwrap();
+        let en = recovered.forget_demonstration_impact(true).unwrap();
+        assert!(zh.contains("共 1 条（绑定题目 1 条"));
+        assert!(en.contains("1 total (question links 1"));
+        assert!(!zh.contains("event_scene_") && !en.contains("q-old"));
     }
 
     #[test]

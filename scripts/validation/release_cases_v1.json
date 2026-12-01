@@ -1010,7 +1010,8 @@
         "scripts/validation/database_compatibility_smoke.py",
         "scripts/validation/release_source.py",
         "scripts/validation/release_module_graph.mjs",
-        "scripts/vendor/es-module-lexer/lexer.mjs"
+        "scripts/vendor/es-module-lexer/lexer.mjs",
+        "scripts/validation/release_graphics_diagnostics.py"
       ],
       "input_files": [
         "frontend/release_assets.json",
@@ -1040,7 +1041,9 @@
         "--browser-executable",
         "{chromium}",
         "--http-report",
-        "{http_report}"
+        "{http_report}",
+        "--window-mode",
+        "native_window"
       ],
       "result_format": "browser_v1",
       "timeout_seconds": 360,
@@ -1098,7 +1101,9 @@
         "scripts/validation/release_compiler.py",
         "scripts/validation/release_acceptance.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/release_contract_evidence.py",
+        "scripts/validation/release_wave_diagnostics.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1163,7 +1168,8 @@
         "scripts/validation/release_compiler.py",
         "scripts/validation/release_acceptance.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/release_contract_evidence.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1225,7 +1231,8 @@
         "scripts/validation/release_compiler.py",
         "scripts/validation/release_acceptance.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/release_contract_evidence.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1343,7 +1350,8 @@
         "scripts/validation/release_compiler.py",
         "scripts/validation/release_acceptance.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/release_contract_evidence.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1405,7 +1413,8 @@
         "scripts/validation/release_compiler.py",
         "scripts/validation/release_acceptance.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/release_contract_evidence.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1460,7 +1469,8 @@
         "scripts/validation/release_compiler.py",
         "scripts/validation/release_acceptance.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/release_contract_evidence.py"
       ],
       "input_files": [
         "Cargo.lock",
@@ -1517,7 +1527,8 @@
         "scripts/validation/release_compiler.py",
         "scripts/validation/release_acceptance.py",
         "scripts/build-rust.ps1",
-        "scripts/windows-toolchain.ps1"
+        "scripts/windows-toolchain.ps1",
+        "scripts/validation/release_contract_evidence.py"
       ],
       "input_files": [
         "Cargo.lock",

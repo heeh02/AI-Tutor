@@ -84,12 +84,16 @@ async fn model_reply(call: ScriptedSegmentRequest, scenario: String, gates: Path
             );
             ("Try a common denominator.", previous)
         }
-        "turn-recovery" => {
+        "turn-recovery" | "popup-recovery" => {
             ensure!(ctx["user_input"] == "  Keep my message 一次。\n");
             (
                 "Your message arrived.",
                 s(&evidence[0], "event_id").to_owned(),
             )
+        }
+        "learning-journey" => {
+            ensure!(ctx["user_input"] == "Let's review my answers.");
+            ("Let's review the two answers.", s(&evidence[0], "event_id").to_owned())
         }
         "recording" => {
             ensure!(ctx["user_input"] == "  Edited 海豚\n");
@@ -120,6 +124,7 @@ async fn d12_product_browser() -> Result<()> {
         "activity"
             | "background-visibility"
             | "turn-recovery"
+            | "popup-recovery"
             | "recording"
             | "question"
             | "question-voice"
@@ -127,6 +132,10 @@ async fn d12_product_browser() -> Result<()> {
             | "motion"
             | "motion-preempt"
             | "accessibility"
+            | "accessibility-classic"
+            | "learning-journey"
+            | "late-activity"
+            | "scene-navigation"
     ));
     let out = PathBuf::from(
         std::env::var_os("D12_OUTPUT").ok_or_else(|| anyhow!("D12_OUTPUT required"))?,
@@ -140,6 +149,9 @@ async fn d12_product_browser() -> Result<()> {
     let mut f = Fixture::new()?;
     if case == "forget" {
         seed_forget(&f)?;
+    }
+    if case == "learning-journey" {
+        f.app.stores.lock().unwrap()["simulator"].create_learner("D13 Journey", "zh", "guided")?;
     }
     let root = f._directory.path().to_path_buf();
     copy_dist(&dist, &root.join("frontend/dist"))?;
@@ -206,7 +218,7 @@ async fn d12_product_browser() -> Result<()> {
         let browser: Value = serde_json::from_slice(&std::fs::read(out.join("browser.json"))?)?;
         ensure!(browser["case"] == case);
         let recordings = match case.as_str() {
-            "recording" | "motion-preempt" => 1,
+            "recording" | "motion-preempt" | "learning-journey" => 1,
             "question-voice" if browser["status"] == "PASS" => 2,
             _ => 0,
         };
@@ -214,7 +226,7 @@ async fn d12_product_browser() -> Result<()> {
             "unexpected manual capture counts: {}/{}", owner.starts, owner.stops);
         ensure!(asr.request_counts() == (recordings,recordings), "unexpected ASR calls");
         if recordings > 0 { ensure!(asr.received_pcm().len() == 16000, "missing synthetic PCM"); }
-        let expected_teaching = usize::from(matches!(case.as_str(), "activity" | "turn-recovery" | "question" | "recording")
+        let expected_teaching = usize::from(matches!(case.as_str(), "activity" | "turn-recovery" | "popup-recovery" | "question" | "recording" | "learning-journey")
             || (case == "background-visibility" && browser["status"] == "PASS"));
         ensure!(teaching_calls == expected_teaching, "{teaching_calls} teaching calls, expected {expected_teaching}");
         ensure!(motion_calls == if matches!(case.as_str(), "motion" | "motion-preempt") {2} else {0}, "unexpected motion model calls: {motion_calls}");

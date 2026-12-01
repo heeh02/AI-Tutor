@@ -1,0 +1,10 @@
+{
+  "candidate": "aae0ecb366429d3b68c5210fdd7d113cdc7641b1",
+  "run_id": 46519196298,
+  "job_id": 142203015608,
+  "artifact_id": 15427523289,
+  "archive_sha256": "3a0c85fcce63dafff80013819f5efb520ea9dda63bfb9529d1b1f62ba08d1d2b",
+  "files": {
+    "public-summary.json": "ed0460bd6756de605713dd266c5c8922b2b7a41c5a55875d5a11010f23123265"
+  }
+}

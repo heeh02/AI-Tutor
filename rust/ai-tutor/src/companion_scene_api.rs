@@ -1,7 +1,10 @@
-//! Proposed scene gateway. PM supplies the single Workstation-owned registry;
-//! no route in this file changes the existing public capability advertisement.
+//! Scene gateway for the single Workstation-owned execution registry.
+//! Public advertisements and selection of the optional activity adapter belong to PM.
 use super::*;
-use crate::companion::{SceneOwner, SceneRuntime, SceneSnapshot, SceneTaskIntent, SceneTaskKey};
+use crate::companion::{
+    ActivitySceneCreate, SceneOwner, SceneRuntime, SceneSnapshot, SceneTaskIntent, SceneTaskKey,
+};
+use crate::store::{AnswerIdentity, SubmissionLookupV2};
 
 enum SceneOperation {
     Bind(SceneOwner, Option<SceneOwner>, bool),
@@ -86,6 +89,89 @@ impl SceneOperation {
 }
 
 impl Workstation {
+    /// Caller holds control. The opportunity names an accepted, live ordinary
+    /// input in this exact activity, not a model-created identity or a copied
+    /// answer receipt. Source words never enter the motion registry or reply.
+    fn verify_scene_activity_source(&self, request: &ActivitySceneCreate) -> Result<Value> {
+        let wire = request.owner.identity.as_value();
+        let identity = AnswerIdentity {
+            namespace: request.owner.identity.namespace().into(),
+            learner_id: request.owner.identity.learner_id().into(),
+            session_id: request.owner.identity.session_id().into(),
+            learner_epoch: wire["learner_epoch"].as_i64().expect("validated identity"),
+            generation: request.source.original_generation,
+            activity_id: request.owner.activity_id.clone(),
+        };
+        // The caller already checked the selected session under control. Use
+        // the Store's public transactional receipt API; do not bypass its live
+        // event/turn and original-generation checks with a parallel SQL lookup.
+        let stores = self.stores.lock().unwrap();
+        let store = stores
+            .get(&identity.namespace)
+            .ok_or_else(|| anyhow!("scene_intent_source_unavailable"))?;
+        let receipt = store
+            .lookup_submission(&SubmissionLookupV2 {
+                schema_version: 2,
+                identity,
+                client_submission_id: request.source.client_submission_id.clone(),
+            })
+            .map_err(|error| {
+                if Store::submission_conflict(&error).is_some() {
+                    anyhow!("scene_intent_source_unavailable")
+                } else {
+                    // A busy/corrupt/unavailable Store is not evidence that the
+                    // source was revoked. Refuse fresh work without rewriting
+                    // the task's last established execution outcome.
+                    anyhow!("scene_intent_source_lookup_failed")
+                }
+            })?
+            .ok_or_else(|| anyhow!("scene_intent_source_unavailable"))?;
+        ensure!(
+            receipt["status"] == "accepted"
+                && receipt["kind"] == "turn"
+                && receipt["request_id"] == request.opportunity_id
+                && receipt["generation"] == wire["generation"],
+            "scene_intent_source_unavailable"
+        );
+        Ok(json!({
+            "request_id": receipt["request_id"],
+            "event_id": receipt["event_id"],
+            "event_version": receipt["event_version"],
+        }))
+    }
+
+    /// Explicit adapter for the proposed activity-intent extension. The frozen
+    /// legacy dispatcher continues to reject its extra fields until PM selects
+    /// this helper on the existing create route and advertises the version.
+    pub(in crate::server) async fn dispatch_companion_activity_scene_create(
+        &self,
+        motion: &Mutex<MotionExecutionKernel>,
+        scenes: &Mutex<SceneRuntime>,
+        data: &Value,
+    ) -> Result<Value> {
+        let request = ActivitySceneCreate::from_wire(data)?;
+        let _control = self.control.lock().await;
+        let (current, activity) = self.companion_motion_scope()?;
+        ensure!(
+            request.owner.identity.matches(&current),
+            "motion_identity_mismatch"
+        );
+        ensure!(
+            request.owner.activity_id == activity,
+            "scene_activity_mismatch"
+        );
+        self.ensure_companion_motion_capture_idle()?;
+        let source = self.verify_scene_activity_source(&request)?;
+        let mut c1 = motion.lock().unwrap();
+        let mut scenes = scenes.lock().unwrap();
+        scenes.attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
+        let now = Instant::now();
+        scenes.reconcile_context(&current, &activity, &mut c1, now)?;
+        let mut result = scenes.create_activity(&request, &mut c1, now)?;
+        result["source_event"] = source;
+        Ok(result)
+    }
+
     pub(in crate::server) async fn dispatch_companion_scene(
         &self,
         motion: &Mutex<MotionExecutionKernel>,
@@ -109,6 +195,37 @@ impl Workstation {
         let owner = request.owner();
         ensure!(owner.identity.matches(&current), "motion_identity_mismatch");
         ensure!(owner.activity_id == activity, "scene_activity_mismatch");
+        scenes
+            .lock()
+            .unwrap()
+            .attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
+        // Read the retained reference under a short registry lock, then check
+        // Store without holding either execution lock. Control prevents a new
+        // activity being installed; a concurrent exact stop remains effective.
+        let mut source_event = None;
+        if let SceneOperation::Claim(key)
+        | SceneOperation::Status(key)
+        | SceneOperation::Finish(key, _) = &request
+        {
+            let source_request = scenes
+                .lock()
+                .unwrap()
+                .activity_request(&key.owner, &key.task_id)?
+                .cloned();
+            if let Some(source_request) = source_request {
+                match self.verify_scene_activity_source(&source_request) {
+                    Ok(source) => source_event = Some(source),
+                    Err(error) => {
+                        if error.to_string() == "scene_intent_source_unavailable" {
+                            let mut c1 = motion.lock().unwrap();
+                            let mut scenes = scenes.lock().unwrap();
+                            scenes.cancel(&key.owner, &key.task_id, &mut c1, Instant::now())?;
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+        }
         if matches!(
             request,
             SceneOperation::Create(_) | SceneOperation::Claim(_)
@@ -123,7 +240,7 @@ impl Workstation {
         if !matches!(request, SceneOperation::Cancel(_)) {
             scenes.reconcile_context(&current, &activity, &mut c1, now)?;
         }
-        match request {
+        let mut result = match request {
             SceneOperation::Bind(owner, previous, replace_retired) => {
                 // A fresh page cannot know a retired scene's learner or backend IDs.
                 // Only a new, currently registered C1 renderer may replace that run.
@@ -144,14 +261,22 @@ impl Workstation {
                 let world =
                     planning_world_with_execution(&current, &self.camera.status(), &mut c1, now);
                 let grant_time = Instant::now();
-                scenes.claim(
+                let mut view = scenes.claim(
                     &key.owner,
                     &key.task_id,
                     &mut c1,
                     s(&world, "world_revision"),
                     s(&world, "rig_version"),
                     grant_time,
-                )
+                )?;
+                scenes.refresh_claim_response(
+                    &key.owner,
+                    &key.task_id,
+                    &mut view,
+                    &mut c1,
+                    Instant::now(),
+                )?;
+                Ok(view)
             }
             SceneOperation::Status(key) => scenes.status(&key.owner, &key.task_id, &mut c1, now),
             SceneOperation::Cancel(key) => scenes.cancel(&key.owner, &key.task_id, &mut c1, now),
@@ -161,7 +286,11 @@ impl Workstation {
             SceneOperation::Recover(key, previous) => {
                 scenes.recover(&key.owner, &previous, &key.task_id, now)
             }
+        }?;
+        if let Some(source) = source_event {
+            result["source_event"] = source;
         }
+        Ok(result)
     }
 
     pub(in crate::server) async fn claim_companion_motion_with_scene(
@@ -180,9 +309,28 @@ impl Workstation {
         let (current, activity) = self.companion_motion_scope()?;
         ensure!(expected.matches(&current), "motion_identity_mismatch");
         self.ensure_companion_motion_capture_idle()?;
+        // Scene preparation and the actual C1 grant are separate HTTP requests.
+        // A source can be withdrawn between them without changing generation.
+        // Resolve only this exact prepared wave, never an unrelated C1 owner.
+        let scene_source = scenes
+            .lock()
+            .unwrap()
+            .activity_for_c1_step(&current, &renderer, id)
+            .map(|(task_id, request)| (task_id.to_owned(), request.clone()));
+        if let Some((task_id, request)) = scene_source
+            && let Err(error) = self.verify_scene_activity_source(&request)
+        {
+            if error.to_string() == "scene_intent_source_unavailable" {
+                let mut c1 = motion.lock().unwrap();
+                let mut scenes = scenes.lock().unwrap();
+                scenes.cancel(&request.owner, &task_id, &mut c1, Instant::now())?;
+            }
+            return Err(error);
+        }
         let mut c1 = motion.lock().unwrap();
         c1.registered_rig(&current, &renderer)?;
         let mut scenes = scenes.lock().unwrap();
+        scenes.attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
         let now = Instant::now();
         let world = planning_world_with_execution(&current, &self.camera.status(), &mut c1, now);
         // Both kernels evaluate the same final instant after world construction.
@@ -190,13 +338,15 @@ impl Workstation {
         let grant_time = Instant::now();
         scenes.reconcile_context(&current, &activity, &mut c1, grant_time)?;
         scenes.check_c1_admission(&current, &activity, &renderer, id, &mut c1, grant_time)?;
-        c1.claim(
+        let mut grant = c1.claim(
             &current,
             data,
             s(&world, "world_revision"),
             s(&world, "rig_version"),
             grant_time,
-        )
+        )?;
+        scenes.record_c1_grant(&current, &renderer, &mut grant, &mut c1, grant_time)?;
+        Ok(grant)
     }
 
     pub(in crate::server) async fn observe_companion_renderer_with_scene(
@@ -212,10 +362,13 @@ impl Workstation {
         let now = Instant::now();
         // Reject an invalid old identity before touching the current scene task.
         let mut result = c1.observe(&current, data, now)?;
-        scenes.reconcile_context(&current, &activity, &mut c1, now)?;
+        // Every accepted root sample must reach its matching wave before any
+        // fallible recovery checkpoint. A failed, unrelated journal write must
+        // not let a later sample overwrite evidence that revoked this wave.
         if scenes.observe_c1_witness(&current, &mut c1, now)? {
             result["scene_wave_revoked"] = json!(true);
         }
+        scenes.reconcile_context(&current, &activity, &mut c1, now)?;
         Ok(result)
     }
 
@@ -230,6 +383,7 @@ impl Workstation {
         let (result, pending) = {
             let mut c1 = motion.lock().unwrap();
             let mut scenes = scenes.lock().unwrap();
+            scenes.attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
             let now = Instant::now();
             let pending = c1.pending_plans();
             let result = c1.register(&current, data, now)?;
@@ -255,10 +409,50 @@ impl Workstation {
         let (current, activity) = self.companion_motion_scope()?;
         let mut c1 = motion.lock().unwrap();
         let mut scenes = scenes.lock().unwrap();
+        scenes.attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
         let now = Instant::now();
         // Parsing status first prevents stale or malformed clients from mutating
         // a newer owner. Read again after reconcile to expose current authority.
-        c1.status(&current, data, now)?;
+        if let Err(error) = c1.status(&current, data, now) {
+            if matches!(
+                error.to_string().as_str(),
+                "motion_renderer_unregistered"
+                    | "motion_renderer_mismatch"
+                    | "motion_candidate_unknown"
+            ) {
+                // The live parser can stop at an absent mount before checking
+                // the original contract/rig pair or request ID. Recovery must
+                // perform those checks independently and grants no authority.
+                const FIELDS: [&str; 4] = [
+                    "contract_version",
+                    "expected_identity",
+                    "renderer",
+                    "request_id",
+                ];
+                ensure!(
+                    data.as_object()
+                        .is_some_and(|object| object.len() == FIELDS.len()
+                            && FIELDS.iter().all(|key| object.contains_key(*key))),
+                    "motion_execution_fields"
+                );
+                let expected = CompanionIdentity::from_wire(&data["expected_identity"])?;
+                ensure!(expected.matches(&current), "motion_identity_mismatch");
+                let renderer = RendererBinding::from_wire(&data["renderer"])?;
+                ensure!(
+                    data["contract_version"].as_str()
+                        == ExecutionRig::contract_for_rig_version(&renderer.rig_version),
+                    "motion_contract_version"
+                );
+                let id = data["request_id"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("motion_request_id"))?;
+                validate_request_id(id)?;
+                if let Some(facts) = scenes.recover_c1(&current, &renderer, id)? {
+                    return Ok(facts);
+                }
+            }
+            return Err(error);
+        }
         scenes.reconcile_context(&current, &activity, &mut c1, now)?;
         c1.status(&current, data, now)
     }

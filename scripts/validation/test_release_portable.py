@@ -74,6 +74,10 @@ class PortableResults(unittest.TestCase):
                         observation['targets'] = [{'package':package, 'target':target, 'artifact_sha256':'a'*64,
                             'tests':{name: ('FAILED' if status == 'FAIL' and i == 0 else 'ok') for i,name in enumerate(names)}}
                             for (package,target),names in CASES[label].items()]
+                    if label == 'ab.m1.wave_stay' and status == 'FAIL':
+                        report = Path(argv[argv.index('--report')+1])
+                        failed = [n for target in observation['targets'] for n,v in target['tests'].items() if v == 'FAILED']
+                        observation['wave_failure'], _ = portable.collect_wave_failure(report,failed)
                     if label in D12 and status == 'PASS':
                         observation['browser_scenario'] = scenario(None, label, None)
                     Path(argv[argv.index('--report')+1]).write_text(json.dumps({
@@ -89,7 +93,10 @@ class PortableResults(unittest.TestCase):
                                   'de.question_voice', 'de.turn_recovery', 'de.forget'])
                 self.assertEqual(result['cases'][0]['exit_code'], code)
                 self.assertEqual(result['cases'][0]['probe_status'], status)
-                self.assertIsNone(result['cases'][0]['browser_failure'])
+                if status == 'FAIL':
+                    self.assertEqual(result['cases'][0]['browser_failure']['suites'][0]['stage'],'driver_missing')
+                else:
+                    self.assertIsNone(result['cases'][0]['browser_failure'])
                 voice = next(row for row in result['cases'] if row['case_id'] == 'de.question_voice')
                 if status == 'FAIL':
                     self.assertEqual(voice['browser_failure']['stage'], 'not_recorded')
@@ -379,6 +386,25 @@ class PortableResults(unittest.TestCase):
                 portable.run(SimpleNamespace(root=long_root, output=output))
             self.assertFalse(output.exists())
 
+    def test_ambiguous_cargo_test_mapping_cannot_run_or_count_duplicate_harnesses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            session, harness, _, _, event = self.io_fixture_setup(directory)
+            source = session.root/'rust/ai-tutor/src/lib.rs'
+            source.parent.mkdir(parents=True,exist_ok=True)
+            source.write_text('// First source')
+            other_source = source.with_name('other.rs')
+            other_source.write_text('// Second source')
+            other_harness = harness.with_name('second-test')
+            other_harness.write_bytes(harness.read_bytes())
+            self.assertFalse(other_harness.samefile(harness))
+            def artifact(src, exe):
+                return json.dumps({**event,'profile':{'test':True},'target':{'src_path':str(src)},'executable':str(exe)})
+            a = artifact(source,harness)
+            for b in (artifact(source,other_harness), artifact(other_source,harness)):
+                session.call.return_value = (0,a+'\n'+b)
+                with patch.object(portable,'cargo_base',return_value=['cargo']), self.assertRaisesRegex(ArtifactError,'multiple source'):
+                    portable.run_rust(session,'backend',{'exclusions':[]})
+
     def test_cargo_source_outside_root_and_reparse_parent_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory).resolve()
@@ -439,12 +465,16 @@ class PortableResults(unittest.TestCase):
                 return 0, json.dumps(event)
             self.assertEqual(cwd, (root/'rust/ai-tutor').resolve(strict=True))
             if label.endswith('-list'):
-                self.assertEqual(argv, [str(harness), '--list', '--format', 'terse'])
+                listed = Path(argv[0])
+                self.assertEqual(listed, harness.resolve(strict=True))
+                self.assertTrue(listed.samefile(harness))
+                self.assertEqual(argv[1:], ['--list', '--format', 'terse'])
                 return 0, listing
             self.assertEqual(label, 'backend-000-tests')
             self.assertEqual(argv[1:], ['--format', 'pretty', '--test-threads=2'])
             executed = Path(argv[0])
-            self.assertNotEqual(executed, harness)
+            self.assertFalse(executed.samefile(harness))
+            self.assertEqual(portable.hash_file(executed), portable.hash_file(harness))
             self.assertTrue((executed.parent.parent/'io-fixture.exe').is_file())
             log = session.output/'commands'/label/'machine.log'
             log.parent.mkdir(parents=True)

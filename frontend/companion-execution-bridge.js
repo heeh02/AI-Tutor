@@ -306,7 +306,8 @@ export class CompanionExecutionBridge {
       this.unschedule(pending.timer);
       this.pending = null;
       this._emit({ kind: 'authorized', binding, request_id: id, execution_id: grant.execution_id });
-      return { ok: true, status: 'accepted', request_id: id, execution_id: grant.execution_id };
+      return { ok: true, status: 'accepted', request_id: id, execution_id: grant.execution_id,
+        ...(sceneStep ? { deadline_ms: grant.deadline_ms } : {}) };
     } catch (error) {
       const issue = !pending.reason && error?.delivery;
       const reason = pending.reason ?? issue ?? 'transport_error';
@@ -315,7 +316,7 @@ export class CompanionExecutionBridge {
         this._emit({ kind: 'transport_issue', binding, request_id: id, operation: error.operation,
           status: issue, http_status: error.http_status ?? null });
       }
-      if (this.pending === pending) this.cancel(reason);
+      if (this.pending === pending) this.#cancel(reason, !(sceneStep && issue === 'unconfirmed'));
       if (issue === 'unconfirmed') {
         return { ok: false, status: 'unconfirmed', reason, request_id: id };
       }
@@ -377,7 +378,9 @@ export class CompanionExecutionBridge {
     return pending;
   }
 
-  cancel(reason = 'cancelled') {
+  cancel(reason = 'cancelled', { localOnly = false } = {}) { this.#cancel(reason, !localOnly); }
+
+  #cancel(reason, notifyServer) {
     reason = safeReason(reason);
     if (this.acquiring) this.acquiring.cancelled = true;
     const active = [...this.executions.values()].filter(value => !value.terminal);
@@ -400,7 +403,9 @@ export class CompanionExecutionBridge {
     } else if (owned && sameBinding(heldBinding(this.robot), owned)) this.robot.cancelMotion(reason);
     this._retired(owned, reason);
     this._retireUnconfirmed();
-    for (const [request_id, request] of requests) this._cancelRemote(request.binding, request_id, reason, request.capability);
+    if (notifyServer) for (const [request_id, request] of requests) {
+      this._cancelRemote(request.binding, request_id, reason, request.capability);
+    }
     this._emit({ kind: 'cancelled_locally', binding: owned, reason });
   }
 
@@ -532,8 +537,14 @@ export class CompanionExecutionBridge {
   }
 
   snapshot() {
+    const owner = this.ownerState, first = this.outbox[0];
+    const confirmingTerminal = Boolean(this.flushing && first && owner?.phase === 'terminal' && owner.outcome === 'unknown'
+      && first.request_id === owner.request_id && first.execution_id === owner.execution_id
+      && this.outbox.some(receipt => receipt.request_id === owner.request_id && receipt.execution_id === owner.execution_id
+        && receipt.receipt_seq === 2 && receipt.status === 'completed' && this._owns(receipt, this.receiptOwners.get(receipt))));
     return { disposed: this.disposed, binding: this.binding ? clone(this.binding) : null,
       pending_request_id: this.pending?.request_id ?? null, pending_receipts: this.outbox.length,
+      terminal_receipt_in_flight: confirmingTerminal,
       active_executions: [...this.executions.values()].filter(value => !value.terminal).length,
       contract: this.contract, owner_state: this.ownerState ? clone(this.ownerState) : null };
   }

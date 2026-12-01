@@ -572,10 +572,18 @@ impl Store {
                 OR (j.status IN('pending','leased','shadow_ready') AND session_id IN (SELECT value FROM json_each(?5))))
              ORDER BY job_id",params![lid,self.namespace,mode,target,json!(changed_sids).to_string(),ajson])?;
         let job_ids = ids(&jobs, "job_id");
-        let active_attempts = self.forget_impact_rows("SELECT job_id,attempt_no,status,claimed_at_ms,started_at_ms
+        let mut active_attempts = self.forget_impact_rows("SELECT job_id,attempt_no,status,claimed_at_ms,started_at_ms,prompt_written_at_ms
             FROM memory_job_attempts WHERE namespace=? AND learner_id=? AND status IN('reserved','started')
             AND job_id IN(SELECT value FROM json_each(?)) ORDER BY job_id,attempt_no",
             params![self.namespace,lid,json!(job_ids).to_string()])?;
+        for attempt in &mut active_attempts {
+            if attempt["prompt_written_at_ms"].is_null() {
+                attempt
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("prompt_written_at_ms");
+            }
+        }
         let candidates = self.forget_impact_rows("SELECT candidate_id,job_id,memory_id,status,payload FROM education_memory_candidates
             WHERE namespace=? AND learner_id=? AND status!='invalidated' AND (memory_id IN (SELECT value FROM json_each(?))
               OR job_id IN (SELECT value FROM json_each(?))) ORDER BY candidate_id",
@@ -602,6 +610,11 @@ impl Store {
         } else {
             Vec::new()
         };
+        let demonstration_links = self.demonstration_forget_impact(
+            lid,
+            source.as_ref().map(|_| target),
+            &tids.iter().cloned().collect::<Vec<_>>(),
+        )?;
         let records = source_ids.len()
             + memories.len()
             + links.len()
@@ -619,6 +632,7 @@ impl Store {
             + context_requests.len()
             + comparisons.len()
             + continuations.len()
+            + demonstration_links.len()
             + answers.len()
             + cancellation_bindings.len()
             + deliveries.len()
@@ -632,7 +646,7 @@ impl Store {
             .iter()
             .map(|v| json!([v.sid, v.revision, v.fields, v.state]))
             .collect();
-        let preview_digest = digest(&json!([
+        let mut graph = json!([
             1,
             self.namespace,
             lid,
@@ -663,7 +677,17 @@ impl Store {
             segments,
             candidate_ids,
             submission_impact
-        ]))?;
+        ]);
+        // Preserve outstanding previews from before demonstration associations
+        // existed when this graph has no such input. A new edge needs consent.
+        if !demonstration_links.is_empty() {
+            graph
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"demonstration_links":demonstration_links}));
+        }
+        let preview_digest = digest(&graph)?;
+        drop(graph);
         let memory_impact: Vec<_> = memories
             .iter()
             .map(|m| json!({"id":m["memory_id"],"reason":m["reason"]}))
@@ -704,21 +728,27 @@ impl Store {
         let segment_impact: Vec<_> = segments.iter().map(|row|
             json!({"request_id":row["request_id"],"sequence":row["sequence"],"reason":row["reason"]})
         ).collect();
-        let preview = json!({"schema_version":1,"namespace":self.namespace,"learner_id":lid,"learner_epoch":epoch,
+        let mut preview = json!({"schema_version":1,"namespace":self.namespace,"learner_id":lid,"learner_epoch":epoch,
             "mode":mode,"target_id":target,"preview_digest":preview_digest,
             "target_event_version":source.as_ref().map(|event| &event["version"]),
             "impact":{"source_event_ids":source_ids,"memories":memory_impact,
                 "submission_receipts":receipt_impact,"teaching_outbox":outbox_impact,
                 "summary_dependencies":edges,"turn_ids":tids,"affected_turns":turn_bindings,
                 "state_fields":state_impact,"embedding_indexes":index_impact,
-                "job_ids":job_ids,"active_job_attempts":active_attempts.iter().map(|row|
-                    json!({"job_id":row["job_id"],"attempt_no":row["attempt_no"],"status":row["status"]})).collect::<Vec<_>>(),
+                "job_ids":job_ids,"active_job_attempts":active_attempts.iter().map(|row| {
+                    let mut attempt = json!({"job_id":row["job_id"],"attempt_no":row["attempt_no"],"status":row["status"]});
+                    if row["prompt_written_at_ms"].is_number() { attempt["prompt_write_completed"]=json!(true); }
+                    attempt
+                }).collect::<Vec<_>>(),
                 "candidate_ids":candidate_ids,"provider_request_ids":run_ids,"affected_provider_requests":provider_bindings,
                 "request_inputs":request_inputs.iter().map(|r| json!({"request_id":r["request_id"],
                     "input_kind":r["input_kind"],"input_id":r["input_id"],"event_version":r["event_version"]})).collect::<Vec<_>>(),
                 "tutor_streams":stream_impact,"tutor_segments":segment_impact,
                 "hint_receipts":hint_receipts,"answer_event_ids_losing_context":answers,"sessions_cancelling_pending_work":cancelled,
                 "comparison_ids":ids(&comparisons,"comparison_id"),"continuation_session_ids":ids(&continuations,"session_id")}});
+        if !demonstration_links.is_empty() {
+            preview["impact"]["demonstration_links"] = json!(demonstration_links);
+        }
         let mut size = PreviewSize::default();
         serde_json::to_writer(&mut size, &preview)?;
         if size.0 > MAX_PREVIEW_BYTES {

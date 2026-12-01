@@ -91,7 +91,9 @@ function readEntity(value, footprint) {
   const minZ = entity.z - entity.halfZ, maxZ = entity.z + entity.halfZ;
   // Each face and the relative displacement between any two boxes must be representable.
   const span = 2 * (Math.max(Math.abs(minX), Math.abs(maxX)) + Math.max(Math.abs(minZ), Math.abs(maxZ)));
+  // BoxGeometry stores half-dimensions in Float32 position attributes.
   if (minX >= maxX || minZ >= maxZ || !Number.isFinite(span)
+      || Math.fround(entity.halfX) === 0 || Math.fround(entity.halfZ) === 0 || (entity.height > 0 && Math.fround(entity.height / 2) === 0)
       || ![entity.halfX * 2, entity.halfZ * 2, entity.height].every(n => Number.isFinite(Math.fround(n)))) {
     throw new RangeError('entity bounds exceed representable scene geometry');
   }
@@ -111,6 +113,7 @@ function readEntity(value, footprint) {
 const samePoint = (a, b) => a.x === b.x && a.z === b.z;
 const sameBox = (a, b) => samePoint(a, b) && a.halfX === b.halfX && a.halfZ === b.halfZ;
 const within = (p, b) => p.x >= b.minX && p.x <= b.maxX && p.z >= b.minZ && p.z <= b.maxZ;
+const coreSolid = e => e?.kind === 'target' || e?.kind === 'obstacle';
 
 // Test the closed segment against both slabs. The same point is a valid segment.
 function crossesBox(a, b, minX, maxX, minZ, maxZ) {
@@ -179,6 +182,7 @@ export class CompanionSceneWorld {
   #colliders;
   #layout = 1;
   #collision = 1;
+  #solid = 1;
   #observation = 1;
   #tick = 0;
   #advancer = null;
@@ -224,6 +228,7 @@ export class CompanionSceneWorld {
       units: 'scene_unit',
       layout_revision: this.#layout,
       collision_revision: this.#collision,
+      solid_revision: this.#solid,
       observation_seq: this.#observation,
       tick: this.#tick,
       robot: this.#robot,
@@ -271,10 +276,14 @@ export class CompanionSceneWorld {
   #edit(id, entity, collisionChanged) {
     const layout = next(this.#layout), observation = next(this.#observation);
     const collision = collisionChanged ? next(this.#collision) : this.#collision;
+    // Core hashes the revision of *every* target and obstacle. A label/height
+    // edit changes that wire dependency even when planar clearance is identical.
+    const solid = coreSolid(this.#entities.get(id)) || coreSolid(entity) ? next(this.#solid) : this.#solid;
     if (entity) this.#entities.set(id, Object.freeze({ ...entity, revision: layout }));
     else this.#entities.delete(id);
     this.#layout = layout;
     this.#collision = collision;
+    this.#solid = solid;
     this.#observation = observation;
     this.#refreshEntities();
     return true;
@@ -304,6 +313,19 @@ export class CompanionSceneWorld {
   #target(entityId) {
     const target = this.#entities.get(entityId);
     return target?.kind === 'target' ? target : null;
+  }
+
+  dependenciesFor(entityId) {
+    const target = this.#target(id(entityId, 'target id'));
+    return Object.freeze({ runtime_id: this.#runtime, target_id: entityId,
+      target_revision: target?.revision ?? null, collision_revision: this.#collision });
+  }
+
+  validateCoreDependencies(deps, solidRevision) {
+    if (!Number.isSafeInteger(solidRevision) || solidRevision < 1) return 'invalid_dependencies';
+    const status = this.validateDependencies(deps);
+    if (status !== 'current') return status;
+    return solidRevision === this.#solid ? 'current' : 'collision_changed';
   }
 
   validateDependencies(deps) {
@@ -366,12 +388,10 @@ export class CompanionSceneWorld {
   }
 
   planApproach(entityId, { maxDistance = 0.2, maxNodes = MAX_NODES } = {}) {
-    id(entityId, 'target id');
     distanceOption(maxDistance);
     if (!Number.isSafeInteger(maxNodes) || maxNodes < 0 || maxNodes > MAX_NODES) throw new RangeError('invalid maxNodes');
     const target = this.#target(entityId), start = this.#robot;
-    const dependencies = Object.freeze({ runtime_id: this.#runtime, target_id: entityId,
-      target_revision: target?.revision ?? null, collision_revision: this.#collision });
+    const dependencies = this.dependenciesFor(entityId);
     let expanded = 0;
     const result = (status, waypoints = []) => ({ status, dependencies, waypoints, expanded_nodes: expanded });
     if (!target) return result('target_missing');

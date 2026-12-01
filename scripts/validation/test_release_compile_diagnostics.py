@@ -1,10 +1,13 @@
 """Compile failures may expose fixed evidence labels and registered positions only."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
 from release_assertions import COMPILER_LOG_LIMIT, compiler_failure
+from release_acceptance import RunnerError, cargo_argv_digest
+from release_compiler import compile_evidence
 
 
 class CompilerDiagnosticTests(unittest.TestCase):
@@ -78,6 +81,37 @@ class CompilerDiagnosticTests(unittest.TestCase):
         rows = self.project(text)['diagnostics']
         self.assertEqual([(r['log_line'],r['classes']) for r in rows],[(2,['custom_build_failure']),(5,['missing_file'])])
         self.assertNotIn('PRIVATE',json.dumps(rows))
+
+
+class CompileExitTests(unittest.TestCase):
+    def test_completed_and_supervisor_error_receipts_match_the_observed_exit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            cargo = directory / 'cargo.exe'
+            cargo.write_bytes(b'fixture cargo')
+            receipt = directory / 'receipt.json'
+            arguments = ['build', '--locked']
+            env = {'AI_TUTOR_BUILD_CARGO': str(cargo)}
+            value = {
+                'schema_version': 1, 'kind': 'windows_compile_lifecycle', 'compile_kind': 'build',
+                'invocation_id': '10000000000040008000000000000001', 'status': 'PASS', 'reason': None,
+                'cargo_argv_sha256': cargo_argv_digest(arguments), 'cargo_exit_code': 0,
+                'cargo_sha256': hashlib.sha256(cargo.read_bytes()).hexdigest(), 'linker_sha256': 'f' * 64,
+                'active_at_cargo_exit': 0, 'active_after_cleanup': 0,
+                'cleanup': {'confirmed': True, 'job_termination_requested': False},
+                'helper': {'disposition': 'absent', 'pid': None, 'sha256': None, 'wait_ms': 0,
+                           'termination_requested': False, 'exit_code': None},
+            }
+            for status, reason, cargo_code, wrapper_code, different_code in (
+                ('PASS', None, 0, 0, 101), ('FAIL', 'CARGO_FAILED', 101, 101, 42),
+                ('ERROR', 'JOB_QUERY_FAILED', 0, 3, 101),
+            ):
+                with self.subTest(status=status):
+                    value.update(status=status, reason=reason, cargo_exit_code=cargo_code)
+                    receipt.write_text(json.dumps(value), encoding='ascii')
+                    self.assertEqual(compile_evidence(receipt, 'build', wrapper_code, env, arguments)['receipt'], value)
+                    with self.assertRaises(RunnerError):
+                        compile_evidence(receipt, 'build', different_code, env, arguments)
 
 
 if __name__ == '__main__':

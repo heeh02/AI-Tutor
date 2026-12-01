@@ -1,10 +1,33 @@
 name: Windows two-version install
 
 on:
+  workflow_call:
+    inputs:
+      operation:
+        type: string
+        default: full
+      current_source:
+        type: string
+        required: true
+      previous_source:
+        type: string
+        required: true
+      current_pins:
+        type: string
+        default: ''
+      previous_pins:
+        type: string
+        default: ''
+      run_central:
+        type: boolean
+        default: false
+    outputs:
+      previous_pins:
+        value: ${{ jobs.build.outputs.previous_pins }}
   workflow_dispatch:
     inputs:
       current_source:
-        description: Full v1.2 source SHA (empty selects the exact workflow revision)
+        description: Full candidate source SHA (empty selects the exact workflow revision)
         type: string
         required: false
       previous_source:
@@ -24,13 +47,14 @@ env:
 
 jobs:
   build:
+    if: ${{ inputs.operation != 'lifecycle' }}
     name: Build and boot ${{ matrix.role }}
     runs-on: windows-2022
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        role: [current, previous]
+        role: ${{ fromJSON(inputs.operation == 'previous' && '["previous"]' || '["current","previous"]') }}
     env:
       ROLE: ${{ matrix.role }}
       SOURCE_CHECKOUT: ${{ matrix.role == 'current' && 'source with spaces 学习' || 'source' }}
@@ -50,7 +74,7 @@ jobs:
           }
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.CURRENT_SOURCE }}
           path: control
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -184,16 +208,17 @@ jobs:
           retention-days: 2
 
   upgrade:
+    if: ${{ !cancelled() && inputs.operation != 'previous' && (needs.build.result == 'success' || (inputs.operation == 'lifecycle' && inputs.current_pins != '' && inputs.previous_pins != '')) }}
     name: Upgrade, interrupt, recover and downgrade two installed releases
     needs: build
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh
     env:
-      CURRENT_PINS: ${{ needs.build.outputs.current_pins }}
-      PREVIOUS_PINS: ${{ needs.build.outputs.previous_pins }}
+      CURRENT_PINS: ${{ inputs.current_pins || needs.build.outputs.current_pins }}
+      PREVIOUS_PINS: ${{ inputs.previous_pins || needs.build.outputs.previous_pins }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -213,21 +238,29 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ fromJSON(needs.build.outputs.current_pins).artifact }}
+          name: ${{ fromJSON(inputs.current_pins || needs.build.outputs.current_pins).artifact }}
           path: bundles/current
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ fromJSON(needs.build.outputs.previous_pins).artifact }}
+          name: ${{ fromJSON(inputs.previous_pins || needs.build.outputs.previous_pins).artifact }}
           path: bundles/previous
       - name: Match the checkout and binary identities and prepare the previous-package specification
+        id: verify_inputs
         run: |
           $new = $env:CURRENT_PINS | ConvertFrom-Json
           $old = $env:PREVIOUS_PINS | ConvertFrom-Json
-          if (!$new -or !$old -or $new.git -cne $env:CURRENT_SOURCE -or $old.git -cne $env:PREVIOUS_SOURCE -or $new.exe -ceq $old.exe) {
+          if (!$new -or !$old -or $new.git -cnotmatch '^[a-f0-9]{40}$' -or $old.git -cnotmatch '^[a-f0-9]{40}$' -or $new.git -ceq $old.git -or $new.git -cne $env:CURRENT_SOURCE -or $old.git -cne $env:PREVIOUS_SOURCE -or $new.exe -ceq $old.exe) {
             throw 'Two different executable digests, source commits and original build-job pins are required.'
           }
           foreach ($role in 'current','previous') {
             $pins = if ($role -eq 'current') { $new } else { $old }
+            $names = @($pins.PSObject.Properties.Name | Sort-Object)
+            if (($names -join ',') -cne 'artifact,build,exe,git,manifest' -or $pins.artifact -isnot [string] -or $pins.artifact -cnotmatch '^[A-Za-z0-9_.-]{1,128}$') {
+              throw 'Release input pins have unknown fields or an invalid artifact identity.'
+            }
+            foreach ($field in 'manifest','build','exe') {
+              if ($pins.$field -isnot [string] -or $pins.$field -cnotmatch '^[a-f0-9]{64}$') { throw 'Release input hash is invalid.' }
+            }
             if ((git -C $role rev-parse HEAD) -cne $pins.git) { throw 'Checkout identity mismatch.' }
             $bundle = "bundles/$role"
             foreach ($file in @{'candidate-manifest.json'=$pins.manifest; 'release-build.json'=$pins.build; 'bin/ai-tutor.exe'=$pins.exe}.GetEnumerator()) {
@@ -237,6 +270,7 @@ jobs:
           New-Item -ItemType Directory evidence | Out-Null
           @{root=(Resolve-Path previous).Path; bundle=(Resolve-Path bundles/previous).Path; manifest_sha256=$old.manifest; build_sha256=$old.build} | ConvertTo-Json | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/previous-install.json"
       - name: Recheck version-two compiler inputs on the independent checkout
+        id: source_inputs
         shell: python
         run: |
           import json, os, sys
@@ -262,8 +296,87 @@ jobs:
                   else:
                       copy_checked(bundle/"ui"/ui, target, asset.pin)
               check_unchanged(build["source_inputs"], capture_snapshot(source, require_clean=True))
+      - name: Prepare the frozen-source central toolchain
+        id: central_tools
+        if: ${{ !cancelled() && inputs.run_central && steps.source_inputs.outcome == 'success' }}
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default 1.100.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install cmake==4.4.5 libclang==18.1.1 playwright==1.62.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m playwright install chromium
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $clang = python -c "import clang,pathlib;print(pathlib.Path(clang.__file__).parent/'native')"
+          "LIBCLANG_PATH=$clang" >> $env:GITHUB_ENV
+          $module = python -c "import pathlib,playwright;p=pathlib.Path(playwright.__file__).parent/'driver/package/index.mjs';assert p.is_file();print(p)"
+          "PLAYWRIGHT_MODULE_PATH=$module" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=$env:GITHUB_WORKSPACE/target" >> $env:GITHUB_ENV
+          "CARGO_BUILD_JOBS=1" >> $env:GITHUB_ENV
+          "CARGO_INCREMENTAL=0" >> $env:GITHUB_ENV
+          "CARGO_PROFILE_DEV_DEBUG=0" >> $env:GITHUB_ENV
+          "CARGO_PROFILE_TEST_DEBUG=0" >> $env:GITHUB_ENV
+      - uses: actions/cache@v4
+        if: ${{ !cancelled() && inputs.run_central && steps.source_inputs.outcome == 'success' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+          key: portable-${{ runner.os }}-rust-1.100.1-${{ hashFiles('current/Cargo.lock', 'current/Cargo.toml', 'current/rust/**/Cargo.toml', 'current/vendor/**') }}
+      - name: Fetch frozen dependencies for the central native probes
+        id: central_dependencies
+        if: ${{ !cancelled() && inputs.run_central && steps.central_tools.outcome == 'success' }}
+        working-directory: current
+        run: cargo fetch --locked
+      - name: Execute the full matrix with this exact current package and prior installation input
+        id: central_batch
+        if: ${{ !cancelled() && inputs.run_central && steps.central_dependencies.outcome == 'success' }}
+        run: |
+          $new = $env:CURRENT_PINS | ConvertFrom-Json
+          python -B current/scripts/validation/release_ci_batch.py --root current --bundle bundles/current --manifest-sha256 $new.manifest --build-report-sha256 $new.build --previous-install "$env:RUNNER_TEMP/previous-install.json" --output "$env:RUNNER_TEMP/windows-central-batch"
+          $code = $LASTEXITCODE
+          $status = Get-Content "$env:RUNNER_TEMP/windows-central-batch/public/status.json" -Raw | ConvertFrom-Json
+          if ($status.exit_code -ne $code) { throw 'Central process and receipt disagree.' }
+          $statusPin = (Get-FileHash "$env:RUNNER_TEMP/windows-central-batch/public/status.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "status_pin=$statusPin" >> $env:GITHUB_OUTPUT
+          "Central fixed-package batch: $($status.outcome), actual exit $code" >> $env:GITHUB_STEP_SUMMARY
+          if ($code -eq 2) { exit 0 }
+          exit $code
+      - name: Retain the fixed-package central index and admission decisions
+        if: ${{ !cancelled() && inputs.run_central && (steps.central_batch.outcome == 'success' || steps.central_batch.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-central-evidence-${{ env.CURRENT_SOURCE }}
+          path: ${{ runner.temp }}/windows-central-batch/public
+          if-no-files-found: error
+          retention-days: 14
+      - name: Execute the independent six-layer scene catalog on the same package
+        id: scene_batch
+        if: ${{ !cancelled() && inputs.run_central && steps.central_tools.outcome == 'success' }}
+        run: |
+          $new = $env:CURRENT_PINS | ConvertFrom-Json
+          python -B current/scripts/validation/release_ci_batch.py --root current --bundle bundles/current --manifest-sha256 $new.manifest --build-report-sha256 $new.build --catalog simulation --output "$env:RUNNER_TEMP/windows-scene-batch"
+          $code = $LASTEXITCODE
+          $status = Get-Content "$env:RUNNER_TEMP/windows-scene-batch/public/status.json" -Raw | ConvertFrom-Json
+          if ($status.exit_code -ne $code -or $status.catalog -cne 'simulation') { throw 'Scene process and receipt disagree.' }
+          $statusPin = (Get-FileHash "$env:RUNNER_TEMP/windows-scene-batch/public/status.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "status_pin=$statusPin" >> $env:GITHUB_OUTPUT
+          "Supplemental scene batch: $($status.outcome), actual exit $code" >> $env:GITHUB_STEP_SUMMARY
+          if ($code -eq 2) { exit 0 }
+          exit $code
+      - name: Retain the supplemental scene index separately from release admission
+        if: ${{ !cancelled() && (steps.scene_batch.outcome == 'success' || steps.scene_batch.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-scene-evidence-${{ env.CURRENT_SOURCE }}
+          path: ${{ runner.temp }}/windows-scene-batch/public
+          if-no-files-found: error
+          retention-days: 14
       - name: Execute all three installation scenarios, retaining each outcome
         id: cases
+        if: ${{ !cancelled() && steps.source_inputs.outcome == 'success' }}
         run: |
           $new = $env:CURRENT_PINS | ConvertFrom-Json
           $bundle = (Resolve-Path bundles/current).Path
@@ -272,19 +385,30 @@ jobs:
             '--manifest-sha256',$new.manifest,'--build-report',"$bundle/release-build.json",'--build-report-sha256',$new.build,'--powershell',$shell)
           $PSNativeCommandUseErrorActionPreference = $false
           $codes = [ordered]@{}
+          $receipts = [ordered]@{}
           foreach ($scenario in 'upgrade','rollback','recovery') {
             $older = if ($scenario -ne 'rollback') { @('--previous-spec',"$env:RUNNER_TEMP/previous-install.json") } else { @() }
             python -B current/scripts/validation/release_install_smoke.py @arguments --scenario $scenario --output "evidence/$scenario" @older
             $code = $LASTEXITCODE
             $codes[$scenario] = $code
+            $receipt = "evidence/$scenario/report.json"
+            $record = @{exit_code=$code; sha256=$null; bytes=$null}
+            if (Test-Path -LiteralPath $receipt -PathType Leaf) {
+              $record.sha256 = (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash.ToLowerInvariant()
+              $record.bytes = (Get-Item -LiteralPath $receipt).Length
+            }
+            $receipts[$scenario] = $record
             "$scenario exit $code" >> $env:GITHUB_STEP_SUMMARY
           }
           $codes | ConvertTo-Json | Set-Content -Encoding utf8 evidence/exit-codes.json
+          "receipts=$($receipts | ConvertTo-Json -Compress)" >> $env:GITHUB_OUTPUT
           if (@($codes.Values | Where-Object { $_ -ne 0 }).Count) { exit 1 }
           exit 0
       - name: Publish bounded counts and original receipt hashes
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.source_inputs.outcome == 'success' && (steps.cases.outcome == 'success' || steps.cases.outcome == 'failure') }}
         shell: python
+        env:
+          CASE_PINS: ${{ steps.cases.outputs.receipts }}
         run: |
           import json, os, sys
           from pathlib import Path
@@ -296,6 +420,9 @@ jobs:
           out = Path("evidence")
           new, old = (json.loads(os.environ[k]) for k in ("CURRENT_PINS", "PREVIOUS_PINS"))
           codes, _ = read_json(out/"exit-codes.json")
+          originals = json.loads(os.environ["CASE_PINS"])
+          ensure(set(originals) == {"upgrade", "rollback", "recovery"} and
+                 {k:v["exit_code"] for k,v in originals.items()} == codes, "Installation producer records differ")
           inventories = {pins["manifest"]: read_json(Path("bundles")/role/"candidate-manifest.json", pins["manifest"])[0]["files"]
                          for role, pins in (("current", new), ("previous", old))}
           bundles = {role: verify_bundle(Path(role), Path("bundles")/role, pins["manifest"], pins["build"], previous=(role == "previous"))
@@ -307,7 +434,10 @@ jobs:
               try:
                   path = out/name/"report.json"
                   record = file_record(path)
-                  raw, pin = read_json(path, record["sha256"])
+                  original = originals[name]
+                  ensure(record["sha256"] == original["sha256"] and record["bytes"] == original["bytes"],
+                         "Private installation receipt changed after the producer returned")
+                  raw, pin = read_json(path, original["sha256"])
                   row.update(receipt_sha256=pin, receipt_bytes=record["bytes"])
                   ensure((raw["status"], raw["reason"]) == verdict[codes[name]] and raw["scenario"] == name, "Invalid result")
                   ensure(raw["candidate_manifest_sha256"] == new["manifest"] and raw["build_report_sha256"] == new["build"]
@@ -347,7 +477,7 @@ jobs:
           if any(row["status"] != "PASS" for row in public):
               raise SystemExit(1)
       - name: Retain bounded two-version results
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.source_inputs.outcome == 'success' && (steps.cases.outcome == 'success' || steps.cases.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-two-version-evidence-${{ github.run_id }}-${{ github.run_attempt }}
@@ -357,7 +487,7 @@ jobs:
 
       - name: Uninstall only verified program files and recover both interruption decisions
         id: uninstall
-        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.source_inputs.outcome == 'success' && (steps.cases.outcome == 'success' || steps.cases.outcome == 'failure') }}
         run: |
           $new = $env:CURRENT_PINS | ConvertFrom-Json
           $bundle = (Resolve-Path bundles/current).Path
@@ -371,6 +501,7 @@ jobs:
           if (Test-Path -LiteralPath evidence/uninstall/report.json -PathType Leaf) {
             $receipt = Get-Item -LiteralPath evidence/uninstall/report.json
             $pin = (Get-FileHash -LiteralPath $receipt.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "receipt_pin=$pin" >> $env:GITHUB_OUTPUT
             "Uninstall private receipt SHA256=$pin bytes=$($receipt.Length)" >> $env:GITHUB_STEP_SUMMARY
             Write-Host "Uninstall private receipt SHA256=$pin bytes=$($receipt.Length)"
           } else {
@@ -380,15 +511,98 @@ jobs:
       - name: Independently recheck and project successful uninstall evidence
         id: uninstall_export
         if: ${{ !cancelled() && steps.uninstall.outcome == 'success' }}
+        env:
+          UNINSTALL_RECEIPT_PIN: ${{ steps.uninstall.outputs.receipt_pin }}
         run: |
           $new = $env:CURRENT_PINS | ConvertFrom-Json
-          python -B current/scripts/validation/release_ci_export.py --root current --bundle bundles/current --manifest-sha256 $new.manifest --build-report-sha256 $new.build --uninstall-report evidence/uninstall/report.json --output evidence/uninstall-public
-          exit $LASTEXITCODE
+          python -B current/scripts/validation/release_ci_export.py --root current --bundle bundles/current --manifest-sha256 $new.manifest --build-report-sha256 $new.build --uninstall-report evidence/uninstall/report.json --receipt-sha256 $env:UNINSTALL_RECEIPT_PIN --output evidence/uninstall-public
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $record = Get-Content evidence/uninstall-public/public-uninstall.json -Raw | ConvertFrom-Json
+          if ($record.v13_checks.inventory_refusals_verified -ne 2 -or $record.v13_checks.interruption_backups_verified -ne 2 -or $record.v13_checks.protected_checkpoints_verified -ne 6 -or $record.v13_checks.protected_files_per_checkpoint -ne 8) {
+            throw 'This candidate lacks the required v1.3 uninstall checkpoints.'
+          }
       - name: Retain only the reverified public uninstall receipt
         if: ${{ !cancelled() && steps.uninstall_export.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-program-uninstall-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/uninstall-public/public-uninstall.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Run real two-version synthetic business database compatibility
+        id: database
+        if: ${{ !cancelled() && steps.source_inputs.outcome == 'success' && (steps.cases.outcome == 'success' || steps.cases.outcome == 'failure') }}
+        run: |
+          $new = $env:CURRENT_PINS | ConvertFrom-Json
+          python -B current/scripts/validation/database_compatibility_smoke.py candidate --root current --bundle bundles/current --manifest-sha256 $new.manifest --build-report-sha256 $new.build --previous-spec "$env:RUNNER_TEMP/previous-install.json" --output evidence/database --local-synthetic
+          $code = $LASTEXITCODE
+          if (Test-Path -LiteralPath evidence/database/report.json -PathType Leaf) {
+            $pin = (Get-FileHash evidence/database/report.json -Algorithm SHA256).Hash.ToLowerInvariant()
+            "report_pin=$pin" >> $env:GITHUB_OUTPUT
+            "Database producer exit=$code report_sha256=$pin" >> $env:GITHUB_STEP_SUMMARY
+          }
+          exit $code
+      - name: Reopen database originals before exporting the semantic result
+        id: database_review
+        if: ${{ !cancelled() && steps.database.outcome == 'success' }}
+        env:
+          DATABASE_REPORT_PIN: ${{ steps.database.outputs.report_pin }}
+        run: |
+          $new = $env:CURRENT_PINS | ConvertFrom-Json
+          python -B current/scripts/validation/database_compatibility_smoke.py review --root current --bundle bundles/current --manifest-sha256 $new.manifest --build-report-sha256 $new.build --previous-spec "$env:RUNNER_TEMP/previous-install.json" --report evidence/database/report.json --report-sha256 $env:DATABASE_REPORT_PIN > evidence/database-public.json
+          exit $LASTEXITCODE
+      - name: Retain only reverified database counts and hashes
+        if: ${{ !cancelled() && steps.database_review.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-database-compatibility-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/database-public.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Seal private matrix originals and replay them from independent directories
+        id: evidence_replay
+        if: ${{ !cancelled() && inputs.run_central && steps.source_inputs.outcome == 'success' && (steps.scene_batch.outcome == 'success' || steps.scene_batch.outcome == 'failure') }}
+        env:
+          CENTRAL_BATCH_STATUS_PIN: ${{ steps.central_batch.outputs.status_pin }}
+          SIMULATION_BATCH_STATUS_PIN: ${{ steps.scene_batch.outputs.status_pin }}
+        shell: python
+        run: |
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('current/scripts/validation').resolve()))
+          from release_artifacts import read_json
+          from release_acceptance import new_file
+          from release_evidence_archive import create, replay
+          temporary = Path(os.environ['RUNNER_TEMP'])
+          failed = False
+          for catalog, directory in (('central', 'windows-central-batch'), ('simulation', 'windows-scene-batch')):
+              try:
+                  original = temporary/directory
+                  status, _ = read_json(original/'public/status.json', os.environ[catalog.upper()+'_BATCH_STATUS_PIN'])
+                  retained = temporary/('f-retained-'+catalog)
+                  receipt = create(original, status['freeze_sha256'], status['run_sha256'], retained)
+                  # Keep this producer pin outside the retained directory.
+                  new_file(temporary/('f-retained-'+catalog+'-pin.json'), receipt)
+                  reviewed = replay(retained, receipt['archive_sha256'])
+                  assert reviewed['exit_code'] == status['exit_code']
+                  assert reviewed['counts'] == status['counts']
+                  new_file(Path('evidence')/(catalog+'-retained-replay.json'), reviewed)
+                  print(catalog, 'original assertions reopened; original gate exit', reviewed['exit_code'])
+              except Exception:
+                  # Private logs, media and machine paths stay on this runner.
+                  print(catalog, 'private retention or replay could not verify the originals')
+                  failed = True
+          # This step checks archival replay. The earlier matrix steps retain
+          # their original product failure / incomplete outcomes independently.
+          raise SystemExit(3 if failed else 0)
+      - name: Retain only public replay identities and unchanged matrix outcomes
+        if: ${{ !cancelled() && (steps.evidence_replay.outcome == 'success' || steps.evidence_replay.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-originals-replay-${{ env.CURRENT_SOURCE }}
+          path: |
+            evidence/central-retained-replay.json
+            evidence/simulation-retained-replay.json
           if-no-files-found: error
           retention-days: 14

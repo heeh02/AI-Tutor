@@ -1,4 +1,5 @@
 """Check real candidate path guards and Windows checkout bytes without a build."""
+import ctypes
 import hashlib
 import json
 import os
@@ -44,6 +45,17 @@ def link_directory(source, destination):
             raise AssertionError(result.stdout.decode(errors="replace"))
     else:
         destination.symlink_to(source, target_is_directory=True)
+
+
+def short_path(path):
+    convert = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+    convert.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    convert.restype = ctypes.c_uint32
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = convert(str(path), buffer, len(buffer))
+    if not 0 < length < len(buffer):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return Path(buffer.value)
 
 
 @unittest.skipUnless(POWERSHELL, "PowerShell is required to execute the candidate path guard")
@@ -126,6 +138,24 @@ Assert-CandidateDirectoryPath $env:F_RELEASE_DIRECTORY
         self.assertEqual(list(external.iterdir()), [marker])
         self.assertEqual(git(repository, "status", "--porcelain"), b"")
 
+    @unittest.skipUnless(os.name == "nt", "requires real Windows 8.3 aliases")
+    def test_windows_output_alias_cannot_put_candidate_inside_source(self):
+        repository = self.root / "long source directory with spaces"
+        scripts = repository / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("build-release-candidate.ps1", "install-rust.ps1"):
+            shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+        init_repository(repository)
+        alias = short_path(repository)
+        if alias == repository:
+            self.skipTest("the temporary volume does not expose a distinct DOS alias")
+        result = command([POWERSHELL, "-NoProfile", "-File", str(scripts / SCRIPT.name),
+                          "-OutputDirectory", str(alias / "not under target")], repository,
+                         text=True, errors="replace")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("below target", result.stdout)
+        self.assertEqual(git(repository, "status", "--porcelain"), b"")
+
 
 @unittest.skipUnless(POWERSHELL, "PowerShell is required to execute candidate orchestration")
 class CandidateBuildTransaction(unittest.TestCase):
@@ -195,12 +225,22 @@ if file.stem == "ui" and os.environ.get("F_CANDIDATE_BAD_RECEIPT"):
     receipt["linker_sha256"] = "0" * 64
 if file.stem == "ui" and os.environ.get("F_CANDIDATE_REUSE_RECEIPT"):
     receipt = json.loads(file.with_name("native.json").read_bytes())
+if file.stem == "ui" and os.environ.get("F_CANDIDATE_OTHER_UI_ARGUMENTS"):
+    other = ["build", "--locked", "-p", "another-package"]
+    receipt["cargo_argv_sha256"] = digest(json.dumps(other, separators=(",", ":")).encode())
 file.write_text(json.dumps(receipt), encoding="ascii")
 """))
         put(self.root, "scripts/build-rust.ps1", r"""
 $ErrorActionPreference='Stop'
 $target=$args[[Array]::IndexOf($args,'--target-dir')+1]
 if ($args -contains 'wasm32-unknown-unknown') {
+    if ($env:F_CANDIDATE_REPLACE_CORE) {
+        $native = [IO.File]::ReadAllText($env:F_CANDIDATE_NATIVE_TARGET)
+        $core = Join-Path $native 'x86_64-pc-windows-msvc/release/ai-tutor.exe'
+        $bytes = [IO.File]::ReadAllBytes($core)
+        $bytes[-1] = $bytes[-1] -bxor 1
+        [IO.File]::WriteAllBytes($core,$bytes)
+    }
     & $env:AI_TUTOR_BUILD_CARGO @args
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $env:AI_TUTOR_COMPILE_PYTHON $env:F_CANDIDATE_RECEIPT_WRITER @args
@@ -220,8 +260,10 @@ if ($env:F_CANDIDATE_CHANGE_INPUT) {
 & $env:AI_TUTOR_COMPILE_PYTHON $env:F_CANDIDATE_RECEIPT_WRITER @args
 exit $LASTEXITCODE
 """)
+        put(self.root, "scripts/fixture-installer.ps1", (ROOT / "scripts/install-rust.ps1").read_bytes())
         put(self.root, "scripts/install-rust.ps1", r"""
 param([switch]$FunctionsOnly)
+. (Join-Path $PSScriptRoot 'fixture-installer.ps1') -FunctionsOnly
 function Test-ManagedProgramDestination([string]$Relative) { return $Relative -ceq 'bin/omni-service/engine.py' }
 function Get-ManagedProgramFiles { [PSCustomObject]@{Source='scripts/omni-service/engine.py'; Relative='bin/omni-service/engine.py'} }
 """)
@@ -245,9 +287,10 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         helper.write_text(contents.replace(main_guard,fixture_observation+main_guard), encoding="utf-8")
         init_repository(self.root)
 
-    def run_candidate(self, destination, *extra_arguments, **env):
+    def run_candidate(self, destination, *extra_arguments, http=False, **env):
         return subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.builder),
-                               "-OutputDirectory", str(destination), "-PythonExecutable", sys.executable, "-NoHttpSmoke", *extra_arguments],
+                               "-OutputDirectory", str(destination), "-PythonExecutable", sys.executable,
+                               *([] if http else ["-NoHttpSmoke"]), *extra_arguments],
                               cwd=self.work, env={**self.env, **env}, capture_output=True, timeout=100)
 
     def test_unicode_candidate_is_published_only_after_both_source_checks(self):
@@ -279,6 +322,9 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         self.assertEqual(len(record["program_files"]), 1)
         commands = [row["arguments"] for row in record["commands"]]
         self.assertEqual(sum("check" in cmd for cmd in commands), 2)
+        self.assertIn("--check-compile-arguments", commands[-1])
+        self.assertIn("--manifest-sha256", commands[-2])
+        self.assertIn("verify", commands[-2])
         public = json.dumps(record, ensure_ascii=False)
         self.assertNotIn(str(self.work), public)
         self.assertEqual(git(self.root, "status", "--porcelain"), b"")
@@ -308,6 +354,41 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         self.assertEqual(self.retained.read_bytes(), b"retained")
         self.assertFalse((stages[0]/".source-check").exists())
 
+    def test_same_length_core_replaced_during_ui_build_cannot_become_the_candidate(self):
+        destination = self.work / "replaced core"
+        result = self.run_candidate(destination, F_CANDIDATE_REPLACE_CORE="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(destination.exists())
+        stage, = self.work.glob(".replaced core.build-*")
+        report = json.loads((stage / "release-build.json").read_bytes())
+        self.assertEqual(report["failed_phase"], "copying_native_outputs")
+        self.assertIn("Native compiler output changed before packaging: ai-tutor.exe", report["error"])
+        self.assertEqual(report["native_files"]["ai-tutor.exe"], hashlib.sha256(b"synthetic ai-tutor.exe").hexdigest())
+        self.assertFalse((stage / "candidate-manifest.json").exists())
+        self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
+
+    def test_changed_auxiliary_after_manifest_is_rejected_before_publication(self):
+        from test_release_source import put
+        put(self.root, "scripts/validation/release_http_smoke.py", """
+from pathlib import Path
+import sys
+binary = Path(sys.argv[sys.argv.index('--exe') + 1]).with_name('tutorctl.exe')
+data = binary.read_bytes()
+binary.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+""")
+        init_repository(self.root)
+        destination = self.work / "changed probe"
+        result = self.run_candidate(destination, http=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(destination.exists())
+        stage, = self.work.glob(".changed probe.build-*")
+        report = json.loads((stage / "release-build.json").read_bytes())
+        self.assertEqual(report["failed_phase"], "verifying_native_outputs")
+        self.assertIn("Native file changed before candidate publication: tutorctl.exe", report["error"])
+        self.assertNotEqual(report["native_files"]["tutorctl.exe"], hashlib.sha256((stage / "bin/tutorctl.exe").read_bytes()).hexdigest())
+        self.assertTrue((stage / "candidate-manifest.json").is_file())
+        self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
+
     def test_ui_compiler_receipt_must_match_the_selected_linker(self):
         destination = self.work / "bad receipt"
         result = self.run_candidate(destination, F_CANDIDATE_BAD_RECEIPT="1")
@@ -328,6 +409,14 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         self.assertIn(b"reused the same compiler invocation", result.stdout + result.stderr)
         self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
 
+    def test_valid_receipt_with_unrelated_ui_arguments_cannot_publish(self):
+        destination = self.work / "other UI invocation"
+        result = self.run_candidate(destination, F_CANDIDATE_OTHER_UI_ARGUMENTS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(destination.exists())
+        self.assertIn(b"ui Windows compiler receipt cargo_argv_sha256", result.stdout + result.stderr)
+        self.assertEqual(list(self.native_parent.iterdir()), [self.retained])
+
     def test_explicit_long_native_work_directory_is_rejected_before_cargo(self):
         long_root = self.native_parent / ("a" * 81)
         long_root.mkdir()
@@ -339,6 +428,37 @@ function Get-WindowsNativeBuildTools([hashtable]$Environment) { return @{fixture
         self.assertFalse(list(long_root.iterdir()))
         stage, = self.work.glob(".candidate.build-*")
         self.assertIn("80 characters", json.loads((stage / "release-build.json").read_bytes())["error"])
+
+    def test_occupied_native_target_is_never_adopted_or_removed(self):
+        script = self.builder.read_text(encoding="utf-8")
+        token = "[IO.Path]::GetRandomFileName()"
+        self.assertEqual(script.count(token), 1)
+        self.builder.write_text(script.replace(token, "'occupied'"), encoding="utf-8")
+        init_repository(self.root)
+        occupied = self.native_parent / "f1-occupied"
+        occupied.mkdir()
+        marker = occupied / "other-build"
+        marker.write_bytes(b"untouched")
+        destination = self.work / "new candidate"
+        result = self.run_candidate(destination, "-NativeTempRoot", str(self.native_parent))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"reserve the native compilation directory", result.stdout + result.stderr)
+        self.assertFalse(self.native_receipt.exists())
+        self.assertEqual(list(occupied.iterdir()), [marker])
+        self.assertEqual(marker.read_bytes(), b"untouched")
+
+    @unittest.skipUnless(os.name == "nt", "requires real Windows 8.3 aliases")
+    def test_short_alias_cannot_hide_an_overlong_native_target(self):
+        parent = self.native_parent / ("p" * 81)
+        parent.mkdir()
+        alias = short_path(parent)
+        if alias == parent or len(str(alias)) + 16 > 80:
+            self.skipTest("this volume has no suitable short spelling for the overlong parent")
+        result = self.run_candidate(self.work / "candidate", "-NativeTempRoot", str(alias))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"80 characters", result.stdout + result.stderr)
+        self.assertFalse(self.native_receipt.exists())
+        self.assertEqual(list(parent.iterdir()), [])
 
 
 class CandidateCheckoutBytes(unittest.TestCase):

@@ -12,10 +12,13 @@ use uuid::Uuid;
 use super::execution::MotionExecutionKernel;
 use super::rig::ExecutionRig;
 use super::scene_contract::{SceneGoal, SceneOwner, SceneSnapshot, SceneTaskIntent, scene_id};
+use super::scene_intent::{ActivitySceneCreate, SceneIntentBudget};
+use super::scene_recovery::{SceneRecovery, activity_id, manual_digest};
 use super::scene_skill::{
     SceneSkill, SceneSkillKind, compile_next_skill, scene_effects, semantic_dependencies,
-    step_effect, validate_observed_motion, validate_scene_step,
+    step_effect, validate_observed_motion, validate_scene_step, validate_stopping_motion,
 };
+use super::trajectory::observed_age;
 
 pub const SCENE_TASK_LIFETIME: Duration = Duration::from_secs(60);
 pub const SCENE_OBSERVATION_FRESHNESS: Duration = Duration::from_secs(2);
@@ -24,7 +27,7 @@ pub const SCENE_STEP_MARGIN: Duration = Duration::from_secs(2);
 pub const MAX_SCENE_STEPS: usize = 64;
 pub const MAX_SCENE_REPLANS: usize = 4;
 pub const MAX_SCENE_TASKS: usize = 64;
-const MAX_OWNER_TRANSITIONS: usize = 128;
+pub(super) const MAX_OWNER_TRANSITIONS: usize = 128;
 const MAX_OBSERVED_ENTITY_IDS: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -130,6 +133,14 @@ impl TaskState {
 
 struct Task {
     goal: Option<SceneGoal>,
+    activity: Option<ActivitySceneCreate>,
+    content_digest: Option<String>,
+    budget: SceneIntentBudget,
+    compile_calls: usize,
+    invalidated: Vec<InvalidatedStep>,
+    stopping: Option<StoppingMotion>,
+    last_c1_receipt: Option<Value>,
+    dirty: bool,
     deadline: Instant,
     issued: usize,
     replans: usize,
@@ -158,11 +169,35 @@ struct UnconfirmedStep {
     expires: Instant,
 }
 
+fn remaining_hold_ms(expires: Instant, now: Instant) -> u64 {
+    expires
+        .saturating_duration_since(now)
+        .as_nanos()
+        .div_ceil(1_000_000) as u64
+}
+
 impl UnconfirmedStep {
     fn view(&self, now: Instant) -> Value {
         json!({"step_id":self.id,"kind":kind_name(self.kind),"status":"unknown",
-            "lease_remaining_ms":self.expires.saturating_duration_since(now).as_millis() as u64})
+            "lease_remaining_ms":remaining_hold_ms(self.expires, now)})
     }
+}
+
+struct StoppingMotion {
+    // Old collision geometry and authority, updated only with actually accepted
+    // pose/tick/sequence. This cannot become a new step or a completion.
+    previous: SceneSnapshot,
+    skill: SceneSkill,
+    target_removed: bool,
+}
+
+#[derive(Serialize)]
+struct InvalidatedStep {
+    step_id: String,
+    kind: &'static str,
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stopped_observation_seq: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -170,6 +205,8 @@ struct StepFact {
     step_id: String,
     kind: &'static str,
     source: &'static str,
+    target_entity_id: String,
+    target_revision: u64,
     observation_seq: u64,
     tick: u64,
     layout_revision: u64,
@@ -183,6 +220,18 @@ impl Task {
     fn new(goal: Option<SceneGoal>, now: Instant) -> Self {
         Self {
             goal,
+            activity: None,
+            content_digest: None,
+            budget: SceneIntentBudget {
+                max_steps: MAX_SCENE_STEPS,
+                max_replans: MAX_SCENE_REPLANS,
+                timeout_ms: SCENE_TASK_LIFETIME.as_millis() as u64,
+            },
+            compile_calls: 0,
+            invalidated: vec![],
+            stopping: None,
+            last_c1_receipt: None,
+            dirty: true,
             deadline: now + SCENE_TASK_LIFETIME,
             issued: 0,
             replans: 0,
@@ -202,15 +251,72 @@ impl Task {
             "replans":self.replans,"completed_prefix":self.prefix,"verified_effects":self.effects,"verified_interruption":self.verified_interruption,"unconfirmed_step":self.unconfirmed_step.as_ref().map(|s|s.view(now)),
             "step":self.state.active().map(|s|s.view(now)),
             "task_remaining_ms":if self.state.is_terminal(){0}else{self.deadline.saturating_duration_since(now).as_millis() as u64}});
+        out["invalidated_steps"] = json!(self.invalidated);
+        out["awaiting_stopped_observation"] = json!(self.stopping.is_some());
+        out["last_c1_receipt"] = json!(self.last_c1_receipt);
+        out["stage_counts"] = json!({"target_selections":usize::from(self.goal.is_some()),
+            "compile_calls":self.compile_calls,"step_grants":self.issued});
+        if self.activity.is_some()
+            && let Some(content) = &self.content_digest
+        {
+            out["intent_digest"] = json!(content);
+            out["budget"] = json!(self.budget);
+        }
         if let Some(id) = &self.interrupted_wave {
             out["c1_request_id"] = json!(id);
         }
         out
     }
 
+    fn tracks_opportunity(&self, id: &str) -> bool {
+        self.activity.is_some() || (self.goal.is_none() && activity_id(id))
+    }
+
+    fn may_hold(&self, now: Instant) -> bool {
+        self.state.active().is_some_and(|s| now < s.expires)
+            || self
+                .unconfirmed_step
+                .as_ref()
+                .is_some_and(|s| now < s.expires)
+    }
+
+    // Only same-process reads can compare a real step deadline to the Core clock.
+    // Durable facts carry the step reference with zero reusable duration.
+    fn recovery_facts(&self, local_now: Option<Instant>) -> Value {
+        let (state, reason) = self.state.label();
+        let pending = self
+            .state
+            .active()
+            .map(|step| (step.id.as_str(), step.skill.kind(), step.expires))
+            .or_else(|| {
+                self.unconfirmed_step
+                    .as_ref()
+                    .map(|step| (step.id.as_str(), step.kind, step.expires))
+            });
+        let (state, reason) = if local_now.is_some() || self.state.is_terminal() {
+            (state, reason)
+        } else if pending.is_some() {
+            ("unknown", Some("scene_core_restarted"))
+        } else {
+            ("cancelled", Some("scene_core_restarted"))
+        };
+        json!({"status":state,"reason":reason,"steps_issued":self.issued,"replans":self.replans,
+            "completed_prefix":self.prefix,"verified_effects":self.effects,
+            "verified_interruption":self.verified_interruption,"invalidated_steps":self.invalidated,
+            "last_c1_receipt":self.last_c1_receipt,
+            "unconfirmed_step":pending.map(|(id,kind,expires)|json!({"step_id":id,"kind":kind_name(kind),
+                "status":"unknown","lease_remaining_ms":local_now.map_or(0, |now| remaining_hold_ms(expires, now))})),
+            "stage_counts":{"target_selections":usize::from(self.goal.is_some()),
+                "compile_calls":self.compile_calls,"step_grants":self.issued}})
+    }
+
+    fn read_only_view(&self, id: &str, now: Instant) -> Value {
+        SceneRecovery::read_only_view(self.recovery_facts(Some(now)), id)
+    }
+
     fn replan(&mut self, digest: Option<String>) {
         self.dependencies = digest;
-        if self.replans >= MAX_SCENE_REPLANS {
+        if self.replans >= self.budget.max_replans {
             self.state = TaskState::Blocked("scene_replan_budget");
         } else {
             self.replans += 1;
@@ -240,11 +346,33 @@ impl Task {
             .or(self.interrupted_wave.as_deref())
     }
 
+    fn stop(&mut self) {
+        self.stopping = None;
+        if self.state.active().is_some() || self.unconfirmed_step.is_some() {
+            self.remember_unconfirmed();
+            self.state = TaskState::Cancelled("scene_stopped_without_receipt");
+        } else {
+            self.state = TaskState::Cancelled("scene_stopped");
+        }
+        self.dirty = true;
+    }
+
     fn record_interruption(&mut self, proof: VerifiedInterruption) {
-        self.state = TaskState::Cancelled("scene_wave_interrupted");
+        let changed = matches!(self.state, TaskState::Unknown("scene_dependencies_changed"))
+            && self.stopping.is_some();
+        if changed {
+            if let Some(step) = self.invalidated.last_mut() {
+                step.status = "interrupted";
+            }
+            self.state = TaskState::Queued;
+        } else {
+            self.stopping = None;
+            self.state = TaskState::Cancelled("scene_wave_interrupted");
+        }
         self.interrupted_wave = None;
         self.unconfirmed_step = None;
         self.verified_interruption = Some(proof);
+        self.dirty = true;
     }
 
     fn expire(&mut self, now: Instant) {
@@ -252,9 +380,16 @@ impl Task {
             if now >= step.expires {
                 self.remember_unconfirmed();
                 self.state = TaskState::Unknown("scene_step_lease_expired");
+                self.dirty = true;
             }
-        } else if matches!(self.state, TaskState::Queued) && now >= self.deadline {
-            self.state = TaskState::Blocked("scene_task_deadline");
+        } else if now >= self.deadline
+            && (matches!(self.state, TaskState::Queued) || self.stopping.is_some())
+        {
+            if matches!(self.state, TaskState::Queued) {
+                self.state = TaskState::Blocked("scene_task_deadline");
+            }
+            self.stopping = None;
+            self.dirty = true;
         }
     }
 }
@@ -266,6 +401,7 @@ struct Observation {
 
 #[derive(Default)]
 struct SceneHistory {
+    new_owner_sample_required: bool,
     latest: Option<Observation>,
     versions: BTreeMap<String, u64>,
 }
@@ -329,6 +465,7 @@ impl SceneHistory {
     }
 
     fn accept(&mut self, snapshot: SceneSnapshot, now: Instant) {
+        self.new_owner_sample_required = false;
         for entity in &snapshot.entities {
             self.versions
                 .insert(entity.entity_id.clone(), entity.revision);
@@ -340,12 +477,16 @@ impl SceneHistory {
     }
 
     fn fresh(&self, now: Instant) -> Result<&Observation> {
+        ensure!(
+            !self.new_owner_sample_required,
+            "scene_observation_required"
+        );
         let observation = self
             .latest
             .as_ref()
             .ok_or_else(|| anyhow!("scene_observation_required"))?;
         ensure!(
-            now.checked_duration_since(observation.received)
+            observed_age(now, observation.received)
                 .is_some_and(|age| age <= SCENE_OBSERVATION_FRESHNESS),
             "scene_observation_stale"
         );
@@ -357,6 +498,7 @@ struct Run {
     owner: SceneOwner,
     history: SceneHistory,
     tasks: BTreeMap<String, Task>,
+    pending_stops: BTreeSet<String>,
 }
 
 impl Run {
@@ -366,9 +508,12 @@ impl Run {
             .ok_or_else(|| anyhow!("scene_task_unknown"))
     }
     fn task_mut(&mut self, id: &str) -> Result<&mut Task> {
-        self.tasks
+        let task = self
+            .tasks
             .get_mut(id)
-            .ok_or_else(|| anyhow!("scene_task_unknown"))
+            .ok_or_else(|| anyhow!("scene_task_unknown"))?;
+        task.dirty = true;
+        Ok(task)
     }
 
     fn active(&self) -> Option<(&str, &Step)> {
@@ -393,6 +538,9 @@ struct ResourceHold {
 pub struct SceneTaskKernel {
     run: Option<Run>,
     previous: Option<ArchivedRun>,
+    recovery: SceneRecovery,
+    restart_release: Option<Instant>,
+    restart_holds_pending: bool,
     // Owner changes are uncommon. Fail closed at the bound instead of evicting a replay barrier.
     retired_owners: Vec<SceneOwner>,
     retired_backends: BTreeSet<String>,
@@ -408,6 +556,9 @@ impl Default for SceneTaskKernel {
         Self {
             run: None,
             previous: None,
+            recovery: SceneRecovery::default(),
+            restart_release: None,
+            restart_holds_pending: false,
             retired_owners: vec![],
             retired_backends: BTreeSet::new(),
             hold: None,
@@ -420,17 +571,123 @@ impl Default for SceneTaskKernel {
 }
 
 impl SceneTaskKernel {
-    fn advance(&mut self, now: Instant) -> Result<()> {
+    pub(super) fn attach_recovery(&mut self, path: &std::path::Path, now: Instant) -> Result<()> {
+        if let Some(wait_ms) = self.recovery.attach(path)?
+            && wait_ms > 0
+        {
+            // Only the fact that a renderer could still be executing crosses a restart.
+            // Start one new conservative wait; do not reconstruct an old Instant.
+            self.restart_release = Some(now + Duration::from_millis(wait_ms));
+            self.restart_holds_pending = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn recovery(&mut self) -> &mut SceneRecovery {
+        &mut self.recovery
+    }
+
+    pub(super) fn c1_recovery(&self) -> &SceneRecovery {
+        &self.recovery
+    }
+
+    pub(super) fn check_restart_c1(&self, c1: &MotionExecutionKernel, now: Instant) -> Result<()> {
+        if let Some(release) = self.restart_release {
+            ensure!(now >= release, "scene_resources_busy");
+            ensure!(
+                c1.observed_since(release, now),
+                "scene_observation_after_release_required"
+            );
+        }
+        Ok(())
+    }
+
+    fn checkpoint(&mut self) -> Result<()> {
+        if let Some(run) = &mut self.run {
+            while let Some(id) = run.pending_stops.first().cloned() {
+                if self.recovery.previous(&run.owner, &id)?.is_none() {
+                    let mut task = Task::new(None, self.last_time.expect("cancel has a clock"));
+                    task.stop();
+                    if let Err(error) = self.recovery.insert(
+                        &run.owner,
+                        &id,
+                        None,
+                        &task.recovery_facts(None),
+                        task.tracks_opportunity(&id),
+                    ) {
+                        // A prior opportunity or a full journal already prevents
+                        // this key being admitted. A transient write failure must
+                        // retain the cancel-before-create fence for the next retry.
+                        if matches!(
+                            error.to_string().as_str(),
+                            "scene_task_conflict" | "scene_recovery_history_limit"
+                        ) {
+                            run.pending_stops.remove(&id);
+                        }
+                        return Err(error);
+                    }
+                    task.dirty = false;
+                    run.tasks.insert(id.clone(), task);
+                }
+                run.pending_stops.remove(&id);
+            }
+        }
+        let runs = self
+            .run
+            .iter_mut()
+            .map(|r| (&r.owner, &mut r.tasks))
+            .chain(self.previous.iter_mut().map(|r| (&r.owner, &mut r.tasks)));
+        for (owner, tasks) in runs {
+            for (id, task) in tasks.iter_mut().filter(|(_, task)| task.dirty) {
+                let now = self.last_time.expect("a modified task has a Core clock");
+                self.recovery.update(
+                    owner,
+                    id,
+                    task.content_digest.as_deref(),
+                    &task.recovery_facts(None),
+                    task.may_hold(now),
+                    task.tracks_opportunity(id),
+                )?;
+                task.dirty = false;
+            }
+        }
+        Ok(())
+    }
+
+    fn changed_view(&mut self, owner: &SceneOwner, id: &str, now: Instant) -> Result<Value> {
+        self.checkpoint()?;
+        self.read_task(owner, id, now)
+    }
+
+    fn read_task(&self, owner: &SceneOwner, id: &str, now: Instant) -> Result<Value> {
+        if let Some(task) = self.current(owner)?.tasks.get(id) {
+            return Ok(task.view(id, now));
+        }
+        self.recovery
+            .previous(owner, id)?
+            .ok_or_else(|| anyhow!("scene_task_unknown"))
+    }
+
+    pub(super) fn advance_clock(&mut self, now: Instant) -> Result<()> {
         ensure!(
             self.last_time.is_none_or(|last| now >= last),
             "scene_clock_regressed"
         );
-        self.last_time = Some(now);
+        let last = self.last_time.replace(now);
         if self.hold.as_ref().is_some_and(|hold| now >= hold.expires) {
             self.released_at = self.hold.take().map(|hold| hold.expires);
         }
         if let Some(run) = &mut self.run {
             for task in run.tasks.values_mut() {
+                if let Some(uncertain) = &task.unconfirmed_step
+                    && last.is_some_and(|t| t < uncertain.expires)
+                    && now >= uncertain.expires
+                {
+                    task.dirty = true;
+                    if matches!(task.state, TaskState::Unknown("scene_dependencies_changed")) {
+                        task.stopping = None;
+                    }
+                }
                 if let Some(step) = task.state.active()
                     && now >= step.expires
                 {
@@ -440,6 +697,34 @@ impl SceneTaskKernel {
             }
         }
         Ok(())
+    }
+
+    fn advance(&mut self, now: Instant) -> Result<()> {
+        self.advance_clock(now)?;
+        if self.restart_holds_pending
+            && let Some(release) = self.restart_release
+            && now >= release
+        {
+            self.recovery.release_previous_holds()?;
+            self.restart_holds_pending = false;
+            self.released_at = Some(release);
+        }
+        self.checkpoint()
+    }
+
+    pub(super) fn stop_wave_id(&self, owner: &SceneOwner, id: &str) -> Result<Option<&str>> {
+        Ok(self
+            .current(owner)?
+            .tasks
+            .get(id)
+            .and_then(|t| t.wave_to_reconcile()))
+    }
+
+    pub(super) fn active_wave_id(&self, owner: &SceneOwner) -> Result<Option<&str>> {
+        Ok(self
+            .current(owner)?
+            .active()
+            .and_then(|(_, s)| (s.skill.kind() == SceneSkillKind::Wave).then_some(s.id.as_str())))
     }
 
     fn current(&self, owner: &SceneOwner) -> Result<&Run> {
@@ -475,6 +760,16 @@ impl SceneTaskKernel {
         predecessor: Option<&SceneOwner>,
         now: Instant,
     ) -> Result<Value> {
+        self.bind_retiring(owner, predecessor, now, |_, _| {})
+    }
+
+    pub(super) fn bind_retiring(
+        &mut self,
+        owner: &SceneOwner,
+        predecessor: Option<&SceneOwner>,
+        now: Instant,
+        retire: impl FnOnce(&SceneOwner, Option<&str>),
+    ) -> Result<Value> {
         owner.validate()?;
         self.advance(now)?;
         let mut history = SceneHistory::default();
@@ -503,15 +798,21 @@ impl SceneTaskKernel {
                     && !self.retired_backends.contains(&owner.backend.instance_id),
                 "scene_owner_retired"
             );
+            retire(&current.owner, self.active_wave_id(&current.owner)?);
             let old = self.run.take().expect("checked current run");
             if old.owner.backend == owner.backend {
                 history = old.history;
+                history.new_owner_sample_required = true;
             } else {
                 self.retired_backends
                     .insert(old.owner.backend.instance_id.clone());
             }
             let mut archived = BTreeMap::new();
             for (id, mut task) in old.tasks {
+                task.stopping = None;
+                if !task.state.is_terminal() {
+                    task.dirty = true;
+                }
                 if let Some(step) = task.state.active() {
                     self.hold = Some(ResourceHold {
                         owner: old.owner.clone(),
@@ -538,7 +839,9 @@ impl SceneTaskKernel {
             owner: owner.clone(),
             history,
             tasks: BTreeMap::new(),
+            pending_stops: BTreeSet::new(),
         });
+        self.checkpoint()?;
         Ok(json!({"owner":owner.as_value(),"replay":false}))
     }
 
@@ -595,7 +898,7 @@ impl SceneTaskKernel {
         if released {
             self.released_at = Some(now);
         }
-        Ok(())
+        self.checkpoint()
     }
 
     pub fn recover(
@@ -612,16 +915,32 @@ impl SceneTaskKernel {
             current.identity == previous.identity && current.activity_id == previous.activity_id,
             "scene_owner_mismatch"
         );
-        let archive = self
-            .previous
-            .as_ref()
-            .filter(|a| &a.owner == previous)
+        if current == previous
+            && let Some(task) = self.current(current)?.tasks.get(task_id)
+        {
+            return Ok(task.read_only_view(task_id, now));
+        }
+        if let Some(archive) = self.previous.as_ref().filter(|a| &a.owner == previous) {
+            let task = archive
+                .tasks
+                .get(task_id)
+                .ok_or_else(|| anyhow!("scene_task_unknown"))?;
+            return Ok(task.read_only_view(task_id, now));
+        }
+        let mut view = self
+            .recovery
+            .previous(previous, task_id)?
             .ok_or_else(|| anyhow!("scene_archive_unknown"))?;
-        archive
-            .tasks
-            .get(task_id)
-            .map(|task| task.view(task_id, now))
-            .ok_or_else(|| anyhow!("scene_task_unknown"))
+        // Even after a second owner change, an outstanding original hold can
+        // still live in this process. A restarted kernel has no such deadline.
+        if let Some(hold) = &self.hold
+            && &hold.owner == previous
+            && view["unconfirmed_step"]["step_id"].as_str() == Some(hold.step_id.as_str())
+        {
+            view["unconfirmed_step"]["lease_remaining_ms"] =
+                json!(remaining_hold_ms(hold.expires, now));
+        }
+        Ok(view)
     }
 
     pub fn observe(
@@ -642,51 +961,249 @@ impl SceneTaskKernel {
         self.advance(now)?;
         let run = self.current(owner)?;
         let new = run.history.check(&snapshot)?;
-        let view = json!({"scene_instance_id":snapshot.scene_instance_id,"observation_seq":snapshot.observation_seq,
+        let mut view = json!({"scene_instance_id":snapshot.scene_instance_id,"observation_seq":snapshot.observation_seq,
             "layout_revision":snapshot.layout_revision,"tick":snapshot.tick,"replay":!new});
         if !new {
             return Ok(view);
         }
         if let Some((id, step)) = run.active() {
-            let task = run.task(id)?;
-            let goal = task.goal.as_ref().expect("active task has a goal");
+            let goal = run.task(id)?.goal.as_ref().expect("active task has a goal");
             let last = run
                 .history
                 .latest
                 .as_ref()
-                .expect("step issued on an accepted observation");
+                .expect("an issued step has an observation");
             let dependencies = semantic_dependencies(&snapshot, goal);
-            if dependencies.as_deref().ok() != Some(step.skill.dependency_digest()) {
+            let changed = dependencies.as_deref().ok() != Some(step.skill.dependency_digest());
+            let elapsed = now.duration_since(last.received.max(step.issued));
+            let valid = if changed {
+                validate_stopping_motion(&step.skill, &last.snapshot, &snapshot, elapsed)
+            } else {
+                validate_observed_motion(&step.skill, &last.snapshot, &snapshot, elapsed)
+            };
+            if let Err(error) = valid {
                 let id = id.to_owned();
-                let uncertain = step.skill.kind() == SceneSkillKind::Wave
-                    || snapshot.tick != last.snapshot.tick
-                    || snapshot.robot != last.snapshot.robot;
                 self.hold_step(owner, &id)?;
                 let task = self.current_mut(owner)?.task_mut(&id)?;
-                if uncertain {
-                    task.remember_unconfirmed();
-                    task.state = TaskState::Unknown("scene_dependencies_changed");
-                } else if let Ok(digest) = dependencies {
-                    task.replan(Some(digest));
-                } else {
-                    task.state = TaskState::Blocked("scene_target_missing");
-                }
-            } else {
-                let elapsed = now.duration_since(last.received.max(step.issued));
-                if let Err(error) =
-                    validate_observed_motion(&step.skill, &last.snapshot, &snapshot, elapsed)
-                {
-                    let id = id.to_owned();
-                    self.hold_step(owner, &id)?;
-                    let task = self.current_mut(owner)?.task_mut(&id)?;
-                    task.remember_unconfirmed();
-                    task.state = TaskState::Unknown("scene_observed_motion_invalid");
-                    return Err(error);
+                task.remember_unconfirmed();
+                task.state = TaskState::Unknown("scene_observed_motion_invalid");
+                self.checkpoint()?;
+                return Err(error);
+            }
+            if changed {
+                let id = id.to_owned();
+                let kind = step.skill.kind();
+                view["revoked_step_id"] = json!(step.id);
+                view["stop_required"] = json!(true);
+                let mut previous = last.snapshot.clone();
+                previous.robot = snapshot.robot;
+                previous.tick = snapshot.tick;
+                previous.observation_seq = snapshot.observation_seq;
+                let stopping = StoppingMotion {
+                    previous,
+                    skill: step.skill.clone(),
+                    target_removed: dependencies.is_err(),
+                };
+                let invalidated = InvalidatedStep {
+                    step_id: step.id.clone(),
+                    kind: kind_name(kind),
+                    status: "unknown",
+                    stopped_observation_seq: None,
+                };
+                self.hold_step(owner, &id)?;
+                let task = self.current_mut(owner)?.task_mut(&id)?;
+                task.remember_unconfirmed();
+                task.invalidated.push(invalidated);
+                task.effects = None;
+                task.replan(dependencies.ok());
+                if matches!(task.state, TaskState::Queued) {
+                    task.stopping = Some(stopping);
+                    if kind == SceneSkillKind::Wave {
+                        // A still-unknown wave must never be performed twice. Only
+                        // its C1 interruption (or a never-granted candidate) can resume.
+                        task.state = TaskState::Unknown("scene_dependencies_changed");
+                    }
                 }
             }
+        } else if let Some((id, task)) = run.tasks.iter().find(|(_, t)| t.stopping.is_some()) {
+            let stop = task.stopping.as_ref().expect("selected a stopping task");
+            let last = run
+                .history
+                .latest
+                .as_ref()
+                .expect("a stop has a previous sample");
+            let elapsed = now.duration_since(last.received);
+            let progress =
+                super::scene_skill::validate_previous_stop_layout(&last.snapshot, &snapshot)
+                    .and_then(|_| {
+                        validate_stopping_motion(&stop.skill, &stop.previous, &snapshot, elapsed)
+                    });
+            let stationary =
+                last.snapshot.robot == snapshot.robot && last.snapshot.tick == snapshot.tick;
+            let can_settle = stationary
+                && !elapsed.is_zero()
+                && self.hold.is_none()
+                && self.released_at.is_some_and(|floor| now >= floor)
+                && matches!(task.state, TaskState::Queued);
+            let id = id.clone();
+            let task = self.current_mut(owner)?.task_mut(&id)?;
+            if let Err(error) = progress {
+                task.stopping = None;
+                task.state = TaskState::Unknown("scene_observed_motion_invalid");
+                self.checkpoint()?;
+                return Err(error);
+            }
+            let stop = task.stopping.as_mut().expect("selected a stopping task");
+            stop.previous.robot = snapshot.robot;
+            stop.previous.tick = snapshot.tick;
+            stop.previous.observation_seq = snapshot.observation_seq;
+            stop.target_removed |= snapshot
+                .entity(
+                    &task
+                        .goal
+                        .as_ref()
+                        .expect("stopping task goal")
+                        .target_entity_id,
+                )
+                .is_none_or(|e| e.kind != super::scene_contract::EntityKind::Target);
+            if can_settle {
+                if stop.target_removed {
+                    task.state = TaskState::Blocked("scene_target_missing");
+                }
+                task.invalidated
+                    .last_mut()
+                    .expect("stop has an invalidated step")
+                    .stopped_observation_seq = Some(snapshot.observation_seq);
+                task.stopping = None;
+                task.interrupted_wave = None;
+                task.unconfirmed_step = None;
+            }
         }
-        self.current_mut(owner)?.history.accept(snapshot, now);
+        let run = self.current_mut(owner)?;
+        // A selected target that disappears between two confirmed steps cannot be
+        // replaced by a later entity reusing the same ID. Legacy manual goals may
+        // still wait for their first target before they have issued any step.
+        for task in run.tasks.values_mut() {
+            if (task.issued > 0 || task.activity.is_some())
+                && task.stopping.is_none()
+                && matches!(task.state, TaskState::Queued)
+                && task.goal.as_ref().is_some_and(|goal| {
+                    snapshot
+                        .entity(&goal.target_entity_id)
+                        .is_none_or(|e| e.kind != super::scene_contract::EntityKind::Target)
+                })
+            {
+                task.state = TaskState::Blocked("scene_target_missing");
+                task.effects = None;
+                task.dirty = true;
+            }
+        }
+        run.history.accept(snapshot, now);
+        self.checkpoint()?;
         Ok(view)
+    }
+
+    fn insert_task(
+        &mut self,
+        owner: &SceneOwner,
+        id: &str,
+        mut task: Task,
+        now: Instant,
+    ) -> Result<Value> {
+        ensure!(
+            self.current(owner)?.tasks.len() < MAX_SCENE_TASKS,
+            "scene_task_history_limit"
+        );
+        // Reserve and persist before publishing this logical key in memory. A
+        // full journal or failed write cannot create an executable orphan.
+        self.recovery.insert(
+            owner,
+            id,
+            task.content_digest.as_deref(),
+            &task.recovery_facts(None),
+            task.tracks_opportunity(id),
+        )?;
+        task.dirty = false;
+        let view = task.view(id, now);
+        self.current_mut(owner)?.tasks.insert(id.to_owned(), task);
+        Ok(view)
+    }
+
+    pub(super) fn activity_for_c1_step(
+        &self,
+        identity: &super::CompanionIdentity,
+        renderer: &super::RendererBinding,
+        id: &str,
+    ) -> Option<(&str, &ActivitySceneCreate)> {
+        let run = self
+            .run
+            .as_ref()
+            .filter(|r| r.owner.identity.matches(identity) && &r.owner.renderer == renderer)?;
+        let (task_id, step) = run.active()?;
+        if step.id != id || !step.c1_prepared || step.skill.kind() != SceneSkillKind::Wave {
+            return None;
+        }
+        Some((task_id, run.tasks.get(task_id)?.activity.as_ref()?))
+    }
+
+    pub(super) fn activity_request(
+        &self,
+        owner: &SceneOwner,
+        id: &str,
+    ) -> Result<Option<&ActivitySceneCreate>> {
+        Ok(self
+            .current(owner)?
+            .tasks
+            .get(id)
+            .and_then(|t| t.activity.as_ref()))
+    }
+
+    pub(super) fn create_activity(
+        &mut self,
+        request: &ActivitySceneCreate,
+        rig: &ExecutionRig,
+        now: Instant,
+    ) -> Result<Value> {
+        let owner = &request.owner;
+        self.current(owner)?;
+        self.advance(now)?;
+        let id = request.task_id();
+        let content = request.content_digest();
+        if let Some(task) = self.current(owner)?.tasks.get(&id) {
+            if let Some(original) = &task.content_digest {
+                ensure!(original == &content, "scene_task_conflict");
+                return Ok(task.view(&id, now));
+            }
+            // An explicit stop can overtake the teaching create. Seal the first
+            // late content onto its tombstone; it does not acquire any resource.
+            ensure!(
+                task.goal.is_none() && task.state.is_terminal(),
+                "scene_task_conflict"
+            );
+            let task = self.current_mut(owner)?.task_mut(&id)?;
+            task.content_digest = Some(content);
+            task.activity = Some(request.clone());
+            task.budget = request.budget();
+            return self.changed_view(owner, &id, now);
+        }
+        if let Some(view) = self.recovery.opportunity(owner, &id, &content)? {
+            return Ok(view);
+        }
+        if request.requires_wave() {
+            super::MotionIntent::Named("wave").check_rig(rig)?;
+        }
+        let current = self.current(owner)?;
+        ensure!(
+            current.tasks.len() < MAX_SCENE_TASKS,
+            "scene_task_history_limit"
+        );
+        let goal = request.resolve(&current.history.fresh(now)?.snapshot)?.goal;
+        let mut task = Task::new(Some(goal), now);
+        task.budget = request.budget();
+        task.deadline = now + Duration::from_millis(task.budget.timeout_ms);
+        task.activity = Some(request.clone());
+        task.content_digest = Some(content);
+        self.insert_task(owner, &id, task, now)
     }
 
     pub fn create(
@@ -702,55 +1219,57 @@ impl SceneTaskKernel {
         self.advance(now)?;
         let run = self.current_mut(current)?;
         if let Some(existing) = run.tasks.get_mut(&intent.task_id) {
-            let goal = existing.goal.get_or_insert_with(|| intent.goal.clone());
-            ensure!(goal == &intent.goal, "scene_task_conflict");
-            return Ok(existing.view(&intent.task_id, now));
+            ensure!(existing.activity.is_none(), "scene_task_conflict");
+            if let Some(goal) = &existing.goal {
+                ensure!(goal == &intent.goal, "scene_task_conflict");
+                return Ok(existing.view(&intent.task_id, now));
+            }
+            existing.goal = Some(intent.goal.clone());
+            existing.content_digest = Some(manual_digest(&intent.goal));
+            existing.dirty = true;
+            return self.changed_view(current, &intent.task_id, now);
         }
-        ensure!(
-            run.tasks.len() < MAX_SCENE_TASKS,
-            "scene_task_history_limit"
-        );
-        let task = Task::new(Some(intent.goal.clone()), now);
-        let view = task.view(&intent.task_id, now);
-        run.tasks.insert(intent.task_id.clone(), task);
-        Ok(view)
+        let content = manual_digest(&intent.goal);
+        if let Some(view) = self
+            .recovery
+            .manual_replay(current, &intent.task_id, &content)?
+        {
+            return Ok(view);
+        }
+        let mut task = Task::new(Some(intent.goal.clone()), now);
+        task.content_digest = Some(content);
+        self.insert_task(current, &intent.task_id, task, now)
     }
 
     pub fn status(&mut self, current: &SceneOwner, id: &str, now: Instant) -> Result<Value> {
         self.current(current)?;
         scene_id(id)?;
         self.advance(now)?;
-        Ok(self.current(current)?.task(id)?.view(id, now))
+        self.read_task(current, id, now)
     }
 
     pub fn cancel(&mut self, current: &SceneOwner, id: &str, now: Instant) -> Result<Value> {
         self.current(current)?;
         scene_id(id)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let run = self.current(current)?;
         if let Some(task) = run.tasks.get(id) {
-            if task.state.is_terminal() {
-                return Ok(task.view(id, now));
+            if task.state.is_terminal() && task.stopping.is_none() {
+                return self.changed_view(current, id, now);
             }
             self.hold_step(current, id)?;
         } else {
+            let run = self.current_mut(current)?;
             ensure!(
-                run.tasks.len() < MAX_SCENE_TASKS,
+                run.pending_stops.contains(id)
+                    || run.tasks.len() + run.pending_stops.len() < MAX_SCENE_TASKS,
                 "scene_task_history_limit"
             );
+            run.pending_stops.insert(id.to_owned());
+            return self.changed_view(current, id, now);
         }
-        let task = self
-            .current_mut(current)?
-            .tasks
-            .entry(id.to_owned())
-            .or_insert_with(|| Task::new(None, now));
-        if task.state.active().is_some() {
-            task.remember_unconfirmed();
-            task.state = TaskState::Cancelled("scene_stopped_without_receipt");
-        } else {
-            task.state = TaskState::Cancelled("scene_stopped");
-        }
-        Ok(task.view(id, now))
+        self.current_mut(current)?.task_mut(id)?.stop();
+        self.changed_view(current, id, now)
     }
 
     /// A C1 request-scoped stop may retire only its already prepared scene wave.
@@ -761,7 +1280,7 @@ impl SceneTaskKernel {
         now: Instant,
     ) -> Result<()> {
         self.current(current)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let task_id = self.current(current)?.active().and_then(|(id, step)| {
             (step.c1_prepared && step.skill.kind() == SceneSkillKind::Wave && step.id == request_id)
                 .then(|| id.to_owned())
@@ -794,6 +1313,57 @@ impl SceneTaskKernel {
             .map(|o| o.received))
     }
 
+    pub(super) fn unclaimed_wave_stopped(&mut self, owner: &SceneOwner, id: &str) -> Result<()> {
+        if let Some(task) = self.current_mut(owner)?.tasks.values_mut().find(|t| {
+            t.interrupted_wave.as_deref() == Some(id)
+                && t.stopping.is_some()
+                && matches!(t.state, TaskState::Unknown("scene_dependencies_changed"))
+        }) {
+            task.state = TaskState::Queued;
+            task.interrupted_wave = None;
+            task.unconfirmed_step = None;
+            task.invalidated
+                .last_mut()
+                .expect("invalidated wave")
+                .status = "not_executed";
+            task.dirty = true;
+        }
+        self.checkpoint()
+    }
+
+    pub(super) fn remember_c1_receipt(&mut self, owner: &SceneOwner, view: &Value) -> Result<()> {
+        let Some(request) = view["request_id"].as_str() else {
+            return Ok(());
+        };
+        let receipt = &view["last_receipt"];
+        if receipt["source"] != "browser_renderer_report" {
+            return Ok(());
+        }
+        let facts = json!({"step_id":request,"execution_id":view["execution_id"],
+            "receipt_seq":receipt["receipt_seq"],"status":receipt["status"],"source":"browser_renderer_report"});
+        let run = self.current_mut(owner)?;
+        if let Some(task) = run
+            .tasks
+            .values_mut()
+            .find(|task| task.wave_to_reconcile() == Some(request))
+        {
+            if task.last_c1_receipt.as_ref() != Some(&facts) {
+                task.last_c1_receipt = Some(facts);
+                task.dirty = true;
+            }
+        }
+        self.checkpoint()
+    }
+
+    pub(super) fn active_deadline(&self, owner: &SceneOwner, id: &str) -> Result<Instant> {
+        self.current(owner)?
+            .task(id)?
+            .state
+            .active()
+            .map(|step| step.expires)
+            .ok_or_else(|| anyhow!("scene_step_mismatch"))
+    }
+
     pub fn active_step(&mut self, current: &SceneOwner, now: Instant) -> Result<Option<Value>> {
         self.current(current)?;
         self.advance(now)?;
@@ -805,15 +1375,24 @@ impl SceneTaskKernel {
 
     pub fn preempt(&mut self, current: &SceneOwner, now: Instant) -> Result<Vec<Value>> {
         self.current(current)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let ids: Vec<_> = self
             .current(current)?
             .tasks
             .iter()
-            .filter(|(_, t)| !t.state.is_terminal())
+            .filter(|(_, t)| !t.state.is_terminal() || t.stopping.is_some())
             .map(|(id, _)| id.clone())
             .collect();
-        ids.iter().map(|id| self.cancel(current, id, now)).collect()
+        let mut stopped = Vec::with_capacity(ids.len());
+        for id in ids {
+            self.hold_step(current, &id)?;
+            let task = self.current_mut(current)?.task_mut(&id)?;
+            task.stop();
+            stopped.push(task.view(&id, now));
+        }
+        // Every in-memory authority is retired before the first fallible write.
+        self.checkpoint()?;
+        Ok(stopped)
     }
 
     /// The adapter records the C1 candidate creation under both locks, before exposing a
@@ -836,7 +1415,7 @@ impl SceneTaskKernel {
             "scene_step_mismatch"
         );
         step.c1_prepared = true;
-        Ok(task.view(id, now))
+        self.changed_view(current, id, now)
     }
 
     /// Runs only under the adapter's C1 + scene locks, before any response or C1 grant.
@@ -868,7 +1447,7 @@ impl SceneTaskKernel {
         );
         let task = self.current_mut(current)?.task_mut(id)?;
         task.state = TaskState::Blocked("scene_wave_prepare_failed");
-        Ok(task.view(id, now))
+        self.changed_view(current, id, now)
     }
 
     /// A fresh observation from the same C1 renderer contradicted the authorized root
@@ -880,7 +1459,7 @@ impl SceneTaskKernel {
         now: Instant,
     ) -> Result<Value> {
         self.current(current)?;
-        self.advance(now)?;
+        self.advance_clock(now)?;
         let (id, step) = self
             .current(current)?
             .active()
@@ -894,7 +1473,7 @@ impl SceneTaskKernel {
         let task = self.current_mut(current)?.task_mut(&id)?;
         task.remember_unconfirmed();
         task.state = TaskState::Unknown("scene_c1_root_mismatch");
-        Ok(task.view(&id, now))
+        self.changed_view(current, &id, now)
     }
 
     fn issued_by_this_kernel(&self, id: &str) -> bool {
@@ -912,8 +1491,15 @@ impl SceneTaskKernel {
     ) -> Result<bool> {
         self.advance(now)?;
         Ok(self.issued_by_this_kernel(requested_c1_id)
+            || self.restart_holds_pending
             || self.hold.is_some()
-            || self.run.as_ref().is_some_and(|run| run.active().is_some()))
+            || self.run.as_ref().is_some_and(|run| {
+                run.active().is_some()
+                    || run
+                        .tasks
+                        .values()
+                        .any(|t| t.stopping.is_some() && !t.state.is_terminal())
+            }))
     }
 
     pub fn motion_admission_blocked(
@@ -953,11 +1539,17 @@ impl SceneTaskKernel {
                     .all(|(i, r)| !requested[..i].contains(r)),
             "scene_resource_set"
         );
-        Ok(self
-            .hold
-            .as_ref()
-            .is_some_and(|h| !scene_resources_compatible(h.resources, requested))
-            || self.current(current)?.active().is_some_and(|(_, s)| {
+        let run = self.current(current)?;
+        Ok(self.restart_holds_pending
+            || self
+                .hold
+                .as_ref()
+                .is_some_and(|h| !scene_resources_compatible(h.resources, requested))
+            || run
+                .tasks
+                .values()
+                .any(|t| t.stopping.is_some() && !t.state.is_terminal())
+            || run.active().is_some_and(|(_, s)| {
                 !scene_resources_compatible(resources(s.skill.kind()), requested)
             }))
     }
@@ -974,7 +1566,13 @@ impl SceneTaskKernel {
             _ => return Err(anyhow!("scene_task_terminal")),
         }
         ensure!(
-            run.active().is_none() && self.hold.is_none(),
+            run.active().is_none()
+                && self.hold.is_none()
+                && !self.restart_holds_pending
+                && !run
+                    .tasks
+                    .values()
+                    .any(|t| t.stopping.is_some() && !t.state.is_terminal()),
             "scene_resources_busy"
         );
         let observation = run.history.fresh(now)?;
@@ -990,14 +1588,21 @@ impl SceneTaskKernel {
             Ok(digest) => digest,
             Err(_) => return self.block(current, id, "scene_target_missing", now),
         };
-        if task.issued >= MAX_SCENE_STEPS {
+        if task.issued >= task.budget.max_steps {
             return self.block(current, id, "scene_step_budget", now);
         }
         let changed = task.dependencies.as_ref().is_some_and(|old| old != &digest);
-        if changed && task.replans >= MAX_SCENE_REPLANS {
+        if changed && task.replans >= task.budget.max_replans {
             return self.block(current, id, "scene_replan_budget", now);
         }
-        let skill = match compile_next_skill(snapshot, goal) {
+        let compiled = compile_next_skill(snapshot, goal);
+        // Only an actual compiler invocation contributes to this count.
+        self.current_mut(current)?.task_mut(id)?.compile_calls += 1;
+        let run = self.current(current)?;
+        let task = run.task(id)?;
+        let snapshot = &run.history.fresh(now)?.snapshot;
+        let goal = task.goal.as_ref().expect("queued task has goal");
+        let skill = match compiled {
             Ok(result) => result,
             Err(error) => match error.to_string().as_str() {
                 "scene_path_blocked" => return self.block(current, id, "scene_path_blocked", now),
@@ -1019,7 +1624,7 @@ impl SceneTaskKernel {
             let task = self.current_mut(current)?.task_mut(id)?;
             task.effects = Some(effects);
             task.state = TaskState::Completed;
-            return Ok(task.view(id, now));
+            return self.changed_view(current, id, now);
         };
         validate_scene_step(&skill, snapshot, goal)?;
         ensure!(
@@ -1054,7 +1659,7 @@ impl SceneTaskKernel {
             expires,
             c1_prepared: false,
         });
-        Ok(task.view(id, now))
+        self.changed_view(current, id, now)
     }
 
     fn block(
@@ -1066,7 +1671,7 @@ impl SceneTaskKernel {
     ) -> Result<Value> {
         let task = self.current_mut(current)?.task_mut(id)?;
         task.state = TaskState::Blocked(reason);
-        Ok(task.view(id, now))
+        self.changed_view(current, id, now)
     }
 
     pub fn finish_spatial(
@@ -1147,7 +1752,10 @@ impl SceneTaskKernel {
             ensure!(attained, "scene_step_effect_pending");
         }
         let finished = attained && (!goal.wave || kind == SceneSkillKind::Wave);
+        let (target, revision) = step.skill.target_binding();
         let fact = StepFact {
+            target_entity_id: target.to_owned(),
+            target_revision: revision,
             step_id: step.id.clone(),
             kind: kind_name(kind),
             source: if kind == SceneSkillKind::Wave {
@@ -1169,14 +1777,17 @@ impl SceneTaskKernel {
         } else {
             TaskState::Queued
         };
-        Ok(task.view(id, now))
+        self.changed_view(current, id, now)
     }
 }
 
 fn observed_effects(snapshot: &SceneSnapshot, goal: &SceneGoal) -> Result<Value> {
     let facts = scene_effects(snapshot, goal)?;
+    let target = snapshot
+        .entity(&goal.target_entity_id)
+        .ok_or_else(|| anyhow!("scene_target_missing"))?;
     Ok(
-        json!({"arrived":facts.arrived,"facing":facts.facing,"observation_seq":snapshot.observation_seq,
+        json!({"target_entity_id":target.entity_id,"target_revision":target.revision,"arrived":facts.arrived,"facing":facts.facing,"observation_seq":snapshot.observation_seq,
         "tick":snapshot.tick,"layout_revision":snapshot.layout_revision,"source":"accepted_scene_observation"}),
     )
 }

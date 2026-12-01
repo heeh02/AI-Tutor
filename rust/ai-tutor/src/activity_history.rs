@@ -3,6 +3,8 @@
 use super::*;
 use crate::store::ActivityStartIntent;
 
+#[path = "activity_demonstration.rs"]
+mod demonstration;
 #[path = "activity_evidence.rs"]
 mod evidence;
 #[path = "activity_submission.rs"]

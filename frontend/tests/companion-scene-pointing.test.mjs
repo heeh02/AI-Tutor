@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from '../vendor/three/three.module.min.js';
-import { inspectScenePointing, measureSceneArmReach } from '../companion-scene-pointing.js';
+import { inspectScenePointing, measureSceneArmReach, solveScenePointingCandidate } from '../companion-scene-pointing.js';
 
 function geometry(kind, color = 0x66aaaa) {
   return new THREE.Mesh(kind, new THREE.MeshLambertMaterial({ color }));
@@ -21,6 +21,14 @@ function graph({ cameraKind = 'perspective' } = {}) {
   return { scene, camera, robotRoot, shoulder, elbow, wrist, hand, finger, tip, target, targetId: 'block' };
 }
 const vec = p => new THREE.Vector3(p.x, p.y, p.z);
+
+function pointingRig() {
+  const g = graph();
+  for (const role of ['shoulder', 'elbow', 'wrist']) g[role].name = role + '_right';
+  g.shoulder.userData.side = 1;
+  Object.assign(g.finger.userData, { side: 1, index: 1 });
+  return { ...g, side: 'right', rigVersion: 'xiaoyu_upper_body_v2', requestId: 'point-block', targetRevision: 7 };
+}
 
 for (const cameraKind of ['perspective', 'orthographic']) {
   test(cameraKind + ' camera observes the real cap surface, aimed region and registered target', () => {
@@ -89,6 +97,65 @@ test('transparent surfaces are uncertain and genuinely invisible surfaces do not
   assert.equal(inspectScenePointing(g).status, 'ray_target');
   screen.material.visible = true; screen.material.opacity = 0; screen.material.depthWrite = false;
   assert.equal(inspectScenePointing(g).status, 'ray_target');
+});
+
+test('a scene override, nonstandard depth function or unblended zero-alpha surface cannot certify visible pointing', () => {
+  const g = pointingRig();
+  assert.equal(solveScenePointingCandidate(g).status, 'candidate_ready');
+  g.scene.overrideMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
+  assert.equal(inspectScenePointing(g).status, 'visibility_unconfirmed');
+  const candidate = solveScenePointingCandidate(g);
+  assert.equal(candidate.status, 'visibility_unconfirmed');
+  assert.equal(candidate.executed, false);
+  assert.equal(candidate.plan, undefined);
+  g.scene.overrideMaterial = null;
+  g.target.material.depthFunc = THREE.NeverDepth;
+  assert.equal(inspectScenePointing(g).status, 'visibility_unconfirmed');
+  g.target.material.depthFunc = THREE.LessEqualDepth;
+  const screen = geometry(new THREE.BoxGeometry(0.08, 0.2, 0.2));
+  screen.position.set(0.9, 1, 0);
+  Object.assign(screen.material, { transparent: true, opacity: 0, depthWrite: false, blending: THREE.NoBlending });
+  g.scene.add(screen);
+  assert.equal(inspectScenePointing(g).status, 'visibility_unconfirmed');
+});
+
+test('a later depth-independent overlay behind the target can cover the same camera pixel', () => {
+  for (const cameraKind of ['perspective', 'orthographic']) {
+    const g = graph({ cameraKind }), initial = inspectScenePointing(g);
+    const mask = geometry(new THREE.SphereGeometry(0.08, 16, 12));
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(initial.target_ndc.x, initial.target_ndc.y), g.camera);
+    mask.position.copy(vec(initial.hit.point)).addScaledVector(ray.ray.direction, 0.7);
+    mask.renderOrder = 100;
+    mask.name = 'drawn-over-target';
+    g.scene.add(mask);
+    assert.equal(inspectScenePointing(g).status, 'ray_target');
+    mask.material.depthTest = false;
+    const result = inspectScenePointing(g);
+    assert.equal(result.status, 'visibility_unconfirmed', cameraKind);
+    assert.equal(result.stage, 'camera_target');
+    assert.equal(result.obstruction.mesh, mask.name);
+    mask.position.addScaledVector(ray.ray.direction, 20);
+    assert.equal(inspectScenePointing(g).status, 'ray_target', 'geometry beyond the camera far plane cannot cover the pixel');
+  }
+});
+
+test('a partially obscured fixed block has a bounded candidate directed at a visible part of the same entity', () => {
+  const g = pointingRig();
+  g.target.geometry = new THREE.BoxGeometry(0.3, 0.32, 0.72);
+  const rail = geometry(new THREE.SphereGeometry(0.095, 20, 16));
+  rail.name = 'narrow-display-rail';
+  rail.position.set(0.7625, 1.29736, 0.6);
+  g.scene.add(rail);
+  const before = [g.robotRoot, g.shoulder, g.elbow, g.wrist, g.target, rail].map(n => n.quaternion.toArray());
+  const candidate = solveScenePointingCandidate(g);
+  assert.equal(candidate.status, 'candidate_ready', candidate.reason);
+  assert.equal(candidate.executed, false);
+  assert.equal(candidate.predicted.first_hit.entity_id, g.targetId);
+  assert.equal(candidate.target_revision, 7);
+  assert.ok(candidate.solver.evaluations <= 1024);
+  assert.ok(Math.abs(candidate.aim_point.z) > 0.1, 'the rail conceals the central patch');
+  assert.deepEqual([g.robotRoot, g.shoulder, g.elbow, g.wrist, g.target, rail].map(n => n.quaternion.toArray()), before);
 });
 
 test('ambiguous equal-depth meshes and shader-deformed vertices cannot certify the ray', () => {
@@ -168,6 +235,25 @@ test('conservative bounds remain valid with nonuniform ancestor scaling and arbi
   }
   g.robotRoot.scale.y = 0;
   assert.equal(measureSceneArmReach(g).status, 'unsupported');
+});
+
+test('a non-unit quaternion cannot prove an arm reach bound or supply a rigid pointing pose', () => {
+  const g = pointingRig();
+  // Three composes the render matrix from the quaternion. Its finite Euler
+  // angles and unit scale do not expose the induced sevenfold stretch.
+  g.shoulder.quaternion.set(0, 2, 0, 0);
+  const cap = g.tip.getWorldPosition(new THREE.Vector3());
+  g.target.position.copy(cap);
+  assert.ok(new THREE.Box3().setFromObject(g.target).containsPoint(cap));
+  assert.equal(g.shoulder.scale.x, 1);
+  assert.ok(Number.isFinite(g.shoulder.rotation.y));
+  const reach = measureSceneArmReach(g);
+  assert.equal(reach.status, 'unsupported');
+  assert.equal(reach.reason, 'invalid_arm_transform');
+  const candidate = solveScenePointingCandidate(g);
+  assert.equal(candidate.status, 'unsupported');
+  assert.equal(candidate.plan, undefined);
+  assert.equal(candidate.executed, false);
 });
 
 test('repeated observations preserve scene membership, geometry, materials and local joint poses', () => {

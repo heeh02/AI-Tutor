@@ -139,7 +139,7 @@ impl Workstation {
         intent: &ForgetConfirmationIntentV2,
     ) -> Result<Value> {
         let _guard = self.control.lock().await;
-        self.with_recovery_evidence_store(&intent.identity, |store| {
+        self.with_recovery_evidence_snapshot(&intent.identity, |store| {
             store.lookup_forget_confirmation_v2(intent)
         })
     }

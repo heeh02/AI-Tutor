@@ -9,6 +9,9 @@ mod motion_compiler;
 mod planner;
 mod rig;
 mod scene_contract;
+mod scene_intent;
+mod scene_pointing;
+mod scene_recovery;
 mod scene_runtime;
 mod scene_skill;
 mod scene_task;
@@ -53,3 +56,13 @@ pub use scene_task::{SceneResource, SceneTaskKernel};
 mod scene_integration_tests;
 
 pub use scene_runtime::SceneRuntime;
+
+pub use scene_intent::{
+    ACTIVITY_SCENE_INTENT_VERSION, ActivitySceneCreate, SCENE_PROPOSAL_VERSION, SceneIntentBudget,
+    SceneIntentSource, SceneProposal,
+};
+
+pub use scene_pointing::{
+    PointingEvidenceMatch, PointingEvidenceWindow, PointingReadback, PointingStepContext,
+    SCENE_POINTING_EVIDENCE_VERSION,
+};

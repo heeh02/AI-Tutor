@@ -16,7 +16,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-function setup(overrides = {}, { unbound = false } = {}) {
+function setup(overrides = {}, { unbound = false, sceneReadbackOnly = false } = {}) {
   let now = 1000, wireCounter = 0, epoch = 4_000_000_000_000_000, timerCounter = 0;
   const calls = [], timers = new Map(), roots = { x: 0.2, y: 0, z: 0.5, yaw_deg: 370 };
   const identity = examples.register.expected_identity;
@@ -79,7 +79,7 @@ function setup(overrides = {}, { unbound = false } = {}) {
       renderer_retired: ['hidden', 'unmounted', 'reduced_motion', 'context_lost', 'character_changed'].includes(body.reason) };
     throw new Error(`unexpected operation: ${operation}`);
   }
-  const transport = new CompanionC1Transport({ robot, contract: CONTRACT, clock: () => now,
+  const transport = new CompanionC1Transport({ robot, contract: CONTRACT, clock: () => now, sceneReadbackOnly,
     wireId: () => `wire-mount-${++wireCounter}`, schedule, unschedule,
     send: async (operation, body, meta) => {
       calls.push({ operation, body: clone(body), meta });
@@ -733,13 +733,17 @@ test('cancel ACKs with a foreign execution, source, reason or terminal fact stay
   }
 });
 
+function preparedWave(s, ctx) {
+  const wire = s.transport.registeredRenderer(ctx);
+  return { step_id: ctx.request_id, kind: 'wave', c1_request_id: ctx.request_id, c1_prepared: true,
+    requires_c1_claim: true, c1_candidate: { ...clone(examples.candidate_execution_response), identity: ctx.identity,
+      renderer: wire, request_id: ctx.request_id }, c1_plan: { ...clone(examples.claim_response.plan), plan_id: ctx.request_id } };
+}
+
 test('a scene-prepared wave skips inference and charges the shorter original scene deadline', async () => {
   const s = setup(), ctx = s.context('prepared-wave');
   await s.transport.register(ctx);
-  const wire = s.transport.registeredRenderer(ctx);
-  const step = { step_id: ctx.request_id, kind: 'wave', c1_request_id: ctx.request_id, c1_prepared: true,
-    requires_c1_claim: true, c1_candidate: { ...clone(examples.candidate_execution_response), identity: ctx.identity,
-      renderer: wire, request_id: ctx.request_id }, c1_plan: { ...clone(examples.claim_response.plan), plan_id: ctx.request_id } };
+  const step = preparedWave(s, ctx);
   const scope = { ...ctx, deadline_ms: ctx.started_at_ms + 1800 };
   assert.throws(() => s.transport.adoptSceneWave(scope, { ...step, c1_request_id: 'other' }));
   assert.equal(s.transport.adoptSceneWave(scope, step).status, 'planned_only');
@@ -748,4 +752,20 @@ test('a scene-prepared wave skips inference and charges the shorter original sce
   assert.equal(grant.deadline_ms, scope.deadline_ms);
   assert.equal(grant.request_id, step.step_id);
   assert.equal(grant.plan.duration_ms, 1200);
+});
+
+test('scene wave reads an accepted but lost C1 claim once and keeps its original authorization off the local controller', async () => {
+  let stored;
+  const s = setup({
+    claim(body, meta, reply) { stored = statusView(reply); return offline(); },
+    status() { return ok(stored); },
+  }, { sceneReadbackOnly: true });
+  const ctx = s.context('lost-scene-wave');
+  await s.transport.register(ctx);
+  s.transport.adoptSceneWave(ctx, preparedWave(s, ctx));
+  await assert.rejects(s.transport.claim(ctx, { recover: true }), /claim_unconfirmed/);
+  assert.deepEqual(s.calls.map(c => c.operation), ['register','observe','claim','status']);
+  assert.ok(s.calls.slice(2).every(c => c.body.request_id === ctx.request_id));
+  assert.equal(s.controller.snapshot().active, null);
+  assert.deepEqual(s.receipts, []);
 });

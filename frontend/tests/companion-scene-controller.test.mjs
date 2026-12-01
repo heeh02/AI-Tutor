@@ -407,6 +407,55 @@ test('an ACK following a foreground gap without intervening advance keeps local 
   assert.equal(h.controller.snapshot().reason, 'frame_gap');
 });
 
+test('time spent inside a synchronous root read or write belongs to the same 250 ms frame', () => {
+  for (const port of ['read', 'apply']) {
+    const h = harness();
+    h.controller.start(h.goal());
+    const before = h.rootPort.read(), original = h.rootPort[port];
+    let stall = true;
+    h.rootPort[port] = (...args) => {
+      const result = original(...args);
+      if (stall) { stall = false; h.clock.now += 71; }
+      return result;
+    };
+    // 180 ms between RAF calls and another 71 ms inside the adapter.
+    const stopped = h.advance(180);
+    assert.equal(stopped.reason, 'frame_gap', port);
+    assert.equal(stopped.status, 'paused');
+    assert.equal(h.world.snapshot().tick, 0);
+    assert.deepEqual(h.rootPort.read(), before);
+    assert.equal(h.writes.length, port === 'read' ? 0 : 2, 'only a provisional write needs rollback');
+    assert.deepEqual(stopped.stopped_at.robot, before);
+    assert.equal(h.cancels.length, 1);
+  }
+});
+
+test('a final root read that outlives the frame or loses its owner during the ACK stays unknown', async () => {
+  for (const reason of ['frame_gap', 'owner_lost', 'deadline_expired']) {
+    const hold = deferred();
+    let payload;
+    const h = harness({ overrides: { report: result => { payload = result; return hold.promise; } } });
+    const goal = h.goal();
+    h.controller.start(goal);
+    assert.equal(h.run().status, 'reporting');
+    const read = h.rootPort.read;
+    h.rootPort.read = () => {
+      const pose = read();
+      if (reason === 'frame_gap') h.clock.now += 251;
+      else if (reason === 'owner_lost') h.clock.current = false;
+      else h.clock.now = goal.deadline_ms;
+      return pose;
+    };
+    hold.resolve(ack(payload));
+    await settle();
+    const state = h.controller.snapshot();
+    assert.equal(state.status, 'unknown', reason);
+    assert.equal(state.reason, reason);
+    assert.equal(state.local_outcome, 'completed');
+    assert.equal(state.confirmation, 'unknown');
+  }
+});
+
 test('a final legal turn at the iteration limit is verified and canonical 180 degrees survives world and root readback', () => {
   const h = harness({ robot: { x: 0, z: 0.9, yaw: Math.PI - 0.02 }, target: makeTarget(0, -0.1), limits: { maxIterations: 1 } });
   h.controller.start({ ...h.goal('face', 'face_entity'), angle_tolerance: 0 });

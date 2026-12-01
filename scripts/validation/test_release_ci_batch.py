@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 CANARY = "private-test-child-command-output"
 
 
-def fixture(path, mode):
+def fixture(path, mode, catalog="central"):
     # The real central runner and both real admission processes execute against
     # a Git-pinned synthetic catalog. Only its tiny Python probe may run.
     root = path/"source checkout"
@@ -28,7 +28,8 @@ def fixture(path, mode):
     shutil.copyfile(HERE.parent/"vendor/es-module-lexer/lexer.mjs", target)
     write(root/"probe.py", 'print("'+CANARY+'")\n'+PROBE)
     write(root/"sample.txt", "controlled synthetic input")
-    canonical = json.loads((HERE/"release_cases_v1.json").read_bytes())
+    filename = "release_cases_v1.json" if catalog == "central" else "release_simulation_cases_v1.json"
+    canonical = json.loads((HERE/filename).read_bytes())
     rows = []
     frozen_files = set()
     for i, row in enumerate(canonical["cases"]):
@@ -41,7 +42,7 @@ def fixture(path, mode):
             rows.append(case(row["case_id"], mode, requirements=requirements))
     for name in sorted(frozen_files):
         write(root/name, (HERE.parents[1]/name).read_bytes())
-    write(root/"scripts/validation/release_cases_v1.json",
+    write(root/"scripts/validation"/filename,
           {"schema_version": 1, "catalog_version": "ci.batch.fixture", "cases": rows})
     return attested_bundle(path)
 
@@ -121,6 +122,24 @@ class BatchTests(unittest.TestCase):
         self.assertEqual((result["exit_code"], result["stage"]), (3, "audit_export"))
         self.assertEqual(json.loads((out/"private/run/summary.json").read_bytes())["exit_code"], 1)
         self.assertEqual([p.name for p in (out/"public").iterdir()], ["status.json"])
+
+    def test_supplemental_scene_catalog_reuses_frozen_audit_without_central_admission(self):
+        for mode, code in (("pass", 2), ("fail", 1)):
+            with self.subTest(mode=mode):
+                b = fixture(self.base/("scene-"+mode), mode, catalog="simulation")
+                out = self.base/("scene-result-"+mode)
+                result = batch.run(b.root, b.directory, b.manifest_sha256, b.build_sha256,
+                                   out, catalog="simulation")
+                self.assertEqual(result["exit_code"], code,
+                    (out/"private/error.json").read_text() if (out/"private/error.json").exists() else result)
+                self.assertEqual((result["catalog"], result["case_count"], result["decisions"]),
+                                 ("simulation", 6, {}))
+                self.assertEqual(result["counts"], {"PASS": int(mode=="pass"), "FAIL": int(mode=="fail"), "NOT_RUN": 5})
+                self.assertEqual({p.name for p in (out/"public").iterdir()}, {"status.json", "index.json"})
+                index = json.loads((out/"public/index.json").read_text())
+                self.assertEqual([r["case_id"] for r in index["cases"]],
+                    ["sim.headless", "sim.core", "sim.webgl", "sim.scripted_model", "sim.real_model", "sim.device"])
+                self.assertNotIn(CANARY, json.dumps(index))
 
     def test_preserves_existing_output_and_rejects_output_inside_candidate(self):
         out = self.base/"existing"

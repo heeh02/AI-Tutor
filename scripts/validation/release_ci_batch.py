@@ -55,7 +55,8 @@ def public_admission(raw, receipt_sha, code, policy, index, program):
             "canonical_catalog_git_blob_sha256": raw["canonical_catalog_git_blob_sha256"]}
 
 
-def run(root, bundle, manifest_pin, build_pin, output, previous_install=None):
+def run(root, bundle, manifest_pin, build_pin, output, previous_install=None, *, catalog="central"):
+    require(catalog in ("central", "simulation"), "Unknown fixed catalog")
     root, bundle, output = (Path(os.path.abspath(p)) for p in (root, bundle, output))
     checked_path(output.parent, directory=True)
     require(not output.is_relative_to(bundle), "Batch output overlaps the frozen bundle")
@@ -77,6 +78,8 @@ def run(root, bundle, manifest_pin, build_pin, output, previous_install=None):
         arguments = ["freeze", "--root", root, "--exe", bundle/"bin/ai-tutor.exe", "--ui", bundle/"ui",
                      "--manifest", bundle/"candidate-manifest.json", "--manifest-sha256", manifest_pin,
                      "--build-report", bundle/"release-build.json", "--build-report-sha256", build_pin, "--output", freeze_file]
+        if catalog == "simulation":
+            arguments.extend(["--catalog", root/"scripts/validation/release_simulation_cases_v1.json"])
         if previous_install:
             arguments.extend(["--previous-install", Path(previous_install).absolute()])
         require(invoke(central, arguments, private/"freeze.log") == 0, "Candidate freeze failed")
@@ -84,7 +87,7 @@ def run(root, bundle, manifest_pin, build_pin, output, previous_install=None):
         frozen, freeze_pin = read_json(freeze_file, freeze_ack["freeze_sha256"])
         order = frozen["case_order"]
         require(freeze_ack["exit_code"] == 0 and freeze_ack["freeze_sha256"] == freeze_pin
-                and len(order) == len(set(order)) == freeze_ack["cases"] == 31
+                and len(order) == len(set(order)) == freeze_ack["cases"] == (31 if catalog == "central" else 6)
                 and freeze_ack["source_sha"] == frozen["source_sha"] == git["sha"]
                 and frozen["candidate_manifest_sha256"] == manifest_pin
                 and frozen["native_provenance"]["source_input_attestation"] == "MATCHED"
@@ -127,7 +130,7 @@ def run(root, bundle, manifest_pin, build_pin, output, previous_install=None):
                 and index["candidate_manifest_sha256"] == manifest_pin, "Pinned export disagrees with the matrix")
         decisions = {}
         public_files = {"index.json": index_pin}
-        for policy in POLICIES:
+        for policy in (POLICIES if catalog == "central" else ()):
             stage = policy
             target = private/(policy+".json")
             decision_code = invoke(policy_program, [*evidence, "--expected-source", git["sha"], "--policy", policy,
@@ -147,7 +150,7 @@ def run(root, bundle, manifest_pin, build_pin, output, previous_install=None):
                 and hash_file(run_dir/"run.json") == run_pin and hash_file(staged/"index.json") == index_pin,
                 "Candidate or evidence changed during the batch")
         status = {"schema_version": 1, "kind": "release_ci_batch", "exit_code": code, "outcome": OUTCOMES[code],
-                  "case_count": len(order), "counts": index["counts"], "source_sha": git["sha"],
+                  "catalog": catalog, "case_count": len(order), "counts": index["counts"], "source_sha": git["sha"],
                   "candidate_manifest_sha256": manifest_pin, "build_report_sha256": build_pin, "freeze_sha256": freeze_pin,
                   "run_sha256": run_pin, "index_sha256": index_pin, "decisions": decisions}
         new_file(staged/"status.json", status)
@@ -160,7 +163,7 @@ def run(root, bundle, manifest_pin, build_pin, output, previous_install=None):
     except ERRORS as exc:
         new_file(private/"error.json", {"stage": stage, "detail": str(exc)})
         public.mkdir()
-        status = {"schema_version": 1, "kind": "release_ci_batch", "exit_code": 3, "outcome": OUTCOMES[3], "stage": stage}
+        status = {"schema_version": 1, "kind": "release_ci_batch", "exit_code": 3, "outcome": OUTCOMES[3], "catalog": catalog, "stage": stage}
         new_file(public/"status.json", status)
         return status
 
@@ -172,13 +175,14 @@ def main():
     p.add_argument("--manifest-sha256", required=True)
     p.add_argument("--build-report-sha256", required=True)
     p.add_argument("--previous-install", type=Path)
+    p.add_argument("--catalog", choices=("central", "simulation"), default="central")
     try:
         a = p.parse_args()
     except SystemExit as exc:
         # Exit 2 is reserved for a real, audited matrix with incomplete coverage.
         raise SystemExit(3 if exc.code == 2 else exc.code) from None
     try:
-        result = run(a.root, a.bundle, a.manifest_sha256, a.build_report_sha256, a.output, a.previous_install)
+        result = run(a.root, a.bundle, a.manifest_sha256, a.build_report_sha256, a.output, a.previous_install, catalog=a.catalog)
     except ERRORS:
         p.exit(3, "Batch requires a fresh output path with an existing, ordinary parent.\n")
     print(json.dumps(result, sort_keys=True))

@@ -492,3 +492,94 @@ fn product_rug_supports_the_measured_character_and_the_actual_red_block() -> Res
     assert!(scene.validate().is_err());
     Ok(())
 }
+
+#[test]
+fn an_edit_can_carry_a_final_in_bounds_displacement_but_cannot_finish_the_old_step() -> Result<()> {
+    let scene = direct();
+    let goal = goal();
+    let old = compile_next_skill(&scene, &goal)?.unwrap();
+    let mut after = sample_after(&scene, &old);
+    after.entities[0].revision += 1;
+    after.entities[0].z += 0.2;
+    after.layout_revision += 1;
+    validate_stopping_motion(&old, &scene, &after, dt(&old))?;
+    assert_eq!(
+        step_effect(&old, &after, &goal).unwrap_err().to_string(),
+        "scene_step_dependencies"
+    );
+    let next = compile_next_skill(&after, &goal)?.unwrap();
+    assert_eq!(old.target_binding(), ("block", 1));
+    assert_eq!(next.target_binding(), ("block", 2));
+
+    // A changed scene cannot advance the trusted root off the authorized segment.
+    let mut teleported = after.clone();
+    teleported.robot.z += 0.1;
+    assert_eq!(
+        validate_stopping_motion(&old, &scene, &teleported, dt(&old))
+            .unwrap_err()
+            .to_string(),
+        "scene_step_path"
+    );
+    assert_eq!(
+        validate_stopping_motion(&old, &scene, &after, Duration::from_millis(1))
+            .unwrap_err()
+            .to_string(),
+        "scene_step_speed"
+    );
+
+    // Deletion retains the measured displacement but removes the ability to select any next step.
+    let mut deleted = after.clone();
+    deleted.entities.clear();
+    validate_stopping_motion(&old, &scene, &deleted, dt(&old))?;
+    assert_eq!(
+        compile_next_skill(&deleted, &goal).unwrap_err().to_string(),
+        "scene_target_missing"
+    );
+
+    // The robot's new pose may be valid while the swept path crosses a newly moved thin wall.
+    after.entities.push(entity(
+        "slider",
+        EntityKind::Obstacle,
+        (scene.robot.x + after.robot.x) * 0.5,
+        scene.robot.z,
+        0.004,
+        0.10,
+    ));
+    after.validate()?;
+    assert_eq!(
+        validate_stopping_motion(&old, &scene, &after, dt(&old))
+            .unwrap_err()
+            .to_string(),
+        "scene_step_path"
+    );
+    Ok(())
+}
+
+#[test]
+fn stopping_between_edits_preserves_the_immediately_preceding_obstacle_layout() -> Result<()> {
+    let original = direct();
+    let step = compile_next_skill(&original, &goal())?.unwrap();
+    let mut last = original.clone();
+    let mut latest = sample_after(&original, &step);
+    let wall_x = (last.robot.x + latest.robot.x) * 0.5;
+    last.entities.push(entity(
+        "transient",
+        EntityKind::Obstacle,
+        wall_x,
+        last.robot.z,
+        0.005,
+        0.15,
+    ));
+    last.layout_revision += 1;
+    last.validate()?;
+    latest.layout_revision = last.layout_revision + 1;
+    latest.validate()?;
+    validate_stopping_motion(&step, &original, &latest, dt(&step))?;
+    assert_eq!(
+        validate_previous_stop_layout(&last, &latest)
+            .unwrap_err()
+            .to_string(),
+        "scene_step_path"
+    );
+    Ok(())
+}

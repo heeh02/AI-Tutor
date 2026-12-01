@@ -9,7 +9,7 @@ import sys
 import tempfile
 import uuid
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.path.abspath(__file__)).parents[1]
 sys.path.insert(0, str(ROOT / "scripts/validation"))
 from release_artifacts import (ArtifactError, BINDGEN_VERSION, BUILD_MANIFEST, asset_contract,
                                check_entry, check_hash, checked_path, collect_files)
@@ -43,9 +43,22 @@ def publish(stage, output):
             lock.unlink()
 
 
+def output_directory(output):
+    path = Path(os.path.abspath(output))
+    existing = path
+    while not os.path.lexists(existing):
+        if existing == existing.parent:
+            raise ArtifactError(f"output has no existing directory ancestor: {path}")
+        existing = existing.parent
+    # Reject redirects before expanding Windows short names. Resolve the
+    # existing portion only, since the destination and its parent can be new.
+    parent = checked_path(existing, directory=True).resolve(strict=True)
+    return parent / path.relative_to(existing)
+
+
 def build(root, output, *, release=False):
-    root = checked_path(root, directory=True)
-    output = Path(os.path.abspath(output))
+    root = checked_path(root, directory=True).resolve(strict=True)
+    output = output_directory(output)
     assets = asset_contract(root)
     inputs = [root / asset.source for asset in assets.values() if asset.source]
     inputs += [root / name for name in ("frontend/build.py", "frontend/build.ps1",
@@ -83,8 +96,16 @@ def build(root, output, *, release=False):
         # Cargo releases its target lock before wasm-bindgen reads the result.
         # The private target directory keeps concurrent builds' inputs distinct.
         target = Path(temp) / "cargo"
-        subprocess.run(cargo + ["build", "--locked", "-p", "tutor-ui", "--target-dir", str(target),
-                                "--target", "wasm32-unknown-unknown", "--release"], cwd=root, check=True, env=environment)
+        arguments = ["build", "--locked", "-p", "tutor-ui", "--target-dir", str(target),
+                     "--target", "wasm32-unknown-unknown", "--release"]
+        if release and (record := environment.get("AI_TUTOR_UI_COMPILE_ARGUMENTS")):
+            # The candidate orchestrator compares this launch to the independent
+            # Windows Job receipt. Absolute paths live only in its private stage.
+            record = Path(record)
+            checked_path(record.parent, directory=True)
+            with record.open("x", encoding="ascii") as stream:
+                json.dump({"arguments": arguments}, stream)
+        subprocess.run(cargo + arguments, cwd=root, check=True, env=environment)
         wasm = checked_path(target / "wasm32-unknown-unknown/release/tutor-ui.wasm")
         stage = Path(temp) / "dist"
         (stage / "assets").mkdir(parents=True)

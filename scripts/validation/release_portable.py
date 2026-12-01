@@ -24,6 +24,7 @@ from release_source import (indexed_files, discovered_files, read_input, invento
                             checkout_git, REQUIRED, capture_snapshot, check_unchanged)
 from release_acceptance import launch
 from release_assertions import checked_locations, code_locations, harness_result, compiler_failure
+from release_wave_diagnostics import collect_wave_failure
 from release_compiler import ordinary_environment, compile_environment, compile_evidence
 
 
@@ -316,18 +317,22 @@ def run_rust(session, mode, pre):
     command = cargo+['test', '--locked', '--offline', '-p', package, '--tests', '--no-run', '--message-format=json-render-diagnostics']
     code, build = session.call(command, mode+'-build', compile_kind='test_no_run')
     require(code == 0, 'Cargo failed to build '+mode+' tests; original exit is retained in commands')
-    programs = {}
+    programs, by_source = {}, {}
     for line in build.splitlines():
         if line.startswith('{"reason":'):
             event = json.loads(line)
             if (event.get('reason') == 'compiler-artifact' and event.get('profile', {}).get('test') is True
                     and event.get('executable') and physical_path(event['manifest_path']) == root/'rust'/package/'Cargo.toml'):
-                executable = checked_path(Path(event['executable']))
+                executable = physical_path(event['executable'])
                 src = physical_path(event['target']['src_path'])
                 require(src.is_relative_to(root), 'Cargo test source is outside the checked source root')
                 source = src.relative_to(root).as_posix()
+                require(by_source.setdefault(source, executable) == executable and
+                        (str(executable) not in programs or programs[str(executable)]['source'] == source),
+                        'Cargo attributed multiple source targets or executables to one test harness')
                 programs[str(executable)] = {'source': source, 'sha256': hash_file(executable), 'cargo_fresh': event.get('fresh')}
-    require(programs, 'Cargo produced no test programs')
+    required_source = 'rust/ai-tutor/src/lib.rs' if mode == 'backend' else 'rust/tutor-ui/src/main.rs'
+    require(required_source in by_source, 'Cargo did not produce the required package test harness')
     groups = []
     fixture = None
     observed_exclusions = set()
@@ -491,6 +496,11 @@ def run_mode(session, mode, pre, ui, browser):
             require(len(test_results) == len(CASES[case])
                     and (named_failure or (scenario is not None and not scenario['passed'])) == (observed[0] == 'FAIL'),
                     'browser status lacks complete named assertions')
+            if case == 'ab.m1.wave_stay' and named_failure:
+                failed = [name for target in test_results for name, state in target['tests'].items() if state == 'FAILED']
+                failure_diagnostic, _ = collect_wave_failure(report, failed)
+                require(value.get('observation', {}).get('wave_failure') == failure_diagnostic,
+                        'wave failure differs from the retained browser evidence')
             if case in D12 and observed[0] == 'FAIL':
                 failure_diagnostic = (d12_failure_diagnostic(session.root, case, report) if named_failure
                                       else {'stage': 'scenario_receipts', 'error_type': None,

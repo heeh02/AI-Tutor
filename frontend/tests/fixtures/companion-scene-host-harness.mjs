@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import * as THREE from '../../vendor/three/three.module.min.js';
 
-class TestNode extends EventTarget {
+export class TestNode extends EventTarget {
   attributes = new Map();
   children = [];
   dataset = {};
@@ -29,6 +29,29 @@ class TestNode extends EventTarget {
   }
   getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 420 }; }
   closest() { return null; }
+  append(...nodes) {
+    for (const node of nodes) {
+      node.remove();
+      node.parentNode = this;
+      this.children.push(node);
+      if (this.isConnected) node.setConnected(true);
+    }
+  }
+  replaceChildren(...nodes) {
+    for (const child of [...this.children]) {
+      child.setConnected(false);
+      child.remove();
+    }
+    this.append(...nodes);
+  }
+  setConnected(connected) {
+    if (Boolean(this.isConnected) === connected) return;
+    this.isConnected = connected;
+    if (connected) this.connectedCallback?.();
+    else this.disconnectedCallback?.();
+    for (const child of this.children) child.setConnected(connected);
+  }
+  get options() { return this.children; }
 }
 
 const registry = new Map();
@@ -123,9 +146,17 @@ class RendererSink {
 
 await import('../../robot-companion.js');
 export const { CompanionSceneHost } = await import('../../companion-scene-host.js');
-class SceneRobot extends (registry.get('ai-tutor-robot')) {
+export class SceneRobot extends (registry.get('ai-tutor-robot')) {
   closest(selector) { return selector === '.home-robot-scene.has-room' ? this : null; }
   _buildScene() { super._buildScene(new RendererSink()); }
+}
+
+export function advanceSceneFrame(clock, ms) {
+  clock.now += ms;
+  const callbacks = [...frames.values()];
+  frames.clear();
+  for (const callback of callbacks) callback(clock.now);
+  return clock.now;
 }
 
 export function mount(t) {
@@ -145,13 +176,7 @@ export function mount(t) {
   robot.connectedCallback();
   assert.equal(robot.dataset.renderState, 'ready', robot.dataset.renderError);
   robot._intersectionObserver.callback([{ isIntersecting: true }]);
-  const frame = (ms = 100) => {
-    clock.now += ms;
-    const callbacks = [...frames.values()];
-    frames.clear();
-    for (const callback of callbacks) callback(clock.now);
-    return clock.now;
-  };
+  const frame = (ms = 100) => advanceSceneFrame(clock, ms);
   const warm = () => {
     for (let i = 0; i < 24 && robot.getRendererDiagnostics().state !== 'ready'; i++) frame();
     assert.equal(robot.getRendererDiagnostics().state, 'ready', JSON.stringify(robot.getRendererDiagnostics()));

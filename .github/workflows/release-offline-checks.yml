@@ -3,7 +3,12 @@ name: Release offline checks
 on:
   workflow_dispatch:
   push:
-    branches: [work/f-windows-release, work/v1.2-f-release-evidence, integration/companion-next]
+    # Work branches run on their PR synchronize event. Starting both push and
+    # PR jobs for the same SHA makes Windows cancellation block the second run.
+    # Open a draft PR for a work branch without one. Integrated code still gets
+    # a push gate independently of whether an integration PR exists. Manual
+    # dispatch also requires this workflow to be registered on the default branch.
+    branches: [integration/companion-next]
   pull_request:
 concurrency:
   # A new source revision must not cancel evidence collection for a frozen
@@ -30,6 +35,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Audit registered commands without executing product or device paths
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          python -B scripts/validation/release_catalog_audit.py --root . --output target/catalog-audit.json
+          $code = $LASTEXITCODE
+          if ($code -eq 2) { Write-Host 'Declared scene dependencies remain unbound; no pass is claimed.'; exit 0 }
+          exit $code
       - name: Toolchain discovery fixtures on Windows PowerShell
         shell: powershell
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-build-rust.ps1
@@ -64,7 +77,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-acceptance-preflight
-          path: target/windows-acceptance-preflight.json
+          path: |
+            target/windows-acceptance-preflight.json
+            target/catalog-audit.json
           if-no-files-found: error
           retention-days: 14
 
@@ -167,10 +182,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  windows-previous:
+    uses: ./.github/workflows/release-upgrade-checks.yml
+    with:
+      operation: previous
+      current_source: ${{ github.event.pull_request.head.sha || github.sha }}
+      previous_source: 17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216
+
   windows-product:
+    outputs:
+      current_pins: ${{ steps.upload_candidate.outcome == 'success' && steps.export_candidate.outputs.pins || '' }}
     runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: source with spaces 学习
     timeout-minutes: 90
     env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
       CARGO_BUILD_JOBS: '1'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -179,6 +207,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: source with spaces 学习
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -186,32 +216,26 @@ jobs:
         with:
           node-version: '22'
       - name: Prepare pinned compiler, CMake and libclang
+        id: product_tools
         shell: pwsh
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           rustup default 1.100.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -m pip install cmake==4.4.5 libclang==18.1.1 playwright==1.62.0
+          python -m pip install cmake==4.4.5 libclang==18.1.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $clangDirectory = python -c "import clang,pathlib;print(pathlib.Path(clang.__file__).parent/'native')"
           "LIBCLANG_PATH=$clangDirectory" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Prepare Chromium and the matching Python and Node browser drivers
-        shell: pwsh
-        run: |
-          python -m playwright install chromium
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $module = python -c "import pathlib,playwright; p=pathlib.Path(playwright.__file__).parent/'driver/package/index.mjs'; assert p.is_file(); print(p)"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "PLAYWRIGHT_MODULE_PATH=$module" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target/debug
-          key: portable-${{ runner.os }}-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust/**/Cargo.toml', 'vendor/**') }}
+          key: portable-${{ runner.os }}-rust-1.100.1-${{ hashFiles('source with spaces 学习/Cargo.lock', 'source with spaces 学习/Cargo.toml', 'source with spaces 学习/rust/**/Cargo.toml', 'source with spaces 学习/vendor/**') }}
       - name: Fetch dependencies before explicit offline regressions
+        id: product_dependencies
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force target | Out-Null
@@ -223,21 +247,22 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-software-evidence-${{ github.event.pull_request.head.sha || github.sha }}
-          path: target/windows-native/public-summary.json
+          path: source with spaces 学习/target/windows-native/public-summary.json
           if-no-files-found: error
           retention-days: 14
       - name: Prepare pinned assets and bindgen
-        if: ${{ !cancelled() }}
+        id: product_assets
+        if: ${{ !cancelled() && steps.product_tools.outcome == 'success' && steps.product_dependencies.outcome == 'success' }}
         shell: pwsh
         run: |
           python -B scripts/validation/release_download_assets.py --download
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tool = python -B scripts/validation/release_prepare_tools.py --directory target/pinned-tools | ConvertFrom-Json
+          $tool = python -B scripts/validation/release_prepare_tools.py --directory "$env:RUNNER_TEMP/F1 固定工具 with spaces" | ConvertFrom-Json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tool.bin_dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build exact Windows candidate in a Unicode path
         id: build_candidate
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.product_assets.outcome == 'success' }}
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candidate.ps1 -OutputDirectory "target/候选 发布/windows-rc"
       - name: Install the frozen candidate into an independent temporary directory
@@ -252,6 +277,9 @@ jobs:
           "manifest=$manifest" >> $env:GITHUB_OUTPUT
           "build=$build" >> $env:GITHUB_OUTPUT
           python -B scripts/validation/release_install_smoke.py --root . --exe "$bundle/bin/ai-tutor.exe" --ui "$bundle/ui" --manifest "$bundle/candidate-manifest.json" --manifest-sha256 $manifest --build-report "$bundle/release-build.json" --build-report-sha256 $build --output target/windows-frozen-install --report target/windows-frozen-install-report.json --powershell (Get-Command powershell.exe).Source --scenario fresh
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $receipt = (Get-FileHash target/windows-frozen-install-report.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          "receipt=$receipt" >> $env:GITHUB_OUTPUT
       - name: Export only a reverified package with successful installed-process evidence
         id: export_candidate
         if: ${{ !cancelled() && steps.install_candidate.outcome == 'success' }}
@@ -259,43 +287,38 @@ jobs:
         env:
           CANDIDATE_PIN: ${{ steps.install_candidate.outputs.manifest }}
           BUILD_PIN: ${{ steps.install_candidate.outputs.build }}
-        run: python -B scripts/validation/release_ci_export.py --root . --bundle "target/候选 发布/windows-rc" --manifest-sha256 $env:CANDIDATE_PIN --build-report-sha256 $env:BUILD_PIN --install-report target/windows-frozen-install-report.json --output target/windows-export
+          INSTALL_RECEIPT_PIN: ${{ steps.install_candidate.outputs.receipt }}
+        run: |
+          python -B scripts/validation/release_ci_export.py --root . --bundle "target/候选 发布/windows-rc" --manifest-sha256 $env:CANDIDATE_PIN --build-report-sha256 $env:BUILD_PIN --install-report target/windows-frozen-install-report.json --receipt-sha256 $env:INSTALL_RECEIPT_PIN --output target/windows-export
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $pins = @{git=(git rev-parse HEAD); artifact="windows-candidate-${{ github.event.pull_request.head.sha || github.sha }}"; manifest=$env:CANDIDATE_PIN; build=$env:BUILD_PIN; exe=(Get-FileHash "target/windows-export/distributable/bin/ai-tutor.exe" -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json -Compress
+          "pins=$pins" >> $env:GITHUB_OUTPUT
       - name: Retain the verified distributable and public install receipt
+        id: upload_candidate
         if: ${{ !cancelled() && steps.export_candidate.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-candidate-${{ github.event.pull_request.head.sha || github.sha }}
-          path: target/windows-export
+          path: source with spaces 学习/target/windows-export/distributable
           if-no-files-found: error
           retention-days: 14
-      - name: Execute all 31 frozen cases and record both admission policies
-        id: central_batch
+      - name: Retain the independent current-package install summary
         if: ${{ !cancelled() && steps.export_candidate.outcome == 'success' }}
-        shell: pwsh
-        env:
-          CANDIDATE_PIN: ${{ steps.install_candidate.outputs.manifest }}
-          BUILD_PIN: ${{ steps.install_candidate.outputs.build }}
-        run: |
-          python -B scripts/validation/release_ci_batch.py --root . --bundle "target/候选 发布/windows-rc" --manifest-sha256 $env:CANDIDATE_PIN --build-report-sha256 $env:BUILD_PIN --output "$env:RUNNER_TEMP/windows-central-batch"
-          $batchCode = $LASTEXITCODE
-          $status = Get-Content "$env:RUNNER_TEMP/windows-central-batch/public/status.json" -Raw | ConvertFrom-Json
-          if ($status.exit_code -ne $batchCode) { throw 'Central batch status and process exit disagree.' }
-          "exit_code=$batchCode" >> $env:GITHUB_OUTPUT
-          Write-Host ("Central candidate batch: " + $status.outcome + "; actual exit code " + $batchCode)
-          if ($batchCode -eq 2) {
-            Write-Host 'Software execution completed with explicitly missing cases. This does not grant release admission.'
-            exit 0
-          }
-          exit $batchCode
-      - name: Retain the public full-matrix index and admission decisions
-        if: ${{ !cancelled() && steps.central_batch.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
-          name: windows-central-evidence-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            ${{ runner.temp }}/windows-central-batch/public/index.json
-            ${{ runner.temp }}/windows-central-batch/public/internal-software-trial.json
-            ${{ runner.temp }}/windows-central-batch/public/full-release.json
-            ${{ runner.temp }}/windows-central-batch/public/status.json
+          name: windows-install-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: source with spaces 学习/target/windows-export/public-install.json
           if-no-files-found: error
           retention-days: 14
+
+  windows-candidate-lifecycle:
+    needs: [windows-product, windows-previous]
+    if: ${{ !cancelled() && needs.windows-product.outputs.current_pins != '' && needs.windows-previous.result == 'success' }}
+    uses: ./.github/workflows/release-upgrade-checks.yml
+    with:
+      operation: lifecycle
+      current_source: ${{ github.event.pull_request.head.sha || github.sha }}
+      previous_source: 17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216
+      current_pins: ${{ needs.windows-product.outputs.current_pins }}
+      previous_pins: ${{ needs.windows-previous.outputs.previous_pins }}
+      run_central: true

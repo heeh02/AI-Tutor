@@ -13,8 +13,9 @@ import unittest
 from unittest import mock
 
 import release_source as source
+from release_artifacts import create_candidate, verify_candidate
 from test_release_artifacts import ROOT, build_command, fixture_tools
-from test_release_candidate_builder import git, init_repository
+from test_release_candidate_builder import git, init_repository, link_directory, short_path
 
 
 def put(root, name, data):
@@ -73,6 +74,45 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertEqual(before, source.validate_snapshot(before, git=before["git"], require_clean=True))
         self.assertNotIn(str(self.work), json.dumps(before, ensure_ascii=False))
 
+    def test_relocated_release_rechecks_inputs_drivers_ui_and_core_at_equal_length(self):
+        names = ("scripts/validation/scenario.json", "scripts/validation/driver.py")
+        put(self.root, ".gitattributes", "*.json text\n*.py text\n")
+        # Both spellings encode identical Git text. Only the actual captured
+        # checkout bytes distinguish these same-length inputs after relocation.
+        original, replacement = b"1\r\n2\n", b"1\n2\r\n"
+        for name in names:
+            put(self.root, name, original)
+        init_repository(self.root)
+        env = fixture_tools(self.work / "synthetic tools", self.root)
+        bundle = self.work / "original bundle"
+        ui = bundle / "ui"
+        built = subprocess.run(build_command(self.root, ui) + ["--release"], env=env, cwd=self.root,
+                               capture_output=True, timeout=60)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        exe = put(bundle, "bin/ai-tutor.exe", b"core candidate A")
+        manifest = bundle / "candidate-manifest.json"
+        expected = create_candidate(self.root, exe, ui, manifest)
+        pin = source.hash_file(manifest)
+        root = self.root.rename(self.work / "第二位置 源码")
+        bundle = bundle.rename(self.work / "第二位置 包")
+        args = (root, bundle / "bin/ai-tutor.exe", bundle / "ui", bundle / manifest.name, pin)
+        self.assertEqual(verify_candidate(*args, recheck_source_inputs=True), expected)
+        for name in names:
+            with self.subTest(source=name):
+                put(root, name, replacement)
+                self.assertFalse(source.checkout_git(root)["dirty"])
+                self.assertEqual(verify_candidate(*args), expected)
+                with self.assertRaisesRegex(source.ArtifactError, name):
+                    verify_candidate(*args, recheck_source_inputs=True)
+                put(root, name, original)
+        for path in (bundle / "ui/assets/bootstrap.js", bundle / "bin/ai-tutor.exe"):
+            with self.subTest(artifact=path.name):
+                before = path.read_bytes()
+                path.write_bytes(before[:-1] + b"B")
+                with self.assertRaisesRegex(source.ArtifactError, path.name):
+                    verify_candidate(*args, recheck_source_inputs=True)
+                path.write_bytes(before)
+
     def test_dirty_to_dirty_content_changes_identified_by_file(self):
         put(self.root, "unclean-note.txt", "ordinary developer edit")
         before = source.capture_snapshot(self.root)
@@ -103,6 +143,55 @@ class SourceInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(source.ArtifactError, "hidden from normal Git status"):
             source.capture_snapshot(self.root, require_clean=True)
 
+    def test_release_rechecks_git_content_when_size_and_mtime_match_the_index(self):
+        name = "scripts/validation/场景 输入.json"
+        put(self.root, ".gitattributes", "scripts/validation/*.json text eol=crlf\n")
+        original = b'{"scenario":1}\r\n'
+        path = put(self.root, name, original)
+        legacy = "docs/legacy-evidence.txt"
+        legacy_bytes = b"an original CRLF receipt\r\n"
+        put(self.root, legacy, legacy_bytes)
+        # Exercise Git's stat cache even on systems with high-resolution ctime.
+        git(self.root, "config", "core.trustctime", "false")
+        git(self.root, "config", "core.checkStat", "minimal")
+        earlier = time.time() - 60
+        os.utime(path, (earlier, earlier))
+        init_repository(self.root)
+        git(self.root, "config", "core.autocrlf", "true")
+        self.assertEqual(git(self.root, "cat-file", "blob", "HEAD:" + name), original.replace(b"\r\n", b"\n"))
+        self.assertEqual(git(self.root, "cat-file", "blob", "HEAD:" + legacy), legacy_bytes)
+        snapshot = source.capture_snapshot(self.root, require_clean=True)
+        records = {row["path"]: row["sha256"] for row in snapshot["files"]}
+        self.assertEqual(records[name], hashlib.sha256(original).hexdigest())
+        self.assertEqual(records[legacy], hashlib.sha256(legacy_bytes).hexdigest())
+
+        previous = path.stat()
+        path.write_bytes(original.replace(b"1", b"2"))
+        os.utime(path, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+        self.assertEqual(path.stat().st_size, previous.st_size)
+        self.assertEqual(git(self.root, "status", "--porcelain"), b"")
+        result = subprocess.run(build_command(self.root, self.ui) + ["--release"], cwd=self.root,
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"}, capture_output=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"committed Git blob: {name}".encode(), result.stderr)
+        self.assertFalse(self.ui.exists())
+
+    def test_release_detects_tracked_file_replaced_between_git_and_raw_reads(self):
+        path = self.root / self.json_input
+        committed = path.read_bytes()
+        run = subprocess.run
+
+        def replace_after_git_read(argv, **kwargs):
+            result = run(argv, **kwargs)
+            if argv[-2:] == ["hash-object", "--stdin-paths"]:
+                path.write_bytes(b"[]\n")
+            return result
+
+        self.assertEqual(len(committed), len(b"[]\n"))
+        with mock.patch.object(subprocess, "run", side_effect=replace_after_git_read):
+            with self.assertRaisesRegex(source.ArtifactError, "changed during Git blob verification: " + self.json_input):
+                source.capture_snapshot(self.root, require_clean=True)
+
     def test_missing_tracked_file_and_replaced_ignored_pin_are_errors(self):
         path = self.root / "models/companion/whale.glb"
         original = path.read_bytes()
@@ -124,6 +213,22 @@ class SourceInventoryTests(unittest.TestCase):
             self.skipTest(f"cannot create file symlink: {exc}")
         with self.assertRaisesRegex(source.ArtifactError, "symlink|redirected"):
             source.capture_snapshot(self.root)
+
+    @unittest.skipUnless(os.name == "nt", "requires real Windows junctions")
+    def test_explicit_windows_tool_must_not_traverse_a_junction(self):
+        binary = put(self.work, "编译 工具/wasm-bindgen.exe", b"tool bytes")
+        redirected = self.work / "alternate tools"
+        link_directory(binary.parent, redirected)
+        with self.assertRaisesRegex(source.ArtifactError, "reparse point"):
+            source.selected_binary(str(redirected / binary.name), self.root)
+
+    @unittest.skipUnless(os.name == "nt", "requires real Windows 8.3 aliases")
+    def test_explicit_short_windows_tool_resolves_to_the_same_regular_file(self):
+        binary = put(self.work, "编译 工具/wasm-bindgen.exe", b"tool bytes")
+        alias = short_path(binary)
+        if alias == binary:
+            self.skipTest("the temporary volume does not expose a distinct DOS alias")
+        self.assertEqual(source.selected_binary(str(alias), self.root), binary.resolve(strict=True))
 
     def test_record_checks_digest_order_modes_duplicate_and_portable_paths(self):
         snapshot = source.capture_snapshot(self.root)
