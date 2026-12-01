@@ -4,15 +4,103 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import release_ci_batch as batch
 import release_evidence_archive as archive
 from test_release_ci_batch import CANARY, fixture
+
+
+class FileRecordTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="private file identity ")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.source = self.root/"original"
+        self.source.write_bytes(b"original bytes")
+
+    @staticmethod
+    def changed(info, **values):
+        return SimpleNamespace(**{**{key: getattr(info, key) for key in dir(info) if key.startswith("st_")}, **values})
+
+    def test_different_path_and_handle_ctime_preserves_exact_copy(self):
+        native_fstat = os.fstat
+        def descriptor_info(fd):
+            info = native_fstat(fd)
+            return self.changed(info, st_ctime_ns=info.st_ctime_ns + 1000000000)
+        target = self.root/"retained"
+        with patch.object(archive.sys, "platform", "win32"), patch.object(archive.os, "fstat", side_effect=descriptor_info):
+            record = archive.file_record(self.source, target)
+        self.assertEqual(record, {"bytes": 14, "sha256": hashlib.sha256(b"original bytes").hexdigest()})
+        self.assertEqual(target.read_bytes(), self.source.read_bytes())
+
+    def test_native_modified_file_checks_path_and_handle_separately(self):
+        # Real Windows path/handle APIs, without requiring every filesystem to
+        # expose different ctimes. The portable test above forces that case.
+        time.sleep(0.05)
+        self.source.write_bytes(b"modified bytes")
+        before = self.source.lstat()
+        with self.source.open("rb") as source:
+            opened = os.fstat(source.fileno())
+        if os.name == "nt":
+            print(json.dumps({"kind": "archive_native_stat_observation", "python": sys.version.split()[0],
+                              "same_file": os.path.samestat(before, opened),
+                              "different_fields": [key for key in ("st_size", "st_mtime_ns", "st_ctime_ns", "st_birthtime_ns")
+                                                   if getattr(before, key, None) != getattr(opened, key, None)]}, sort_keys=True))
+        self.assertEqual(archive.file_record(self.source),
+                         {"bytes": 14, "sha256": hashlib.sha256(b"modified bytes").hexdigest()})
+
+    def test_changed_opened_identity_size_time_or_link_count_is_refused(self):
+        native_fstat = os.fstat
+        for field in ("st_ino", "st_dev", "st_size", "st_mtime_ns", "st_nlink", "st_mode", "st_file_attributes"):
+            with self.subTest(field=field):
+                def changed_info(fd):
+                    info = native_fstat(fd)
+                    value = (stat.S_IFDIR if field == "st_mode" else stat.FILE_ATTRIBUTE_REPARSE_POINT
+                             if field == "st_file_attributes" else getattr(info, field) + 1)
+                    return self.changed(info, **{field: value})
+                with patch.object(archive.os, "fstat", side_effect=changed_info), self.assertRaisesRegex(ValueError, "before opening"):
+                    archive.file_record(self.source)
+
+    def test_posix_changed_ctime_is_refused_before_creating_the_copy(self):
+        native_fstat = os.fstat
+        def descriptor_info(fd):
+            info = native_fstat(fd)
+            return self.changed(info, st_ctime_ns=info.st_ctime_ns + 1000000000)
+        target = self.root/"refused"
+        with patch.object(archive.sys, "platform", "linux"), patch.object(archive.os, "fstat", side_effect=descriptor_info):
+            with self.assertRaisesRegex(ValueError, "before opening"):
+                archive.file_record(self.source, target)
+        self.assertFalse(target.exists())
+
+    def test_each_api_still_refuses_its_own_changed_ctime(self):
+        native_fstat, native_lstat = os.fstat, Path.lstat
+        for channel in ("descriptor", "path"):
+            with self.subTest(channel=channel):
+                calls = 0
+                def descriptor_info(fd):
+                    nonlocal calls
+                    info = native_fstat(fd)
+                    calls += 1
+                    return self.changed(info, st_ctime_ns=info.st_ctime_ns + (calls - 1) * 1000000000)
+                def path_info(path, *args, **kwargs):
+                    nonlocal calls
+                    info = native_lstat(path, *args, **kwargs)
+                    if path == self.source:
+                        calls += 1
+                        return self.changed(info, st_ctime_ns=info.st_ctime_ns + (calls - 1) * 1000000000)
+                    return info
+                target, key, effect = ((archive.os, "fstat", descriptor_info) if channel == "descriptor"
+                                       else (Path, "lstat", path_info))
+                with patch.object(target, key, side_effect=effect, autospec=channel == "path"), self.assertRaisesRegex(ValueError, "while reading"):
+                    archive.file_record(self.source)
 
 
 class ArchiveTests(unittest.TestCase):

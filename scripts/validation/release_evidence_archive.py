@@ -56,7 +56,8 @@ def regular(info):
 
 
 def signature(info):
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
+            info.st_mode, info.st_nlink, getattr(info, "st_file_attributes", 0))
 
 
 def file_record(path, destination=None, *, expected_parent=None):
@@ -68,7 +69,15 @@ def file_record(path, destination=None, *, expected_parent=None):
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     digest, size = hashlib.sha256(), 0
     with os.fdopen(os.open(path, flags), "rb") as source:
-        require(signature(os.fstat(source.fileno())) == signature(before), "File changed before opening")
+        opened = os.fstat(source.fileno())
+        # CPython 3.12 on Windows exposes creation time through path lstat's
+        # ctime, but change time through descriptor fstat's ctime. Compare the
+        # shared identity/content fields here, then retain each API's complete
+        # before/after signature (including ctime) below.
+        require(regular(opened) and opened.st_nlink == 1 and os.path.samestat(opened, before)
+                and opened.st_size == before.st_size and opened.st_mtime_ns == before.st_mtime_ns
+                and (sys.platform == "win32" or opened.st_ctime_ns == before.st_ctime_ns),
+                "File changed before opening")
         sink, parent_fd, destination_parent = None, None, None
         try:
             if destination is not None:
@@ -95,7 +104,7 @@ def file_record(path, destination=None, *, expected_parent=None):
                 os.fsync(sink.fileno())
                 require(os.path.samestat(destination_parent, checked_path(destination.parent, directory=True).stat()),
                         "Destination directory changed while copying")
-            require(signature(os.fstat(source.fileno())) == signature(before)
+            require(signature(os.fstat(source.fileno())) == signature(opened)
                     and signature(path.lstat()) == signature(before) and size == before.st_size,
                     "File changed while reading")
         finally:
