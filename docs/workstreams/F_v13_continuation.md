@@ -6,6 +6,8 @@
 
 最新 CI 候选为 `d605113694343348b479e2473ef622e3e6d377d1`：工作分支经 PR 运行，避免同 SHA push/PR 双启动造成 Windows 取消等待；所有执行 jobs 与测试门禁不变。正式执行入口为 [run 46608462520](https://github.com/heeh02/AI-Tutor/actions/runs/46608462520)，实际结果仍按该候选单独记录。
 
+该候选 Windows fixture 已成功完成：370 项中 **365 通过、5 跳过、0 失败**，543.151 秒；全部 16 项封存用例通过，Node 渲染器子集 **88/88 通过**。[实际回执与日志摘要](evidence/F_v13/d605113/windows-fixture-result.json)。其余整包作业在此记录时仍进行，不给归档 head 或不同候选继承准入。
+
 ## 持续实现检查点
 
 - 源码：`ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715`。

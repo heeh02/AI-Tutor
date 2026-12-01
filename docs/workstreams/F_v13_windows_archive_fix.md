@@ -2,6 +2,8 @@
 
 保持 [PR #14](https://github.com/heeh02/AI-Tutor/pull/14) 与 `work/v1.3-f-release-evidence`，开发基线 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。生产修复源码 `881c362d8f036406b4c609526deeebe4aff30ce8`，代码树 `55e1c280e7906908a1928d4d6846fcd1633df081`；之后仅修正测试的候选为 `b27273ac854698392334b879ed8a1f567dcdda0f`，代码树 `adf370b35d7e2029174c943a80862586dd3b229d`。
 
+最新候选 `d605113694343348b479e2473ef622e3e6d377d1` 的真实 Windows 发布工具回归已通过：**365 通过、5 跳过、0 失败，543.151 秒**；Node 渲染器子集 **88/88 通过**。全部 16 个封存用例通过，包括确实删除副本决定、随后拒绝发布清单的负例。[Windows 原始片段及回执](evidence/F_v13/d605113/windows-fixture-result.json) · [实际作业](https://github.com/heeh02/AI-Tutor/actions/runs/46608462520/job/142507201993)。整包构建、中央矩阵及设备验收不由该结果代替。
+
 ## 实际失败及原因边界
 
 候选 `ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715` 的 [Windows fixture job](https://github.com/heeh02/AI-Tutor/actions/runs/46601938755/job/142487479921) 使用 CPython 3.12.10。354 个测试方法进入执行，349 通过、5 跳过；另有 1 个 `ArchiveTests.setUpClass` 错误，该类 11 个方法没有进入。总时长 499.972 秒、退出 1。类初始化错误不计入 unittest 的 `testsRun`，不能把通过数算成 348。
@@ -50,6 +52,8 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 连续的同 SHA push/PR 双触发使旧 run 的 fixture/Linux 作业已 cancelled，而 Windows 作业仍 in_progress，另一 PR run 长时间 pending。`d605113694343348b479e2473ef622e3e6d377d1` 将离线工作流的 push 分支限于 `integration/companion-next`，工作分支通过已开放的 PR 同步事件运行。所有 jobs、测试、构建、安装和准入步骤，以及按候选 SHA 隔离的 concurrency 规则，解析后逐项相等。代码树 `90843feac79fa458fb066e1932eca04db3a7f006`。
 
 实际观察到该提交仅有 [PR run 46608462520](https://github.com/heeh02/AI-Tutor/actions/runs/46608462520)，四项作业直接开始；没有 push 副本。[结构比较回执](evidence/F_v13/d605113/ci-trigger-comparison.json)。历史工作分支若采用此新版工作流，也需开放 draft PR 才自动运行离线检查；未采用此文件的旧分支不受影响。保留 `workflow_dispatch`，但当前默认分支 main 尚无该文件，不能承诺手动触发可用；按 [GitHub 官方条件](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)，默认分支登记后才可使用。已有 #14 不受此条件限制。
+
+Windows fixture job `142507201993` 成功完成。370 个测试方法中 365 通过、5 跳过，零错误；原生字段观察仍为同一文件且只有 `ctime` 不同，故障注入用例与其他 15 个封存用例均通过。5 个跳过分别为 Linux 子进程收养、SIGTERM/subreaper、该卷缺少适用的超长目标短路径拼写、Linux 私有 tmpfs、Unix Rustup 硬链接调度。工具发现、临时安装事务、只读预检和允许证据上传也全部成功。只读预检不计为场景执行；Node 子集 88 个全部通过。完整候选的其余 jobs 在此记录时仍运行，正式发布不作通过声明。
 
 ## 同时取回的产品结果
 

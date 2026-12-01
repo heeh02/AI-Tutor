@@ -453,11 +453,21 @@
       "sha256": "9b7718fd6b70937e5fe0d1b538f71790ba3b4e29bd066b8134795223fcbdbcb3"
     },
     {
+      "path": "d605113/windows-fixture-excerpt.txt",
+      "bytes": 5053,
+      "sha256": "89d2cea310c4cbdfb132e80b1f024a6b8fbaef04094cf50c36dc820d52fa7089"
+    },
+    {
+      "path": "d605113/windows-fixture-result.json",
+      "bytes": 1539,
+      "sha256": "a14ec87483ffdf524fa816526ea73b5bd04f944ce921ffbb03ace9f86ea72012"
+    },
+    {
       "path": "linux-product-comparison.json",
       "bytes": 7018,
       "sha256": "847cd80eae6cf9954e6557d9ad87cc53e87f26ff67c7437f848bdd2f427d2962"
     }
   ],
   "scope": "Observed results only; archive commits do not inherit candidate acceptance. CI job-log copies contain hosted-runner software/synthetic-fixture output. Product raw media, credentials and learner bodies are not part of this index.",
-  "updated_at": "2026-12-01T08:40:53.612328+00:00"
+  "updated_at": "2026-12-01T08:49:33.974308+00:00"
 }
