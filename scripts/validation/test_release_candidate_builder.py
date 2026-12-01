@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from runpy import run_path
 import shutil
 import subprocess
 import sys
@@ -470,7 +471,12 @@ class CandidateCheckoutBytes(unittest.TestCase):
             shutil.copyfile(ROOT / ".gitattributes", root / ".gitattributes")
             for name in SHELL_ASSETS:
                 shutil.copyfile(ROOT / "scripts/speech-lab" / name, assets / name)
+            profile = "qwen3_tts_12gb.yaml"
+            shutil.copyfile(ROOT / "scripts/speech-lab" / profile, assets / profile)
             init_repository(root)
+            profile_hash = run_path(str(ROOT / "scripts/speech-lab/gpu_admission.py"))["PROFILE_SHA256"]
+            pinned = git(root, "-c", "core.autocrlf=true", "cat-file", "--filters", "HEAD:scripts/speech-lab/" + profile)
+            self.assertEqual(hashlib.sha256(pinned).hexdigest(), profile_hash)
             for name in SHELL_ASSETS:
                 relative = "scripts/speech-lab/" + name
                 filtered = git(root, "-c", "core.autocrlf=true", "cat-file", "--filters", "HEAD:" + relative)

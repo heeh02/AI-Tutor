@@ -2,6 +2,8 @@
 frontend/vendor/three/* text eol=lf
 # These scripts are bundled on Windows and executed by Bash on another host.
 scripts/speech-lab/*.sh text eol=lf
+# The paired TTS/ASR admission check pins these exact Linux configuration bytes.
+scripts/speech-lab/qwen3_tts_12gb.yaml text eol=lf
 # Release evidence hashes must survive checkout on either validation host.
 scripts/*.ps1 text eol=lf
 scripts/validation/*release* text eol=lf

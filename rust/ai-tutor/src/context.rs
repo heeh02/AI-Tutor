@@ -32,14 +32,17 @@ pub fn quote_windows_arg(arg: &str) -> String {
     result
 }
 fn fits(context: &Value) -> bool {
+    fits_with_reserve(context, 256)
+}
+fn fits_with_reserve(context: &Value, reserve: usize) -> bool {
     let text = context.to_string();
     let extra = comparison::policy(context);
     let extra_chars = extra.map_or(0, |policy| policy.chars().count() + 2);
     let extra_quoted = extra.map_or(0, |policy| {
         quote_windows_arg(policy).encode_utf16().count() + 2
     });
-    text.chars().count() + extra_chars <= MAX_CONTEXT_CHARS - 256
-        && quote_windows_arg(&text).encode_utf16().count() + extra_quoted <= 21_000 - 256
+    text.chars().count() + extra_chars <= MAX_CONTEXT_CHARS - reserve
+        && quote_windows_arg(&text).encode_utf16().count() + extra_quoted <= 21_000 - reserve
 }
 
 pub(crate) fn comparison_policy(request: &Value) -> Option<&'static str> {
@@ -883,13 +886,25 @@ fn build_context_inner(
     );
     let chars = context.to_string().chars().count();
     count(&mut context, "chars", chars);
-    ensure!(fits(&context), "上下文元数据超过上限；未截断事实");
+    // Selection already reserved room for the final counters. Enforce the
+    // actual bounds here, after those counters have been written.
+    ensure!(fits_with_reserve(&context, 0), "上下文元数据超过上限；未截断事实");
     Ok(context)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn final_context_metadata_can_use_the_selection_reserve() {
+        let mut context = json!({"content":"a".repeat(MAX_CONTEXT_CHARS - 280)});
+        assert!(fits(&context));
+        context["context_selection"] = json!({"chars":17740,"omitted_history":11});
+        assert!(!fits(&context));
+        assert!(fits_with_reserve(&context, 0));
+        context["content"] = json!("a".repeat(MAX_CONTEXT_CHARS));
+        assert!(!fits_with_reserve(&context, 0));
+    }
     #[test]
     fn continuation_quotes_need_the_selected_owner_and_live_original_words() -> Result<()> {
         use crate::store::ConfirmedInputSource;
