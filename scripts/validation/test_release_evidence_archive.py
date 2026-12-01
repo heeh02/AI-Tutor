@@ -186,15 +186,21 @@ class ArchiveTests(unittest.TestCase):
         source, status = self.records['pass'][1:3]
         output = self.work/'retained'
         original = archive.audited_batch
+        injected = False
         def changed_copy(path, *args, **kwargs):
+            nonlocal injected
             result = original(path, *args, **kwargs)
-            if Path(path) == source and (output/'payload').exists():
+            # create() canonicalizes its source. Windows TEMP may use an 8.3
+            # alias, so lexical equality can silently skip the fault injection.
+            if Path(path).samefile(source) and (output/'payload').exists():
                 # Change the copy after inventory comparison; real policy replay
                 # must reject it before publishing the independent archive seal.
                 (output/'payload/public/full-release.json').unlink()
+                injected = True
             return result
         with patch.object(archive, 'audited_batch', side_effect=changed_copy), self.assertRaises(ValueError):
             archive.create(source, status['freeze_sha256'], status['run_sha256'], output)
+        self.assertTrue(injected, 'The copied policy must actually be removed before the final audit')
         self.assertFalse((output/'archive.json').exists())
 
     def test_same_length_changed_bytes_extra_missing_and_wrong_manifest_pin_refused(self):
