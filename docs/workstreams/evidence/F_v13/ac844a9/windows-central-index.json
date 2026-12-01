@@ -1,0 +1,782 @@
+{
+  "candidate_manifest_sha256": "0983cf86a841bcbf4730f4d22c6fbedef1fd391dc27bfc251df490062fe861fa",
+  "cases": [
+    {
+      "case_id": "f.toolchain.fixtures",
+      "case_snapshot_sha256": "2d441e7c449bc30be264efcfbc13c561305630a3719f3d885c2a28b8ddef31df",
+      "cleanup_confirmed": true,
+      "command_sha256": "0f64e9c7639f34c421e06aa5a5505b62a5e0e4bc01bb7f89c0153c9e23c252a4",
+      "ended_at": "2026-11-30T23:17:43.049867+00:00",
+      "evidence_sha256": [],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "38f4384643b3fa0de714d2367b712c2e0fa1c89e2cfd131ae6b831ad962b1033",
+      "log": {
+        "bytes": 3035,
+        "capture_receipt_sha256": "2549a9ec52fada6374d9d8b69640beba1828d46edf81d75aecf1787408d37c64",
+        "kind": "full",
+        "sha256": "ffc557a5698c0b0ca5c9db5044bd42850bd82f844277a567f519f3c25f3aa967",
+        "source_bytes": 3035,
+        "source_sha256": "ffc557a5698c0b0ca5c9db5044bd42850bd82f844277a567f519f3c25f3aa967"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "68fcc6e9676a25b31dbe7ae208cef7827fe7f05e84dcdcb8063310544994749f",
+      "required": true,
+      "started_at": "2026-11-30T23:17:35.245714+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.install.portable",
+      "case_snapshot_sha256": "f77f70be812b3ced1fcc1998a848dc093157bdd115f7108412f2bee53d765c2f",
+      "cleanup_confirmed": true,
+      "command_sha256": "03a2a1632baeb090159c37ed0d08e2df50cd9456ab8b5b348b954bbba9c60e46",
+      "ended_at": "2026-11-30T23:17:55.203407+00:00",
+      "evidence_sha256": [],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "38f4384643b3fa0de714d2367b712c2e0fa1c89e2cfd131ae6b831ad962b1033",
+      "log": {
+        "bytes": 642,
+        "capture_receipt_sha256": "45bd9f71594fb8e916e79bf6808e84149a88de1493499980bbdc0261adf87d93",
+        "kind": "full",
+        "sha256": "55ff4db29bbe628402f9b6aaa7e32ccd320bb1e833dae16d02eca6636c4eb9f4",
+        "source_bytes": 642,
+        "source_sha256": "55ff4db29bbe628402f9b6aaa7e32ccd320bb1e833dae16d02eca6636c4eb9f4"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "1f965b0e19dbbddfff5f6c6eb8b8d120ca7b2099ec2387a65df22b75a609e64f",
+      "required": true,
+      "started_at": "2026-11-30T23:17:45.270466+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.release.python_fixtures",
+      "case_snapshot_sha256": "48a28ba9b12d11d058e9731fefa81c05f3d549b0de4cad89c7c41fac58fa31cc",
+      "cleanup_confirmed": true,
+      "command_sha256": "b0f4dea22fd725e260d98d34b38107fce791337d3b9b3c7ee65908c27c91cd01",
+      "ended_at": "2026-11-30T23:25:21.721233+00:00",
+      "evidence_sha256": [],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 63563,
+        "capture_receipt_sha256": "1033b9d06bde54f4918ccfc7ae1985090f1609bc4d4bdd46a1fee903d3c729a0",
+        "kind": "full",
+        "sha256": "e7002626177086297ebe8b7ed4790c3cecc85dfbe55ac28fa4cae29da94a9b6b",
+        "source_bytes": 63563,
+        "source_sha256": "e7002626177086297ebe8b7ed4790c3cecc85dfbe55ac28fa4cae29da94a9b6b"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "134116fecdcaee76f7b752906e3c54d7e30ff78433ace70fc1b68b1f759b8112",
+      "required": true,
+      "started_at": "2026-11-30T23:17:57.441026+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "b.renderer.node",
+      "case_snapshot_sha256": "3b95a08b455315709bd7c8d8c29a795355acac4aa90438905f5371c906530b26",
+      "cleanup_confirmed": true,
+      "command_sha256": "d5709d1d415acfb4e360b28282a0a061b06a92f6d4c83e39ce16a333133c0132",
+      "ended_at": "2026-11-30T23:25:28.162517+00:00",
+      "evidence_sha256": [],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a",
+      "log": {
+        "bytes": 22104,
+        "capture_receipt_sha256": "81f103008dff53d7aa06c67752bd6e88ebbbd6b75e862636dc0d2336f5ac7f5e",
+        "kind": "full",
+        "sha256": "516983de045f88c463b0b98efbc210e3868de936c1f8f83f96c5898a9b3fd98e",
+        "source_bytes": 22104,
+        "source_sha256": "516983de045f88c463b0b98efbc210e3868de936c1f8f83f96c5898a9b3fd98e"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "b58f978f80f9bd83988dbc1555af1c3a0db475185f6116d1cd3c2199eed18c4c",
+      "required": true,
+      "started_at": "2026-11-30T23:25:24.035262+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.windows.backend_integration",
+      "case_snapshot_sha256": "f1dba55c28b12166c8c34cf608a2426984d1229e901e1bcb61e859473acd6311",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "probe_started": false,
+      "reason": "ENV_REQUIRED",
+      "receipt_sha256": "06b9abdcc3af50a749cae181bea21b7607c38a6b1e159c1cd4f2951f112d805a",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "f.windows.face_onnx",
+      "case_snapshot_sha256": "b02c265ca582d382c6c7d9090975d4ed36d4161393a8ab489c1d2658be3a2970",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "probe_started": false,
+      "reason": "ENV_REQUIRED",
+      "receipt_sha256": "b79723f2b531e545f064e7a5c67a609dee8c1d01d01ac322c6177f1d3c0eff54",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "d.windows.ui_tests",
+      "case_snapshot_sha256": "070e6c6a59d254960145d56d8272fcce8bc909bbc9de8dd97d8838cec213647b",
+      "cleanup_confirmed": true,
+      "command_sha256": "47c54ee5fdb394ea0ee1e57f6985e948d62cad01f1239238aabf3af055ecd5a2",
+      "ended_at": "2026-11-30T23:27:16.714970+00:00",
+      "evidence_sha256": [
+        "42d4b2659d145ade6586a7dc2482daf9c12c63fbc7d80ccfd9dc797cd08e386e",
+        "79c6d91bcc2c933299c4bb367485a77088df231ee070dbe9576e5ecdd36cc805",
+        "90069461743a0b4fa752d2ba01c0683bb039cf3f313b8c22641fafce1645449c",
+        "e44dfaa051cb2e46639eb18f1ffe0b51e52bd75cc8cc60e2f435a8d3c9379f7a"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 145,
+        "capture_receipt_sha256": "2a970b471d1734b616166be200345eefd9509d1d42b01b041748047307af74a1",
+        "kind": "full",
+        "sha256": "85bf572489e92c2e09812b57690e7e468cb2bfc231131e56398dc619afab9fed",
+        "source_bytes": 145,
+        "source_sha256": "85bf572489e92c2e09812b57690e7e468cb2bfc231131e56398dc619afab9fed"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "fb52d884c114f887bbf72d1dfa5372fe595570a099956efaf097430cd7ea814e",
+      "required": true,
+      "started_at": "2026-11-30T23:25:30.475598+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.windows.wasm_check",
+      "case_snapshot_sha256": "739da2b755209243fb55567881e106df9542701d255e38f238ba6a94827ee087",
+      "cleanup_confirmed": true,
+      "command_sha256": "cb2865569d5a759846eb8a936b217cd7cbe8a472a5bbadcec99299789f25b57b",
+      "ended_at": "2026-11-30T23:29:03.035855+00:00",
+      "evidence_sha256": [
+        "9088c36aec582654f357f4c3e6d0e068c2897fb55436bf39d110730907751403",
+        "abdf46aaa64fef49fcd00753776b130be4f0b71c3d80916154bab4134619455d",
+        "c18dc560d447a40c0ffa40080a0c74d4a6e037dff3638cb71824ec2ee29435a9"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 147,
+        "capture_receipt_sha256": "e27f24b55ceaf559a5cc584e8bd049421a143a587e129395b83e4636adeedc0b",
+        "kind": "full",
+        "sha256": "a3d9f4da0e200888be57f608c335337ea67efbd5d7154a567650c3d03b1505b8",
+        "source_bytes": 147,
+        "source_sha256": "a3d9f4da0e200888be57f608c335337ea67efbd5d7154a567650c3d03b1505b8"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "9de30ec531bd389c87b5ebdbe4883cd5bee963c5191ec6c58f96c30183a373c2",
+      "required": true,
+      "started_at": "2026-11-30T23:27:18.977435+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.windows.ntfs_transactions",
+      "case_snapshot_sha256": "eb51dc1aff04ed334a1ba75ef6df42fc7df9d134dae2b152dbe41f0b445ed678",
+      "cleanup_confirmed": true,
+      "command_sha256": "03a2a1632baeb090159c37ed0d08e2df50cd9456ab8b5b348b954bbba9c60e46",
+      "ended_at": "2026-11-30T23:29:14.497042+00:00",
+      "evidence_sha256": [],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "38f4384643b3fa0de714d2367b712c2e0fa1c89e2cfd131ae6b831ad962b1033",
+      "log": {
+        "bytes": 642,
+        "capture_receipt_sha256": "45bd9f71594fb8e916e79bf6808e84149a88de1493499980bbdc0261adf87d93",
+        "kind": "full",
+        "sha256": "55ff4db29bbe628402f9b6aaa7e32ccd320bb1e833dae16d02eca6636c4eb9f4",
+        "source_bytes": 642,
+        "source_sha256": "55ff4db29bbe628402f9b6aaa7e32ccd320bb1e833dae16d02eca6636c4eb9f4"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "9eff916113b701191688e3ce8446089e4726899142831bf6cbab29edff139e73",
+      "required": true,
+      "started_at": "2026-11-30T23:29:05.286742+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.windows.frozen_install",
+      "case_snapshot_sha256": "37193c56e343547f989dd87e157089b7505a87a4bd335b874ac946d4e568b75e",
+      "cleanup_confirmed": true,
+      "command_sha256": "6a91a5d6f26bd7da71f683ff6614679befe93a25679898400174fded8d97d8f6",
+      "ended_at": "2026-11-30T23:29:22.365109+00:00",
+      "evidence_sha256": [
+        "267cdf42b8f21c0f1a17151ed43bbdd68c6c128d516625200d7277156291f342"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 151,
+        "capture_receipt_sha256": "9dd5886a999154d14849aa337a4fd8631d1a74ba3531d95b1aedab0f90a52fe0",
+        "kind": "full",
+        "sha256": "5454fc045ce81a5c4df47d83fda038d3b3f89e93811bda0823366c94b2220aba",
+        "source_bytes": 151,
+        "source_sha256": "5454fc045ce81a5c4df47d83fda038d3b3f89e93811bda0823366c94b2220aba"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "3adca94be6e716450e37fe9e11cc3f46723673f979b0d0c2c3be96ec4d4e0ba6",
+      "required": true,
+      "started_at": "2026-11-30T23:29:16.732198+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.windows.clean_system",
+      "case_snapshot_sha256": "d670862dddcaf3de5fc751dbf7e711ce0a75ef0ef9149fa0c016001b506c6f78",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "2448c94b54da0c3c5c2edbab3c716acc680579754be6113fe2712a48053ae210",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "f.windows.previous_release_upgrade",
+      "case_snapshot_sha256": "9e23bd5f719552b20f4b6ef441157f7143f803bcef1bb91c108ab96d4b502826",
+      "cleanup_confirmed": true,
+      "command_sha256": "3f05f06e4b917050498695496937267782e995bef2e92144b099f7fcc2c90b14",
+      "ended_at": "2026-11-30T23:29:34.545619+00:00",
+      "evidence_sha256": [
+        "ffce8194b03a4cdf488e042a14535062552430638ca522bd8659e4c2108d2ca8"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 161,
+        "capture_receipt_sha256": "866fa1721eae432366ff02487e23abe0dbc9aba1a90efbd352c951968bedc4d9",
+        "kind": "full",
+        "sha256": "6cdfc1a5e0be98843306d341601d98f70871e634fe4a26fa0bd4dd6e46ec891d",
+        "source_bytes": 161,
+        "source_sha256": "6cdfc1a5e0be98843306d341601d98f70871e634fe4a26fa0bd4dd6e46ec891d"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "6d42bbc2c21c1f5c8d7fa32986b35a677bf9a7e59c3dee7f2280e31c4ad53c48",
+      "required": true,
+      "started_at": "2026-11-30T23:29:24.616583+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.windows.frozen_rollback",
+      "case_snapshot_sha256": "2767bd0f51908f9926627020aeb998a11ffd7c4f3eae6e16665b008319d18d8f",
+      "cleanup_confirmed": true,
+      "command_sha256": "b6af3e4cfef832585503fd89e15873f9ba6edd45391908470fe772a02af36bcf",
+      "ended_at": "2026-11-30T23:29:41.086007+00:00",
+      "evidence_sha256": [
+        "1a3552ce5f35f6a5156023084eb6da3239d60ac566c0c700dc4e288766f1e081"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 152,
+        "capture_receipt_sha256": "8da5f776949b041214f235566dc8599060248454a83e721d49813173f25abb4d",
+        "kind": "full",
+        "sha256": "37bb8bd3026619d0e691922b2621c336c3782a80ef6cfebf67a06c23af285aba",
+        "source_bytes": 152,
+        "source_sha256": "37bb8bd3026619d0e691922b2621c336c3782a80ef6cfebf67a06c23af285aba"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "fcb592cee7fb7a2e921d4b713070ce1ccb7446148e90dd2d10bf386da8bbe1b1",
+      "required": true,
+      "started_at": "2026-11-30T23:29:36.782161+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "f.release.http",
+      "case_snapshot_sha256": "993842ecf0cb291f21037ff422edda0a2922fe46489a64def6335f6d96433412",
+      "cleanup_confirmed": true,
+      "command_sha256": "a45ae0b5148b5929ed5cf5a82e77134b2c2735d479fd82bd05f479a409b66ce0",
+      "ended_at": "2026-11-30T23:29:47.154957+00:00",
+      "evidence_sha256": [
+        "91c6188db38f8e51cb8ca2c388fd5f682438e38614e96803e6d84cd6c50cad6b"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 236,
+        "capture_receipt_sha256": "0f0280bb0ad5a56489813b471e590efc39efc813294d8ce6d2e552ff98a3739b",
+        "kind": "full",
+        "sha256": "4d4c8d3973c92847f48bc8b2efdf5cf03eb97c6164cec2091fb7ebdf78a5981b",
+        "source_bytes": 236,
+        "source_sha256": "4d4c8d3973c92847f48bc8b2efdf5cf03eb97c6164cec2091fb7ebdf78a5981b"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "9508a904befe4b0428d8ad59ecc3da26c2565ae7be92fccecb8e297ff9acfa93",
+      "required": true,
+      "started_at": "2026-11-30T23:29:43.321284+00:00",
+      "status": "PASS"
+    },
+    {
+      "browser_error_code": "native_window_visibility_unavailable",
+      "browser_failure_stage": "hidden_tab_observation",
+      "case_id": "f.release.webgl",
+      "case_snapshot_sha256": "acb8362376a9ca0134974a0db9f2ce26c67d58bca0de9013db47fe0bde6e59f3",
+      "cleanup_confirmed": true,
+      "command_sha256": "4a9f0bc4cd732e7808471115fd01c7b2540890c099f9fae1d961e90ff8a264a5",
+      "ended_at": "2026-11-30T23:30:52.182163+00:00",
+      "evidence_sha256": [
+        "2795fd05aaa86edb22f5c4fe08bb9f0bf261d55419671ac4dd8ea441a864302a",
+        "2aba5f884419eeffbe43b74fbb1d873362315b234bf480d15b04313378e6564e",
+        "3cda8d6b3e86d9377734d164fd8950684612763e35b726ec1a35920779d1e032",
+        "56919ebe3e5872e615bf2642bcbe588938cd128c75e415d895726de8c52e6f06",
+        "7d5807f4f7bacb9738bd3c09f2f51522a692b29b5bce577c4c922e0edde4ffd7",
+        "d0511af709ad95733e9ade3cfa77467d39245089760ec09d254332bb9627a512"
+      ],
+      "executed": false,
+      "exit_code": 2,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 155,
+        "capture_receipt_sha256": "8daa2d22368dda7bd1d85e993bd47df0f45902c9333228b8f7d2007f85cb9d9d",
+        "kind": "full",
+        "sha256": "dd591e5d7c846ffe27960688c67c05a4ad3a45a138621e9282a6c7841e6e6c61",
+        "source_bytes": 155,
+        "source_sha256": "dd591e5d7c846ffe27960688c67c05a4ad3a45a138621e9282a6c7841e6e6c61"
+      },
+      "probe_started": true,
+      "reason": "ENV_REQUIRED",
+      "receipt_sha256": "c53517b3d647e51129af33a117b809412290bc3922c55386553f20a230c51410",
+      "required": true,
+      "started_at": "2026-11-30T23:29:49.610275+00:00",
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "ab.m1.wave_stay",
+      "case_snapshot_sha256": "15dd01c7453711e37f4a11baed6d226b18a6b1971c99e228cb534c60e1d70dba",
+      "cleanup_confirmed": true,
+      "command_sha256": "406e4566aa53fbe9fee8f18f0fc87bb3ce99f342eb4abd29a67c63efea7f4a82",
+      "ended_at": "2026-11-30T23:33:14.170253+00:00",
+      "evidence_sha256": [
+        "5d839a7756c19a52c4ebdffa1f44595a9119a1147a2f090cff3e7e6e25bf46ca",
+        "c14d18c3e35b838dda040219b97edc06315d7b6c7f2f70db84387e62fcfed145",
+        "cab3f48584da3c0cc48915e1e96b0d806f0a2cbb2fa47fea6251373ed680dd2d",
+        "ed481f1bc0eb6a10cb5532aaed689d346ccf8501ab89c955634572c496cbe872"
+      ],
+      "executed": true,
+      "exit_code": 1,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 157,
+        "capture_receipt_sha256": "c112b660d58474c29fe9797c031f481c5964bf7fa4935a508456923c1187e2a1",
+        "kind": "full",
+        "sha256": "4e966f512800f6e5636c861bb29e1047b1df24410df37d0749e0f9f15109b24e",
+        "source_bytes": 157,
+        "source_sha256": "4e966f512800f6e5636c861bb29e1047b1df24410df37d0749e0f9f15109b24e"
+      },
+      "named_assertions_rechecked": 2,
+      "named_test_log_sha256": "ed481f1bc0eb6a10cb5532aaed689d346ccf8501ab89c955634572c496cbe872",
+      "probe_started": true,
+      "reason": "PRODUCT_ASSERTION",
+      "receipt_sha256": "5bc5a1e01e281fc6082253be127b451bc0c8b8ec985baed0b8a770dafd80f6fe",
+      "required": true,
+      "started_at": "2026-11-30T23:30:54.551803+00:00",
+      "status": "FAIL",
+      "wave_failure": {
+        "schema_version": 1,
+        "suites": [
+          {
+            "authorized": true,
+            "control_disabled": true,
+            "frame": {
+              "frame_count": 20,
+              "gpu_completed_draws": 19,
+              "last_gap_ms": 308.10000000009313,
+              "long_draw_gaps": 3,
+              "max_gap_ms": 3907
+            },
+            "http": {
+              "cancel:200": 2,
+              "claim:200": 1,
+              "observe:200": 1,
+              "plan:200": 1,
+              "receipt:200": 1,
+              "register:200": 1
+            },
+            "phase": "unconfirmed",
+            "posts": {
+              "cancel": 2,
+              "claim": 1,
+              "observe": 1,
+              "plan": 1,
+              "receipt": 1,
+              "register": 1
+            },
+            "receipts": [
+              "started"
+            ],
+            "report_sha256": "c14d18c3e35b838dda040219b97edc06315d7b6c7f2f70db84387e62fcfed145",
+            "stage": "renderer_frames",
+            "suite": "product_wave"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "de.m1.story",
+      "case_snapshot_sha256": "a83947fe1f4e1c4d7353e6b74c6d4e9314b5a4745d97f40adc04016c4c4427f8",
+      "cleanup_confirmed": true,
+      "command_sha256": "18ed2fa6f6ae0f2bca0fa187584cf311988ed6145eea3b1cb9599faf26697e9d",
+      "ended_at": "2026-11-30T23:33:30.206110+00:00",
+      "evidence_sha256": [
+        "60a4af0acfe02e810ea445435e67d6a945da358adecc2b04e6f8271ac0401f07",
+        "86561f2417aa53e5aa17c87af45a9194ba05d9bd8307357127914b93b16740bb",
+        "8e1fe2137af6088468fd11cb2f4c13fe6719269e9576d189aa5c63fdb2617c2b"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 138,
+        "capture_receipt_sha256": "1873f7ffac1c07aafa956ca90c555c452b3e15ab34b6bc3d24a2a8e1896b498c",
+        "kind": "full",
+        "sha256": "16151380ee0cfb4e9569293f1ac014a565108e84e001b20f4cb82d90a6cd5d2d",
+        "source_bytes": 138,
+        "source_sha256": "16151380ee0cfb4e9569293f1ac014a565108e84e001b20f4cb82d90a6cd5d2d"
+      },
+      "named_assertions_rechecked": 1,
+      "named_test_log_sha256": "8e1fe2137af6088468fd11cb2f4c13fe6719269e9576d189aa5c63fdb2617c2b",
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "0c315c2e2142374ef67214158463ce27c506ee8ece31b5ea1e50b8c1dec7ecad",
+      "required": true,
+      "started_at": "2026-11-30T23:33:16.531172+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "a.motion_lifecycle",
+      "case_snapshot_sha256": "43a1724f2620823e2505e30cdcc3393371db6cd2155634fc50de0e196381c21e",
+      "cleanup_confirmed": true,
+      "command_sha256": "42b4b35edc76d85661f33b43112e851951f6d69d0cd958107178ece717d6e7ce",
+      "ended_at": "2026-11-30T23:33:38.576812+00:00",
+      "evidence_sha256": [
+        "10801b475de9d0fe1b61b5c47f76602adbdf348a27c45b796652cbd7ffa7af5b",
+        "2a111f9aaa8319188b9a97ba8a2f9e2fbd0158172d801986dca5f4f355149c5c",
+        "bdbe4ca0b5754d8b942b29080a32c8e9709ef465e2f51237c2584adea205f26f"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 145,
+        "capture_receipt_sha256": "05dda5d2a48c764279115a154383a98e89cb3a6df1d2d88bf938244d1250e9f9",
+        "kind": "full",
+        "sha256": "9a7cb743596f2d5bafb50982234608f9d28b1ee11405f53adc91953af4aa0ed5",
+        "source_bytes": 145,
+        "source_sha256": "9a7cb743596f2d5bafb50982234608f9d28b1ee11405f53adc91953af4aa0ed5"
+      },
+      "named_assertions_rechecked": 4,
+      "named_test_log_sha256": "2a111f9aaa8319188b9a97ba8a2f9e2fbd0158172d801986dca5f4f355149c5c",
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "e46cfb3be0d0ae9b53449627648ab568b68c724d778165543de311633953e0b8",
+      "required": true,
+      "started_at": "2026-11-30T23:33:32.488670+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "b.rig_interruption",
+      "case_snapshot_sha256": "040375bb4c54200e5d005aeba2a1cc77174b2314a0ba78f9bef7e58e55361c70",
+      "cleanup_confirmed": true,
+      "command_sha256": "7162d2e7e9fd4ba945e0c0a167196b7644b007b89363dfa4dba678231eb36528",
+      "ended_at": "2026-11-30T23:33:45.524129+00:00",
+      "evidence_sha256": [],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "247e9693d316da9857e44990e5e11709f596f18112251b8026ec6eed80bdf38a",
+      "log": {
+        "bytes": 56548,
+        "capture_receipt_sha256": "4eb06ff9a573b2a62901d4b7941475ffcff25486e4ea0124cf5fcf4e9fd1e289",
+        "kind": "full",
+        "sha256": "7ec86c3ddf85893c07e33606306df8839df4d8b827d7c1b399183d66eb9fb0d0",
+        "source_bytes": 56548,
+        "source_sha256": "7ec86c3ddf85893c07e33606306df8839df4d8b827d7c1b399183d66eb9fb0d0"
+      },
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "ce697063b68b034ec9a3169253efce24cc4f6187ad8ea6d87e999e360142ac6a",
+      "required": true,
+      "started_at": "2026-11-30T23:33:40.927718+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "c.capability_evidence",
+      "case_snapshot_sha256": "51935d3a7ca4b9e5ad098f0a313971d93541542907b4d6425fd3a36eda86d268",
+      "cleanup_confirmed": true,
+      "command_sha256": "21896c2728670413a41edb4cf921eb6f0a79e2b98fe18a12aa4414e814922d79",
+      "ended_at": "2026-11-30T23:33:51.169641+00:00",
+      "evidence_sha256": [
+        "641e9593e8d569afbf0bc539eeced3a3c350dd6fdd74a9e50ac8615e2609b2f5",
+        "98803c929bb26074381036dc9d9b7a8bb4cee6ade73b541fee2c9ad6a91c924a",
+        "c0882f10c8f3d91554b1e49546d45491f282e4e4740caee2309c8140f03a00f9"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 148,
+        "capture_receipt_sha256": "257858b39d6ab16a37cc9dcd93f235ed5e8a3259e3126f6ac0d74dfde7ee464d",
+        "kind": "full",
+        "sha256": "0816dfc2696d85807a519b608e0b9d8f2071b3e53f5c0b5e78ad402221af3200",
+        "source_bytes": 148,
+        "source_sha256": "0816dfc2696d85807a519b608e0b9d8f2071b3e53f5c0b5e78ad402221af3200"
+      },
+      "named_assertions_rechecked": 4,
+      "named_test_log_sha256": "641e9593e8d569afbf0bc539eeced3a3c350dd6fdd74a9e50ac8615e2609b2f5",
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "fb22a4ef5d1bdca608a49bee64fc1f26621266813686be114e6907b8ccc4503a",
+      "required": true,
+      "started_at": "2026-11-30T23:33:47.774207+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "c.teaching_fallback",
+      "case_snapshot_sha256": "dd575a45309aade6f8c2dcb5bb49b954781d2e27c375901d462a59fbe653925e",
+      "cleanup_confirmed": true,
+      "command_sha256": "b725ec756717fe04a29a816aa7e8262427bcf069768f368ecd1a1f11e4d6736d",
+      "ended_at": "2026-11-30T23:33:59.055123+00:00",
+      "evidence_sha256": [
+        "0f750776f1bb056a4e85e9bff242b0e29db21048f8de60147d32072d91daca5f",
+        "3daf1da887d15fdc11b4e76193e80d1f77b263d0dd7817e1a5c5a71cf39d8b2f",
+        "99930a2b8bd7d322fadd8abf118e92aae4f9e9aa35b3b4ff52a8d790a2682b8d"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 146,
+        "capture_receipt_sha256": "17151712a4c07d4e9caabb1801912e8f9b4b5dbfd0a5ae00112c747cfc47a019",
+        "kind": "full",
+        "sha256": "e0ff145d8d7f0fb8148f577ac3c8a83e6f1ecf13cf9153386235367e74aac080",
+        "source_bytes": 146,
+        "source_sha256": "e0ff145d8d7f0fb8148f577ac3c8a83e6f1ecf13cf9153386235367e74aac080"
+      },
+      "named_assertions_rechecked": 6,
+      "named_test_log_sha256": "0f750776f1bb056a4e85e9bff242b0e29db21048f8de60147d32072d91daca5f",
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "deed857a5b791b1e7ed42d581f9ed55a36b8d735b12aa1a74011e23456d81df1",
+      "required": true,
+      "started_at": "2026-11-30T23:33:53.448144+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "d.visible_delivery",
+      "case_snapshot_sha256": "071ee3aa012cace98458d290c453d9f591f54f80e1537d78f6a6cd1a3f0459a5",
+      "cleanup_confirmed": true,
+      "command_sha256": "fecc11828d43da07f5e778fbbb3c5db7566a3c771ff5f1c06dbdacdd31b2181f",
+      "ended_at": "2026-11-30T23:34:37.289134+00:00",
+      "evidence_sha256": [
+        "0462704363217358c46dbb6218eed8bb40e1d82ff9cb42dc7eef8ef9ad795665",
+        "545ecee00177df39c2f9551cf81339edb0d80427254e3252df9c634de28b935c",
+        "eb25ab4a2fe210994cc4c7ea100c7b489cdee107e61a122dbf9346f8526f6d5a"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 145,
+        "capture_receipt_sha256": "10d80e634259f1a5a8317be86c4a10635d8735fb734ce92f967d91303c738b10",
+        "kind": "full",
+        "sha256": "894e8b2eedcb01ceed5d7f1895257c6643787c3993aee2470d418f05dc639970",
+        "source_bytes": 145,
+        "source_sha256": "894e8b2eedcb01ceed5d7f1895257c6643787c3993aee2470d418f05dc639970"
+      },
+      "named_assertions_rechecked": 4,
+      "named_test_log_sha256": "0462704363217358c46dbb6218eed8bb40e1d82ff9cb42dc7eef8ef9ad795665",
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "6df8399511a194229d0b94276197d1c14555c30ba2f4cf7c19ae802d0e7187ed",
+      "required": true,
+      "started_at": "2026-11-30T23:34:01.340969+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "e.learning_memory",
+      "case_snapshot_sha256": "cfa2027dac47fca5b16bcd3238979506fce9070b6b849c14106ae589c4af426b",
+      "cleanup_confirmed": true,
+      "command_sha256": "0ca9e2e7172ea845268dea35b29e66532312b8a75b1a316e146afbbe18e7d46e",
+      "ended_at": "2026-11-30T23:37:39.739609+00:00",
+      "evidence_sha256": [
+        "043990e55f9d4ce2e56b51f626a56bfcc275f58c62354fba64ff11648352fb4d",
+        "1eaa6d87761152873b0b32c1d9c8f777487e04416a0ce29614bf69431f125c51",
+        "449c0e844718ff4e7b4a047d48b50ce24aa6d4fa1f79fa7a1008f4ef9eb98920",
+        "d70754e90c8fba74bf7ed7f7275e37ae65a50065ed4d6461edc0bb65915ee8d9",
+        "f49b7f40d7f27d9aa8b9289d90bc30a9c257dec29bb7557b6f34ad81520c6bd4"
+      ],
+      "executed": true,
+      "exit_code": 0,
+      "launch_program_sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "log": {
+        "bytes": 144,
+        "capture_receipt_sha256": "7435b20b32dd67b22f9822cd28eddc14d743d1e307c5eca00e433fb6d3845b19",
+        "kind": "full",
+        "sha256": "e11abd7f70b63ab34df2bb4f9ff2c8a32677858a592949472e31a6c51db803ac",
+        "source_bytes": 144,
+        "source_sha256": "e11abd7f70b63ab34df2bb4f9ff2c8a32677858a592949472e31a6c51db803ac"
+      },
+      "named_assertions_rechecked": 5,
+      "named_test_log_sha256": "1eaa6d87761152873b0b32c1d9c8f777487e04416a0ce29614bf69431f125c51",
+      "probe_started": true,
+      "reason": null,
+      "receipt_sha256": "bf890ea906035d4f25ffb94416b006a343e3196f7d42cc2794ce13e2d891d85e",
+      "required": true,
+      "started_at": "2026-11-30T23:34:39.541206+00:00",
+      "status": "PASS"
+    },
+    {
+      "case_id": "c.real_omni_motion",
+      "case_snapshot_sha256": "5aa3b2a6ff976e1bae221a090641088e2240c896800b4e053a6f732cfe9c3f99",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "measured_checks": [],
+      "pending_owner_evidence": [
+        "c.gpu_lease_and_engine_exit_after_cancel"
+      ],
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "cd74fd9d52e62be9b89cc68ef52db71056c7f620b96dc6c86636e6d357bcf941",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "c.real_deepseek_fallback",
+      "case_snapshot_sha256": "6edfd072dde3a352c72f7fb1cb8b568782f907d851d443da2121893b3d85a9b1",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "measured_checks": [],
+      "pending_owner_evidence": [
+        "c.request_bound_upstream_attempt_counts_and_late_result"
+      ],
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "76dc412fc16294d047515db5e8e1ef4d500eb87dbe006bc98169d68e07e6b5a7",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "c.synthetic_voice",
+      "case_snapshot_sha256": "f209ed37b0286207afec8448eed7fced3af295d0c8cf78b91d9587d16d15d3aa",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "measured_checks": [],
+      "pending_owner_evidence": [
+        "c.native_first_frame_and_owned_speech_process_exit"
+      ],
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "e019f08715eeaeca492879463d09950e78f4d5ed452ac60bb67fa5fe567b1fd2",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "f.field_touch",
+      "case_snapshot_sha256": "b7a7b7c0f7800e77064047b1646f1590775967cbb3d03bbf25baf03dc5c8991e",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "2c478beda7bf5b980d771643d0b94c40829b911d94e58b73432ba5f1c4049c60",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "c.field_listening",
+      "case_snapshot_sha256": "5c9b034aed8942c45f12e91eeb0ef3d9e12b43e8cecaa38dcc008ba57f9055a1",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "c3235022ce32fbb1258569692cfe94b4e77f9fcc24baa3aa053b41738a795ea1",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "c.field_microphone",
+      "case_snapshot_sha256": "39ba819a0d48203bb14cb42dc0f75e9d1ccd78adef03e51b5ee6fc9b095cf234",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "measured_checks": [],
+      "pending_owner_evidence": [
+        "c.physical_microphone_transcript_confirmation_receipt"
+      ],
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "a57de5adae5cda89c15259b4884c91d07c8837f616cd7201edbc43632bf8adbc",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "f.field_camera",
+      "case_snapshot_sha256": "93995bbd77fab93d1e49d679c0952da4ad02ea8a15f213c9cf523b526c1dcaea",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "6716531c563e4d5d593b1d840f09fcc32ad253a997b7c687a650ecf42cdd8731",
+      "required": true,
+      "status": "NOT_RUN"
+    },
+    {
+      "case_id": "f.field_ptz",
+      "case_snapshot_sha256": "88d3a6acc78316456045f739b28482a69e9654652c35b99ce46c4855da09ac98",
+      "cleanup_confirmed": true,
+      "evidence_sha256": [],
+      "executed": false,
+      "probe_started": false,
+      "reason": "NOT_AUTHORIZED",
+      "receipt_sha256": "24682db3620bb77059f8fdaf2bfb4f0a97682549f41fdaf822df093c7b46cfb7",
+      "required": true,
+      "status": "NOT_RUN"
+    }
+  ],
+  "catalog_sha256": "040b0b913341df866b533c606e3b6156e33246867f19479f310d3ae6c4ececdb",
+  "counts": {
+    "FAIL": 1,
+    "NOT_RUN": 12,
+    "PASS": 18
+  },
+  "derivative": "allowlisted_metadata_only",
+  "executable_sha256": "4cfcd209411c67b1c57259dd3fd3d0b4ba173cad607f5d0c4ee3ec84025a5eea",
+  "exit_code": 1,
+  "freeze_sha256": "28ef94ba022c8a7a132164ca0fd0f65e6f06ad0d49703ced533e22c233be3ebd",
+  "kind": "public_release_evidence_index",
+  "outcome": "PRODUCT_FAILED",
+  "run_id": "bec6e46e4a7b428eb182d4859d95276c",
+  "run_sha256": "c21c7265af2b8e24d4a7b16add1af3daf503e492ca738430c4a31059f94dcd76",
+  "runner_error_count": 0,
+  "schema_version": 1,
+  "source_sha": "ac844a922adc705917b078c4ddb9bbbea009fb20",
+  "ui_manifest_sha256": "dd07b1eae1960461d398879b167d03cd9406a74b73854956ae7492eeb1ec3f02",
+  "wasm_sha256": "649318ff102127e278c53c5c1c348a211f04a055db26035483f71fd4cb7f11cb"
+}

@@ -5,7 +5,8 @@
   "candidate_source_shas": [
     "c06739fefadf56ef9084e53a24d9489eec732f43",
     "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
-    "ac844a922adc705917b078c4ddb9bbbea009fb20"
+    "ac844a922adc705917b078c4ddb9bbbea009fb20",
+    "ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715"
   ],
   "files": [
     {
@@ -134,6 +135,41 @@
       "sha256": "2e58d3de4e5b6b15b255b31de51144a741303d07ebb9f5e4c4607b518fd4648b"
     },
     {
+      "path": "ac844a9/build-source-replay.json",
+      "bytes": 3297,
+      "sha256": "577f301a0fa421a6de73e902f9b235d10c4b4969c68c78f2780af842aed40fc3"
+    },
+    {
+      "path": "ac844a9/catalog-audit.json",
+      "bytes": 95746,
+      "sha256": "1573ebe7a295ee24ce865d1bea3466e1c25e1f9d3bce4093cf5eeab08e66e3c9"
+    },
+    {
+      "path": "ac844a9/ci-run-metadata.json",
+      "bytes": 7189,
+      "sha256": "1a2bfd9e03a1fb216f031ebde6ec16fbe18ea51741e31d26e194c7fdde31f2e2"
+    },
+    {
+      "path": "ac844a9/linux-browser.json",
+      "bytes": 19217,
+      "sha256": "8901d0a2d6cb74a8c28fe76a36cee6fdf28b59cdc85cd8b986297dca76d46115"
+    },
+    {
+      "path": "ac844a9/linux-native.json",
+      "bytes": 136156,
+      "sha256": "047ae54766ab4ca797e217088da298210280fd945fa6fa646f9f6313cbf96286"
+    },
+    {
+      "path": "ac844a9/linux-ui-build-manifest.json",
+      "bytes": 313087,
+      "sha256": "7520c40b3f749916f1c431a663ce72dc5e8ac4c1709a670faecb0e75451cbe43"
+    },
+    {
+      "path": "ac844a9/linux-wasm.json",
+      "bytes": 4914,
+      "sha256": "67c5af1091ac53d4faa5cdc5cb363a45249d911a1418fbcc3c60e42260153ad7"
+    },
+    {
       "path": "ac844a9/local-integration-tests.json",
       "bytes": 1393,
       "sha256": "ba095746fdc67fe4db07165847026948722d90224081bd54492e4278c033e45c"
@@ -142,6 +178,76 @@
       "path": "ac844a9/local-integration-tests.txt",
       "bytes": 6106,
       "sha256": "c5bb462b8b88fabf6b3c8523e9b9eb671761eb8e7524f3b37a9a6e2796aae038"
+    },
+    {
+      "path": "ac844a9/windows-cases.json",
+      "bytes": 2005,
+      "sha256": "c178e5cf271d6ef2a0c27d8c4d77e27dfef27803510091e6c083ef47cc7b5436"
+    },
+    {
+      "path": "ac844a9/windows-central-full-release.json",
+      "bytes": 2198,
+      "sha256": "9d232f530e62ca94d9a027bd3e9133657655547cd716148dec8301c401779d80"
+    },
+    {
+      "path": "ac844a9/windows-central-index.json",
+      "bytes": 34450,
+      "sha256": "3e0ada84a7ca359d9239153e77cab2f564d8d44e9b3760c76c8b21d117531d62"
+    },
+    {
+      "path": "ac844a9/windows-central-internal-software-trial.json",
+      "bytes": 1496,
+      "sha256": "14241b55c119be8fc436b765579c4d998d35f98dae3519e172d1d32d61525347"
+    },
+    {
+      "path": "ac844a9/windows-central-status.json",
+      "bytes": 856,
+      "sha256": "a744b9386755297a8eff7d9a0f21356ba99b822fc6f3972f4338bd405741870f"
+    },
+    {
+      "path": "ac844a9/windows-database.json",
+      "bytes": 1366,
+      "sha256": "a713157192890183d25ccd252d21ef65bd56221fa835ee0c3d66f585f04b5a82"
+    },
+    {
+      "path": "ac844a9/windows-installed.json",
+      "bytes": 1225,
+      "sha256": "315ef54d4b69d009191b29e42d386a63b63b4c4394b99999cd205e4bcbccc1ea"
+    },
+    {
+      "path": "ac844a9/windows-native.json",
+      "bytes": 126629,
+      "sha256": "528b13359cbd5cb3197d1d8a9cd053efab2c9be116c88ceaed31ef95a4260f96"
+    },
+    {
+      "path": "ac844a9/windows-preflight.json",
+      "bytes": 14228,
+      "sha256": "db926437d0f4615895cb0265385269ed557c05f2dd13e5ccc2e3e5c3b9accd3b"
+    },
+    {
+      "path": "ac844a9/windows-scene-index.json",
+      "bytes": 8229,
+      "sha256": "81fe656e9f0b58952ff1d2ecc99b564499dc3ec4ad269a00e9503c4559cf76d6"
+    },
+    {
+      "path": "ac844a9/windows-scene-status.json",
+      "bytes": 745,
+      "sha256": "6d966a4bb1a55cf69ff332566d4bff1633f4d940d6289f10dcb3183d9252bef8"
+    },
+    {
+      "path": "ac844a9/windows-uninstall.json",
+      "bytes": 1951,
+      "sha256": "a92fdf5f83a943012fb98e30c90cc81cfbf998865adc0ee00c6a295591b42876"
+    },
+    {
+      "path": "ad088d5/local-integration-tests.json",
+      "bytes": 1045,
+      "sha256": "5a8922746e494ff59570bcc0d41a9056daa3fadd8d9031198c72c5623cbc6e3f"
+    },
+    {
+      "path": "ad088d5/local-integration-tests.txt",
+      "bytes": 33787,
+      "sha256": "d82de2db88dda2647e5e2bf326b58880c9a4f16fdd8b5447723e4971256bd4b6"
     },
     {
       "path": "c06739f/catalog-audit.json",
@@ -294,5 +400,6 @@
       "sha256": "847cd80eae6cf9954e6557d9ad87cc53e87f26ff67c7437f848bdd2f427d2962"
     }
   ],
-  "scope": "Observed results only; archive commits do not inherit candidate acceptance. CI job-log copies contain hosted-runner software/synthetic-fixture output. Product raw media, credentials and learner bodies are not part of this index."
+  "scope": "Observed results only; archive commits do not inherit candidate acceptance. CI job-log copies contain hosted-runner software/synthetic-fixture output. Product raw media, credentials and learner bodies are not part of this index.",
+  "updated_at": "2026-12-01T07:56:32.728673+00:00"
 }

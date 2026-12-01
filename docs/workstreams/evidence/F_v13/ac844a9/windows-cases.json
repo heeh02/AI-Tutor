@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "current": {
+    "git": "ac844a922adc705917b078c4ddb9bbbea009fb20",
+    "build": "4785b992ed897bb12c6c4d9c4283db4b60fe30a54b37bb4a8f1e0f50b7537418",
+    "exe": "4cfcd209411c67b1c57259dd3fd3d0b4ba173cad607f5d0c4ee3ec84025a5eea",
+    "manifest": "0983cf86a841bcbf4730f4d22c6fbedef1fd391dc27bfc251df490062fe861fa",
+    "artifact": "windows-candidate-ac844a922adc705917b078c4ddb9bbbea009fb20"
+  },
+  "previous": {
+    "git": "17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216",
+    "artifact": "f2-transfer-previous-46529384625-1",
+    "manifest": "073f1c51068e16a996a654baceb03d3aef3987c8fce8df31b4955b7845bbe222",
+    "build": "c6ed6c30eba68b4611ef7810a7a908d0095ca8818bb73da6cc58717bce4a0b5c",
+    "exe": "2f91deb92b1d723846c089442ed76bc166c186982df7e53a85e2965122ab1dba"
+  },
+  "cases": [
+    {
+      "scenario": "upgrade",
+      "exit_code": 0,
+      "receipt_sha256": "8eda757416c7ee9098d4fe3e679e0cf296f51ea62099091ed6a5dcd89c469b29",
+      "receipt_bytes": 48255,
+      "status": "PASS",
+      "reason": null,
+      "cleanup_confirmed": true,
+      "installed_boots": 2,
+      "interrupted_installers": 0,
+      "live_replacements": 0
+    },
+    {
+      "scenario": "rollback",
+      "exit_code": 0,
+      "receipt_sha256": "07cc6a5f7db5585705b88839b8a15e283c6eb2d670faeb03b05febbdcd0c77f5",
+      "receipt_bytes": 20181,
+      "status": "PASS",
+      "reason": null,
+      "cleanup_confirmed": true,
+      "installed_boots": 0,
+      "interrupted_installers": 0,
+      "live_replacements": 0
+    },
+    {
+      "scenario": "recovery",
+      "exit_code": 0,
+      "receipt_sha256": "041d5ec1d1cf07661b3c078d04950dffbd3cdb0c49688fad86dc4b4e8fe2894f",
+      "receipt_bytes": 78426,
+      "retired_program_files": 0,
+      "retired_ui_files": 5,
+      "status": "PASS",
+      "reason": null,
+      "cleanup_confirmed": true,
+      "installed_boots": 2,
+      "interrupted_installers": 5,
+      "live_replacements": 2
+    }
+  ]
+}

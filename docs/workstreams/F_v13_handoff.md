@@ -4,6 +4,8 @@ PR：[heeh02/AI-Tutor #14](https://github.com/heeh02/AI-Tutor/pull/14)，目标 
 
 后续实际结果见 [v1.3 验证总账](F_v13_validation.md) 和 [D 遗忘重载交接](F_v13_D_forget_followup.md)。本文表格保留实现检查点时的环境状态；总账按候选追加结果。
 
+最新续做入口：[ad088d5 的实现、170 项本地验证与 ac844a9 完整 CI](F_v13_continuation.md)、[原件封存/重放命令](F_v13_retention.md)、[D 输入恢复失败](F_v13_D_recovery_followup.md)。同一 draft PR 持续接收主题提交，正式准入仍按固定候选原件判定。
+
 ## 实现与边界
 
 | 任务 | 本轮实现 | 实际验收边界 |
