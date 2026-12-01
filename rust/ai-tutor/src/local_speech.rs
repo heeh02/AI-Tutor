@@ -50,6 +50,8 @@ pub struct LocalSpeechPolicy {
     protocol_version: u8,
     pub mode: LocalSpeechMode,
     #[serde(default)]
+    pub disable_sapi: bool,
+    #[serde(default)]
     pub warmup: WarmupPolicy,
     #[serde(default)]
     pub managed: Option<ManagedSpeechConfig>,
@@ -62,6 +64,7 @@ impl LocalSpeechPolicy {
                 return Ok(Self {
                     protocol_version: 1,
                     mode: LocalSpeechMode::Disabled,
+                    disable_sapi: false,
                     warmup: WarmupPolicy::Disabled,
                     managed: None,
                 });

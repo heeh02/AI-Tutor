@@ -419,7 +419,7 @@ fn start_sapi(
     closing: &AtomicBool,
 ) -> Option<Active> {
     let result = sapi
-        .ok_or_else(|| anyhow!("Windows SAPI声音不可用"))
+        .ok_or_else(|| anyhow!("当前没有可用的朗读声音，请查看本地语音状态。"))
         .and_then(|sapi| sapi.start(&request, generation, closing));
     match result {
         Ok(Some(stream)) => {
@@ -448,7 +448,7 @@ fn start_sapi(
             None
         }
         Err(error) => {
-            retired(info, &request, false, "sapi", &PcmStats::default());
+            retired(info, &request, false, if sapi.is_some() { "sapi" } else { "none" }, &PcmStats::default());
             patch(info, "error", json!(error.to_string()));
             patch(info, "state", json!("idle"));
             let _ = request.response.send(Err(error.to_string()));
@@ -468,7 +468,10 @@ pub(super) fn run(
     reference: Option<Arc<render_reference::RenderReference>>,
 ) -> Result<()> {
     // Missing SAPI/voices must not prevent an explicitly configured PCM backend.
-    let sapi = Sapi::new(&info).ok();
+    let allow_sapi = crate::local_speech::LocalSpeechPolicy::load(&root)
+        .is_ok_and(|policy| !policy.disable_sapi);
+    let sapi = if allow_sapi { Sapi::new(&info).ok() } else { None };
+    patch(&info, "sapi_allowed", json!(allow_sapi));
     patch(&info, "sapi_available", json!(sapi.is_some()));
     if sapi.is_none() {
         patch(&info, "tts_provider", json!("unavailable"));
@@ -573,7 +576,7 @@ pub(super) fn run(
                     pcm_progress(&info, &mut old.request, &pcm, &stats);
                     drop(pcm);
                     patch(&info, "pcm_playback", json!(stats));
-                    if fallback_allowed(
+                    if sapi.is_some() && fallback_allowed(
                         stats.callback_submitted_frames,
                         old.request.expected,
                         generation.load(Ordering::SeqCst),
@@ -784,10 +787,12 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(not(windows))]
     #[test]
-    fn missing_platform_sapi_reports_failure_without_a_playback_receipt() {
+    fn disabled_system_voice_never_starts_while_neural_voice_is_unavailable() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("runtime")).unwrap();
+        std::fs::write(dir.path().join("runtime/local-speech-policy.json"),
+            br#"{"protocol_version":1,"mode":"managed","warmup":"synthetic_bilingual","managed":{"engine":"qwen","distribution":"Ubuntu"},"disable_sapi":true}"#).unwrap();
         let info = Arc::new(Mutex::new(json!({})));
         let (send, receiver) = mpsc::sync_channel(2);
         let (response, outcome) = oneshot::channel();
@@ -819,6 +824,7 @@ mod tests {
         let status = info.lock().unwrap();
         assert_eq!(status["state"], "idle");
         assert_eq!(status["sapi_available"], false);
+        assert_eq!(status["sapi_allowed"], false);
         assert_eq!(status["tts_provider"], "unavailable");
     }
 
