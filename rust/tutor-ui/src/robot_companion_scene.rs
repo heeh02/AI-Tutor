@@ -1,7 +1,7 @@
 //! Product container for the one renderer owned by the formal B scene element.
 use crate::{
     api,
-    scene_evidence::{EvidenceScope, Outcome, SceneDisplay, SceneEvidence, SceneHold},
+    scene_evidence::{Check, EvidenceScope, Outcome, SceneDisplay, SceneEvidence, SceneHold},
     scene_proposal::{self, Choice, Review},
     scene_workflow::{self, ReadRequest, SceneBlock, TaskRef},
 };
@@ -228,20 +228,12 @@ impl Drop for PhaseObserver {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Check {
-    Idle,
-    Needed,
-    Reading,
-    Read,
-    Unavailable,
-}
-
 pub enum Msg {
     Sample,
     Check,
     Checked(u64, TaskRef, ReadRequest, api::ApiResult),
     ChooseNew,
+    KeyboardStop,
     Decide(Value, Choice),
 }
 
@@ -252,11 +244,10 @@ pub struct CompanionScene {
     last_evidence: Option<JsValue>,
     ticket: Option<TaskRef>,
     display: SceneDisplay,
-    check: Check,
     recovering: bool,
     hold: SceneHold,
-    checked_readback: bool,
     holding: bool,
+    focus_after_action: Option<&'static str>,
     storage_failed: bool,
     review: Review,
     choice: Option<Choice>,
@@ -267,6 +258,43 @@ pub struct CompanionScene {
 }
 
 impl CompanionScene {
+    fn restore_action_focus(&self, preferred: &str) {
+        let Some(node) = self.node.cast::<HtmlElement>() else {
+            return;
+        };
+        let Some(document) = node.owner_document() else {
+            return;
+        };
+        if document.hidden()
+            || document.active_element().is_some_and(|active| {
+                !matches!(active.tag_name().as_str(), "BODY" | "HTML")
+                    && !(node.contains(Some(&active))
+                        && active.has_attribute("data-scene-stop")
+                        && active.has_attribute("hidden"))
+            })
+        {
+            // A user who already moved to another control keeps that focus.
+            return;
+        }
+        let Some(section) = node.parent_element() else {
+            return;
+        };
+        // A repeated Enter after Stop must not activate Start or navigate away.
+        let control = section
+            .query_selector(preferred)
+            .ok()
+            .flatten()
+            .or_else(|| {
+                node.query_selector("[data-scene-layout]:enabled")
+                    .ok()
+                    .flatten()
+            })
+            .unwrap_or(section);
+        if let Ok(control) = control.dyn_into::<HtmlElement>() {
+            let _ = control.focus();
+        }
+    }
+
     fn attach(&mut self, ctx: &Context<Self>) {
         self.captures.clear();
         let Some(node) = self.node.cast::<HtmlElement>() else {
@@ -309,11 +337,9 @@ impl CompanionScene {
         self.display.clear();
         self.storage_failed = !scene_workflow::remember_task(&task);
         self.ticket = Some(task);
-        self.check = Check::Idle;
         self.recovering = false;
         self.hold = SceneHold::default();
         self.holding = false;
-        self.checked_readback = false;
         true
     }
 
@@ -354,7 +380,7 @@ impl CompanionScene {
             let lost = run_id.is_none()
                 && !lookup
                 && object.is_none()
-                && self.display.evidence.is_some()
+                && (self.display.evidence.is_some() || self.display.check == Check::Reading)
                 && phase != self.phase
                 && self.phase.as_deref() != Some("checking")
                 && matches!(
@@ -364,11 +390,7 @@ impl CompanionScene {
             if let Some(room) =
                 room.filter(|s| crate::motion_adapter::valid_identifier(s, 96, true))
             {
-                if self.display.observe(&room, run_id.as_deref(), lost) {
-                    self.check = Check::Idle;
-                    self.checked_readback = false;
-                    changed = true;
-                }
+                changed |= self.display.observe(&room, run_id.as_deref(), lost);
             }
         }
         self.phase = phase;
@@ -398,13 +420,23 @@ impl CompanionScene {
                             );
                             self.display
                                 .show_live(evidence, self.phase.as_deref() == Some("unknown"));
-                            self.check = Check::Read;
                             self.recovering = false;
-                            self.checked_readback = false;
                             changed = true;
                         }
                     }
                 }
+            }
+        }
+        if let Some(task) = self
+            .ticket
+            .as_ref()
+            .filter(|task| activity.is_some() && self.display.completed_target(task).is_some())
+        {
+            if let Some(targets) = method(&node, "getSceneTargets")
+                .and_then(|get| get.call0(&node).ok())
+                .and_then(|value| json(&value))
+            {
+                changed |= self.display.observe_targets(task, &targets);
             }
         }
         let holding = self.hold.waiting(clock());
@@ -438,8 +470,7 @@ impl CompanionScene {
 
     fn start_read(&mut self, ctx: &Context<Self>) -> bool {
         let props = ctx.props();
-        if self.check == Check::Reading
-            || props.block_reason == Some(SceneBlock::Offline)
+        if props.block_reason == Some(SceneBlock::Offline)
             || !scene_workflow::scene_capable(&props.scene_capability)
         {
             return false;
@@ -454,8 +485,9 @@ impl CompanionScene {
         let Some(read) = ticket.read(bound.as_ref()) else {
             return false;
         };
-        self.check = Check::Reading;
-        let seq = self.display.next_read();
+        let Some(seq) = self.display.begin_read() else {
+            return false;
+        };
         ctx.link().send_future(async move {
             let reply = api::api(read.path, "POST", Some(read.body.clone())).await;
             Msg::Checked(seq, ticket, read, reply)
@@ -476,32 +508,21 @@ impl CompanionScene {
         let evidence = reply
             .ok()
             .and_then(|v| SceneEvidence::readback(&v, ticket, read));
-        self.checked_readback = true;
-        match evidence {
-            Some(e) => {
-                self.hold.observe(e.outcome, e.remaining_lease_ms, clock());
-                self.holding = self.hold.waiting(clock());
-                if matches!(
-                    e.outcome,
-                    Outcome::Completed | Outcome::Cancelled | Outcome::Blocked
-                ) && !self.holding
-                {
-                    self.recovering = false;
-                }
-                self.display.evidence = Some(e);
-                self.check = Check::Read;
+        if let Some(e) = &evidence {
+            self.hold.observe(e.outcome, e.remaining_lease_ms, clock());
+            self.holding = self.hold.waiting(clock());
+            if matches!(
+                e.outcome,
+                Outcome::Completed | Outcome::Cancelled | Outcome::Blocked
+            ) && !self.holding
+            {
+                self.recovering = false;
             }
-            None => {
-                // A failed read proves no terminal result. A fresh manually chosen action
-                // must also get through Core's original resource/observation checks.
-                if self.recovering {
-                    self.hold.unavailable(clock());
-                    self.holding = self.hold.waiting(clock());
-                }
-                self.display.evidence = None;
-                self.check = Check::Unavailable;
-            }
+        } else if self.recovering {
+            self.hold.unavailable(clock());
+            self.holding = self.hold.waiting(clock());
         }
+        self.display.finish_read(evidence);
         true
     }
 
@@ -576,8 +597,8 @@ impl CompanionScene {
         self.recovering
             && !self.holding
             && !self.bridge_wait
-            && (self.check == Check::Unavailable
-                || self.check == Check::Read
+            && (self.display.check == Check::Unavailable
+                || self.display.check == Check::Read
                     && self
                         .display
                         .evidence
@@ -593,6 +614,10 @@ impl Component for CompanionScene {
         let props = ctx.props();
         let ticket = scene_workflow::saved_task(&props.identity, &props.activity_id);
         let recovering = ticket.is_some();
+        let mut display = SceneDisplay::default();
+        if recovering {
+            display.need_read();
+        }
         let link = ctx.link().clone();
         Self {
             node: NodeRef::default(),
@@ -600,16 +625,11 @@ impl Component for CompanionScene {
             bridge_wait: false,
             last_evidence: None,
             ticket,
-            display: SceneDisplay::default(),
-            check: if recovering {
-                Check::Needed
-            } else {
-                Check::Idle
-            },
+            display,
             recovering,
             hold: SceneHold::default(),
-            checked_readback: false,
             holding: false,
+            focus_after_action: None,
             storage_failed: false,
             review: Review::Absent,
             choice: None,
@@ -624,9 +644,12 @@ impl Component for CompanionScene {
         if first || self.captures.is_empty() {
             self.attach(ctx);
             ctx.link().send_message(Msg::Sample);
-            if self.check == Check::Needed {
+            if self.display.check == Check::Needed {
                 ctx.link().send_message(Msg::Check);
             }
+        }
+        if let Some(selector) = self.focus_after_action.take() {
+            self.restore_action_focus(selector);
         }
     }
 
@@ -643,19 +666,25 @@ impl Component for CompanionScene {
             self.reviewed_request = None;
             self.holding = false;
             self.hold = SceneHold::default();
-            self.checked_readback = false;
+            self.focus_after_action = None;
             self.storage_failed = false;
             self.ticket = scene_workflow::saved_task(&props.identity, &props.activity_id);
             self.recovering = self.ticket.is_some();
-            self.check = if self.recovering {
-                Check::Needed
-            } else {
-                Check::Idle
-            };
-        } else if props.block_reason != Some(SceneBlock::Offline)
-            && old.block_reason == Some(SceneBlock::Offline)
+            if self.recovering {
+                self.display.need_read();
+            }
+        } else if props.block_reason == Some(SceneBlock::Offline)
+            && old.block_reason != Some(SceneBlock::Offline)
+        {
+            // Capture an in-flight create before the blocked attribute stops the renderer.
+            self.sample(ctx);
+            if self.ticket.is_some() {
+                self.display.need_read();
+                self.recovering = true;
+            }
+        } else if old.block_reason == Some(SceneBlock::Offline)
+            && props.block_reason != Some(SceneBlock::Offline)
             && self.ticket.is_some()
-            && self.check != Check::Reading
         {
             ctx.link().send_message(Msg::Check);
         }
@@ -681,9 +710,15 @@ impl Component for CompanionScene {
             Msg::Checked(seq, ticket, read, reply) => self.record_read(seq, &ticket, &read, reply),
             Msg::ChooseNew if self.can_choose_new() => {
                 self.recovering = false;
+                self.focus_after_action = Some("[data-scene-layout]:enabled");
                 true
             }
             Msg::ChooseNew => false,
+            Msg::KeyboardStop => {
+                self.sample(ctx);
+                self.focus_after_action = Some("[data-scene-recovery='check']");
+                true
+            }
             Msg::Decide(shown, choice) => self.decide(ctx, shown, choice),
         }
     }
@@ -760,7 +795,7 @@ impl Component for CompanionScene {
             .map_or(EvidenceScope::Current, |ticket| self.display.scope(ticket));
         let result_text = self.display.evidence.as_ref().map(|e| scope.message(e, en));
         let facts=self.display.evidence.as_ref().map(|ev|html!{
-            <details class="scene-evidence" data-scene-evidence="true"><summary>{match scope {
+            <details class="scene-evidence" data-scene-evidence="true" data-scene-evidence-scope={scope.id()}><summary>{match scope {
                 EvidenceScope::Current => t("查看演示依据","Check the demonstration evidence"),
                 EvidenceScope::EarlierTask => t("查看上一次已登记任务的依据","Check the previous task’s evidence"),
                 EvidenceScope::OriginalTarget => t("查看原目标当时的观测","Check the earlier observation of the original target")
@@ -776,21 +811,25 @@ impl Component for CompanionScene {
                 {if ev.replans>0 {html!{<p>{t("服务根据新观察调整过路线。","The service adjusted the route after a new observation.")}</p>}}else{Html::default()}}
                 <p>{t("孩子提交的回答可以在学习记录中单独查看。","The child’s submitted answers are available separately in Learning records.")}</p>
             </details>}).unwrap_or_default();
-        let read_message=match self.check {
+        let read_message=match self.display.check {
             Check::Needed=>Some(t("有上一次演示待核对。","The previous demonstration is waiting to be checked.")),
             Check::Reading=>Some(t("正在核对原来的演示…","Checking the original demonstration…")),
             Check::Unavailable=>Some(t("服务暂时无法核对上一次演示。可以稍后再查，也可以返回活动。","The service could not verify the previous demonstration. Check again later or return to the activity.")),
-            Check::Read if self.recovering || self.checked_readback=>result_text.as_deref(),
+            Check::Read=>result_text.as_deref(),
             _=>None
         };
-        html! {<section class="companion-scene-activity" data-scene-gated={blocked.to_string()} aria-label={t("场景活动","Scene activity")}>
+        html! {<section class="companion-scene-activity" tabindex="-1" data-scene-gated={blocked.to_string()} aria-label={t("场景活动","Scene activity")}>
             {proposal}
             {context.map(|(key,text)|html!{<p data-scene-availability={key} role="status">{text}</p>}).unwrap_or_default()}
             <ai-tutor-scene-demo key={owner} ref={self.node.clone()} identity={identity} activity-id={props.activity_id.clone()}
-                lang={props.ui_language.clone()} blocked-reason={bridge_reason} blocked={blocked.to_string()}/>
+                lang={props.ui_language.clone()} blocked-reason={bridge_reason} blocked={blocked.to_string()}
+                onclick={ctx.link().batch_callback(|event:MouseEvent|{
+                    (event.detail() == 0 && event.target_dyn_into::<HtmlElement>().is_some_and(|target| target.has_attribute("data-scene-stop")))
+                        .then_some(Msg::KeyboardStop)
+                })}/>
             {read_message.map(|text| html!{<p data-scene-readback-status="true" role="status">{text}</p>}).unwrap_or_default()}
             {if self.ticket.is_some() {html!{<button type="button" class="text-button" data-scene-recovery="check"
-                    disabled={self.check==Check::Reading || reason==Some(SceneBlock::Offline)} onclick={ctx.link().callback(|_|Msg::Check)}>
+                    aria-disabled={(self.display.check==Check::Reading || reason==Some(SceneBlock::Offline)).to_string()} onclick={ctx.link().callback(|_|Msg::Check)}>
                     {t("核对上一次演示","Check the last demonstration")}</button>}}else{Html::default()}}
             {if self.can_choose_new() {html!{<button type="button" class="secondary" data-scene-recovery="new" disabled={reason.is_some()}
                 onclick={ctx.link().callback(|_|Msg::ChooseNew)}>{t("选择一次新的演示","Choose a new demonstration")}</button>}}else{Html::default()}}

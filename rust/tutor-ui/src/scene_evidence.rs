@@ -21,6 +21,7 @@ pub struct SceneEvidence {
     pub steps_issued: u64,
     pub replans: u64,
     pub observation_revision: Option<u64>,
+    target: Option<(String, u64)>,
     pub arrived: bool,
     pub facing: bool,
     pub waved: bool,
@@ -36,7 +37,18 @@ pub struct SceneDisplay {
     prior_only: bool,
     original_target: bool,
     sequence: u64,
+    pub check: Check,
     pub evidence: Option<SceneEvidence>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Check {
+    #[default]
+    Idle,
+    Needed,
+    Reading,
+    Read,
+    Unavailable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,8 +71,14 @@ impl SceneDisplay {
         }
         // A renderer can fail before a task exists and retire its active run between samples.
         if replaced || started || lost_live_evidence {
-            self.prior_only = attempt.is_none();
-            self.clear();
+            self.prior_only = lost_live_evidence && attempt.is_none();
+            // Changing the layout only replaces the viewer. The outstanding request still
+            // names its exact original task and reader, even if this happens more than once.
+            if replaced && attempt.is_none() && !lost_live_evidence && self.check != Check::Idle {
+                self.original_target = false;
+            } else {
+                self.clear();
+            }
             return true;
         }
         false
@@ -68,14 +86,18 @@ impl SceneDisplay {
 
     pub fn matches(&self, ticket: &TaskRef) -> bool {
         !self.prior_only
-            && self.attempt.as_deref().is_none_or(|run| {
-                run == ticket.task_id
-                    && self.room.as_deref() == ticket.owner["backend"]["instance_id"].as_str()
-            })
+            && self
+                .room
+                .as_deref()
+                .is_none_or(|room| ticket.owner["backend"]["instance_id"] == room)
+            && self
+                .attempt
+                .as_deref()
+                .is_none_or(|run| run == ticket.task_id)
     }
 
     pub fn clear(&mut self) {
-        self.next_read();
+        self.check = Check::Idle;
         self.original_target = false;
         self.evidence = None;
     }
@@ -87,23 +109,53 @@ impl SceneDisplay {
         self.prior_only = false;
     }
 
-    pub fn next_read(&mut self) -> u64 {
+    pub fn need_read(&mut self) {
+        self.check = Check::Needed;
+        self.drop_pending_evidence();
+    }
+
+    fn drop_pending_evidence(&mut self) {
+        if self
+            .evidence
+            .as_ref()
+            .is_some_and(|e| matches!(e.outcome, Outcome::Running | Outcome::Queued))
+        {
+            self.evidence = None;
+        }
+    }
+
+    pub fn begin_read(&mut self) -> Option<u64> {
+        if self.check == Check::Reading {
+            return None;
+        }
+        self.check = Check::Reading;
         self.sequence = self.sequence.wrapping_add(1);
-        self.sequence
+        Some(self.sequence)
     }
 
     pub fn accepts_read(&self, seq: u64) -> bool {
-        seq == self.sequence
+        self.check == Check::Reading && seq == self.sequence
+    }
+
+    pub fn finish_read(&mut self, evidence: Option<SceneEvidence>) {
+        if let Some(e) = evidence {
+            self.evidence = Some(e);
+            self.check = Check::Read;
+        } else {
+            // A failed query cannot revoke observations the service already confirmed.
+            self.drop_pending_evidence();
+            self.check = Check::Unavailable;
+        }
     }
 
     pub fn show_live(&mut self, evidence: SceneEvidence, uncertain_target: bool) {
-        self.next_read();
-        self.original_target = uncertain_target && evidence.outcome == Outcome::Completed;
+        self.check = Check::Idle;
+        self.original_target |= uncertain_target && evidence.outcome == Outcome::Completed;
         self.evidence = Some(evidence);
     }
 
     pub fn scope(&self, ticket: &TaskRef) -> EvidenceScope {
-        if !self.matches(ticket) {
+        if self.room.is_none() || !self.matches(ticket) {
             EvidenceScope::EarlierTask
         } else if self.original_target
             && self
@@ -116,9 +168,53 @@ impl SceneDisplay {
             EvidenceScope::Current
         }
     }
+
+    pub fn completed_target(&self, ticket: &TaskRef) -> Option<(&str, u64)> {
+        let evidence = self.evidence.as_ref()?;
+        if evidence.outcome != Outcome::Completed || self.scope(ticket) != EvidenceScope::Current {
+            return None;
+        }
+        evidence
+            .target
+            .as_ref()
+            .map(|(id, revision)| (id.as_str(), *revision))
+    }
+
+    /// Compare B's current selectable targets with A's original, verified observation.
+    /// Older observations and bridges can omit these optional reports.
+    pub fn observe_targets(&mut self, ticket: &TaskRef, targets: &Value) -> bool {
+        let Some((original, revision)) = self.completed_target(ticket) else {
+            return false;
+        };
+        let Some(targets) = targets.as_array() else {
+            return false;
+        };
+        let mut current = None;
+        for target in targets {
+            let (Some(entity), Some(version)) = (
+                id(&target["target_entity_id"]),
+                counter(&target["target_revision"]).filter(|n| *n > 0),
+            ) else {
+                return false;
+            };
+            if entity == original && current.replace(version).is_some() {
+                return false;
+            }
+        }
+        self.original_target = current != Some(revision);
+        self.original_target
+    }
 }
 
 impl EvidenceScope {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Current => "current",
+            Self::EarlierTask => "earlier-task",
+            Self::OriginalTarget => "original-target",
+        }
+    }
+
     pub fn message(self, evidence: &SceneEvidence, english: bool) -> String {
         match (self, english) {
             (Self::OriginalTarget, true) => "The observation confirmed the original target. The result for the current target is unconfirmed.".into(),
@@ -348,6 +444,10 @@ impl SceneEvidence {
             steps_issued: issued,
             replans,
             observation_revision: revision,
+            target: effects["target_entity_id"]
+                .as_str()
+                .zip(counter(&effects["target_revision"]))
+                .map(|(entity, revision)| (entity.to_owned(), revision)),
             arrived,
             facing,
             waved,
@@ -427,7 +527,7 @@ mod tests {
         assert!(display.observe("scene-1", Some(&saved.task_id), false));
         display.show_live(evidence.clone(), false);
         assert_eq!(display.scope(&saved), EvidenceScope::Current);
-        let pending_read = display.next_read();
+        let pending_read = display.begin_read().unwrap();
 
         assert!(display.observe("scene-1", Some("second-attempt"), false));
         assert!(display.evidence.is_none() && !display.accepts_read(pending_read));
@@ -437,11 +537,11 @@ mod tests {
         assert!(!display.observe("scene-1", Some("second-attempt"), false));
         assert!(display.evidence.is_none());
 
-        let explicit_read = display.next_read();
+        let explicit_read = display.begin_read().unwrap();
         let original_status = saved.read(None).unwrap();
         assert_eq!(original_status.body["task_id"], saved.task_id);
         assert!(display.accepts_read(explicit_read));
-        display.evidence = SceneEvidence::readback(&raw, &saved, &original_status);
+        display.finish_read(SceneEvidence::readback(&raw, &saved, &original_status));
         assert_eq!(display.scope(&saved), EvidenceScope::EarlierTask);
         assert!(display
             .scope(&saved)
@@ -455,6 +555,132 @@ mod tests {
         display.clear();
         display.show_live(evidence, false);
         assert_eq!(display.scope(&new_task), EvidenceScope::Current);
+    }
+
+    #[test]
+    fn remount_without_a_new_attempt_labels_status_and_recover_as_the_previous_task() {
+        let (original, live) = sample();
+        let mut successor = original.owner.clone();
+        successor["backend"]["instance_id"] = json!("new-room");
+        successor["renderer"]["renderer_instance_id"] = json!("renderer-2");
+        for bound in [None, Some(&successor)] {
+            let mut display = SceneDisplay::default();
+            display.need_read();
+            let seq = display.begin_read().unwrap();
+            let request = original.read(bound).unwrap();
+            let archive = minimal_archive(&live, &request.reader);
+            display.observe("new-room", None, false);
+            assert!(display.accepts_read(seq));
+            display.finish_read(SceneEvidence::readback(&archive, &original, &request));
+            assert_eq!(display.check, Check::Read);
+            let evidence = display.evidence.as_ref().unwrap();
+            assert_eq!(evidence.outcome, Outcome::Completed);
+            assert!(evidence.arrived && evidence.facing && evidence.waved);
+            assert_eq!(display.scope(&original), EvidenceScope::EarlierTask);
+            assert!(display
+                .scope(&original)
+                .message(evidence, false)
+                .contains("上一次已登记的任务"));
+        }
+    }
+
+    #[test]
+    fn disconnect_fences_the_pending_read_and_preserves_confirmed_terminal_evidence() {
+        let (original, live) = sample();
+        let proof = SceneEvidence::parse(&live, &original).unwrap();
+        let mut display = SceneDisplay::default();
+        display.observe("scene-1", Some(&original.task_id), false);
+        display.show_live(proof.clone(), false);
+        let before_disconnect = display.begin_read().unwrap();
+        assert!(display.begin_read().is_none());
+        display.need_read();
+        assert!(!display.accepts_read(before_disconnect));
+        assert_eq!(display.evidence, Some(proof.clone()));
+
+        let after_reconnect = display.begin_read().unwrap();
+        assert!(display.accepts_read(after_reconnect));
+        assert!(!display.accepts_read(before_disconnect));
+        display.finish_read(None);
+        assert_eq!(display.check, Check::Unavailable);
+        assert_eq!(display.evidence, Some(proof));
+        assert!(!display.accepts_read(after_reconnect));
+
+        let mut running = live;
+        running["status"] = json!("awaiting_result");
+        running["step"] = json!({"step_id":"one","lease_remaining_ms":300});
+        running["steps_issued"] = json!(1);
+        running["completed_prefix"] = json!([]);
+        running["verified_effects"] = Value::Null;
+        display.show_live(SceneEvidence::parse(&running, &original).unwrap(), false);
+        display.need_read();
+        assert!(display.evidence.is_none());
+        assert_eq!(display.check, Check::Needed);
+    }
+
+    #[test]
+    fn changing_layout_preserves_the_original_recovery_read_without_starting_another() {
+        let (original, live) = sample();
+        let read = original.read(None).unwrap();
+        let mut display = SceneDisplay::default();
+        display.observe("first-remount", None, false);
+        display.need_read();
+        display.observe("layout-while-offline", None, false);
+        assert_eq!(display.check, Check::Needed);
+
+        let seq = display.begin_read().unwrap();
+        for room in ["second-remount", "third-remount"] {
+            assert!(display.observe(room, None, false));
+            assert!(display.accepts_read(seq));
+            assert_eq!(display.begin_read(), None);
+        }
+        display.finish_read(SceneEvidence::readback(&live, &original, &read));
+        display.observe("after-read", None, false);
+        assert_eq!(display.check, Check::Read);
+        assert_eq!(display.scope(&original), EvidenceScope::EarlierTask);
+        assert_eq!(
+            display.evidence.as_ref().unwrap().outcome,
+            Outcome::Completed
+        );
+
+        display.begin_read().unwrap();
+        display.finish_read(None);
+        display.observe("after-failed-check", None, false);
+        assert_eq!(display.check, Check::Unavailable);
+        let stale = display.begin_read().unwrap();
+        display.observe("next-room", Some("another-attempt"), false);
+        assert!(!display.accepts_read(stale));
+    }
+
+    #[test]
+    fn a_later_target_revision_or_removal_preserves_the_completed_original_observation() {
+        let (ticket, mut live) = sample();
+        let legacy = SceneEvidence::parse(&live, &ticket).unwrap();
+        live["verified_effects"]["target_entity_id"] = json!("red-block");
+        live["verified_effects"]["target_revision"] = json!(2);
+        let proof = SceneEvidence::parse(&live, &ticket).unwrap();
+        let same = json!([{"target_entity_id":"red-block","target_revision":2}]);
+        for changed in [
+            json!([]),
+            json!([{"target_entity_id":"red-block","target_revision":3}]),
+        ] {
+            let mut display = SceneDisplay::default();
+            display.observe("scene-1", Some(&ticket.task_id), false);
+            display.show_live(legacy.clone(), false);
+            assert!(!display.observe_targets(&ticket, &changed));
+            assert_eq!(display.scope(&ticket), EvidenceScope::Current);
+            display.show_live(proof.clone(), false);
+            for unsupported in [&same, &Value::Null, &json!([{"entity_id":"different"}])] {
+                assert!(!display.observe_targets(&ticket, unsupported));
+            }
+            assert!(display.observe_targets(&ticket, &changed));
+            assert_eq!(display.scope(&ticket), EvidenceScope::OriginalTarget);
+            assert_eq!(display.evidence, Some(proof.clone()));
+            display.begin_read().unwrap();
+            display.finish_read(Some(proof.clone()));
+            assert_eq!(display.scope(&ticket), EvidenceScope::OriginalTarget);
+            display.show_live(proof.clone(), false);
+            assert_eq!(display.scope(&ticket), EvidenceScope::OriginalTarget);
+        }
     }
 
     #[test]
@@ -474,7 +700,7 @@ mod tests {
             .message(&proof, false)
             .contains("当前目标的结果仍待核对"));
         assert_eq!(display.evidence, Some(proof.clone()));
-        let pending = display.next_read();
+        let pending = display.begin_read().unwrap();
         // A fast pre-create failure can leave only a changed phase and no active ID or evidence.
         assert!(display.observe("scene-1", None, true));
         assert!(!display.accepts_read(pending) && display.evidence.is_none());
