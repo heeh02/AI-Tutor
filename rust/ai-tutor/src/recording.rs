@@ -1,6 +1,7 @@
 //! Bind an editable transcript to the exact session and language that recorded it.
 //! The single capture owner still lives in AudioService; this is only its context.
 use super::*;
+use crate::gpu_resource_policy::observations::{self, Endpoint, Metric, Outcome, Temperature};
 use crate::store::{
     AnswerIdentity, AnswerRevision, AnswerSourceRef, AnswerSubmissionV2, ConfirmedInputSource,
     HintReceiptRef,
@@ -56,6 +57,16 @@ pub(super) struct RecordingBinding {
     session_generation: i64,
     language: String,
     recording_generation: u64,
+}
+
+impl RecordingBinding {
+    fn observation_key(&self) -> String {
+        json!([self.namespace, self.session_id, self.learner_epoch, self.session_generation]).to_string()
+    }
+    fn finish_observation(&self, root: &std::path::Path, outcome: Outcome) {
+        observations::finish(root, &self.observation_key(), self.recording_generation,
+            Metric::RecordingFinal, outcome);
+    }
 }
 
 /// One bounded in-memory ASR final. The original is never taken from a turn POST.
@@ -560,6 +571,8 @@ impl Workstation {
             }
             response["voice_loop"] = self.voice_loop_echo(tag)?;
         }
+        observations::begin(&self.root, &binding.observation_key(), binding.recording_generation,
+            Metric::RecordingFinal, Endpoint::Unknown, Temperature::Unclassified);
         *self.recording.lock().unwrap() = Some(binding);
         if let Some(operation) = &mut loop_operation {
             operation.complete();
@@ -577,6 +590,7 @@ impl Workstation {
         self.audio
             .discard_recording_expected(binding.recording_generation)?;
         self.pause_voice_loop_recording(binding.recording_generation, "discarded");
+        binding.finish_observation(&self.root, Outcome::Cancelled);
         *self.recording.lock().unwrap() = None;
         let mut response = json!({"ok":true});
         binding.stamp(&mut response);
@@ -599,6 +613,7 @@ impl Workstation {
         {
             Ok(response) => response,
             Err(error) => {
+                binding.finish_observation(&self.root, Outcome::Failed);
                 self.pause_voice_loop_recording(
                     binding.recording_generation,
                     "transcription_failed",
@@ -611,6 +626,7 @@ impl Workstation {
         if let Ok(response) = &result {
             self.loop_recording_final(binding.recording_generation, response);
         } else {
+            binding.finish_observation(&self.root, Outcome::Cancelled);
             self.pause_voice_loop_recording(binding.recording_generation, "transcript_stale");
         }
         result
@@ -643,6 +659,8 @@ impl Workstation {
             response["transcript_receipt_id"] = json!(entry.receipt_id);
             response["transcript_learner_epoch"] = json!(binding.learner_epoch);
         }
+        binding.finish_observation(&self.root,
+            if completed.is_some() { Outcome::Observed } else { Outcome::Failed });
         *self.completed_transcript.lock().unwrap() = completed;
         *active = None;
         Ok(response)

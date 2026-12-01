@@ -1,5 +1,6 @@
 use super::*;
 use crate::gpu_resource_policy::resources::{self, ModelLease, ModelRole, ResourcePhase};
+use crate::gpu_resource_policy::observations::{self, Endpoint, Metric, Outcome, Temperature};
 use std::sync::Arc;
 use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio::task::JoinHandle;
@@ -220,6 +221,7 @@ impl OmniRuntime {
     }
 
     async fn start_owned(self: Arc<Self>, root: PathBuf, mut stop: watch::Receiver<bool>) {
+        observations::begin(&root, &self.instance, 0, Metric::ModelReady, Endpoint::Omni, Temperature::Cold);
         let deadline = tokio::time::Instant::now() + STARTUP_TIMEOUT;
         self.state
             .send_modify(|state| state["phase"] = json!("waiting_for_resource"));
@@ -238,11 +240,14 @@ impl OmniRuntime {
                         state["error"] = json!(error.to_string());
                     }
                 });
+                observations::finish(&root, &self.instance, 0, Metric::ModelReady,
+                    if *stop.borrow() { Outcome::Cancelled } else { Outcome::Failed });
                 self.invalidate();
                 return;
             }
         };
         if *stop.borrow() {
+            observations::finish(&root, &self.instance, 0, Metric::ModelReady, Outcome::Cancelled);
             lease.finish(true);
             self.state
                 .send_modify(|state| state["phase"] = json!("stopped"));
@@ -261,7 +266,7 @@ impl OmniRuntime {
             .arg(self.port.to_string())
             .arg("--instance")
             .arg(&self.instance)
-            .current_dir(root)
+            .current_dir(&root)
             .env_remove("AI_TUTOR_OMNI_TOKEN")
             .env_remove("PYTHONPATH")
             .env_remove("PYTHONHOME")
@@ -272,8 +277,9 @@ impl OmniRuntime {
         #[cfg(windows)]
         command.creation_flags(CREATION_NO_WINDOW);
         match OwnedProcess::spawn(&mut command, &self.instance, self.port) {
-            Ok(child) => self.run_owned(child, stop, lease, deadline).await,
+            Ok(child) => self.run_owned(child, stop, lease, deadline, Some(&root)).await,
             Err(error) => {
+                observations::finish(&root, &self.instance, 0, Metric::ModelReady, Outcome::Failed);
                 lease.finish(true); // spawn returned no process handle.
                 self.invalidate();
                 self.state.send_modify(|state| {
@@ -293,12 +299,18 @@ impl OmniRuntime {
         mut stop: watch::Receiver<bool>,
         mut lease: ModelLease,
         deadline: tokio::time::Instant,
+        observation_root: Option<&Path>,
     ) {
         self.state
             .send_modify(|state| state["owner"] = owner.evidence());
         let outcome = self
-            .monitor_owned(&mut owner, &mut stop, &mut lease, deadline)
+            .monitor_owned(&mut owner, &mut stop, &mut lease, deadline, observation_root)
             .await;
+        if let Some(root) = observation_root {
+            // If readiness already finished the measurement, this is a no-op.
+            observations::finish(root, &self.instance, 0, Metric::ModelReady,
+                if outcome.is_err() { Outcome::Failed } else { Outcome::Cancelled });
+        }
         // A failed or exited owner invalidates in-flight HTTP work before cleanup.
         self.invalidate();
         lease.phase(ResourcePhase::Stopping);
@@ -339,6 +351,7 @@ impl OmniRuntime {
         stop: &mut watch::Receiver<bool>,
         lease: &mut ModelLease,
         startup_deadline: tokio::time::Instant,
+        observation_root: Option<&Path>,
     ) -> Result<()> {
         let deadline = startup_deadline.min(tokio::time::Instant::now() + Duration::from_secs(8));
         // Even an immediate stop can identify this gated interpreter. No start
@@ -368,13 +381,14 @@ impl OmniRuntime {
                 Ok(status) => Err(anyhow!("omni_service_exited:{status}")),
                 Err(_) => Err(anyhow!("omni_process_observe_failed")),
             },
-            outcome = self.observe(lease, startup_deadline) => outcome,
+            outcome = self.observe(lease, startup_deadline, observation_root) => outcome,
         }
     }
     async fn observe(
         &self,
         lease: &mut ModelLease,
         startup_deadline: tokio::time::Instant,
+        observation_root: Option<&Path>,
     ) -> Result<()> {
         let mut was_ready = false;
         loop {
@@ -392,6 +406,11 @@ impl OmniRuntime {
             if let Some(status) = sample {
                 let phase = match status["phase"].as_str() {
                     Some("ready") => {
+                        if !was_ready {
+                            if let Some(root) = observation_root {
+                                observations::finish(root, &self.instance, 0, Metric::ModelReady, Outcome::Observed);
+                            }
+                        }
                         was_ready = true;
                         ResourcePhase::Resident
                     }
@@ -694,7 +713,7 @@ mod tests {
             )
             .await
             .unwrap();
-            self.run_owned(owner, stop, lease, deadline).await;
+            self.run_owned(owner, stop, lease, deadline, None).await;
         }
     }
 

@@ -5,6 +5,8 @@ use std::path::Path;
 
 #[path = "model_resources.rs"]
 pub(crate) mod resources;
+#[path = "runtime_observations.rs"]
+pub(crate) mod observations;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

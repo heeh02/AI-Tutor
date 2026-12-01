@@ -267,6 +267,7 @@ impl Workstation {
         camera["ptz"] = ptz.clone();
         let mut metrics = self.metrics.lock().unwrap().clone();
         metrics["uptime_seconds"] = json!(self.started.elapsed().as_secs());
+        metrics["runtime_observations"] = crate::gpu_resource_policy::observations::snapshot(&self.root);
         metrics["persisted_requests"] =
             json!(persisted.values().filter_map(Value::as_u64).sum::<u64>());
         metrics["persisted_runs"] = Value::Object(persisted);

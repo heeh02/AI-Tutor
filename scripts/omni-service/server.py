@@ -25,8 +25,9 @@ LOG = logging.getLogger("ai-tutor-omni")
 MAX_TIMEOUT_MS = 300_000
 
 
-def error_response(status, code, message):
-    return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}})
+def error_response(status, code, message, *, instance=None):
+    headers = {"X-AI-Tutor-Omni-Instance": instance} if instance is not None else None
+    return JSONResponse(status_code=status, content={"error": {"code": code, "message": message}}, headers=headers)
 
 
 def valid_token(value):
@@ -55,16 +56,16 @@ async def json_body(request):
         raise ContractError("invalid_json", "Request body must be valid JSON") from None
 
 
-def interruption_response(error):
+def interruption_response(error, instance):
     if error.reason == "deadline":
-        return error_response(504, "deadline_exceeded", "The local inference deadline expired")
+        return error_response(504, "deadline_exceeded", "The local inference deadline expired", instance=instance)
     if error.reason == "shutdown":
-        return error_response(503, "service_stopping", "The local model service is stopping")
+        return error_response(503, "service_stopping", "The local model service is stopping", instance=instance)
     if error.reason == "busy":
-        return error_response(503, "service_busy", "The local inference queue is full")
+        return error_response(503, "service_busy", "The local inference queue is full", instance=instance)
     if error.reason == "receive_failed":
-        return error_response(500, "inference_failed", "The caller connection could not be observed")
-    return error_response(499, "client_disconnected", "The caller disconnected")
+        return error_response(500, "inference_failed", "The caller connection could not be observed", instance=instance)
+    return error_response(499, "client_disconnected", "The caller disconnected", instance=instance)
 
 
 async def inference_body(request):
@@ -89,15 +90,25 @@ async def generate(request, operation, payload, deadline):
             return
 
     state = request.app.state
+    call_id = request.headers.get("x-ai-tutor-omni-call")
+    if call_id is not None:
+        # Optional, opaque diagnostic correlation. Never echo arbitrary client text.
+        try:
+            parsed = uuid.UUID(hex=call_id)
+            if parsed.version != 4 or parsed.hex != call_id:
+                call_id = None
+        except ValueError:
+            call_id = None
     return await state.lifecycle.run(operation, partial(state.engine.generate, payload),
-                                     wait_disconnect=wait_disconnect, deadline=deadline)
+                                     wait_disconnect=wait_disconnect, deadline=deadline, call_id=call_id)
 
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
     state = app.state.model = {"phase": "loading", "ready": False, "error": None}
     engine = app.state.engine = OmniEngine(ROOT / "models" / "qwen-omni")
-    lifecycle = app.state.lifecycle = InferenceLifecycle(getattr(app.state, "owner_instance", None))
+    lifecycle = app.state.lifecycle = InferenceLifecycle(getattr(app.state, "owner_instance", None),
+                                                        getattr(app.state, "owner_observe_work", None))
     if getattr(app.state, "owner_stopping", False):
         lifecycle.begin_close()
 
@@ -169,10 +180,11 @@ async def models(request: Request, response: Response):
 async def completions(request: Request, response: Response):
     if not authorized(request):
         return error_response(401, "unauthorized", "Local engine authentication required")
+    instance = request.app.state.lifecycle.instance_id
     if request.app.state.lifecycle.closing:
-        return interruption_response(WorkInterrupted("shutdown"))
+        return interruption_response(WorkInterrupted("shutdown"), instance)
     if not request.app.state.model["ready"]:
-        return error_response(503, "model_not_ready", "The local model is not ready")
+        return error_response(503, "model_not_ready", "The local model is not ready", instance=instance)
     try:
         body, deadline = await inference_body(request)
         payload = normalize_request(body)
@@ -198,22 +210,23 @@ async def completions(request: Request, response: Response):
             },
         }
     except ContractError as error:
-        return error_response(400, error.code, error.message)
+        return error_response(400, error.code, error.message, instance=instance)
     except WorkInterrupted as error:
-        return interruption_response(error)
+        return interruption_response(error, instance)
     except Exception:
         LOG.exception("Omni inference failed")
-        return error_response(500, "inference_failed", "The local model could not complete this request")
+        return error_response(500, "inference_failed", "The local model could not complete this request", instance=instance)
 
 
 @app.post("/v1/audio/speech")
 async def speech(request: Request):
     if not authorized(request):
         return error_response(401, "unauthorized", "Local engine authentication required")
+    instance = request.app.state.lifecycle.instance_id
     if request.app.state.lifecycle.closing:
-        return interruption_response(WorkInterrupted("shutdown"))
+        return interruption_response(WorkInterrupted("shutdown"), instance)
     if not request.app.state.model["ready"]:
-        return error_response(503, "model_not_ready", "The local model is not ready")
+        return error_response(503, "model_not_ready", "The local model is not ready", instance=instance)
     try:
         body, deadline = await inference_body(request)
         if not isinstance(body, dict) or not isinstance(body.get("input"), str) or not body["input"].strip() or len(body["input"]) > 8000:
@@ -245,7 +258,7 @@ async def speech(request: Request):
     except ContractError as error:
         return error_response(400, error.code, error.message)
     except WorkInterrupted as error:
-        return interruption_response(error)
+        return interruption_response(error, instance)
     except Exception:
         LOG.exception("Omni speech generation failed")
         return error_response(500, "inference_failed", "The local model could not complete speech generation")
