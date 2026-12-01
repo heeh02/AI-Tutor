@@ -186,9 +186,12 @@ F13-08 增加独立 `release_evidence_archive.py create|verify|replay`。它只�
   "freeze_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   "index_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   "counts": {"PASS": 18, "FAIL": 1, "NOT_RUN": 12},
+  "decisions": {"internal-software-trial": "BLOCKED_ASSERTION_FAILURE", "full-release": "BLOCKED_ASSERTION_FAILURE"},
   "outcome": "PRODUCT_FAILED",
   "exit_code": 1
 }
 ```
 
 `MATCHED` 仅说明从封存原件得到相同结论；进程继续返回被审计批次原来的 0/1/2/3，不把一次成功重放当作产品通过。缺原件或不匹配返回 3。CI 可在独立目录封存并重放，公开上传仅限此白名单回执；短期 runner 中的副本不能声称是长期私有留存。实际现场批次须把受控目录及清单外置 pin 留在机位或既定私有存储。
+
+中央重放还使用同一提交中的正式策略和目录重新计算两份准入结论，逐项核对私有决定、公共决定及 status 中的 decisions；仿真 decisions 固定为空。发布清单前对实际复制目录再执行完整审计。完整性与审计均匹配才能产生上述回执。

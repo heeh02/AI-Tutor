@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 from release_acceptance import audit_run, load_freeze, new_file
-from release_artifacts import checked_path, read_json
+from release_artifacts import checked_path, hash_file, read_json
 from release_evidence import public_index
 
 
@@ -121,7 +121,7 @@ def inventory(root):
 
 def audited_batch(batch, freeze_pin, run_pin, locations=None):
     """Reuse the actual frozen assertions; never trust a public PASS alone."""
-    batch = checked_path(batch, directory=True)
+    batch = checked_path(batch, directory=True).resolve(strict=True)
     require(pin(freeze_pin) and pin(run_pin), "Independent freeze and run pins are required")
     frozen, freeze_pin = load_freeze(batch/"private/freeze.json", freeze_pin, locations=locations)
     summary = audit_run(batch/"private/run", frozen, freeze_pin, run_pin)
@@ -140,17 +140,50 @@ def audited_batch(batch, freeze_pin, run_pin, locations=None):
             and status.get("index_sha256") == index_pin
             and status.get("build_report_sha256") == frozen["native_provenance"].get("sha256"),
             "Batch identity or conclusion differs from its originals")
+    decisions = {}
+    expected_public = {"index.json", "status.json"}
+    if status["catalog"] == "central":
+        import release_admission
+        from release_ci_batch import POLICIES, public_admission
+        from release_evidence import timestamp
+        root = Path(frozen["paths"]["root"])
+        program = root/"scripts/validation/release_admission.py"
+        canonical_path = root/"scripts/validation/release_cases_v1.json"
+        # Replay the exact policy and canonical catalog committed with this source.
+        require(hash_file(program) == hash_file(Path(release_admission.__file__)), "Use the frozen admission implementation")
+        for relative, path in (("scripts/validation/release_admission.py", program),
+                               ("scripts/validation/release_cases_v1.json", canonical_path)):
+            committed = subprocess.check_output(["git", "--no-replace-objects", "-C", str(root), "show",
+                                                  frozen["source_sha"]+":"+relative], stderr=subprocess.PIPE)
+            require(committed == path.read_bytes(), "Admission input differs from its committed bytes")
+        canonical, catalog_pin = read_json(canonical_path, frozen["catalog_sha256"])
+        for policy in POLICIES:
+            name = policy+".json"
+            expected_public.add(name)
+            original, decision_pin = read_json(batch/"private"/name)
+            evaluated = release_admission.evaluate(frozen, summary, policy, frozen["source_sha"], canonical)
+            timestamp(original["evaluated_at"])
+            evaluated["evaluated_at"] = original["evaluated_at"]
+            evaluated.update(decision_program_sha256=hash_file(program), canonical_catalog_git_blob_sha256=catalog_pin)
+            require(original == evaluated, "Original admission differs from the frozen policy and assertions")
+            projected_decision = public_admission(original, decision_pin, evaluated["exit_code"], policy, projected, program)
+            require(read_json(batch/"public"/name)[0] == projected_decision, "Public admission differs from its original")
+            decisions[policy] = evaluated["decision"]
+    require(status.get("decisions") == decisions
+            and {p.name for p in (batch/"public").iterdir()} == expected_public,
+            "Batch decisions or public file closure differ from the audited policies")
     identity = {k: status[k] for k in IDENTITY if k != "run_id"}
     identity["run_id"] = summary["run_id"]
+    summary = {**summary, "decisions": decisions}
     return identity, summary
 
 
 def create(batch, freeze_pin, run_pin, output):
-    batch = checked_path(batch, directory=True)
-    output = Path(os.path.abspath(output))
-    checked_path(output.parent, directory=True)
+    batch = checked_path(batch, directory=True).resolve(strict=True)
+    requested = Path(os.path.abspath(output))
+    output = checked_path(requested.parent, directory=True).resolve(strict=True)/requested.name
     require(not output.is_relative_to(batch) and not batch.is_relative_to(output), "Archive overlaps its input")
-    identity, _ = audited_batch(batch, freeze_pin, run_pin)
+    identity, original_summary = audited_batch(batch, freeze_pin, run_pin)
     before = inventory(batch)
     output.mkdir(mode=0o700)  # Exclusive; interrupted copies never acquire archive.json.
     payload = output/"payload"
@@ -160,7 +193,9 @@ def create(batch, freeze_pin, run_pin, output):
     for name, expected in before["files"].items():
         require(file_record(batch/name, payload/name) == expected, "Source changed during retention")
     require(inventory(batch) == before and inventory(payload) == before, "Retention did not preserve exact originals")
-    require(audited_batch(batch, freeze_pin, run_pin)[0] == identity, "Batch identity changed during retention")
+    require(audited_batch(batch, freeze_pin, run_pin) == (identity, original_summary), "Batch identity changed during retention")
+    require(audited_batch(payload, freeze_pin, run_pin) == (identity, original_summary),
+            "Copied originals did not reproduce the source assertions and policies")
     manifest = {"schema_version": 1, "kind": "private_release_evidence_archive", "visibility": "private",
                 "identity": identity, **before}
     new_file(output/"archive.json", manifest)
@@ -172,7 +207,7 @@ def create(batch, freeze_pin, run_pin, output):
 
 
 def verify(archive, archive_pin):
-    archive = checked_path(archive, directory=True)
+    archive = checked_path(archive, directory=True).resolve(strict=True)
     require(pin(archive_pin), "Independent archive manifest pin is required")
     require({p.name for p in archive.iterdir()} == {"archive.json", "payload"}, "Incomplete or extended archive root")
     record = file_record(archive/"archive.json")
@@ -197,7 +232,7 @@ def verify(archive, archive_pin):
 
 
 def replay(archive, archive_pin, locations=None):
-    archive = Path(os.path.abspath(archive))
+    archive = checked_path(archive, directory=True).resolve(strict=True)
     manifest = verify(archive, archive_pin)
     identity, summary = audited_batch(archive/"payload", manifest["identity"]["freeze_sha256"],
                                       manifest["identity"]["run_sha256"], locations=locations)
@@ -205,7 +240,7 @@ def replay(archive, archive_pin, locations=None):
     require(verify(archive, archive_pin) == manifest, "Archive changed while replaying")
     return {"schema_version": 1, "kind": "retained_evidence_replay", "verification": "MATCHED",
             "archive_sha256": archive_pin, **identity,
-            **{k: summary[k] for k in ("counts", "outcome", "exit_code")}}
+            **{k: summary[k] for k in ("counts", "outcome", "exit_code", "decisions")}}
 
 
 def main(argv=None):

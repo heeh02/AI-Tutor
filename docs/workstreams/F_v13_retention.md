@@ -10,6 +10,8 @@
 
 `replay` 在复制目录中再次调用 `load_freeze`、`audit_run` 和原公共投影，验证所得索引与原索引完全相同。可用 `--at` 将同字节源码和构建产物绑定到另一个目录。该命令只重审已有证据，不重新启动 Core、浏览器、模型或设备。公开回执包含候选、运行、目录清单摘要及实际 counts/outcome/exit_code；原始文本、媒体和机器路径仍在受控目录。
 
+中央的两份准入结果还会使用固定提交中的 `release_admission.evaluate` 重新计算，逐一对照私有决定、公共决定和批次 decisions；策略及目录文件的实际字节必须等于 Git 提交中的原件。删除一份决定、只改 status 或把失败决定改成 READY 都会拒绝封存。仿真的 decisions 固定为空。实际拷入 payload 在发布清单前也要独立通过全部审计。
+
 退出码保持原批次含义：0 通过、1 实际断言失败、2 具体项未运行、3 执行或证据错误。`verification=MATCHED` 表示结论成功重现；不能用它覆盖原来 FAIL/NOT_RUN 或给新提交继承验收。
 
 ## 本地现场用法
@@ -42,7 +44,7 @@ python -B scripts/validation/release_evidence_archive.py replay \
   --output "$F_NEW_PUBLIC_REPLAY"
 ```
 
-仿真目录使用 `release_simulation_cases_v1.json`；有前版或现场输入时分别再传 `--at previous_install=...`、`--at observations=...`，并保留这些原件的原字节。不要编辑已冻结 JSON 来更换路径。完整内部试用/发布准入仍由冻结签出中的 `release_admission.py` 对同一 archive 的 `payload/private/freeze.json`、`payload/private/run` 和同样的路径映射执行。
+仿真目录使用 `release_simulation_cases_v1.json`；有前版或现场输入时分别再传 `--at previous_install=...`、`--at observations=...`，并保留这些原件的原字节。不要编辑已冻结 JSON 来更换路径。需要独立生成一份新的政策回执时，可继续在冻结签出中的 `release_admission.py` 使用同一 archive 的 `payload/private/freeze.json`、`payload/private/run` 和同样的路径映射；原准入决定保持原时间和摘要。
 
 ## CI 接线
 
@@ -52,6 +54,6 @@ Windows lifecycle 的原中央/仿真 producer 将 status 摘要单独写入 job
 
 ## 已运行的定向验证
 
-`python3 -B -m unittest discover -s scripts/validation -p test_release_evidence_archive.py -v`：8 项通过。实际执行 Git 冻结、子进程探针、中央 audit/export 和 CLI；产品输入是可控合成夹具。覆盖异目录原件/源码重放、真实失败退出 1、未运行退出 2、原件缺失、等长篡改、清单重封后内部回执仍不匹配、复制中新增文件、链接、大小/条数、既有目录保护及公共索引不能代替原件。
+`python3 -B -m unittest discover -s scripts/validation -p test_release_evidence_archive.py -v`：10 项通过，最后一轮 10.054 秒。实际执行 Git 冻结、子进程探针、中央 audit/export、两项政策及 CLI；产品输入是可控合成夹具。覆盖异目录原件/源码重放、真实失败退出 1、未运行退出 2、原件缺失、等长篡改、清单重封后内部回执仍不匹配、复制中新增文件、链接、大小/条数、既有目录保护、公共索引不能代替原件、缺失/改写政策决定和清单发布前副本被删除决定。
 
 工作流 YAML 已解析，三个内嵌 Python 步骤通过语法检查。真实 Windows 候选上的新重放步骤以本轮后续 CI 回执为准，不能继承旧候选结果。

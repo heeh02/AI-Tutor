@@ -73,6 +73,41 @@ class ArchiveTests(unittest.TestCase):
         result = json.loads(output.read_bytes())
         self.assertEqual((result["verification"], result["outcome"], result["counts"]["FAIL"]),
                          ("MATCHED", "PRODUCT_FAILED", 1))
+        self.assertEqual(set(result['decisions'].values()), {'BLOCKED_ASSERTION_FAILURE'})
+
+    def test_changed_or_missing_policy_conclusions_cannot_be_sealed(self):
+        for mutation in ('status', 'missing', 'private', 'public'):
+            with self.subTest(mutation=mutation):
+                source = self.work/mutation
+                shutil.copytree(self.records['fail'][1], source)
+                if mutation == 'missing':
+                    (source/'public/full-release.json').unlink()
+                else:
+                    path = source/('public/status.json' if mutation == 'status' else mutation+'/full-release.json')
+                    value = json.loads(path.read_bytes())
+                    if mutation == 'status':
+                        value['decisions']['full-release'] = 'READY_FOR_RELEASE'
+                    else:
+                        value['decision'] = 'READY_FOR_RELEASE'
+                    path.write_text(json.dumps(value), encoding='utf-8')
+                status = self.records['fail'][2]
+                with self.assertRaises(ValueError):
+                    archive.create(source, status['freeze_sha256'], status['run_sha256'], self.work/(mutation+' sealed'))
+
+    def test_copied_payload_is_audited_before_manifest_publication(self):
+        source, status = self.records['pass'][1:3]
+        output = self.work/'retained'
+        original = archive.audited_batch
+        def changed_copy(path, *args, **kwargs):
+            result = original(path, *args, **kwargs)
+            if Path(path) == source and (output/'payload').exists():
+                # Change the copy after inventory comparison; real policy replay
+                # must reject it before publishing the independent archive seal.
+                (output/'payload/public/full-release.json').unlink()
+            return result
+        with patch.object(archive, 'audited_batch', side_effect=changed_copy), self.assertRaises(ValueError):
+            archive.create(source, status['freeze_sha256'], status['run_sha256'], output)
+        self.assertFalse((output/'archive.json').exists())
 
     def test_same_length_changed_bytes_extra_missing_and_wrong_manifest_pin_refused(self):
         for mutation in ("changed", "extra", "missing", "pin"):
