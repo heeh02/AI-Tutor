@@ -164,3 +164,31 @@ CI producer 另留存各安装原件的 SHA256/字节数；`release_ci_export.py
 `recheck_receipt` 重开 B 原件并重新分类，产出 `scene_failure_rechecked`；中央公开导出只消费这个重审字段，再通过 `public_scene_failure(value)` 白名单校验。带新字段的退出 2/3 也要验证原件、身份、清理及对应 `INCOMPLETE/EXECUTOR_ERROR` summary 和 `NOT_RUN` row。缺字段的历史记录不获得新的分类证明；仍按其原有源码、版本和原始状态保存。
 
 反例：只改公开 category、换一个新摘要后篡改原始断点、重复或乱序完成场次、超界行号、缺原始报告、布尔退出码、伪造 UI/driver 身份、把 TargetClosed 记为产品失败，都必须拒绝或保留执行器错误。F3 独占生产者与重审，父 F 独占中央投影与其测试，完成后按主题提交。
+
+## 追加：受控机位的原件封存与重放 v1
+
+F13-08 增加独立 `release_evidence_archive.py create|verify|replay`。它只处理操作者指定的本地目录，不上传、不从公共索引补造缺失原件。父 F 是该模块、相邻测试、CI 接线及本节的唯一写者。已有中央目录、包 schema、原始 freeze/run/回执及其摘要均不改写。
+
+`create --batch <完成的中央或仿真批次> --freeze-sha256 <独立 pin> --run-sha256 <独立 pin> --output <新的受控目录>` 先重开原件审计，逐字节复制整个批次，再复核来源未变。只在完整复制和清单校验完成后发布 `archive.json`；该清单的外置 SHA-256 是后续 `verify` 和 `replay` 的必需输入。清单标记 `kind=private_release_evidence_archive`、`schema_version=1`、`visibility=private`，包含候选/批次身份、相对文件清单、字节数及摘要。它和包含原始日志、截图、SQLite 或设备信息的 payload 都仅存放在受控目录，不属于公开上传内容。
+
+`verify --archive <目录> --archive-sha256 <独立 pin>` 核对完整目录、每个原始文件和大小上限；拒绝路径越界、链接、大小写冲突、额外/缺失文件及同长度替换。`replay` 使用原 `load_freeze(..., locations=...)` 和 `audit_run`，支持重复 `--at KEY=PATH` 把同字节源码和包绑定到新目录，重开每项原始断言并核对重新投影的公共索引与原索引一致。不会重新启动产品、模型或设备，也不会修改原报告来适配路径。
+
+可公开的重放回执样例（结构样例，不是本次测试结果）：
+
+```json
+{
+  "schema_version": 1,
+  "kind": "retained_evidence_replay",
+  "verification": "MATCHED",
+  "archive_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "source_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "run_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "freeze_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "index_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "counts": {"PASS": 18, "FAIL": 1, "NOT_RUN": 12},
+  "outcome": "PRODUCT_FAILED",
+  "exit_code": 1
+}
+```
+
+`MATCHED` 仅说明从封存原件得到相同结论；进程继续返回被审计批次原来的 0/1/2/3，不把一次成功重放当作产品通过。缺原件或不匹配返回 3。CI 可在独立目录封存并重放，公开上传仅限此白名单回执；短期 runner 中的副本不能声称是长期私有留存。实际现场批次须把受控目录及清单外置 pin 留在机位或既定私有存储。
