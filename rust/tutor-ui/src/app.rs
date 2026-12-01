@@ -1194,6 +1194,7 @@ impl App {
     }
     fn autoplay_completed_stream(&mut self, ctx: &Context<Self>, previous_sid: &str) {
         if self.view != AppView::Voice
+            || self.segment_speech_enabled()
             || hidden()
             || !self.auto_speak
             || self.comparison_saving()
