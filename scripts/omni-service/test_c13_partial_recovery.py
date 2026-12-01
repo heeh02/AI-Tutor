@@ -1,5 +1,6 @@
 """C13 partial recovery smoke: real recovered Python, fake engine and listener only."""
-import asyncio, importlib, io, json, os, sys, threading, types, unittest, uuid
+import asyncio, io, json, os, sys, threading, types, unittest, uuid
+import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent
