@@ -1,0 +1,180 @@
+"""Real frozen runs retained and reopened; no model or hardware claims."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import release_ci_batch as batch
+import release_evidence_archive as archive
+from test_release_ci_batch import CANARY, fixture
+
+
+class ArchiveTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.space = tempfile.TemporaryDirectory(prefix="private evidence originals ")
+        cls.addClassCleanup(cls.space.cleanup)
+        cls.root = Path(cls.space.name)
+        cls.records = {}
+        for mode in ("pass", "fail"):
+            candidate = fixture(cls.root/mode, mode)
+            result = cls.root/(mode+" batch")
+            status = batch.run(candidate.root, candidate.directory, candidate.manifest_sha256,
+                               candidate.build_sha256, result)
+            if status["exit_code"] != (2 if mode == "pass" else 1):
+                raise AssertionError((result/"private/error.json").read_text() if (result/"private/error.json").exists() else status)
+            target = cls.root/(mode+" retained")
+            receipt = archive.create(result, status["freeze_sha256"], status["run_sha256"], target)
+            cls.records[mode] = (candidate, result, status, target, receipt)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=self.root, prefix="copy ")
+        self.addCleanup(self.temp.cleanup)
+        self.work = Path(self.temp.name)
+
+    def copied(self, mode="pass"):
+        target = self.work/"archive"
+        shutil.copytree(self.records[mode][3], target)
+        return target, self.records[mode][4]["archive_sha256"]
+
+    def test_relocate_original_batch_and_source_preserves_incomplete_conclusion(self):
+        candidate, _, status, _, _ = self.records["pass"]
+        target, pin = self.copied()
+        new_source = self.work/"relocated source"
+        shutil.copytree(candidate.root, new_source)
+        locations = {"root": new_source, "catalog": new_source/"scripts/validation/release_cases_v1.json"}
+        before = archive.inventory(target)
+        result = archive.replay(target, pin, locations)
+        self.assertEqual((result["verification"], result["exit_code"], result["counts"]),
+                         ("MATCHED", 2, status["counts"]))
+        self.assertEqual(archive.inventory(target), before)
+        public = json.dumps(result)
+        self.assertNotIn(CANARY, public)
+        self.assertNotIn(str(self.root), public)
+        self.assertEqual(result["kind"], "retained_evidence_replay")
+        # Same length, no change to any original report: source identity must fail.
+        source = new_source/"sample.txt"
+        source.write_bytes(b"x" * source.stat().st_size)
+        with self.assertRaises(ValueError):
+            archive.replay(target, pin, locations)
+
+    def test_real_failed_probe_remains_failed_in_cli_after_relocation(self):
+        target, pin = self.copied("fail")
+        output = self.work/"public-replay.json"
+        process = subprocess.run([sys.executable, "-B", str(Path(archive.__file__)), "replay", "--archive", str(target),
+                                  "--archive-sha256", pin, "--output", str(output)], capture_output=True, check=False)
+        self.assertEqual(process.returncode, 1, process.stderr.decode())
+        result = json.loads(output.read_bytes())
+        self.assertEqual((result["verification"], result["outcome"], result["counts"]["FAIL"]),
+                         ("MATCHED", "PRODUCT_FAILED", 1))
+
+    def test_same_length_changed_bytes_extra_missing_and_wrong_manifest_pin_refused(self):
+        for mutation in ("changed", "extra", "missing", "pin"):
+            with self.subTest(mutation=mutation):
+                target = self.work/mutation
+                shutil.copytree(self.records["pass"][3], target)
+                pin = self.records["pass"][4]["archive_sha256"]
+                path = target/"payload/private/run/cases/f.toolchain.fixtures/probe.log"
+                if mutation == "changed":
+                    old = path.stat()
+                    path.write_bytes(b"x" * old.st_size)
+                    os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+                elif mutation == "missing":
+                    path.unlink()
+                elif mutation == "extra":
+                    (target/"payload/private/foreign.txt").write_bytes(b"")
+                else:
+                    pin = "0" * 64
+                with self.assertRaises(ValueError):
+                    archive.verify(target, pin)
+
+    def test_resealing_altered_case_does_not_replace_the_original_run_pin(self):
+        target, _ = self.copied()
+        path = target/"payload/private/run/cases/f.toolchain.fixtures/result.json"
+        row = json.loads(path.read_bytes())
+        row["status"] = "FAIL"
+        path.write_text(json.dumps(row), encoding="utf-8")
+        manifest_path = target/"archive.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest.update(archive.inventory(target/"payload"))
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        pin = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        archive.verify(target, pin)  # Exact bytes are not sufficient for acceptance.
+        with self.assertRaisesRegex(ValueError, "independent audit"):
+            archive.replay(target, pin)
+
+    def test_mutation_during_copy_never_publishes_an_archive_manifest(self):
+        source = self.work/"source batch"
+        shutil.copytree(self.records["pass"][1], source)
+        original = archive.file_record
+        changed = False
+        def mutate(path, destination=None):
+            nonlocal changed
+            result = original(path, destination)
+            if destination is not None and not changed:
+                changed = True
+                (source/"new-private-original.txt").write_bytes(b"late original")
+            return result
+        status = self.records["pass"][2]
+        with patch.object(archive, "file_record", side_effect=mutate), self.assertRaises(ValueError):
+            archive.create(source, status["freeze_sha256"], status["run_sha256"], self.work/"partial")
+        self.assertFalse((self.work/"partial/archive.json").exists())
+        self.assertTrue((source/"new-private-original.txt").is_file())
+
+    def test_links_and_entry_limits_refused_without_following_other_files(self):
+        target, pin = self.copied()
+        foreign = self.work/"foreign"
+        foreign.write_bytes(b"leave this private original alone")
+        link = target/"payload/private/link"
+        try:
+            link.symlink_to(foreign)
+        except OSError:
+            pass  # Windows hosts may not grant symlink creation; hardlink still checked below.
+        else:
+            with self.assertRaises(ValueError):
+                archive.verify(target, pin)
+            link.unlink()
+        os.link(foreign, link)
+        with self.assertRaises(ValueError):
+            archive.verify(target, pin)
+        link.unlink()
+        with patch.object(archive, "MAX_FILES", 1), self.assertRaises(ValueError):
+            archive.verify(target, pin)
+        self.assertEqual(foreign.read_bytes(), b"leave this private original alone")
+
+    def test_existing_output_overlap_and_bool_schema_do_not_mutate_inputs(self):
+        _, source, status, _, _ = self.records["pass"]
+        existing = self.work/"existing"
+        existing.mkdir()
+        marker = existing/"owner.txt"
+        marker.write_bytes(b"owned elsewhere")
+        with self.assertRaises(FileExistsError):
+            archive.create(source, status["freeze_sha256"], status["run_sha256"], existing)
+        self.assertEqual(marker.read_bytes(), b"owned elsewhere")
+        with self.assertRaises(ValueError):
+            archive.create(source, status["freeze_sha256"], status["run_sha256"], source/"nested")
+        target, _ = self.copied()
+        path = target/"archive.json"
+        data = json.loads(path.read_bytes())
+        data["schema_version"] = True
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            archive.verify(target, hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_public_index_cannot_stand_in_for_missing_private_originals(self):
+        source = self.work/"public only"
+        shutil.copytree(self.records["pass"][1]/"public", source/"public")
+        status = self.records["pass"][2]
+        with self.assertRaises(ValueError):
+            archive.create(source, status["freeze_sha256"], status["run_sha256"], self.work/"refused")
+        self.assertFalse((self.work/"refused").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

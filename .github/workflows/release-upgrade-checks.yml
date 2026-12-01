@@ -339,6 +339,8 @@ jobs:
           $code = $LASTEXITCODE
           $status = Get-Content "$env:RUNNER_TEMP/windows-central-batch/public/status.json" -Raw | ConvertFrom-Json
           if ($status.exit_code -ne $code) { throw 'Central process and receipt disagree.' }
+          $statusPin = (Get-FileHash "$env:RUNNER_TEMP/windows-central-batch/public/status.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "status_pin=$statusPin" >> $env:GITHUB_OUTPUT
           "Central fixed-package batch: $($status.outcome), actual exit $code" >> $env:GITHUB_STEP_SUMMARY
           if ($code -eq 2) { exit 0 }
           exit $code
@@ -359,6 +361,8 @@ jobs:
           $code = $LASTEXITCODE
           $status = Get-Content "$env:RUNNER_TEMP/windows-scene-batch/public/status.json" -Raw | ConvertFrom-Json
           if ($status.exit_code -ne $code -or $status.catalog -cne 'simulation') { throw 'Scene process and receipt disagree.' }
+          $statusPin = (Get-FileHash "$env:RUNNER_TEMP/windows-scene-batch/public/status.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "status_pin=$statusPin" >> $env:GITHUB_OUTPUT
           "Supplemental scene batch: $($status.outcome), actual exit $code" >> $env:GITHUB_STEP_SUMMARY
           if ($code -eq 2) { exit 0 }
           exit $code
@@ -554,5 +558,51 @@ jobs:
         with:
           name: windows-database-compatibility-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/database-public.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Seal private matrix originals and replay them from independent directories
+        id: evidence_replay
+        if: ${{ !cancelled() && inputs.run_central && steps.source_inputs.outcome == 'success' && (steps.scene_batch.outcome == 'success' || steps.scene_batch.outcome == 'failure') }}
+        env:
+          CENTRAL_BATCH_STATUS_PIN: ${{ steps.central_batch.outputs.status_pin }}
+          SIMULATION_BATCH_STATUS_PIN: ${{ steps.scene_batch.outputs.status_pin }}
+        shell: python
+        run: |
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('current/scripts/validation').resolve()))
+          from release_artifacts import read_json
+          from release_acceptance import new_file
+          from release_evidence_archive import create, replay
+          temporary = Path(os.environ['RUNNER_TEMP'])
+          failed = False
+          for catalog, directory in (('central', 'windows-central-batch'), ('simulation', 'windows-scene-batch')):
+              try:
+                  original = temporary/directory
+                  status, _ = read_json(original/'public/status.json', os.environ[catalog.upper()+'_BATCH_STATUS_PIN'])
+                  retained = temporary/('f-retained-'+catalog)
+                  receipt = create(original, status['freeze_sha256'], status['run_sha256'], retained)
+                  # Keep this producer pin outside the retained directory.
+                  new_file(temporary/('f-retained-'+catalog+'-pin.json'), receipt)
+                  reviewed = replay(retained, receipt['archive_sha256'])
+                  assert reviewed['exit_code'] == status['exit_code']
+                  assert reviewed['counts'] == status['counts']
+                  new_file(Path('evidence')/(catalog+'-retained-replay.json'), reviewed)
+                  print(catalog, 'original assertions reopened; original gate exit', reviewed['exit_code'])
+              except Exception:
+                  # Private logs, media and machine paths stay on this runner.
+                  print(catalog, 'private retention or replay could not verify the originals')
+                  failed = True
+          # This step checks archival replay. The earlier matrix steps retain
+          # their original product failure / incomplete outcomes independently.
+          raise SystemExit(3 if failed else 0)
+      - name: Retain only public replay identities and unchanged matrix outcomes
+        if: ${{ !cancelled() && (steps.evidence_replay.outcome == 'success' || steps.evidence_replay.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-originals-replay-${{ env.CURRENT_SOURCE }}
+          path: |
+            evidence/central-retained-replay.json
+            evidence/simulation-retained-replay.json
           if-no-files-found: error
           retention-days: 14
