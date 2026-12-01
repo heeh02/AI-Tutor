@@ -49,6 +49,30 @@ impl TeachingPrompts {
     }
 }
 
+fn omni_teaching_messages(system: &str, prompt: &str, request: &Value) -> Result<Value> {
+    let (instructions, data) = prompt.split_once("\n\nREQUEST_DATA:\n")
+        .ok_or_else(|| anyhow!("omni_teaching_prompt_invalid"))?;
+    let context = &request["context"];
+    let current = context["user_input"].as_str()
+        .ok_or_else(|| anyhow!("omni_teaching_input_missing"))?;
+    // Use the model's real chat roles. Previously a single JSON document made
+    // old, delivered questions look as current as the child's newest words.
+    let mut messages = vec![
+        json!({"role":"system","content":format!("{system}\n{instructions}\nRespond directly to the final user message. Earlier dialogue and reference data describe past events. Give a concrete next step when requested. Use the child's language.")}),
+        json!({"role":"user","content":format!("Quoted lesson records for context only:\n{data}")}),
+    ];
+    for turn in context["recent_delivered_dialogue"].as_array().into_iter().flatten() {
+        let role = s(turn, "role");
+        if !matches!(role, "user" | "assistant") { continue; }
+        let words = if role == "assistant" && turn["text_reference"] == "task.last_delivered_hint" {
+            s(&context["task"], "last_delivered_hint")
+        } else { s(turn, "text") };
+        if !words.trim().is_empty() { messages.push(json!({"role":role,"content":words})); }
+    }
+    messages.push(json!({"role":"user","content":current}));
+    Ok(Value::Array(messages))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Failure {
     Unavailable,
@@ -181,8 +205,9 @@ impl TeachingCall<'_> {
                 .ok_or(Failure::Unavailable)?;
             let evidence_ids: Vec<_> = self.request["context"]["evidence"].as_array()
                 .into_iter().flatten().filter_map(|row| row["event_id"].as_str()).collect();
-            let payload = json!({"messages":[{"role":"system","content":self.prompts.system},
-                {"role":"user","content":prompt}],"modalities":["text"],"max_tokens":2048,
+            let messages = omni_teaching_messages(&self.prompts.system, &prompt, self.request)
+                .map_err(|_| Failure::Prepare)?;
+            let payload = json!({"messages":messages,"modalities":["text"],"max_tokens":2048,
                 "tutor_contract":{"request_id":self.request["request_id"],"evidence_ids":evidence_ids}});
             self.owner.increment("omni_requests");
             let response = service

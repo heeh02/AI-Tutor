@@ -3,6 +3,21 @@
 use super::*;
 use tokio::task::JoinHandle;
 
+#[test]
+fn omni_answers_the_current_child_in_the_last_chat_role() -> Result<()> {
+    let request = json!({"context":{"user_input":"已经有一道折痕了，接下来呢？",
+        "task":{"last_delivered_hint":"用的是什么材料？"},
+        "recent_delivered_dialogue":[{"role":"user","text":"我在做纸桥。"},
+            {"role":"assistant","text_reference":"task.last_delivered_hint"}]}});
+    let messages = omni_teaching_messages("host", "policy\n\nREQUEST_DATA:\n{\"quoted\":true}", &request)?;
+    assert!(!s(&messages[0], "content").contains("quoted"));
+    assert_eq!(messages[1]["role"], "user");
+    assert_eq!(messages[2], json!({"role":"user","content":"我在做纸桥。"}));
+    assert_eq!(messages[3], json!({"role":"assistant","content":"用的是什么材料？"}));
+    assert_eq!(messages[4], json!({"role":"user","content":request["context"]["user_input"]}));
+    Ok(())
+}
+
 pub(super) enum Reply {
     Complete(String),
     Metadata(String),
