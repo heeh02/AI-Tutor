@@ -24,6 +24,8 @@ pub struct Props {
     pub english: bool,
     pub writable: bool,
     pub refresh: u64,
+    #[prop_or_default]
+    pub invalidation: u64,
     pub on_saved: Callback<()>,
     #[prop_or_default]
     pub on_evidence_revoked: Callback<ForgetOwner>,
@@ -53,20 +55,25 @@ pub(crate) fn parent_evidence_history(
     owner: &ForgetOwner,
     english: bool,
     refresh: u64,
+    invalidation: u64,
     capabilities: &Value,
 ) -> Html {
     let cap = &capabilities["learning_evidence"];
     if cap["available"] != true || cap["contract_version"] != "learning_evidence_v2" {
         return Html::default();
     }
-    html! {<history::QuestionHistory owner={owner.clone()} english={english} refresh={refresh} cross_activity={true}/>}
+    html! {<history::QuestionHistory owner={owner.clone()} english={english} refresh={refresh} invalidation={invalidation} cross_activity={true}/>}
 }
 
 enum Operation {
     Read,
     Question(Value),
     Check(Value),
-    Answer(ForgetOwner, Value, Attempt),
+    Answer {
+        body: Value,
+        attempt: Attempt,
+        invalidation: u64,
+    },
     Status(Attempt),
 }
 
@@ -468,6 +475,26 @@ impl LearningQuestion {
             );
         }
     }
+    fn invalidate_report(&mut self) {
+        self.report = Value::Null;
+        self.hint = None;
+        self.correction = false;
+        self.recovery.cancel_accepted_read();
+        // Writes may already be at the service. Keep their original slots
+        // until they settle. Everything else can be checked with a fresh read.
+        if matches!(
+            self.pending,
+            Some(Operation::Answer { .. } | Operation::Question(_))
+        ) {
+            self.refresh_queued = true;
+            return;
+        }
+        if let Some(Operation::Status(attempt)) = &self.pending {
+            self.recovery.finish_read(attempt, 0, &Value::Null);
+        }
+        self.live.set(self.live.get().wrapping_add(1));
+        self.pending = None;
+    }
     fn refresh(&mut self, ctx: &Context<Self>) {
         self.refresh_queued = false;
         if !self.read_status(ctx) {
@@ -645,20 +672,14 @@ impl LearningQuestion {
         self.recovered(ctx, Status::Accepted);
         true
     }
-}
-
-impl Component for LearningQuestion {
-    type Message = Msg;
-    type Properties = Props;
-    fn create(ctx: &Context<Self>) -> Self {
-        let p = ctx.props();
+    fn new(p: &Props) -> Self {
         let mut recovery = Recovery::new(submission_recovery::Operation::Answer);
         let recovery_error = if p.teacher || p.read_only {
             None
         } else {
             recovery.restore(&p.owner).err()
         };
-        let mut page = Self {
+        Self {
             report: Value::Null,
             draft: String::new(),
             draft_for: None,
@@ -678,7 +699,15 @@ impl Component for LearningQuestion {
             focus: NodeRef::default(),
             focus_after_read: false,
             refresh_queued: false,
-        };
+        }
+    }
+}
+
+impl Component for LearningQuestion {
+    type Message = Msg;
+    type Properties = Props;
+    fn create(ctx: &Context<Self>) -> Self {
+        let mut page = Self::new(ctx.props());
         if !page.read_status(ctx) {
             page.read(ctx);
         }
@@ -692,10 +721,14 @@ impl Component for LearningQuestion {
             &old.voice,
             &p.voice,
         );
+        let invalidated = p.invalidation != old.invalidation;
+        if invalidated {
+            self.invalidate_report();
+        }
         if p.owner != old.owner || p.online != old.online {
             if old.owner.same_scope(&p.owner)
                 && p.owner.generation >= old.owner.generation
-                && matches!(self.pending, Some(Operation::Answer(..)))
+                && matches!(self.pending, Some(Operation::Answer { .. }))
             {
                 // A live HTTP response may still identify this write after a state update or outage.
                 self.recovery_error = self.recovery.restore(&p.owner).err();
@@ -704,8 +737,8 @@ impl Component for LearningQuestion {
                 self.sync_voice(p);
                 return true;
             }
-            if let Some(Operation::Answer(_, _, a)) = &self.pending {
-                self.recovery.finish_write(a, false, None);
+            if let Some(Operation::Answer { attempt, .. }) = &self.pending {
+                self.recovery.finish_write(attempt, false, None);
             }
             if let Some(Operation::Status(a)) = &self.pending {
                 self.recovery.finish_read(a, 0, &Value::Null);
@@ -734,11 +767,11 @@ impl Component for LearningQuestion {
                 self.recovery_error = self.recovery.restore(&p.owner).err();
             }
             self.refresh(ctx);
-        } else if p.refresh != old.refresh {
-            if self.pending.is_none() {
-                self.refresh(ctx);
-            } else {
-                self.refresh_queued = true;
+        } else if invalidated || p.refresh != old.refresh {
+            match self.pending {
+                None => self.refresh(ctx),
+                Some(Operation::Read | Operation::Status(_)) => {}
+                Some(_) => self.refresh_queued = true,
             }
         }
         self.sync_voice(p);
@@ -771,13 +804,9 @@ impl Component for LearningQuestion {
                 }
                 self.notice = self.recovery.status();
                 if self.notice == Some(Status::Revoked) {
-                    // A prior in-flight current-question response may predate
-                    // the withdrawal. Fetch a new report under a fresh revision.
-                    self.report = Value::Null;
-                    if self.pending.is_none() || matches!(self.pending, Some(Operation::Read)) {
+                    self.invalidate_report();
+                    if self.pending.is_none() {
                         self.read(ctx);
-                    } else {
-                        self.refresh_queued = true;
                     }
                 }
             }
@@ -856,18 +885,29 @@ impl Component for LearningQuestion {
                         });
                         self.send(
                             ctx,
-                            Operation::Answer(p.owner.clone(), body, attempt),
+                            Operation::Answer {
+                                body,
+                                attempt,
+                                invalidation: p.invalidation,
+                            },
                             "/api/learning/answers",
                             payload,
                         );
                     }
-                    Operation::Answer(original, body, attempt) => {
+                    Operation::Answer {
+                        body,
+                        attempt,
+                        invalidation,
+                    } => {
                         let reply = result
                             .as_ref()
                             .ok()
-                            .filter(|(code, _)| *code == 200)
+                            // A withdrawal can commit before an earlier answer
+                            // reply arrives. Look up that same write again.
+                            .filter(|(code, _)| *code == 200 && invalidation == p.invalidation)
                             .map(|(_, r)| r);
-                        let exact = reply.is_some_and(|r| answer_matches(&body, r, &original));
+                        let exact =
+                            reply.is_some_and(|r| answer_matches(&body, r, attempt.owner()));
                         let refusal = result.as_ref().ok().and_then(|(code, r)| {
                             first_refusal(&body, attempt.advertised(), *code, r)
                         });
@@ -1159,7 +1199,7 @@ impl Component for LearningQuestion {
                 {if p.teacher && history && q.is_some(){let binding=self.binding();html!{<button type="button" class="text-button" data-question-close="" disabled={locked || !self.draft.is_empty()} onclick={ctx.link().callback(move |_|Msg::CloseQuestion(binding.clone()))}>{t("结束当前题，保留作答记录","Close this question and keep its records")}</button>}}else{Html::default()}}
             </>}}else{Html::default()}}
             <button class="text-button" data-question-refresh="" type="button" disabled={pending || !p.online} onclick={ctx.link().callback(move |_|if unknown{Msg::Recover}else{Msg::Read})}>{replay_label}</button>
-            {if p.online && history{html!{<history::QuestionHistory owner={p.owner.clone()} english={english} refresh={p.refresh}/>}}else if q.is_some() || p.read_only{html!{<p><small>{t("此版本提供当前题的作答记录，较早题目暂不可查。","This version shows attempts for the current question. Earlier questions are unavailable.")}</small></p>}}else{Html::default()}}
+            {if p.online && history{html!{<history::QuestionHistory owner={p.owner.clone()} english={english} refresh={p.refresh} invalidation={p.invalidation}/>}}else if q.is_some() || p.read_only{html!{<p><small>{t("此版本提供当前题的作答记录，较早题目暂不可查。","This version shows attempts for the current question. Earlier questions are unavailable.")}</small></p>}}else{Html::default()}}
             {if let Some(error)=self.recovery_error {html!{<p role="status">{error.message(english)}</p>}}else{Html::default()}}
             {self.recovery.read_checkpoint_warning(english).map(|warning|html!{<p role="status">{warning}</p>}).unwrap_or_default()}
             {if !p.online || self.failed || unknown || old_draft || self.notice.is_some(){
@@ -1198,7 +1238,7 @@ impl LearningQuestion {
         let disabled = self.unresolved()
             || matches!(
                 self.pending,
-                Some(Operation::Answer(..) | Operation::Check(_))
+                Some(Operation::Answer { .. } | Operation::Check(_))
             );
         html! {<section class="question-voice-review">
             {if self.voice_rejected && matches!(p.voice,AnswerVoice::Review(_)) {html!{<p role="status">{t("服务拒绝了上次提交。已保留这道题的录音和编辑内容，核对后可以再次确认。","The service rejected the last submission. Your recording and edits are kept with this question for you to check and confirm again.")}</p>}}else{Html::default()}}
@@ -1241,6 +1281,41 @@ mod tests {
     }
 
     #[test]
+    fn withdrawal_fences_current_question_and_answer_preflight_but_preserves_an_unsent_draft() {
+        let props = yew::props!(Props {
+            owner: owner(),
+            teacher: true,
+            english: true,
+            writable: true,
+            refresh: 0u64,
+            on_saved: Callback::noop(),
+        });
+        let mut page = LearningQuestion::new(&props);
+        page.draft = "independent new words".into();
+        for op in [
+            Operation::Read,
+            Operation::Check(json!({"request_id":"old"})),
+        ] {
+            page.report = report(&props.owner);
+            page.hint = Some(json!({"turn_id":"old-hint"}));
+            page.correction = true;
+            page.pending = Some(op);
+            let revision = page.live.get();
+            page.invalidate_report();
+            assert_ne!(page.live.get(), revision);
+            assert!(page.report.is_null() && page.hint.is_none() && !page.correction);
+            assert!(page.pending.is_none());
+            assert_eq!(page.draft, "independent new words");
+        }
+        let revision = page.live.get();
+        page.pending = Some(Operation::Question(json!({"operation":{"kind":"close"}})));
+        page.invalidate_report();
+        assert_eq!(page.live.get(), revision);
+        assert!(matches!(page.pending, Some(Operation::Question(_))));
+        assert!(page.refresh_queued);
+    }
+
+    #[test]
     fn each_new_verified_revocation_notifies_the_current_reader_once() {
         let scoped = owner();
         let received = Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -1268,6 +1343,66 @@ mod tests {
         for (k,v) in json!({"schema_version":1,"event_id":"previous","event_version":2,"turn_id":"saved-turn","question":r["question"],"answer_text":" 2/5 ","revision_kind":"initial","previous_answer":null,"input_source":"typed","hint":null,"support_level":"unknown","assessment":"ungraded"}).as_object().unwrap(){a[k]=v.clone();}
         a
     }
+
+    #[test]
+    fn a_recorded_revision_requires_its_preceding_answer_after_withdrawal() {
+        use crate::recording_draft::RecordingTicket;
+
+        let mut owner = owner();
+        let mut current = report(&owner);
+        current["attempts"] = json!([attempt(&owner, &current)]);
+        current["latest_request_id"] = json!("answer-original");
+        let capture = QuestionCapture::for_report(&owner, &current, "recording".into()).unwrap();
+        owner.generation += 1;
+        current["identity"] = owner.wire();
+        let ticket = RecordingTicket {
+            session_id: owner.session_id.clone(),
+            session_generation: owner.generation as u64,
+            recording_generation: 1,
+            language: "en".into(),
+        };
+        let mut reply = capture.bound_payload(&ticket).unwrap();
+        reply["requires_confirmation"] = json!(true);
+        reply["text"] = json!("spoken revision");
+        reply["transcript_receipt_id"] = json!("voice-receipt");
+        reply["transcript_learner_epoch"] = json!(owner.learner_epoch);
+        let recording = QuestionRecording::from_final(&capture, &ticket, &reply).unwrap();
+        let props = yew::props!(Props {
+            owner: owner.clone(),
+            teacher: false,
+            english: true,
+            writable: true,
+            refresh: 0u64,
+            capabilities: json!({
+                "learning_answers":{"available":true,"contract_version":"learning_answers_v1","voice_input_contract":"voice_answer_v1"},
+                "confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"}
+            }),
+            voice: AnswerVoice::Review(recording.clone()),
+            on_saved: Callback::noop(),
+        });
+        let mut page = LearningQuestion::new(&props);
+        page.capture_id = Some(capture.capture_id.clone());
+        page.draft = "separate typed draft".into();
+        page.adopt_report(current.clone(), &props);
+        assert_eq!(page.voice_edit.as_ref().unwrap().1, "spoken revision");
+        page.voice_edit.as_mut().unwrap().1 = "my edited revision".into();
+
+        page.invalidate_report();
+        page.sync_voice(&props);
+        assert!(recording.input(&owner, &page.report).is_none());
+        page.adopt_report(current.clone(), &props);
+        assert_eq!(page.voice_edit.as_ref().unwrap().1, "my edited revision");
+
+        page.invalidate_report();
+        current["attempts"] = json!([]);
+        current["unavailable_attempts"] = json!(1);
+        current["can_answer"] = json!(false);
+        page.adopt_report(current, &props);
+        page.sync_voice(&props);
+        assert!(page.voice_edit.is_none() && page.capture_id.is_none());
+        assert_eq!(page.draft, "separate typed draft");
+    }
+
     #[test]
     fn retirement_clears_only_the_edited_words_of_the_capture_that_was_released() {
         let c = QuestionCapture {

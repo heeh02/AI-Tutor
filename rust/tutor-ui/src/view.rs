@@ -386,6 +386,7 @@ impl App {
         }
         html! {<LearningQuestion key={format!("{}:{teacher}",self.gallery_owner())} owner={owner} teacher={teacher}
         on_evidence_revoked={ctx.link().callback(Msg::EvidenceRevoked)}
+        invalidation={self.evidence_invalidation}
         capabilities={self.data["capabilities"].clone()} voice={self.answer_voice.clone()}
         voice_ready={!self.sending_request() && !self.submission_unresolved() && !self.recording_draft.has_reviews()}
         on_voice={ctx.link().callback(Msg::QuestionVoice)} online={self.online}

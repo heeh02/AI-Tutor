@@ -1045,7 +1045,10 @@ pub struct Recovery {
     owner: Option<ForgetOwner>,
     entry: Option<Entry>,
     status: Option<Status>,
+    // A transient read failure hides the outcome but keeps the immutable
+    // receipt identifiers available for the next comparison in this tab.
     verified: Option<Verified>,
+    withdrawal_confirmed: bool,
     unreadable: bool,
     volatile_read: bool,
     write: Option<Rc<Cell<bool>>>,
@@ -1065,6 +1068,7 @@ impl Recovery {
             entry: None,
             status: None,
             verified: None,
+            withdrawal_confirmed: false,
             unreadable: false,
             volatile_read: false,
             write: None,
@@ -1078,10 +1082,14 @@ impl Recovery {
     pub fn nonce(&self) -> Option<&str> {
         self.entry.as_ref().map(|entry| entry.nonce.as_str())
     }
+    fn current_receipt(&self) -> Option<&Verified> {
+        self.verified
+            .as_ref()
+            .filter(|v| self.status == Some(v.status))
+    }
     pub fn result_id(&self) -> Option<&str> {
         let verified = self
-            .verified
-            .as_ref()
+            .current_receipt()
             .filter(|v| v.status == Status::Accepted)?;
         if self.operation == Operation::Forget && self.negotiated() {
             return self.nonce();
@@ -1089,12 +1097,11 @@ impl Recovery {
         Some(&verified.submission.as_ref()?.id)
     }
     pub(crate) fn teaching_request(&self) -> Option<&TeachingRequest> {
-        self.verified.as_ref()?.teaching_request.as_ref()
+        self.current_receipt()?.teaching_request.as_ref()
     }
     pub(crate) fn forget_demonstration_impact(&self, english: bool) -> Option<String> {
         let counts = self
-            .verified
-            .as_ref()?
+            .current_receipt()?
             .forget_links
             .as_ref()?
             .summary(english);
@@ -1107,8 +1114,7 @@ impl Recovery {
     pub(crate) fn teaching_scene_origin(&self, current: &ForgetOwner) -> Option<(String, Value)> {
         let entry = self.entry.as_ref()?;
         let fact = self
-            .verified
-            .as_ref()
+            .current_receipt()
             .filter(|v| v.scene_allowed)?
             .submission
             .as_ref()?;
@@ -1117,7 +1123,7 @@ impl Recovery {
             .then(|| (fact.request_id.clone(), json!({"client_submission_id":entry.nonce,"original_generation":entry.owner.generation})))
     }
     pub(crate) fn answer_event(&self) -> Option<(&str, i64)> {
-        let fact = self.verified.as_ref()?.submission.as_ref()?;
+        let fact = self.current_receipt()?.submission.as_ref()?;
         (self.operation == Operation::Answer)
             .then_some((fact.event_id.as_str(), fact.event_version))
     }
@@ -1166,6 +1172,7 @@ impl Recovery {
         self.entry = None;
         self.status = None;
         self.verified = None;
+        self.withdrawal_confirmed = false;
     }
 
     /// Same-activity poll bumps can be the effect of the write currently in
@@ -1252,6 +1259,7 @@ impl Recovery {
         self.owner = Some(current.clone());
         Self::invalidate(&mut self.write);
         Self::invalidate(&mut self.read);
+        self.withdrawal_confirmed = true;
         self.keep_for_read();
         self.apply(None);
         true
@@ -1330,9 +1338,12 @@ impl Recovery {
         // choices. A denied tab write still permits this explicit status read.
         let _ = self.store.put(Area::Tab, &self.tab_key(owner), &raw);
         Self::invalidate(&mut self.read);
+        if self.entry.as_ref() != Some(entry) {
+            self.verified = None;
+            self.withdrawal_confirmed = false;
+        }
         self.entry = Some(entry.clone());
         self.status = Some(Status::Unknown);
-        self.verified = None;
         self.volatile_read = false;
         Ok(())
     }
@@ -1392,6 +1403,7 @@ impl Recovery {
         self.entry = Some(entry.clone());
         self.status = Some(Status::Pending);
         self.verified = None;
+        self.withdrawal_confirmed = false;
         Ok(Attempt {
             entry,
             current: owner.clone(),
@@ -1471,6 +1483,23 @@ impl Recovery {
         }
     }
 
+    /// An activity's evidence changed, but this notice does not identify which
+    /// receipt was withdrawn. Retire an older read and verify the same intent
+    /// again without treating the notice itself as a revoked receipt.
+    pub(crate) fn invalidate_read_result(&mut self) -> bool {
+        if self.operation == Operation::Forget
+            || !self.negotiated()
+            || self.write.is_some()
+            || !matches!(self.status, Some(Status::Accepted | Status::Unknown))
+        {
+            return false;
+        }
+        Self::invalidate(&mut self.read);
+        self.keep_for_read();
+        self.apply(None);
+        true
+    }
+
     fn read_attempt(&mut self, owner: &ForgetOwner) -> Option<Attempt> {
         let entry = self.entry.clone()?;
         let live = Rc::new(Cell::new(true));
@@ -1498,7 +1527,10 @@ impl Recovery {
     fn apply(&mut self, value: Option<Verified>) {
         let status = value.as_ref().map_or(Status::Unknown, |v| v.status);
         self.status = Some(status);
-        self.verified = value;
+        if let Some(verified) = value {
+            self.withdrawal_confirmed |= status == Status::Revoked;
+            self.verified = Some(verified);
+        }
         if !status.unresolved() {
             self.volatile_read = false;
             if let Some(entry) = &self.entry {
@@ -1565,6 +1597,7 @@ impl Recovery {
         let verified = (status == 200)
             .then(|| receipt(attempt, reply, &attempt.current, true))
             .flatten()
+            .filter(|v| !self.withdrawal_confirmed || v.status == Status::Revoked)
             .filter(|v| {
                 self.verified
                     .as_ref()
@@ -1642,6 +1675,7 @@ impl Recovery {
         self.entry = None;
         self.status = None;
         self.verified = None;
+        self.withdrawal_confirmed = false;
         Ok(())
     }
 }
@@ -2126,6 +2160,13 @@ mod tests {
         let stale = flow.begin_read(&owner, true).unwrap();
         assert!(flow.reconcile_withdrawal(&owner, &impact));
         assert!(!flow.finish_read(&stale, 200, &saved));
+        let selected = flow.saved_intents(&owner).unwrap().pop().unwrap();
+        flow.select_saved(&owner, &selected).unwrap();
+        let after_withdrawal = flow.begin_read(&owner, true).unwrap();
+        assert!(flow.finish_read(&after_withdrawal, 200, &saved));
+        assert_eq!(flow.status(), Some(Status::Unknown));
+        assert!(flow.result_id().is_none() && flow.teaching_request().is_none());
+        assert!(flow.teaching_scene_origin(&current).is_none());
         let check = flow.begin_read(&owner, true).unwrap();
         assert!(check.write_body(&turn()).is_none());
         assert_eq!(check.read_body(), first.read_body());
@@ -2136,6 +2177,77 @@ mod tests {
         ));
         assert_eq!(flow.status(), Some(Status::Revoked));
         assert!(!flow.reconcile_withdrawal(&owner, &impact));
+    }
+
+    #[test]
+    fn retries_of_one_nonce_remain_bound_to_the_first_verified_receipt() {
+        let owner = original();
+        let mut flow = Recovery::with_store(Operation::Turn, Rc::new(TestStore::default()));
+        let initial = wait_for_read(&mut flow, &owner);
+        let saved = response(&initial, "accepted", json!({"generation":8}));
+        assert!(flow.finish_read(&initial, 200, &saved));
+        let read = flow.begin_accepted_read(&owner, true).unwrap();
+        assert!(flow.finish_read(&read, 503, &Value::Null));
+
+        let selected = flow.saved_intents(&owner).unwrap().pop().unwrap();
+        flow.select_saved(&owner, &selected).unwrap();
+        for (field, replacement) in [
+            ("submission_id", json!("other-submission")),
+            ("request_id", json!("other-request")),
+            ("event_id", json!("other-event")),
+            ("event_version", json!(2)),
+            ("turn_id", json!("other-turn")),
+            ("generation", json!(9)),
+        ] {
+            let read = flow.begin_read(&owner, true).unwrap();
+            let mut changed = response(&read, "revoked", json!({"generation":8}));
+            changed[field] = replacement;
+            assert!(flow.finish_read(&read, 200, &changed));
+            assert_eq!(flow.status(), Some(Status::Unknown), "{field}");
+            assert!(flow.result_id().is_none() && flow.teaching_request().is_none());
+        }
+        let read = flow.begin_read(&owner, true).unwrap();
+        assert!(flow.finish_read(&read, 200, &saved));
+        assert_eq!(flow.result_id(), Some("submission-one"));
+    }
+
+    #[test]
+    fn an_evidence_notice_fences_the_old_read_without_claiming_this_receipt_was_revoked() {
+        let owner = original();
+        let body = json!({"identity":owner.wire(),"request_id":"answer-1","question":{"event_id":"q","event_version":1},
+            "text":"my new answer","input":{"kind":"typed"},"revision":{"kind":"initial"},"hint":null});
+        let store = Rc::new(TestStore::default());
+        let mut flow = Recovery::with_store(Operation::Answer, store.clone());
+        let write = flow.begin(&owner, "answer-1", &body, true).unwrap();
+        assert!(!flow.invalidate_read_result());
+        assert!(write.write_body(&body).is_some());
+        let saved = response(&write, "accepted", json!({}));
+        assert!(flow.finish_write(&write, false, Some(&saved)));
+        let old_read = flow.begin_accepted_read(&owner, true).unwrap();
+        assert!(flow.invalidate_read_result());
+        assert!(!old_read.live());
+        assert!(!flow.finish_read(&old_read, 200, &saved));
+        assert_eq!(flow.status(), Some(Status::Unknown));
+        assert!(flow.answer_event().is_none());
+        assert!(!store
+            .device
+            .borrow()
+            .values()
+            .any(|raw| raw.contains("my new answer")));
+
+        let fresh = flow.begin_read(&owner, true).unwrap();
+        assert_eq!(fresh.read_body(), old_read.read_body());
+        assert!(fresh.write_body(&body).is_none());
+        assert!(flow.finish_read(&fresh, 200, &saved));
+        assert_eq!(flow.status(), Some(Status::Accepted));
+
+        assert!(flow.invalidate_read_result());
+        let fresh = flow.begin_read(&owner, true).unwrap();
+        let revoked = response(&fresh, "revoked", json!({}));
+        assert!(flow.finish_read(&fresh, 200, &revoked));
+        assert_eq!(flow.status(), Some(Status::Revoked));
+        assert!(!flow.invalidate_read_result());
+        assert_eq!(flow.status(), Some(Status::Revoked));
     }
 
     #[test]

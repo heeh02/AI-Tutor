@@ -18,6 +18,7 @@ pub(super) struct HistoryProps {
     pub owner: ForgetOwner,
     pub english: bool,
     pub refresh: u64,
+    pub invalidation: u64,
     #[prop_or_default]
     pub cross_activity: bool,
 }
@@ -43,7 +44,6 @@ pub(super) struct QuestionHistory {
     before: Option<i64>,
     preceding_pages: Vec<Option<i64>>,
     selected: Option<Value>,
-    refresh_queued: bool,
     next: Option<i64>,
     detail: Option<Value>,
 }
@@ -143,6 +143,30 @@ impl QuestionHistory {
         self.next = None;
     }
 
+    fn invalidate(&mut self) {
+        self.clear_page();
+        self.busy = false;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn begin_read(&mut self) -> Option<u64> {
+        if !self.open || self.busy {
+            return None;
+        }
+        self.busy = true;
+        self.error = false;
+        self.revision = self.revision.wrapping_add(1);
+        Some(self.revision)
+    }
+
+    fn finish_read(&mut self, revision: u64) -> bool {
+        if !self.open || !self.busy || self.revision != revision {
+            return false;
+        }
+        self.busy = false;
+        true
+    }
+
     fn accept_page(&mut self, page: &Value) -> Option<Value> {
         self.questions = page["questions"].as_array()?.clone();
         self.next = page["next_before"].as_i64();
@@ -153,18 +177,14 @@ impl QuestionHistory {
                 .any(|q| reference(q).as_ref() == Some(key))
         }) {
             self.selected = None;
+            self.detail = None;
         }
         self.selected.clone()
     }
 
     fn load(&mut self, ctx: &Context<Self>, cursor: Option<i64>) {
-        self.clear_page();
+        let Some(seq) = self.begin_read() else { return };
         self.before = cursor;
-        self.refresh_queued = false;
-        self.busy = true;
-        self.error = false;
-        self.revision = self.revision.wrapping_add(1);
-        let seq = self.revision;
         let body = json!({"schema_version":2,"identity":ctx.props().owner.wire(),"before":cursor,"limit":PAGE_LIMIT});
         let path = if ctx.props().cross_activity {
             "/api/learning/evidence"
@@ -173,6 +193,23 @@ impl QuestionHistory {
         };
         ctx.link().send_future(async move {
             Msg::Page(seq, cursor, request(path, "POST", Some(body)).await)
+        });
+    }
+
+    fn read_detail(&mut self, ctx: &Context<Self>, reference: Value) {
+        let Some(seq) = self.begin_read() else { return };
+        if self.selected.as_ref() != Some(&reference) {
+            self.detail = None;
+        }
+        self.selected = Some(reference.clone());
+        let body =
+            json!({"schema_version":2,"identity":ctx.props().owner.wire(),"question":reference});
+        ctx.link().send_future(async move {
+            Msg::Record(
+                seq,
+                reference,
+                request("/api/learning/questions/detail", "POST", Some(body)).await,
+            )
         });
     }
 }
@@ -185,13 +222,11 @@ impl Component for QuestionHistory {
     fn changed(&mut self, ctx: &Context<Self>, old: &HistoryProps) -> bool {
         if old.owner != ctx.props().owner || old.cross_activity != ctx.props().cross_activity {
             self.reset();
-        } else if old.refresh != ctx.props().refresh && self.open {
-            self.clear_page();
-            if self.busy {
-                self.refresh_queued = true;
-            } else {
-                self.load(ctx, self.before);
-            }
+        } else if self.open && old.invalidation != ctx.props().invalidation {
+            self.invalidate();
+            self.load(ctx, self.before);
+        } else if self.open && old.refresh != ctx.props().refresh {
+            self.load(ctx, self.before);
         }
         true
     }
@@ -209,6 +244,7 @@ impl Component for QuestionHistory {
                 };
                 self.preceding_pages.push(self.before);
                 self.selected = None;
+                self.clear_page();
                 self.load(ctx, Some(cursor));
             }
             Msg::Previous if self.open && !self.busy => {
@@ -216,6 +252,7 @@ impl Component for QuestionHistory {
                     return false;
                 };
                 self.selected = None;
+                self.clear_page();
                 self.load(ctx, before);
             }
             Msg::Detail(reference) if self.open && !self.busy && !ctx.props().cross_activity => {
@@ -226,34 +263,18 @@ impl Component for QuestionHistory {
                 {
                     return false;
                 }
-                self.revision = self.revision.wrapping_add(1);
-                self.busy = true;
-                self.error = false;
-                self.detail = None;
-                self.selected = Some(reference.clone());
-                let seq = self.revision;
-                let body = json!({"schema_version":2,"identity":ctx.props().owner.wire(),"question":reference});
-                ctx.link().send_future(async move {
-                    Msg::Record(
-                        seq,
-                        reference,
-                        request("/api/learning/questions/detail", "POST", Some(body)).await,
-                    )
-                });
+                self.read_detail(ctx, reference);
             }
-            Msg::Page(seq, cursor, result) if self.open && self.busy && seq == self.revision => {
-                self.busy = false;
-                if self.refresh_queued {
-                    self.load(ctx, self.before);
-                    return true;
-                }
+            Msg::Page(seq, cursor, result) if self.finish_read(seq) => {
                 let Ok((200, page)) = result else {
+                    self.clear_page();
                     self.error = true;
                     return true;
                 };
                 if ctx.props().cross_activity {
                     if !parent_evidence::page_matches(&page, &ctx.props().owner, cursor, PAGE_LIMIT)
                     {
+                        self.clear_page();
                         self.error = true;
                         return true;
                     }
@@ -266,28 +287,23 @@ impl Component for QuestionHistory {
                     return true;
                 }
                 if !page_matches(&page, &ctx.props().owner, cursor) {
+                    self.clear_page();
                     self.error = true;
                     return true;
                 }
                 if let Some(selected) = self.accept_page(&page) {
-                    ctx.link().send_message(Msg::Detail(selected));
+                    self.read_detail(ctx, selected);
                 }
             }
-            Msg::Record(seq, expected, result)
-                if self.open && self.busy && seq == self.revision =>
-            {
-                self.busy = false;
-                if self.refresh_queued {
-                    self.load(ctx, self.before);
-                    return true;
+            Msg::Record(seq, expected, result) if self.finish_read(seq) => match result {
+                Ok((200, report)) if detail_matches(&report, &ctx.props().owner, &expected) => {
+                    self.detail = Some(report)
                 }
-                match result {
-                    Ok((200, report)) if detail_matches(&report, &ctx.props().owner, &expected) => {
-                        self.detail = Some(report)
-                    }
-                    _ => self.error = true,
+                _ => {
+                    self.clear_page();
+                    self.error = true;
                 }
-            }
+            },
             _ => return false,
         };
         true
@@ -326,6 +342,34 @@ impl Component for QuestionHistory {
 mod tests {
     use super::*;
     #[test]
+    fn slow_page_and_detail_reads_survive_polling_but_never_a_verified_withdrawal() {
+        let row = json!({"event_id":"a","event_version":2,"text":"Old question"});
+        let mut history = QuestionHistory {
+            open: true,
+            questions: vec![row.clone()],
+            observation_groups: vec![json!({"text":"Old evidence"})],
+            detail: Some(json!({"question":row})),
+            ..Default::default()
+        };
+        let page = history.begin_read().unwrap();
+        assert_eq!(history.begin_read(), None);
+        assert_eq!(history.questions, vec![row.clone()]);
+        assert!(history.detail.is_some());
+        assert!(history.finish_read(page));
+        let detail = history.begin_read().unwrap();
+        assert_eq!(history.begin_read(), None);
+        assert!(history.finish_read(detail));
+
+        let prior = history.begin_read().unwrap();
+        history.invalidate();
+        let fresh = history.begin_read().unwrap();
+        assert!(history.questions.is_empty() && history.observation_groups.is_empty());
+        assert!(history.detail.is_none());
+        assert!(!history.finish_read(prior));
+        assert!(history.finish_read(fresh));
+    }
+
+    #[test]
     fn refreshing_a_page_retires_removed_text_and_keeps_only_the_exact_surviving_selection() {
         let selected = json!({"event_id":"a","event_version":2});
         let row = json!({"event_id":"a","event_version":2,"text":"Withdrawn words"});
@@ -341,8 +385,9 @@ mod tests {
             history.accept_page(&json!({"questions":[row],"next_before":null})),
             Some(selected)
         );
-        history.clear_page();
+        history.detail = Some(json!({"question":row}));
         assert_eq!(history.accept_page(&json!({"questions":[{"event_id":"a","event_version":3,"text":"replacement"}],"next_before":null})), None);
+        assert!(history.detail.is_none());
         assert!(history
             .questions
             .iter()

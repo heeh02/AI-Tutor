@@ -210,7 +210,7 @@ pub fn parent_records_page(props: &ParentRecordsPageProps) -> Html {
                 <div><small>{if language == "en" { "Child" } else { "孩子" }}</small><h3>{child_name.unwrap_or(if language == "en" { "No child selected" } else { "尚未选择孩子" })}</h3></div>
             </div>
             {render_records(digest.as_ref(), language)}
-            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone(),props.on_evidence_revoked.clone())}
+            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,props.evidence_invalidation,&props.capabilities,props.on_recovery_applied.clone(),props.on_evidence_revoked.clone())}
             {parent_demonstrations(props.evidence_owner.as_ref().or(props.answer_owner.as_ref()),language,props.online,props.refresh,props.evidence_invalidation,&props.capabilities)}
         </div>
     </section>}
@@ -240,7 +240,7 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
             <button class="text-button parent-all-records" onclick={props.on_records.clone()}>{icon("history")}{if language == "en" { "All records" } else { "全部记录" }}</button>
         </div>
         {render_records(digest.as_ref(), language)}
-            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,&props.capabilities,props.on_recovery_applied.clone(),props.on_evidence_revoked.clone())}
+            {parent_answers(props.answer_owner.as_ref(),language,props.online,props.refresh,props.evidence_invalidation,&props.capabilities,props.on_recovery_applied.clone(),props.on_evidence_revoked.clone())}
             {parent_demonstrations(props.privacy_owner.as_ref().or(props.answer_owner.as_ref()),language,props.online,props.refresh,props.evidence_invalidation,&props.capabilities)}
         <section class="parent-companion-settings" aria-labelledby="parent-settings-title">
             <div class="parent-section-label"><span>{icon("settings")}</span><h3 id="parent-settings-title">{if language == "en" { "Companion settings" } else { "陪伴设置" }}</h3></div>
@@ -310,6 +310,7 @@ fn parent_answers(
     language: &str,
     online: bool,
     refresh: u64,
+    invalidation: u64,
     capabilities: &Value,
     on_applied: Callback<(ForgetOwner, Value)>,
     on_revoked: Callback<ForgetOwner>,
@@ -320,10 +321,10 @@ fn parent_answers(
     let english = language == "en";
     html! {<>
         <LearningQuestion owner={owner.clone()} teacher={false} read_only={true} english={english} writable={false} online={online}
-            refresh={refresh} capabilities={capabilities.clone()} on_saved={Callback::noop()} on_evidence_revoked={on_revoked.clone()}/>
-        {if online {parent_evidence_history(owner,english,refresh,capabilities)}else{Html::default()}}
+            refresh={refresh} invalidation={invalidation} capabilities={capabilities.clone()} on_saved={Callback::noop()} on_evidence_revoked={on_revoked.clone()}/>
+        {if online {parent_evidence_history(owner,english,refresh,invalidation,capabilities)}else{Html::default()}}
         <RecoveryRecords owner={owner.clone()} operation={Operation::Forget} refresh={refresh} on_applied={on_applied} on_evidence_revoked={on_revoked.clone()} english={english} online={online} available={submission_recovery::forget_available(&capabilities["forget_confirmation"])}/>
-        <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} refresh={refresh} on_evidence_revoked={on_revoked} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
+        <RecoveryRecords owner={owner.clone()} operation={Operation::Answer} refresh={refresh} invalidation={invalidation} on_evidence_revoked={on_revoked} english={english} online={online} available={submission_recovery::available(&capabilities["submission_recovery"])}/>
     </>}
 }
 
@@ -353,6 +354,8 @@ pub(crate) struct RecoveryRecordProps {
     pub operation: Operation,
     #[prop_or_default]
     pub refresh: u64,
+    #[prop_or_default]
+    pub invalidation: u64,
     #[prop_or_default]
     pub on_applied: Callback<(ForgetOwner, Value)>,
     #[prop_or_default]
@@ -450,8 +453,21 @@ impl Component for RecoveryRecords {
         let p = ctx.props();
         if old.owner != p.owner || old.operation != p.operation {
             *self = Self::new(p);
-        } else if old.refresh != p.refresh || (!old.online && p.online) {
-            self.refresh(ctx);
+        } else {
+            if old.invalidation != p.invalidation
+                && p.operation == Operation::Answer
+                && self.recovery.invalidate_read_result()
+            {
+                self.reading = None;
+                // Only an already open, selected entry may be rechecked. The
+                // activity notice grants no write or cross-tab recovery claim.
+                if self.open {
+                    self.check(ctx, false);
+                }
+            }
+            if old.refresh != p.refresh || (!old.online && p.online) {
+                self.refresh(ctx);
+            }
         }
         true
     }
