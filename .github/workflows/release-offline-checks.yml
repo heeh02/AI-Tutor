@@ -3,7 +3,11 @@ name: Release offline checks
 on:
   workflow_dispatch:
   push:
-    branches: [work/f-windows-release, work/v1.2-f-release-evidence, work/v1.3-f-release-evidence, integration/companion-next]
+    # Work branches run on their PR synchronize event. Starting both push and
+    # PR jobs for the same SHA makes Windows cancellation block the second run.
+    # Branches without a PR can use workflow_dispatch; integrated code still
+    # gets a push gate independently of whether an integration PR exists.
+    branches: [integration/companion-next]
   pull_request:
 concurrency:
   # A new source revision must not cancel evidence collection for a frozen
