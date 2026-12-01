@@ -1,5 +1,7 @@
 # B v1.3 正式场景执行与回读
 
+2026-12-01 续写的 A13 完整来源/预算适配、恢复约束及最终 395 项验证见 [本轮交付](B_V13_CONTINUATION.md) 和 [A/D 活动适配](B_V13_A13_ADAPTER.md)。本页保留原手动控制及 `b_scene_activity_intent_v1` 的兼容接点。
+
 固定起点为 `c0080c3546347cd624f2402351d6fff5d70ee2f3`。入口是已有的 `#/scene`、`<ai-tutor-scene-demo>` 和 `CompanionSceneActivity`。教学接点和样例在实现之前提交于 `dd7ff789303bfbbde3dde6bad8f4604265268b2e`。[本地意图契约](B_V13_INTENT_CONTRACT.md) [完整 JSON](B_V13_INTENT_EXAMPLES.json)
 
 ## 接纳与原任务查询
