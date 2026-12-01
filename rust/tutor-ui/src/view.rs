@@ -600,7 +600,7 @@ impl App {
             </>}
         };
         html! {<section class="voice-companion" data-vision-audio={self.browser_audio.borrow().phase().as_str()} aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
-            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a></div>
+            <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a>{if self.has_session() {html!{<a href="#/records" onclick={navigate_click(ctx,AppView::Records)}>{icon("history")}{if en{"Continue a past activity"}else{"继续以前的活动"}}</a>}} else {Html::default()}}</div>
             <div class="home-robot-scene voice-robot-scene has-room" ref={self.motion_node.clone()}><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}
                 motion_identity={self.motion_session.motion_identity()} motion_command={self.motion_session.motion_command()} on_motion_event={self.motion_bridge_callback(ctx)}/></div>
             {self.selected_activity.map(|kind| html!{<p class="voice-activity-label" data-activity-kind={kind.id()}>{kind.metadata().title(en)}</p>}).unwrap_or_default()}

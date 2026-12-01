@@ -111,6 +111,61 @@ fn count(context: &mut Value, key: &str, number: usize) {
     context["context_selection"][key] = json!(number);
 }
 
+// Short, attributable excerpts for the activity the learner explicitly chose to
+// continue. They supplement goal/plan fields without turning historical words into
+// observed progress or a persistent preference.
+fn add_selected_learner_words(
+    store: &Store,
+    context: &mut Value,
+    learner_id: &str,
+    previous_sid: &str,
+    depths: &HashMap<String, usize>,
+) -> Result<()> {
+    if depths.get(previous_sid) != Some(&1) || context.get("continuation").is_none_or(Value::is_null) {
+        return Ok(());
+    }
+    let utterances = store.rows(
+        "SELECT e.event_id, t.content AS words FROM tutor_context_delivered_turns t
+         JOIN json_each(t.evidence) j JOIN events e ON e.event_id=j.value
+             AND e.learner_id=t.learner_id AND e.session_id=t.session_id
+         JOIN education_event_meta m ON m.event_id=e.event_id AND m.learner_id=e.learner_id
+             AND m.session_id=e.session_id AND m.namespace=?3 AND m.status='active'
+         WHERE t.role='user' AND t.learner_id=?1 AND t.session_id=?2
+             AND m.kind='learner_statement' AND json_extract(e.content,'$.text')=t.content
+             AND length(t.content) BETWEEN 1 AND 600
+         ORDER BY t.created_at DESC, t.turn_id DESC LIMIT 32",
+        rusqlite::params![learner_id, previous_sid, store.namespace],
+    )?;
+    let Some(first) = utterances.last() else { return Ok(()) };
+    let mut chosen = Vec::new();
+    // Keep an early statement from the bounded window, the latest explicit
+    // naming/correction, and the latest statements in their original order.
+    let named = utterances.iter().find(|row| {
+        let words = s(row, "words").to_lowercase();
+        ["我叫它","我想叫","取名","起名","改名","改叫","名字是","叫做",
+         "named ", "call it ", "called it ", "renamed ", "name is "]
+            .iter().any(|marker| words.contains(marker))
+    });
+    for entry in std::iter::once(first).chain(named).chain(utterances.iter().take(4).rev()) {
+        let id = s(entry, "event_id");
+        if chosen.contains(&id) { continue; }
+        let Some(row) = store.source_events(learner_id, &[id.to_owned()])?.into_iter().next() else { continue };
+        let mut trial = context.clone();
+        let quote = json!({"text":entry["words"],"source_event_id":id,"event_version":row["event_version"],"historical":true});
+        trial["continuation"].as_object_mut().unwrap().entry("learner_words")
+            .or_insert_with(|| json!([])).as_array_mut().unwrap().push(quote);
+        append_evidence(&mut trial, source(&row, Some(json!({
+            "path":"continuation.learner_words","verbatim":true,
+            "meaning":"learner's words in the selected past activity; not proof of an outcome or a permanent trait"
+        })), true, depths));
+        if fits(&trial) {
+            *context = trial;
+            chosen.push(id);
+        }
+    }
+    Ok(())
+}
+
 // A complete continuation command may borrow the goal. An empty borrowed goal
 // lets the caller supply the fallback for its actual activity.
 fn input_or_goal<'a>(text: &'a str, goal: &'a str) -> Option<&'a str> {
@@ -402,7 +457,7 @@ fn build_context_inner(
         "vision": {"selected_status":vision["selected_status"],"selected_track_key":vision["selected_track_key"],"frame_age_ms":vision["frame_age_ms"]},
         "current_hardware_status": hardware_status,
         "rules": "应用引导和角色回复不计入学习证据。生成是候选，显示或播放仅说明交付。报告与摘要不能验证硬件。历史配置不代表当前，建议不代表完成，成功后改进仍为成功。没有情绪、积木视觉或执行能力。持久更正须同时引用旧来源和本次更正来源ID，不确定先澄清。",
-        "evidence_scope": {"activity_recall_scope":"current_and_explicitly_selected_ancestors","cross_session_exception":"separately_authorized_persistent_preferences_only","unprovided_activities":"未列出的活动是否存在均未知","existing_required_state":"可能含 preexisting_outside_chain_sources，逐条核对 session_relation","session_relation_basis":"实际会话与有效续做链决定关系，historical 不表示祖先"},
+        "evidence_scope": {"activity_recall_scope":"current_and_explicitly_selected_ancestors","cross_session_exception":"separately_authorized_persistent_preferences_only","unprovided_activities":"未列出的活动是否存在均未知。若孩子询问上次而缺少内容，说明当前没有选中那项活动，可在成长记录的历史活动中选择继续；不能断言从未保存。","existing_required_state":"可能含 preexisting_outside_chain_sources，逐条核对 session_relation","session_relation_basis":"实际会话与有效续做链决定关系，historical 不表示祖先"},
         "context_selection": {"max_chars":MAX_CONTEXT_CHARS,"omitted_history":0,"omitted_evidence":0,"omitted_memories":0,"omitted_attempts":0,"omitted_continuation":0,"selection":"whole_records; current_facts_not_truncated"}
     });
     let mut required = vec![];
@@ -562,6 +617,7 @@ fn build_context_inner(
             }
             count(&mut context, "omitted_continuation", 1);
         }
+        add_selected_learner_words(store, &mut context, lid, s(&continuation, "source_session_id"), &session_depths)?;
     }
     let recalled = match semantic {
         Some((_, embedding, ranking)) => {
@@ -834,6 +890,29 @@ fn build_context_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn continuation_quotes_need_the_selected_owner_and_live_original_words() -> Result<()> {
+        use crate::store::ConfirmedInputSource;
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(dir.path().join("quotes.db"), "simulator")?;
+        let learner = store.create_learner("First", "zh", "guided")?;
+        let other = store.create_learner("Second", "zh", "guided")?;
+        let lid = s(&learner, "learner_id");
+        let session = store.create_session_with_kind(lid, "story")?;
+        let sid = s(&session, "session_id");
+        let words = "我想叫它星光号。";
+        let event = store.record_confirmed_learner_input(lid, sid, 0, "quote-test", words, ConfirmedInputSource::Typed)?;
+        let mut ctx = json!({"evidence":[],"continuation":{"historical":true}});
+        add_selected_learner_words(&store, &mut ctx, lid, sid, &HashMap::new())?;
+        assert!(ctx["continuation"]["learner_words"].is_null());
+        let selected = HashMap::from([(sid.to_owned(),1)]);
+        add_selected_learner_words(&store, &mut ctx, s(&other,"learner_id"), sid, &selected)?;
+        assert!(ctx["continuation"]["learner_words"].is_null());
+        add_selected_learner_words(&store, &mut ctx, lid, sid, &selected)?;
+        assert_eq!(ctx["continuation"]["learner_words"][0]["text"], words);
+        assert_eq!(ctx["evidence"][0]["event_id"], event["event_id"]);
+        Ok(())
+    }
     #[test]
     fn older_asr_evidence_projects_accepted_words_after_its_turn_leaves_recent_dialogue()
     -> Result<()> {
