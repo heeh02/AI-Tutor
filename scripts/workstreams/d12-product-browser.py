@@ -224,6 +224,19 @@ def verify_result(case, ui, core):
                 any(r.get("task_id") != ui["task_id"] or r.get("status") not in terminal
                     or r.get("endpoint") not in ("status","recover") for r in reads)):
             raise ValueError("Both scene readbacks must check the original task")
+        original_runtime = ui.get("original_runtime_id")
+        returned_runtime = reads[0].get("runtime_id")
+        if (not isinstance(original_runtime, str) or not original_runtime
+                or not isinstance(returned_runtime, str) or not returned_runtime or returned_runtime == original_runtime
+                or any(r.get("runtime_id") != returned_runtime or r.get("evidence_scope") != "earlier-task" for r in reads)
+                or ui.get("focused_after_stop") is not True or ui.get("focused_after_check") is not True):
+            raise ValueError("The recreated room must identify the earlier task and keep keyboard focus on its check")
+        early = ui.get("before_create_stop", {})
+        expected_early = {"binds": 1, "create": 0, "claim": 0, "cancel": 0}
+        if (not isinstance(early, dict) or early.get("runtime_id") != original_runtime or early.get("focus") != "layout"
+                or early.get("trusted_repeat") is not True or early.get("aborted") is not True
+                or any(type(early.get(k)) is not int or early[k] != n for k, n in expected_early.items())):
+            raise ValueError("A keyboard stop before create must abort the real bind and keep repeated Enter off Start")
         retired = ui.get("released_renderers", [])
         resource_fields = ("listeners","observers","timers","raf_pending","geometries","textures","programs","gpu_fences")
         if ([r.get("view") for r in retired] != ["scene","voice","returned_scene"] or
@@ -258,6 +271,52 @@ def verify_result(case, ui, core):
     return status
 
 
+def public_forget_reload(record):
+    """Project fixed bootstrap observations. No URLs, bodies, exception text or identities leave this record."""
+    if not isinstance(record, dict) or record.get("case") != "forget":
+        return None
+    observed = record.get("observed")
+    probe = observed.get("forget_reload") if isinstance(observed, dict) else None
+    if not isinstance(probe, dict) or probe.get("stage") not in (
+            "reload", "connected_indicator", "new_document_state", "connected_to_committed_generation"):
+        return None
+    public = {"stage": probe["stage"]}
+
+    def count(value):
+        return type(value) is int and 0 <= value <= 100000
+
+    for key in ("lost_commit_observed", "new_document"):
+        if type(probe.get(key)) is bool:
+            public[key] = probe[key]
+    if count(probe.get("page_errors")):
+        public["page_errors"] = probe["page_errors"]
+    requests = probe.get("requests")
+    if isinstance(requests, dict):
+        public["requests"] = {}
+        for key in ("document", "bootstrap", "bindings", "module_dependencies", "wasm", "state"):
+            details = requests.get(key)
+            if not isinstance(details, dict):
+                continue
+            values = {field: details[field] for field in ("started", "finished", "failed", "ok", "http_errors")
+                      if count(details.get(field))}
+            status = details.get("last_status")
+            if type(status) is int and 100 <= status <= 599:
+                values["last_status"] = status
+            if values:
+                public["requests"][key] = values
+    document = probe.get("document")
+    if isinstance(document, dict):
+        values = {key: document[key] for key in ("root", "hidden", "loading", "mounted")
+                  if type(document.get(key)) is bool}
+        if document.get("ready") in ("loading", "interactive", "complete"):
+            values["ready"] = document["ready"]
+        for key in ("connectionNodes", "connectedNodes"):
+            if count(document.get(key)):
+                values[key] = document[key]
+        public["document"] = values
+    return public
+
+
 def run_case(case, exe, root, env, out):
     folder = out/case
     folder.mkdir()
@@ -272,7 +331,17 @@ def run_case(case, exe, root, env, out):
         core = json.loads((folder/"rust.json").read_text(encoding="utf-8"))
         return verify_result(case, ui, core)
     except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired) as exc:
-        json_file(folder/"run-error.json",{"case":case,"error":str(exc)})
+        error = {"case": case, "error": str(exc)}
+        failure = folder/"failure.json"
+        if case == "forget":
+            try:
+                if failure.stat().st_size <= 2 * 1024 * 1024:
+                    reload = public_forget_reload(json.loads(failure.read_text(encoding="utf-8")))
+                    if reload is not None:
+                        error["forget_reload"] = reload
+            except (OSError, ValueError):
+                pass
+        json_file(folder/"run-error.json", error)
         return "FAIL"
 
 

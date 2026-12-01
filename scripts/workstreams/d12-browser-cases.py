@@ -537,7 +537,8 @@ def turn_recovery(c, page):
     expect(panel).to_have_attribute("data-recovery-state","unknown")
     if supports_read and page.viewport_size["width"] == 390:
         check = panel.locator("[data-recovery-action='check']")
-        expect(check).to_be_visible()
+        tab_to(page, check)
+        c.evidence["narrow_turn_check"] = narrow_keyboard_control(check)
         assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert len(upstream) == 1 and len(c.sent(path)) == 1
     if supports_read:
@@ -727,7 +728,7 @@ def question_voice(c, page):
     for capture in ("confirm", "replace-question"):
         if page.viewport_size["width"] == 390:
             tab_to(page, record)
-            within_screen(page, record)
+            c.evidence.setdefault("narrow_question_record", []).append(narrow_keyboard_control(record))
         start = submit(page, START, lambda: record.press("Enter"))
         target = c.sent(START)[-1]["answer_target"]
         assert target["question"] == {"event_id": q["event_id"], "event_version": q["event_version"]}
@@ -983,6 +984,53 @@ def memory_rows(page):
     return rows
 
 
+def narrow_forget_preview(c, page, preview):
+    dialog = page.locator("#forget-dialog")
+    expect(dialog.locator("[data-forget-phase='ready']")).to_be_visible()
+    fields = dialog.locator("dl.evidence-fields")
+    observed = fields.evaluate("""el => Object.fromEntries([...el.querySelectorAll('dt')].map(
+        term => [term.textContent, term.nextElementSibling.textContent]))""")
+    counts = {label: len(preview["impact"][key]) for label, key in (
+        ("Summaries", "memories"), ("Original sources", "source_event_ids"), ("Conversation turns", "turn_ids"))}
+    assert all(observed.get(label) == str(n) for label, n in counts.items())
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    cancel = dialog.locator("#forget-cancel")
+    confirm = dialog.locator("#forget-confirm")
+    expect(cancel).to_be_focused()
+    page.keyboard.press("Tab")
+    focused_confirm = narrow_keyboard_control(confirm)
+    page.keyboard.press("Shift+Tab")
+    focused_cancel = narrow_keyboard_control(cancel)
+    c.evidence["narrow_forget_preview"] = {
+        "counts": counts, "confirm": focused_confirm, "cancel": focused_cancel,
+    }
+
+
+def check_forget_bootstrap_after_timeout(probe):
+    # Keep the original connection timeout. These separate assertions also give
+    # the public CI traceback a bounded location when private evidence stays local.
+    requests = probe["requests"]
+    assert probe.get("new_document"), "No main document navigation was observed"
+    assert requests["document"].get("ok", 0), "The new document did not return an OK response"
+    document = probe.get("document")
+    assert isinstance(document, dict), "The reloaded DOM could not be inspected"
+    if not document.get("mounted"):
+        assert document.get("root"), "No application root was observed in the new document"
+        assert requests.get("bootstrap", {}).get("ok", 0), "No successful bootstrap response was observed"
+        assert requests.get("bindings", {}).get("ok", 0), "No successful WASM bindings response was observed"
+        imports = requests.get("module_dependencies", {})
+        assert not (imports.get("failed") or imports.get("http_errors")), "An imported JS module failed"
+        assert requests.get("wasm", {}).get("ok", 0), "No successful WASM response was observed"
+        assert requests["wasm"]["finished"], "The WASM response did not finish"
+        assert not probe["page_errors"], "The new page reported a JS error before the app shell mounted"
+        raise AssertionError("The application shell did not mount")
+    state = requests.get("state", {})
+    assert state.get("started"), "No state request from the reloaded page was observed"
+    assert state.get("ok", 0), "No successful state response from the reloaded page was observed"
+    assert state.get("finished"), "The state response from the reloaded page did not finish"
+    assert not probe["page_errors"], "The new page reported a JS error after the app shell mounted"
+
+
 def reload_after_forget(c, page, expected, committed):
     """Observe the new document's own bootstrap and state read on the existing deadline."""
     paths = {"/": "document", "/assets/bootstrap.js": "bootstrap",
@@ -990,14 +1038,19 @@ def reload_after_forget(c, page, expected, committed):
              "/api/state": "state"}
     observed = {}
     responses = []
-    probe = {"stage": "reload", "requests": {}, "lost_commit_observed": True}
+    probe = {"stage": "reload", "requests": {}, "lost_commit_observed": True, "page_errors": 0}
     c.evidence["forget_reload"] = probe
 
     def started(request):
-        key = paths.get(urlsplit(request.url).path)
-        if request.method != "GET" or not key:
+        url = urlsplit(request.url)
+        if request.method != "GET" or (url.scheme, url.netloc) != (c.origin.scheme, c.origin.netloc):
             return
-        if key == "document" and request.is_navigation_request() and request.frame == page.main_frame:
+        key = paths.get(url.path)
+        if key is None and request.resource_type == "script" and url.path.startswith("/assets/"):
+            key = "module_dependencies"
+        if not key or request.frame != page.main_frame:
+            return
+        if key == "document" and request.is_navigation_request():
             probe["new_document"] = True
         if probe.get("new_document"):
             observed[request] = key
@@ -1007,7 +1060,12 @@ def reload_after_forget(c, page, expected, committed):
     def response_seen(response):
         key = observed.get(response.request)
         if key:
-            probe["requests"][key]["last_status"] = response.status
+            counts = probe["requests"][key]
+            counts["last_status"] = response.status
+            if response.ok:
+                counts["ok"] = counts.get("ok", 0) + 1
+            elif response.status >= 400:
+                counts["http_errors"] = counts.get("http_errors", 0) + 1
             if key == "state" and response.ok:
                 responses.append(response)
 
@@ -1015,7 +1073,21 @@ def reload_after_forget(c, page, expected, committed):
         if key := observed.get(request):
             probe["requests"][key][event] += 1
 
-    listeners = [("request", started), ("response", response_seen),
+    def page_error(_error):
+        if probe.get("new_document"):
+            probe["page_errors"] += 1
+
+    def sample_document():
+        with suppress(Exception):
+            probe["document"] = page.evaluate("""() => ({
+                ready: document.readyState, hidden: document.hidden, root: !!document.getElementById('root'),
+                loading: !!document.querySelector('#root .app-loading'),
+                mounted: !!document.querySelector('#root .app-shell'),
+                connectionNodes: document.querySelectorAll('.connection').length,
+                connectedNodes: document.querySelectorAll('.connection.connected').length
+            })""")
+
+    listeners = [("request", started), ("response", response_seen), ("pageerror", page_error),
                  ("requestfinished", lambda req: ended(req, "finished")),
                  ("requestfailed", lambda req: ended(req, "failed"))]
     for event, listener in listeners:
@@ -1023,7 +1095,12 @@ def reload_after_forget(c, page, expected, committed):
     try:
         page.reload(wait_until="domcontentloaded")
         probe["stage"] = "connected_indicator"
-        expect(page.locator(".connection.connected")).to_have_count(1)
+        try:
+            expect(page.locator(".connection.connected")).to_have_count(1)
+        except AssertionError:
+            sample_document()
+            check_forget_bootstrap_after_timeout(probe)
+            raise
         probe["stage"] = "new_document_state"
         generation = committed["generation_after"]
         identity = expected["identity"]
@@ -1031,7 +1108,8 @@ def reload_after_forget(c, page, expected, committed):
         # State must come from this tab's product GET after its navigation.
         # An independent API client or the still-open second tab cannot satisfy it.
         assert any(
-            all(session.get(k) == identity[k] for k in ("namespace", "learner_id", "session_id", "activity_id"))
+            isinstance(session, dict)
+            and all(session.get(k) == identity[k] for k in ("namespace", "learner_id", "session_id", "activity_id"))
             and session.get("generation") == generation
             for reply in responses for session in [successful(reply).get("session", {})]
         ), probe
@@ -1039,14 +1117,8 @@ def reload_after_forget(c, page, expected, committed):
     finally:
         for event, listener in listeners:
             page.remove_listener(event, listener)
-        with suppress(Exception):
-            probe["document"] = page.evaluate("""() => ({
-                ready: document.readyState, hidden: document.hidden,
-                loading: !!document.querySelector('#root .app-loading'),
-                mounted: !!document.querySelector('#root .app-shell'),
-                connectionNodes: document.querySelectorAll('.connection').length,
-                connectedNodes: document.querySelectorAll('.connection.connected').length
-            })""")
+        if "document" not in probe:
+            sample_document()
 
 
 def forget(c, page):
@@ -1061,6 +1133,8 @@ def forget(c, page):
     assert original["mode"] == "withdraw_source"
     x, = original["impact"]["source_event_ids"]
     assert len(original["impact"]["memories"]) == 2
+    if page.viewport_size["width"] == 390:
+        narrow_forget_preview(c, page, original)
     selected = second_rows.filter(has_text="D12 lighthouse")
     other = submit(second, PREVIEW, selected.get_by_role("button", name="Forget this memory").click)
     assert not other["impact"]["source_event_ids"] and len(other["impact"]["memories"]) == 1
@@ -1094,10 +1168,16 @@ def forget(c, page):
             finally:
                 route.abort("failed")
 
-        page.route(lambda url: urlsplit(url).path == COMMIT, lose_confirmation, times=1)
-        with page.expect_event("requestfailed", predicate=lambda req:
-                               req.method == "POST" and urlsplit(req.url).path == COMMIT):
-            page.locator("#forget-confirm").press("Enter")
+        # A callable URL installs a catch-all Chromium interceptor. The exact
+        # URL and acknowledged removal keep that fault off the reload's assets.
+        commit_url = urljoin(c.args.url, COMMIT)
+        page.route(commit_url, lose_confirmation, times=1)
+        try:
+            with page.expect_event("requestfailed", predicate=lambda req:
+                                   req.method == "POST" and req.url == commit_url):
+                page.locator("#forget-confirm").press("Enter")
+        finally:
+            page.unroute(commit_url, lose_confirmation)
         assert len(committed) == 1
         expect(page.locator("[data-forget-phase='unknown']")).to_be_visible()
         expect(page.get_by_role("button", name="Check this confirmation", exact=True)).to_be_enabled()
@@ -1500,6 +1580,73 @@ def motion_preempt(c, page):
                       old_session=sid, selected_session=selected["session_id"], teaching_requests=0)
 
 
+def stop_before_scene_create(c, page, demo, scene):
+    bind_url = urljoin(c.args.url, scene + "bind")
+    held = []
+
+    def hold_bind(route):
+        held.append(route)
+
+    page.route(bind_url, hold_bind, times=1)
+    upstream = None
+    release_attempted = False
+    try:
+        tab_to(page, demo.locator("[data-scene-start]"))
+        with page.expect_request(lambda r: r.method == "POST" and r.url == bind_url) as bound:
+            page.keyboard.press("Enter")
+        deadline = time.monotonic() + 20
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(20)
+        assert len(held) == 1 and held[0].request == bound.value
+        route, = held
+        upstream = route.fetch(max_retries=0)
+        registration = successful(upstream)
+        body = route.request.post_data_json
+        assert registration["protocol_version"] == body["protocol_version"] and registration["replay"] is False
+        assert registration["virtual_only"] is True and registration["actuator_execution"] is False
+        assert registration["identity"] == body["expected_identity"]
+        assert all(registration[k] == body[k] for k in ("scope", "renderer", "backend"))
+        assert demo.evaluate("el => el.activity.active.mayHaveTask") is False
+        tab_to(page, demo.locator("[data-scene-stop]"))
+        page.keyboard.down("Enter")
+        try:
+            expect(demo).to_have_attribute("data-scene-phase", "cancelled")
+            layout = demo.locator("[data-scene-layout]")
+            expect(layout).to_be_focused()
+            assert demo.evaluate("el => el.activity.lastStop.abort.signal.aborted")
+            # Chromium's Playwright adapter ignores a vanished interception ID.
+            # Other fulfillment errors must survive cleanup as the original failure.
+            release_attempted = True
+            route.fulfill(response=upstream)
+            delivered = route.request.response()
+            if delivered is None:
+                assert route.request.failure == "net::ERR_ABORTED", "The original bind did not report a browser cancellation"
+            else:
+                assert successful(delivered) == registration
+            layout.evaluate("""el => el.addEventListener('keydown', e => {
+                el.d13HeldEnter = e.isTrusted && e.repeat && e.key === 'Enter';
+            }, {once:true})""")
+            page.keyboard.down("Enter")
+            assert layout.evaluate("el => el.d13HeldEnter") is True
+        finally:
+            page.keyboard.up("Enter")
+        assert demo.evaluate("el => el.activity.active === null")
+        expect(demo.locator("[data-scene-stop]")).to_be_hidden()
+        expect(page.locator("[data-scene-recovery='check']")).to_have_count(0)
+        assert c.sent(scene + "bind") == [body]
+        counts = {op: len(c.sent(scene + op)) for op in ("create", "claim", "cancel")}
+        assert counts == {"create": 0, "claim": 0, "cancel": 0}
+        c.evidence["before_create_stop"] = {"runtime_id": registration["backend"]["instance_id"],
+            "binds": 1, "focus": "layout", "trusted_repeat": True, "aborted": True, **counts}
+    finally:
+        if held and not release_attempted:
+            if upstream is not None:
+                held[0].fulfill(response=upstream)
+            else:
+                held[0].abort("failed")
+        page.unroute(bind_url, hold_bind)
+
+
 def scene_navigation(c, page):
     nav = page.locator("nav [data-scene-nav]")
     expect(nav).to_be_visible()
@@ -1514,6 +1661,7 @@ def scene_navigation(c, page):
     scene = "/api/companion/scene/"
     assert not c.sent(scene+"create") and not c.sent(scene+"claim")
     webgl_ready(page)
+    stop_before_scene_create(c, page, demo, scene)
     tab_to(page, start)
     # Keyboard input must go through the same bridge and unmodified capture deadline as a pointer.
     def granted(response):
@@ -1529,9 +1677,12 @@ def scene_navigation(c, page):
     created, = c.sent(scene+"create")
     task = created["task_id"]
     assert grant["task_id"] == task
+    assert demo.evaluate("el => el.activity.runtimeId") == created["backend"]["instance_id"]
     stop = demo.locator("[data-scene-stop]")
     tab_to(page, stop)
     expect(stop).to_be_focused()
+    if page.viewport_size["width"] == 390:
+        c.evidence["narrow_scene_stop"] = narrow_keyboard_control(stop)
     with page.expect_response(response_for(scene+"cancel")) as cancellation:
         page.keyboard.press("Enter")
     cancelled = successful(cancellation.value)
@@ -1541,6 +1692,7 @@ def scene_navigation(c, page):
     facts = page.locator("[data-scene-evidence]")
     check = page.locator("[data-scene-recovery='check']")
     expect(check).to_be_visible()
+    expect(check).to_be_focused()
 
     def terminal_text(view):
         if view.get("unconfirmed_step") or view["status"] == "unknown":
@@ -1551,6 +1703,7 @@ def scene_navigation(c, page):
         return "The service confirmed that the action stopped."
 
     expect(facts.locator("p").first).to_have_text(terminal_text(cancelled))
+    expect(facts).to_have_attribute("data-scene-evidence-scope", "current")
     still = demo.evaluate("el => el.activity.host.snapshot().actual_root")
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
     assert demo.evaluate("el => el.activity.host.snapshot().actual_root") == still
@@ -1615,9 +1768,14 @@ def scene_navigation(c, page):
         else:
             assert view["goal"] == actual["goal"]
         assert view["completed_prefix"] == actual["completed_prefix"] and view["verified_effects"] == actual["verified_effects"]
-        expect(page.locator("[data-scene-readback-status]")).to_have_text(terminal_text(view))
-        expect(facts.locator("p").first).to_have_text(terminal_text(view))
+        runtime = demo.evaluate("el => el.activity?.runtimeId")
+        assert isinstance(runtime, str) and runtime and runtime != created["backend"]["instance_id"]
+        message = "This result belongs to the previously registered task. " + terminal_text(view)
+        expect(page.locator("[data-scene-readback-status]")).to_have_text(message)
+        expect(facts).to_have_attribute("data-scene-evidence-scope", "earlier-task")
+        expect(facts.locator("p").first).to_have_text(message)
         readbacks.append({"trigger":trigger, "endpoint":op, "task_id":view["task_id"], "status":view["status"],
+                          "runtime_id":runtime, "evidence_scope":facts.get_attribute("data-scene-evidence-scope"),
                           "read_only_archive":view.get("read_only") is True})
 
     record_readback(lambda: page.locator("main.voice-view [data-scene-open]").press("Enter"), "remount")
@@ -1626,6 +1784,7 @@ def scene_navigation(c, page):
     released(voice_actor, "voice")
     expect(check).to_be_enabled()
     record_readback(lambda: check.press("Enter"), "keyboard")
+    expect(check).to_be_focused()
     expect(check).to_be_enabled()
     last_actor = demo.locator("ai-tutor-robot").element_handle()
     page.locator("[data-scene-close]").press("Enter")
@@ -1637,6 +1796,7 @@ def scene_navigation(c, page):
     assert not c.sent(ANSWER)
     c.evidence.update(task_id=task, core_cancel=cancelled["status"], page_after_stop=expected,
                       single_renderer=True, keyboard_stop=True, creates=1, automatic_new_tasks=0,
+                      original_runtime_id=created["backend"]["instance_id"], focused_after_stop=True, focused_after_check=True,
                       granted_step=grant["step"]["step_id"], granted_lease_ms=grant["step"]["lease_remaining_ms"],
                       claims_before_remount=len(claims), claims_after_remount=len(c.sent(scene+"claim")),
                       released_renderers=releases, ui_readbacks=readbacks, terminal_admission={"remaining_ms":remaining,**admission})
@@ -1658,6 +1818,22 @@ def within_screen(page, locator):
     box = locator.bounding_box()
     assert box and box["x"] >= -1 and box["x"] + box["width"] <= page.viewport_size["width"] + 1, box
     return box
+
+
+def narrow_keyboard_control(target):
+    expect(target).to_be_focused()
+    facts = target.evaluate("""el => {
+        const r = el.getBoundingClientRect(), root = document.documentElement, s = getComputedStyle(el);
+        const hit = document.elementFromPoint((r.left+r.right)/2, (r.top+r.bottom)/2);
+        return {left:r.left, right:r.right, top:r.top, bottom:r.bottom,
+            viewport_width:root.clientWidth, viewport_height:root.clientHeight,
+            visible_outline:el.matches(':focus-visible') && s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0,
+            receives_pointer:hit !== null && el.contains(hit)};
+    }""")
+    assert -1 <= facts["left"] < facts["right"] <= facts["viewport_width"] + 1, facts
+    assert -1 <= facts["top"] < facts["bottom"] <= facts["viewport_height"] + 1, facts
+    assert facts["visible_outline"] and facts["receives_pointer"], facts
+    return facts
 
 
 def narrow_home(c, page, mode):
