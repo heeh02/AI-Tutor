@@ -6,6 +6,7 @@ use reqwest::{
     header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE},
     Client,
 };
+#[cfg(windows)]
 use windows::Win32::{
     Foundation::{LocalFree, HLOCAL},
     Security::Cryptography::{CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB},
@@ -54,13 +55,16 @@ impl StreamContract {
     }
 }
 
+#[cfg(windows)]
 fn wipe(bytes: &mut [u8]) {
     for byte in bytes {
         unsafe { std::ptr::write_volatile(byte, 0) };
     }
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
+#[cfg(windows)]
 struct Plaintext(CRYPT_INTEGER_BLOB);
+#[cfg(windows)]
 impl Drop for Plaintext {
     fn drop(&mut self) {
         if !self.0.pbData.is_null() {
@@ -74,6 +78,7 @@ impl Drop for Plaintext {
         }
     }
 }
+#[cfg(windows)]
 fn authorization_header() -> Result<HeaderValue> {
     let home = std::env::var_os("LOCALAPPDATA")
         .ok_or_else(|| anyhow!("credential_directory_unavailable"))?;
@@ -114,6 +119,11 @@ fn authorization_header() -> Result<HeaderValue> {
     let mut header = header?;
     header.set_sensitive(true);
     Ok(header)
+}
+
+#[cfg(not(windows))]
+fn authorization_header() -> Result<HeaderValue> {
+    bail!("foreground_flash_requires_windows_dpapi")
 }
 
 /// Local credential shape/decryption only. No API authentication/model claim.
@@ -531,44 +541,76 @@ pub(super) fn new_client() -> Result<Client> {
 
 fn structured_content(value: &Value) -> Result<String> {
     ensure!(value["model"] == MODEL, "structured_model_mismatch");
-    let choices = value["choices"].as_array().ok_or_else(|| anyhow!("structured_choices"))?;
-    ensure!(choices.len() == 1 && choices[0]["finish_reason"] == "stop", "structured_incomplete");
-    let content = choices[0]["message"]["content"].as_str().unwrap_or("").trim();
-    ensure!(!content.is_empty() && content.len() <= 64 * 1024, "structured_content");
+    let choices = value["choices"]
+        .as_array()
+        .ok_or_else(|| anyhow!("structured_choices"))?;
+    ensure!(
+        choices.len() == 1 && choices[0]["finish_reason"] == "stop",
+        "structured_incomplete"
+    );
+    let content = choices[0]["message"]["content"].as_str().unwrap_or("");
+    ensure!(content.len() <= 64 * 1024 && !content.trim().is_empty(), "structured_content");
     Ok(content.to_owned())
 }
 
-/// One non-streaming, non-retrying structured request for the companion router.
+const STRUCTURED_BODY_LIMIT: usize = 1024 * 1024;
+
+fn structured_request_body(system: &str, user: &str, arm: &str) -> Result<Value> {
+    let mut body = request_body(system, user, arm)?;
+    body["stream"] = json!(false);
+    body["max_tokens"] = json!(2048);
+    body.as_object_mut()
+        .expect("request body is an object")
+        .remove("stream_options");
+    Ok(body)
+}
+
+async fn read_structured_body(
+    mut chunks: impl Stream<Item = Result<Bytes>> + Unpin,
+) -> Result<String> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk?;
+        ensure!(
+            chunk.len() <= STRUCTURED_BODY_LIMIT - bytes.len(),
+            "structured_response_too_large"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    let value = serde_json::from_slice(&bytes).map_err(|_| anyhow!("structured_response_json"))?;
+    structured_content(&value)
+}
+
+/// The motion router enforces cancellation and a single deadline through the final body chunk.
 pub(super) async fn complete_structured(
     client: &Client,
     system: &str,
     user: &str,
-    mut cancel: watch::Receiver<bool>,
+    arm: &str,
 ) -> Result<String> {
-    let request = client.post(ENDPOINT)
+    let request = client
+        .post(ENDPOINT)
         .header(AUTHORIZATION, authorization_header()?)
-        .json(&json!({"model":MODEL,"messages":[{"role":"system","content":system},
-            {"role":"user","content":user}],"stream":false,"max_tokens":2048,
-            "thinking":{"type":"disabled"}}))
+        .json(&structured_request_body(system, user, arm)?)
         .build()
         .map_err(|_| anyhow!("structured_request_build"))?;
-    let response = tokio::select! {
-        biased;
-        _ = cancel.changed() => bail!("foreground_cancelled"),
-        _ = tokio::time::sleep(Duration::from_secs(90)) => bail!("structured_deadline"),
-        result = client.execute(request) => result.map_err(|_| anyhow!("structured_transport"))?,
-    };
+    let response = client
+        .execute(request)
+        .await
+        .map_err(|_| anyhow!("structured_transport"))?;
     ensure!(response.status().is_success(), "structured_http_status");
-    ensure!(response.content_length().is_none_or(|length| length <= 1024 * 1024), "structured_response_too_large");
-    let bytes = tokio::select! {
-        biased;
-        _ = cancel.changed() => bail!("foreground_cancelled"),
-        _ = tokio::time::sleep(Duration::from_secs(90)) => bail!("structured_deadline"),
-        result = response.bytes() => result.map_err(|_| anyhow!("structured_response"))?,
-    };
-    ensure!(bytes.len() <= 1024 * 1024, "structured_response_too_large");
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| anyhow!("structured_response_json"))?;
-    structured_content(&value)
+    ensure!(
+        response
+            .content_length()
+            .is_none_or(|length| length <= STRUCTURED_BODY_LIMIT as u64),
+        "structured_response_too_large"
+    );
+    read_structured_body(
+        response
+            .bytes_stream()
+            .map(|chunk| chunk.map_err(|_| anyhow!("structured_response"))),
+    )
+    .await
 }
 
 fn http_request(client: &Client, system: &str, user: &str, arm: &str) -> Result<reqwest::Request> {
@@ -1445,6 +1487,64 @@ fn structured_response_requires_one_complete_answer_from_the_selected_model() {
     wrong = value;
     wrong["choices"][0]["message"]["content"] = json!("");
     assert!(structured_content(&wrong).is_err());
+}
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn structured_nonwindows_transport_fails_before_building_an_authorized_request() -> Result<()> {
+    let expected = "foreground_flash_requires_windows_dpapi";
+    assert_eq!(credential_preflight().unwrap_err().to_string(), expected);
+    let error = complete_structured(&new_client()?, "synthetic", "synthetic", "non_thinking")
+        .await.unwrap_err();
+    assert_eq!(error.to_string(), expected);
+    Ok(())
+}
+
+#[test]
+fn structured_request_preserves_selected_thinking_without_stream_options() -> Result<()> {
+    for arm in ["non_thinking", "thinking_low"] {
+        let body = structured_request_body("system", "user", arm)?;
+        assert_eq!(body["model"], MODEL);
+        assert_eq!(body["stream"], false);
+        assert!(body.get("stream_options").is_none());
+        if arm == "thinking_low" {
+            assert_eq!(body["thinking"]["type"], "enabled");
+            assert_eq!(body["reasoning_effort"], "low");
+        } else {
+            assert_eq!(body["thinking"]["type"], "disabled");
+            assert!(body.get("reasoning_effort").is_none());
+        }
+    }
+    assert!(structured_request_body("system", "user", "other").is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn structured_chunked_response_stops_before_growing_past_limit() -> Result<()> {
+    let wire = json!({"model":MODEL, "choices":[{"finish_reason":"stop",
+        "message":{"content":"synthetic"}}]})
+    .to_string();
+    let chunks = wire
+        .as_bytes()
+        .chunks(3)
+        .map(|slice| Ok(Bytes::copy_from_slice(slice)));
+    assert_eq!(
+        read_structured_body(futures_util::stream::iter(chunks)).await?,
+        "synthetic"
+    );
+    let oversized = futures_util::stream::iter([
+        Ok(Bytes::from(vec![b' '; STRUCTURED_BODY_LIMIT])),
+        Ok(Bytes::from_static(b"x")),
+        Err(anyhow!("must not read past oversized chunk")),
+    ]);
+    assert_eq!(
+        read_structured_body(oversized)
+            .await
+            .unwrap_err()
+            .to_string(),
+        "structured_response_too_large"
+    );
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
 use anyhow::{Result, ensure};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::CompanionIdentity;
+use super::{CompanionIdentity, motion::LITE_RIG_VERSION};
 
 const MAX_CONTEXT_BYTES: usize = 64 * 1024;
 
@@ -27,14 +27,43 @@ impl CompanionContextSnapshot {
             "companion_context_task"
         );
         ensure!(value.is_object(), "companion_context_object");
-        let envelope = json!({"identity":identity.as_value(),"task":task,"context":value});
-        let bytes = serde_json::to_vec(&envelope)?;
-        ensure!(
-            bytes.len() <= MAX_CONTEXT_BYTES,
-            "companion_context_too_large"
-        );
+        // Borrow the bounded payload instead of cloning the full context into a second Value.
+        #[derive(serde::Serialize)]
+        struct Envelope<'a> {
+            context: &'a Value,
+            identity: Value,
+            task: &'a str,
+        }
+        let envelope = Envelope {
+            context: &value,
+            identity: identity.as_value(),
+            task,
+        };
+        // A fixed-capacity writer rejects oversized contexts before hashing or copying
+        // their world projection; this is a model request path, not a frame loop.
+        let mut bytes = vec![0; MAX_CONTEXT_BYTES];
+        let mut remaining = bytes.as_mut_slice();
+        serde_json::to_writer(&mut remaining, &envelope)
+            .map_err(|_| anyhow::anyhow!("companion_context_too_large"))?;
+        let used = MAX_CONTEXT_BYTES - remaining.len();
+        if task == "motion_plan" {
+            let world = &value["world"];
+            ensure!(
+                world["identity"] == identity.as_value(),
+                "companion_context_world_identity"
+            );
+            ensure!(
+                world["protocol_version"] == 1
+                    && world["renderer"] == "lite"
+                    && world["world_revision_scope"] == "planning_projection"
+                    && world["rig_version"] == LITE_RIG_VERSION
+                    && super::world::planning_revision(world)
+                        .is_some_and(|revision| world["world_revision"] == revision),
+                "companion_context_world_contract"
+            );
+        }
         Ok(Self {
-            id: format!("ctx_{}", hex_digest(&bytes)),
+            id: format!("ctx_{:x}", Sha256::digest(&bytes[..used])),
             identity: identity.clone(),
             task: task.into(),
             value,
@@ -62,38 +91,33 @@ impl CompanionContextSnapshot {
     }
 }
 
-fn hex_digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn identity() -> CompanionIdentity {
         CompanionIdentity::from_session(
             "real",
-            &json!({"session_id":"s","learner_id":"l","generation":2}),
-            &json!({"learner_id":"l","epoch":1}),
+            &json!({"namespace":"real","session_id":"s","learner_id":"l","generation":2}),
+            &json!({"namespace":"real","learner_id":"l","epoch":1}),
         )
         .unwrap()
     }
 
     #[test]
     fn fallback_can_verify_the_exact_same_snapshot() {
+        let world = super::super::world_snapshot(Some(&identity()), &json!({}), "lite");
         let first = CompanionContextSnapshot::new(
             &identity(),
             "motion_plan",
-            json!({"world":{"target":"left"},"preferences":[]}),
+            json!({"world":world,"companion_preferences":[]}),
         )
         .unwrap();
         let second = CompanionContextSnapshot::new(
             &identity(),
             "motion_plan",
-            json!({"world":{"target":"left"},"preferences":[]}),
+            json!({"world":world,"companion_preferences":[]}),
         )
         .unwrap();
         assert!(first.matches(&second));
@@ -102,7 +126,7 @@ mod tests {
         let changed = CompanionContextSnapshot::new(
             &identity(),
             "motion_plan",
-            json!({"world":{"target":"right"},"preferences":[]}),
+            json!({"world":world,"companion_preferences":[{"content":"wave"}]}),
         )
         .unwrap();
         assert!(!first.matches(&changed));
@@ -112,7 +136,43 @@ mod tests {
     fn context_is_bounded_and_task_scoped() {
         assert!(CompanionContextSnapshot::new(&identity(), "unknown", json!({})).is_err());
         assert!(CompanionContextSnapshot::new(&identity(), "motion_plan", json!([])).is_err());
-        let oversized = json!({"text":"x".repeat(MAX_CONTEXT_BYTES)});
-        assert!(CompanionContextSnapshot::new(&identity(), "motion_plan", oversized).is_err());
+        let world = super::super::world_snapshot(Some(&identity()), &json!({}), "lite");
+        let oversized = json!({"world":world, "text":"x".repeat(MAX_CONTEXT_BYTES)});
+        let error =
+            CompanionContextSnapshot::new(&identity(), "motion_plan", oversized).unwrap_err();
+        assert_eq!(error.to_string(), "companion_context_too_large");
+    }
+
+    #[test]
+    fn motion_world_requires_the_same_owner_and_a_known_planning_contract() {
+        let world = super::super::world_snapshot(Some(&identity()), &json!({}), "lite");
+        for (pointer, invalid) in [
+            ("/identity/namespace", json!("simulator")),
+            ("/identity/session_id", json!("other")),
+            ("/identity/learner_epoch", json!(2)),
+            ("/identity/generation", json!(3)),
+            ("/world_revision", json!("world_")),
+            (
+                "/world_revision",
+                json!(format!("world_{}", "0".repeat(64))),
+            ),
+            ("/perception/capture_running", json!(true)),
+            ("/virtual/position", json!([1, 0, 0])),
+            ("/world_revision_scope", json!("browser")),
+            ("/renderer", json!("unknown")),
+            ("/rig_version", Value::Null),
+        ] {
+            let mut invalid_world = world.clone();
+            *invalid_world.pointer_mut(pointer).unwrap() = invalid;
+            assert!(
+                CompanionContextSnapshot::new(
+                    &identity(),
+                    "motion_plan",
+                    json!({"world":invalid_world})
+                )
+                .is_err(),
+                "{pointer}"
+            );
+        }
     }
 }

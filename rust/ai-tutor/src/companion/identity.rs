@@ -18,6 +18,10 @@ impl CompanionIdentity {
             ["real", "simulator"].contains(&namespace),
             "companion_namespace"
         );
+        ensure!(
+            session["namespace"] == namespace && learner["namespace"] == namespace,
+            "companion_identity_namespace"
+        );
         let learner_id = s(learner, "learner_id");
         let session_id = s(session, "session_id");
         ensure!(
@@ -47,6 +51,22 @@ impl CompanionIdentity {
         })
     }
 
+    pub(crate) fn learner_id(&self) -> &str {
+        &self.learner_id
+    }
+
+    pub(crate) fn namespace(&self) -> &str {
+        &self.namespace
+    }
+
+    pub(crate) fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub(crate) fn belongs_to_session(&self, namespace: &str, session_id: &str) -> bool {
+        self.namespace == namespace && self.session_id == session_id
+    }
+
     pub fn matches(&self, other: &Self) -> bool {
         self == other
     }
@@ -68,8 +88,8 @@ mod tests {
 
     fn fixture() -> (Value, Value) {
         (
-            json!({"session_id":"session-a","learner_id":"learner-a","generation":3}),
-            json!({"learner_id":"learner-a","epoch":2}),
+            json!({"namespace":"real","session_id":"session-a","learner_id":"learner-a","generation":3}),
+            json!({"namespace":"real","learner_id":"learner-a","epoch":2}),
         )
     }
 
@@ -80,7 +100,18 @@ mod tests {
         assert_eq!(identity.as_value()["generation"], 3);
         assert!(identity.matches(&identity));
         assert!(CompanionIdentity::from_session("other", &session, &learner).is_err());
+        assert_eq!(identity.learner_id(), "learner-a");
+        assert!(identity.belongs_to_session("real", "session-a"));
+        assert!(!identity.belongs_to_session("simulator", "session-a"));
+        assert!(!identity.belongs_to_session("real", "session-b"));
+        assert!(CompanionIdentity::from_session("simulator", &session, &learner).is_err());
+        let mut other = learner.clone();
+        other["namespace"] = json!("simulator");
+        assert!(CompanionIdentity::from_session("real", &session, &other).is_err());
         let mut wrong = session.clone();
+        wrong.as_object_mut().unwrap().remove("namespace");
+        assert!(CompanionIdentity::from_session("real", &wrong, &learner).is_err());
+        wrong = session.clone();
         wrong["learner_id"] = json!("learner-b");
         assert!(CompanionIdentity::from_session("real", &wrong, &learner).is_err());
         wrong = session.clone();

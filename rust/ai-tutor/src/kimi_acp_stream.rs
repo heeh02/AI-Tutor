@@ -851,7 +851,6 @@ mod tests;
 #[path = "kimi_highspeed_diagnostic.rs"]
 mod highspeed_diagnostic;
 
-#[cfg(windows)]
 #[path = "deepseek_client.rs"]
 mod deepseek_client;
 

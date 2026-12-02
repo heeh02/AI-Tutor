@@ -1,8 +1,11 @@
 use anyhow::{Result, ensure};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
+// Version of the host's planning limits, independent of any mounted browser rig.
+pub(super) const LITE_RIG_VERSION: &str = "lite_motion_v1";
+const MAX_AXIS_DEGREES_PER_SECOND: f64 = 120.0;
 const MAX_DURATION_MS: u32 = 10_000;
 const MAX_KEYFRAMES: usize = 16;
 const MAX_TARGETS: usize = 48;
@@ -48,7 +51,38 @@ enum RootMotionKind {
 #[serde(deny_unknown_fields)]
 struct Keyframe {
     at_ms: u32,
-    joints: BTreeMap<String, BTreeMap<String, f64>>,
+    joints: TargetMap<TargetMap<f64>>,
+}
+
+// serde's standard BTreeMap accepts repeated JSON keys with last-write-wins semantics.
+// A joint or axis in a keyframe must identify exactly one target.
+#[derive(Clone, Debug, Serialize)]
+#[serde(transparent)]
+struct TargetMap<T>(BTreeMap<String, T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for TargetMap<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Targets<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> de::Visitor<'de> for Targets<T> {
+            type Value = TargetMap<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object with distinct motion target names")
+            }
+
+            fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut targets = BTreeMap::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if targets.contains_key(&key) || targets.len() >= MAX_TARGETS {
+                        return Err(de::Error::custom("duplicate or excessive motion targets"));
+                    }
+                    targets.insert(key, map.next_value()?);
+                }
+                Ok(TargetMap(targets))
+            }
+        }
+        deserializer.deserialize_map(Targets(PhantomData))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -115,22 +149,37 @@ impl MotionPlan {
                 );
             }
         }
-        let mut previous = 0;
+        let mut previous_time = None;
+        let mut previous_targets = BTreeMap::new();
         let mut targets = 0;
         for frame in &self.keyframes {
             ensure!(
-                frame.at_ms >= previous && frame.at_ms <= self.duration_ms,
+                previous_time.is_none_or(|previous| frame.at_ms > previous)
+                    && frame.at_ms <= self.duration_ms,
                 "motion_keyframe_time"
             );
-            previous = frame.at_ms;
-            for (joint, axes) in &frame.joints {
-                for (axis, angle) in axes {
+            previous_time = Some(frame.at_ms);
+            ensure!(!frame.joints.0.is_empty(), "motion_empty_keyframe");
+            for (joint, axes) in &frame.joints.0 {
+                ensure!(!axes.0.is_empty(), "motion_empty_joint");
+                for (axis, angle) in &axes.0 {
                     let range = joint_axis_range(joint, axis)
                         .ok_or_else(|| anyhow::anyhow!("motion_joint_whitelist"))?;
                     ensure!(
                         angle.is_finite() && range.contains(angle),
                         "motion_joint_limit"
                     );
+                    // Sparse plans can skip an axis for several frames. Only the renderer
+                    // knows its live starting angle; validate each pair of declared targets.
+                    if let Some((at, previous_angle)) = previous_targets
+                        .insert((joint.as_str(), axis.as_str()), (frame.at_ms, *angle))
+                    {
+                        let seconds = f64::from(frame.at_ms - at) / 1000.0;
+                        ensure!(
+                            (angle - previous_angle).abs() <= MAX_AXIS_DEGREES_PER_SECOND * seconds,
+                            "motion_joint_speed"
+                        );
+                    }
                     targets += 1;
                 }
             }
@@ -267,5 +316,63 @@ mod tests {
                 .validate(MotionCapability::SpatialPlan)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn frames_require_distinct_times_and_at_least_one_target_per_joint() {
+        let frame = json!({"at_ms":0,"joints":{"neck":{"yaw":0}}});
+        for frames in [
+            json!([{"at_ms":0,"joints":{}}]),
+            json!([{"at_ms":0,"joints":{"neck":{}}}]),
+            json!([{"at_ms":0,"joints":{"unregistered":{},"neck":{"yaw":0}}}]),
+            json!([frame, frame]),
+            json!([{"at_ms":1100,"joints":{"neck":{"yaw":1}}},frame]),
+        ] {
+            let mut value = serde_json::to_value(plan()).unwrap();
+            value["action"] = Value::Null;
+            value["keyframes"] = frames;
+            assert!(
+                serde_json::from_value::<MotionPlan>(value)
+                    .unwrap()
+                    .validate(MotionCapability::Keyframes)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn speed_is_bounded_between_targets_of_the_same_axis_in_sparse_plans() {
+        let mut value = serde_json::to_value(plan()).unwrap();
+        value["action"] = Value::Null;
+        value["keyframes"] = json!([
+            {"at_ms":0,"joints":{"neck":{"yaw":-45}}},
+            {"at_ms":500,"joints":{"wrist_right":{"pitch":10}}},
+            {"at_ms":750,"joints":{"neck":{"yaw":45}}}
+        ]);
+        assert!(
+            serde_json::from_value::<MotionPlan>(value.clone())
+                .unwrap()
+                .validate(MotionCapability::Keyframes)
+                .is_ok()
+        );
+        value["keyframes"][2]["at_ms"] = json!(749);
+        let error = serde_json::from_value::<MotionPlan>(value)
+            .unwrap()
+            .validate(MotionCapability::Keyframes)
+            .unwrap_err();
+        assert_eq!(error.to_string(), "motion_joint_speed");
+    }
+
+    #[test]
+    fn repeated_json_joint_or_axis_keys_cannot_shadow_prior_targets() {
+        for joints in [
+            r#"{"neck":{"yaw":90},"neck":{"yaw":0}}"#,
+            r#"{"neck":{"yaw":90,"yaw":0}}"#,
+        ] {
+            let raw = format!(
+                r#"{{"protocol_version":1,"plan_id":"a","duration_ms":1000,"root_motion":{{"kind":"stay"}},"keyframes":[{{"at_ms":0,"joints":{joints}}}]}}"#
+            );
+            assert!(serde_json::from_str::<MotionPlan>(&raw).is_err());
+        }
     }
 }

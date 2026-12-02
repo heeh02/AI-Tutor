@@ -4,6 +4,7 @@ use super::{
     streaming_tts::{SynthesisOutcome, TtsClient},
     *,
 };
+#[cfg(windows)]
 use windows::{
     Win32::{Media::Speech::*, System::Com::*},
     core::PCWSTR,
@@ -12,20 +13,32 @@ use windows::{
 #[path = "tts_configuration_tests.rs"]
 mod configuration_tests;
 
+#[cfg(windows)]
 struct ComGuard;
+#[cfg(windows)]
 impl Drop for ComGuard {
     fn drop(&mut self) {
         unsafe { CoUninitialize() }
     }
 }
-struct Sapi(ISpVoice);
+// Drop the voice before uninitializing COM on this same speech-owner thread.
+#[cfg(windows)]
+struct Sapi {
+    voice: ISpVoice,
+    _com: ComGuard,
+}
+
+#[cfg(windows)]
 impl Sapi {
     fn new(info: &Arc<Mutex<Value>>) -> Result<Self> {
         unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let com = ComGuard;
             let voice: ISpVoice = CoCreateInstance(&SpVoice, None, CLSCTX_ALL)?;
             let tokens = voice_tokens(None)?;
             let mut count = 0;
             tokens.GetCount(&mut count)?;
+            anyhow::ensure!(count > 0, "Windows SAPI尚未安装本地声音");
             let mut names = vec![];
             for index in 0..count {
                 let name = tokens.Item(index)?.GetStringValue(PCWSTR::null())?;
@@ -33,7 +46,7 @@ impl Sapi {
                 CoTaskMemFree(Some(name.0.cast()));
             }
             patch(info, "voices", json!(names));
-            Ok(Self(voice))
+            Ok(Self { voice, _com: com })
         }
     }
     fn start(
@@ -51,8 +64,8 @@ impl Sapi {
             let selected = choices
                 .Item(0)
                 .map_err(|_| anyhow!("指定语言的本地声音尚未安装"))?;
-            self.0.SetVoice(&selected)?;
-            self.0.SetRate(request.rate)?;
+            self.voice.SetVoice(&selected)?;
+            self.voice.SetRate(request.rate)?;
             let wide: Vec<u16> = request
                 .text
                 .encode_utf16()
@@ -64,7 +77,7 @@ impl Sapi {
             {
                 return Ok(false);
             }
-            self.0.Speak(
+            self.voice.Speak(
                 PCWSTR(wide.as_ptr()),
                 (SPF_ASYNC.0 | SPF_IS_NOT_XML.0 | SPF_PURGEBEFORESPEAK.0) as u32,
                 None,
@@ -75,18 +88,19 @@ impl Sapi {
     fn done(&self) -> Result<bool> {
         unsafe {
             let mut status = SPVOICESTATUS::default();
-            self.0.GetStatus(&mut status, std::ptr::null_mut())?;
+            self.voice.GetStatus(&mut status, std::ptr::null_mut())?;
             Ok(status.dwRunningState == SPRS_DONE.0 as u32)
         }
     }
     fn stop(&self) -> Result<()> {
         unsafe {
-            self.0
+            self.voice
                 .Speak(PCWSTR::null(), SPF_PURGEBEFORESPEAK.0 as u32, None)?;
         }
         Ok(())
     }
 }
+#[cfg(windows)]
 unsafe fn voice_tokens(filter: Option<&str>) -> Result<IEnumSpObjectTokens> {
     unsafe {
         let category: ISpObjectTokenCategory =
@@ -102,6 +116,27 @@ unsafe fn voice_tokens(filter: Option<&str>) -> Result<IEnumSpObjectTokens> {
         )?)
     }
 }
+// No instance exists on other platforms. The shared command loop can still
+// configure PCM, cancel speech and report a failed SAPI fallback normally.
+#[cfg(not(windows))]
+enum Sapi {}
+
+#[cfg(not(windows))]
+impl Sapi {
+    fn new(_: &Arc<Mutex<Value>>) -> Result<Self> {
+        bail!("Windows SAPI声音不可用")
+    }
+    fn start(&self, _: &SpeechRequest, _: &AtomicU64, _: &AtomicBool) -> Result<bool> {
+        match *self {}
+    }
+    fn done(&self) -> Result<bool> {
+        match *self {}
+    }
+    fn stop(&self) -> Result<()> {
+        match *self {}
+    }
+}
+
 struct AbortTask(tokio::task::JoinHandle<()>);
 impl Drop for AbortTask {
     fn drop(&mut self) {
@@ -347,14 +382,11 @@ pub(super) fn run(
     reference: Option<Arc<render_reference::RenderReference>>,
 ) -> Result<()> {
     // Missing SAPI/voices must not prevent an explicitly configured PCM backend.
-    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }
-        .ok()
-        .map(|_| ComGuard);
-    let sapi = if com.is_some() {
-        Sapi::new(&info).ok()
-    } else {
-        None
-    };
+    let sapi = Sapi::new(&info).ok();
+    patch(&info, "sapi_available", json!(sapi.is_some()));
+    if sapi.is_none() {
+        patch(&info, "tts_provider", json!("unavailable"));
+    }
     let descriptor = root.join("runtime/tts-service.json");
     let mut client = if !defer_initial_tts && descriptor.exists() {
         match TtsClient::from_descriptor(&descriptor) {
@@ -631,14 +663,50 @@ pub(super) fn run(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
-    drop(sapi);
-    drop(com);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(windows))]
+    #[test]
+    fn missing_platform_sapi_reports_failure_without_a_playback_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let info = Arc::new(Mutex::new(json!({})));
+        let (send, receiver) = mpsc::sync_channel(2);
+        let (response, outcome) = oneshot::channel();
+        let (started, receipt) = oneshot::channel();
+        send.send(SpeechCommand::Speak(SpeechRequest {
+            playback_id: "synthetic".into(),
+            text: "fixture".into(),
+            language: "en".into(),
+            expected: 1,
+            rate: 0,
+            started: Some(started),
+            response,
+        }))
+        .unwrap();
+        send.send(SpeechCommand::Quit).unwrap();
+        run(
+            dir.path().into(),
+            None,
+            receiver,
+            info.clone(),
+            Arc::new(AtomicU64::new(1)),
+            Arc::new(AtomicBool::new(false)),
+            true,
+            None,
+        )
+        .unwrap();
+        assert!(outcome.blocking_recv().unwrap().is_err());
+        assert!(receipt.blocking_recv().is_err());
+        let status = info.lock().unwrap();
+        assert_eq!(status["state"], "idle");
+        assert_eq!(status["sapi_available"], false);
+        assert_eq!(status["tts_provider"], "unavailable");
+    }
+
     #[test]
     fn delayed_stop_never_purges_a_new_request_in_the_new_epoch() {
         assert!(stop_targets_active(2, 1, 2));

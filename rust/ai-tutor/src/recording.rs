@@ -117,6 +117,7 @@ impl Workstation {
             "已有另一段绑定录音"
         );
         let new_generation = self.stores.lock().unwrap()[&namespace].bump(sid, "idle")?;
+        self.provider.cancel_motion_for_session(&namespace, sid);
         ensure!(new_generation == old_generation + 1, "打断录音代次不连续");
         let binding = self.recording_context(sid, token)?;
         self.recording_is_current(&binding)?;

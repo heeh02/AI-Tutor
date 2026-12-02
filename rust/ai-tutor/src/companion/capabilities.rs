@@ -73,7 +73,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
         ),
         model(
             "deepseek_flash",
-            &["tutor_turn"],
+            &["tutor_turn", "motion_plan"],
             "remote",
             &["text"],
             &["text"],
@@ -86,6 +86,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "qwen_omni",
             &[
                 "tutor_turn",
+                "motion_plan",
                 "vision_description",
                 "speech_recognition",
                 "speech_synthesis",
@@ -143,8 +144,8 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             audio["tts_provider"]
                 .as_str()
                 .is_some_and(|provider| provider.contains("SAPI")),
-            true,
-            "operating_system_voice_adapter",
+            audio["sapi_available"] == true,
+            "speech_owner_sapi_initialization",
         ),
         model(
             "qwen3_tts_0_6b",
@@ -161,6 +162,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
     for entry in &mut models {
         if matches!(entry["id"].as_str(), Some("qwen_omni" | "deepseek_flash")) {
             entry["motion_planning"] = json!("keyframes");
+            entry["motion_planning_basis"] = json!("adapter_contract_only");
         }
     }
     json!({
@@ -224,6 +226,13 @@ mod tests {
         assert_eq!(omni["selected"], true);
         assert_eq!(omni["ready"], false);
         assert_eq!(omni["motion_planning"], "keyframes");
+        assert_eq!(omni["motion_planning_basis"], "adapter_contract_only");
+        assert!(
+            omni["tasks"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("motion_plan"))
+        );
         assert_eq!(value["actuator_execution"], false);
         assert_eq!(value["renderers"][1]["implemented"], false);
     }
