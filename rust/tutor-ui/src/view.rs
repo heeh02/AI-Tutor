@@ -310,6 +310,8 @@ impl App {
                     answer_owner={self.answer_owner()} online={self.online} refresh={self.learning_refresh} capabilities={self.data["capabilities"].clone()}
                     privacy_owner={Some(self.forget_owner())}
                     teaching_request={self.turn_recovery.teaching_request().cloned()}
+                    omni_teaching={self.data["teaching"]["provider"]=="qwen_omni"}
+                    last_teacher={crate::teaching_request_evidence::LastTeacher::displayed(session, &self.forget_owner())}
                     teaching_fallback={self.data["teaching_remote_fallback"].clone()}
                     teaching_provider_request={self.data["kimi"]["metrics"]["last_foreground_segments"].clone()}
                     memory_schedule={self.data["metrics"]["memory_schedule"].clone()}

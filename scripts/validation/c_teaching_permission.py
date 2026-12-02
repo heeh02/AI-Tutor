@@ -155,6 +155,10 @@ def run(args):
         new_id = None
         affected = 1
         if args.command == "grant":
+            # Expired grants grant no authority. Retiring them also allows the
+            # same scope to be granted again and frees the bounded inventory.
+            now_ms = time.time_ns() // 1_000_000
+            doc["grants"] = [g for g in doc["grants"] if g["expires_at_unix_ms"] > now_ms]
             if (args.request_id is None) != (args.generation is None):
                 raise ValueError("request_and_generation_required_together")
             if args.ttl_seconds <= 0:
