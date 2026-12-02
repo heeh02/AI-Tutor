@@ -30,7 +30,9 @@ def synthetic_port():
 async def fixture(mode, instance, port):
     # All Rust modes use the real owned bootstrap and TLS, with synthetic model responses.
     mode, _, proof_path = mode.partition("=")
-    async def serve(app_instance, listener, stop, tls):
+    async def serve(app_instance, listener, stop, tls, *, observe_work=None):
+        from inference_lifecycle import InferenceLifecycle, WorkInterrupted
+        lifecycle = InferenceLifecycle(instance, observe_work) if mode == "observed-work" else None
         if mode == "wire" and os.name == "posix":
             # Read the actual process descriptor selected by the Rust owner.
             assert os.path.samestat(os.fstat(2), os.stat(os.devnull))
@@ -66,6 +68,7 @@ async def fixture(mode, instance, port):
                     authorized = fields.get("authorization") == "bearer " + os.environ["AI_TUTOR_OMNI_TOKEN"].lower()
                     reply_id = "0" * 32 if mode == "stale" else instance
                     is_models = headers[0].startswith("GET /v1/models ")
+                    is_speech = headers[0].startswith("POST /v1/audio/speech ")
                     if is_models:
                         result = {"object": "list", "data": [{"id": "qwen2_5_omni", "local": True}],
                                   "x_ai_tutor": {"runtime": {"schema_version": 1, "instance_id": reply_id,
@@ -73,6 +76,18 @@ async def fixture(mode, instance, port):
                                       "queued": 0, "events": []}}}
                     else:
                         entered.set()
+                        if lifecycle is not None:
+                            from time import monotonic, sleep
+                            def work():
+                                if b"hold-observed-work" in body:
+                                    deadline = monotonic() + 10
+                                    while not Path(proof_path).is_file() and monotonic() < deadline:
+                                        sleep(.01)
+                            try:
+                                await lifecycle.run("speech" if is_speech else "chat", work, call_id=fields.get("x-ai-tutor-omni-call"),
+                                                    wait_disconnect=lambda: reader.read(1))
+                            except WorkInterrupted:
+                                break
                         if mode in {"drop-after-body", "hold-after-body"}:
                             assert authorized and b"test-missing-reply" in body
                             with Path(proof_path).open("ab") as proof:
@@ -111,6 +126,15 @@ async def fixture(mode, instance, port):
                     data = json.dumps(result).encode()
                     status = "200 OK" if authorized else "401 Unauthorized"
                     extra = ""
+                    if lifecycle is not None and is_speech and authorized:
+                        import wave
+                        stream = io.BytesIO()
+                        with wave.open(stream, "wb") as wav:
+                            wav.setparams((1, 2, 24000, 0, "NONE", ""))
+                            wav.writeframes(b"\x01\x00" * 480)
+                        data = stream.getvalue()
+                        extra = ("Content-Type: audio/wav\r\nX-Speech-Validation: model_text_match_only\r\n"
+                                 f"X-Speech-Speed: {json.loads(body).get('speed', 1.0)}\r\n")
                     if mode == "model-failed" and authorized:
                         status, extra = "503 Service Unavailable", "X-AI-Tutor-Omni-Phase: error\r\n"
                     if mode == "http499" and not is_models:
@@ -133,6 +157,9 @@ async def fixture(mode, instance, port):
         host = await asyncio.start_server(respond, sock=listener, ssl=tls)
         async with host:
             await stop.wait()
+            if lifecycle is not None:
+                lifecycle.begin_close()
+                await lifecycle.close()
             if mode == "hold-stop":
                 await asyncio.Event().wait()
             if mode == "late-stop" and entered.is_set():
@@ -151,6 +178,8 @@ async def fixture(mode, instance, port):
             value["challenge"] = Path(proof_path).read_text(encoding="ascii")
         if mode == "legacy" and value["event"] == "bound":
             value.pop("transport")
+        if mode == "old-observer" and value["event"] == "bound":
+            value.pop("work_observation", None)
         if mode == "bad-anchor" and value["event"] == "bound":
             value["ca_der"] = "aW52YWxpZA=="
         print(json.dumps(value), flush=True)

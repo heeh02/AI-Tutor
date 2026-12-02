@@ -8,6 +8,7 @@ MAX_TEXT_CHARS = 64 * 1024
 MAX_AUDIO_SECONDS = 20
 MODEL_ID = "qwen2_5_omni"
 MODEL_NAME = "Qwen2.5-Omni-7B-GPTQ-Int4"
+SCENE_SKILLS = ("none", "approach_face", "approach_face_wave")
 
 
 class ContractError(ValueError):
@@ -131,14 +132,18 @@ def normalize_request(payload):
     }
     if "tutor_contract" in payload:
         contract = payload["tutor_contract"]
-        require(modalities == ["text"] and isinstance(contract, dict)
-                and set(contract) == {"request_id", "evidence_ids"}, "invalid_tutor_contract", "Invalid teaching request binding")
+        fields = {"request_id", "evidence_ids"}
+        require(modalities == ["text"] and not counters["images"] and not counters["audios"]
+                and isinstance(contract, dict) and set(contract) in (fields, fields | {"scene_target"}),
+                "invalid_tutor_contract", "Invalid teaching request binding")
         rid, evidence = contract["request_id"], contract["evidence_ids"]
         require(isinstance(rid, str) and 1 <= len(rid) <= 128 and rid.isprintable()
                 and isinstance(evidence, list) and len(evidence) <= 100
                 and all(isinstance(v, str) and 1 <= len(v) <= 128 and v.isprintable() for v in evidence)
                 and len(set(evidence)) == len(evidence), "invalid_tutor_contract", "Invalid teaching identity or evidence")
         result["tutor_contract"] = contract
+        if "scene_target" in contract:
+            require(contract["scene_target"] == "red-block", "invalid_tutor_contract", "Unknown teaching scene target")
     return result
 
 
@@ -146,7 +151,14 @@ def bind_tutor_reply(compact, contract):
     """Bind suggestions to this authenticated call before Rust validates the full reply."""
     allowed = {"reply_text", "teaching_move", "needs_clarification", "used_evidence_ids",
                "task_update_candidates", "memory_candidates"}
-    if not isinstance(compact, dict) or not {"reply_text", "teaching_move"} <= compact.keys() <= allowed:
+    required = {"reply_text", "teaching_move"}
+    scene_bound = "scene_target" in contract
+    if scene_bound:
+        if contract["scene_target"] != "red-block":
+            raise ValueError("Unknown teaching scene target")
+        required.add("scene_skill")
+        allowed.add("scene_skill")
+    if not isinstance(compact, dict) or not required <= compact.keys() <= allowed:
         raise ValueError("Invalid compact teaching reply")
     labels = {"@" + str(i + 1): value for i, value in enumerate(contract["evidence_ids"])}
     def resolve(items):
@@ -158,6 +170,18 @@ def bind_tutor_reply(compact, contract):
     full["used_evidence_ids"] = resolve(full.get("used_evidence_ids", []))
     for field in ("task_update_candidates", "memory_candidates"):
         full[field] = [dict(c, source_event_ids=resolve(c["source_event_ids"])) for c in full.get(field, [])]
+    if scene_bound:
+        choice = full.pop("scene_skill")
+        if choice not in SCENE_SKILLS:
+            raise ValueError("Unknown teaching scene skill")
+        proposal = None
+        if choice != "none":
+            skills = ["approach_entity", "face_entity"]
+            if choice == "approach_face_wave":
+                skills.append("wave")
+            proposal = {"purpose": "identify_target", "target_entity_id": contract["scene_target"], "skills": skills}
+        return {"schema_version": "teaching_scene_reply_v1", "reply": full,
+                "scene_decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": proposal}}
     return full
 
 

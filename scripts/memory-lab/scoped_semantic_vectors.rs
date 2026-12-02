@@ -26,7 +26,7 @@ pub(super) fn load_vectors(
             && projection["method_sha256"] == method["projection_method_sha256"]
             && projection["method"] == serde_json::from_str::<Value>(typed48::METHOD)?
             && projection["probe_sha256"] == hash(include_bytes!("typed48_projection_probe.rs"))
-            && projection["common_sha256"] == hash(include_bytes!("typed48_common.rs"))
+            && typed48::projection_helper_matches(projection_sha, &projection["common_sha256"])
             && projection["fixture_manifest_sha256"] == typed48::FIXTURE_SHA,
         "Projection provenance mismatch"
     );

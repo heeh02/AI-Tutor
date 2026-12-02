@@ -2,9 +2,10 @@
 #[cfg(windows)]
 use crate::local_asr::{ManagedInterpreter, ManagedProcessJob};
 use anyhow::{Result, anyhow, bail, ensure};
+use super::lifecycle::{OwnerLifecycle, VERSION as WORK_OBSERVATION};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
-use std::{process::Stdio, time::Duration};
+use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
@@ -77,17 +78,74 @@ impl OwnedEndpoint {
     }
 }
 
-async fn read_frame(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Value> {
+async fn next_frame(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Option<Value>> {
     let mut data = Vec::new();
     let size = reader
         .take(FRAME_BYTES + 1)
         .read_until(b'\n', &mut data)
         .await?;
+    if size == 0 {
+        return Ok(None);
+    }
     ensure!(
-        size > 0 && size as u64 <= FRAME_BYTES && data.last() == Some(&b'\n'),
+        size as u64 <= FRAME_BYTES && data.last() == Some(&b'\n'),
         "omni_owner_frame_invalid"
     );
-    serde_json::from_slice(&data).map_err(|_| anyhow!("omni_owner_frame_invalid"))
+    serde_json::from_slice(&data).map(Some).map_err(|_| anyhow!("omni_owner_frame_invalid"))
+}
+
+async fn read_frame(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Value> {
+    next_frame(reader).await?.ok_or_else(|| anyhow!("omni_owner_pipe_closed"))
+}
+
+async fn probe_retired_endpoint(port: u16) -> std::io::Result<TcpStream> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    #[cfg(windows)]
+    {
+        use std::{mem::size_of, os::windows::io::AsRawSocket, ptr};
+        use windows_sys::Win32::Networking::WinSock::{
+            SIO_TCP_INITIAL_RTO, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS,
+            TCP_INITIAL_RTO_PARAMETERS, WSAIoctl,
+        };
+        // Windows otherwise retries an already refused loopback SYN for ~2s.
+        // Affect only this probe; its result must still come from connect().
+        let options = TCP_INITIAL_RTO_PARAMETERS {
+            Rtt: 0,
+            MaxSynRetransmissions: TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS as u8,
+        };
+        let mut returned = 0;
+        // SAFETY: this is a synchronous ioctl on a live socket; the input
+        // struct and output count live throughout the call.
+        unsafe {
+            WSAIoctl(socket.as_raw_socket() as usize, SIO_TCP_INITIAL_RTO,
+                ptr::from_ref(&options).cast(), size_of::<TCP_INITIAL_RTO_PARAMETERS>() as u32,
+                ptr::null_mut(), 0, &mut returned, ptr::null_mut(), None);
+        }
+    }
+    socket.connect(([127, 0, 0, 1], port).into()).await
+}
+
+async fn observe_work(mut reader: impl AsyncBufRead + Unpin, instance: String, lifecycle: Arc<OwnerLifecycle>) {
+    loop {
+        match next_frame(&mut reader).await {
+            Ok(Some(frame)) if frame["schema_version"] == 1 && frame["instance_id"] == instance
+                && frame["event"] == "work_observed" => {
+                if lifecycle.worker(&frame["work"]).is_none() {
+                    lifecycle.mark("worker_event_rejected");
+                }
+            }
+            Ok(None) => {
+                lifecycle.mark("observer_eof");
+                return;
+            }
+            _ => {
+                // Close the diagnostic pipe. A malformed private observation is
+                // not authority to stop an in-flight worker or release the lease.
+                lifecycle.mark("observer_invalid_frame");
+                return;
+            }
+        }
+    }
 }
 
 pub(super) struct OwnedProcess {
@@ -96,6 +154,7 @@ pub(super) struct OwnedProcess {
     port: u16,
     input: Option<ChildStdin>,
     output: Option<BufReader<ChildStdout>>,
+    observer: Option<tokio::task::JoinHandle<()>>,
     #[cfg(windows)]
     job: ManagedProcessJob,
     #[cfg(windows)]
@@ -128,6 +187,7 @@ impl OwnedProcess {
             port,
             input,
             output,
+            observer: None,
             #[cfg(windows)]
             job,
             #[cfg(windows)]
@@ -230,14 +290,14 @@ impl OwnedProcess {
         Ok(())
     }
 
-    pub async fn release_gate(&mut self) -> Result<OwnedEndpoint> {
+    pub async fn release_gate(&mut self, lifecycle: Arc<OwnerLifecycle>) -> Result<OwnedEndpoint> {
         ensure!(self.claimed, "omni_interpreter_not_owned");
         let token = format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        self.send(json!({"op":"start","bearer_token":token,"transport":TRANSPORT}))
+        self.send(json!({"op":"start","bearer_token":token,"transport":TRANSPORT,"work_observation":WORK_OBSERVATION}))
             .await?;
         let reply = self.event().await?;
         if reply["event"] == "bind_failed" {
@@ -256,8 +316,15 @@ impl OwnedProcess {
             "omni_listener_proof_failed"
         );
         self.endpoint = "bound_by_interpreter";
-        self.output.take();
-        OwnedEndpoint::from_bound(&reply, token, self.port)
+        let endpoint = OwnedEndpoint::from_bound(&reply, token, self.port)?;
+        let output = self.output.take().ok_or_else(|| anyhow!("omni_owner_pipe_missing"))?;
+        if reply["work_observation"] == WORK_OBSERVATION {
+            lifecycle.observation("negotiated");
+            self.observer = Some(tokio::spawn(observe_work(output, self.instance.clone(), lifecycle)));
+        } else {
+            lifecycle.observation("unsupported");
+        }
+        Ok(endpoint)
     }
 
     fn interpreter_exited(&self) -> Option<bool> {
@@ -365,7 +432,7 @@ impl OwnedProcess {
         if self.endpoint == "bound_by_interpreter" {
             self.endpoint = match tokio::time::timeout(
                 Duration::from_millis(400),
-                TcpStream::connect(("127.0.0.1", self.port)),
+                probe_retired_endpoint(self.port),
             )
             .await
             {
@@ -376,7 +443,55 @@ impl OwnedProcess {
                 _ => "unobserved",
             };
         }
+        if let Some(mut observer) = self.observer.take() {
+            // Do not let an unrelated inherited pipe hold up an already verified stop.
+            if tokio::time::timeout(Duration::from_millis(250), &mut observer).await.is_err() {
+                observer.abort();
+                let _ = observer.await;
+            }
+        }
         publish(self.evidence());
+    }
+}
+
+#[cfg(test)]
+mod observer_tests {
+    use super::*;
+    use super::super::lifecycle::{OmniTeachingObservation, TransportCall};
+
+    #[tokio::test]
+    async fn private_frames_bind_instance_request_and_event_sequence_without_recording_body() {
+        let events=Arc::new(OwnerLifecycle::new());
+        let call=OmniTeachingObservation::new();
+        let _dispatch=TransportCall::dispatch(&events,"current",&call).unwrap();
+        let body="PRIVATE_CHILD_WORDS";
+        let frame=|instance:&str, seq:u64, event:&str,id:&str| json!({"schema_version":1,
+            "instance_id":instance,"event":"work_observed","work":{"seq":seq,"work_id":17,"event":event,
+            "elapsed_ms":0,"operation":"chat","call_id":id,"extra":body}}).to_string()+"\n";
+        let unknown=uuid::Uuid::new_v4().simple().to_string();
+        let input=frame("current",1,"queued",&unknown)+&frame("current",2,"queued",call.call_id())
+            +&frame("current",2,"engine_started",call.call_id())+&frame("current",3,"engine_started","malformed")
+            +&frame("current",4,"engine_started",call.call_id())
+            +&frame("other",5,"engine_started",call.call_id());
+        observe_work(input.as_bytes(),"current".into(),events.clone()).await;
+        let snapshot=events.snapshot("current");
+        let rows=snapshot["work_events"].as_array().unwrap();
+        assert_eq!(rows.len(),2);
+        assert_eq!(rows[0]["seq"],2);
+        assert_eq!(rows[1]["seq"],4);
+        assert!(!snapshot.to_string().contains(body));
+        assert!(snapshot["milestones_ms"]["observer_invalid_frame"].is_number());
+        assert_eq!(snapshot["lease"],"not_acquired");
+    }
+
+    #[tokio::test]
+    async fn oversized_private_stdout_observation_cannot_create_worker_evidence() {
+        let lifecycle=Arc::new(OwnerLifecycle::new());
+        let bytes=vec![b'x';FRAME_BYTES as usize+20];
+        observe_work(bytes.as_slice(),"owned".into(),lifecycle.clone()).await;
+        let result=lifecycle.snapshot("owned");
+        assert_eq!(result["work_events"],json!([]));
+        assert!(result["milestones_ms"]["observer_invalid_frame"].is_number());
     }
 }
 
@@ -417,7 +532,7 @@ mod windows_tests {
             owner.attach_launcher()?;
             tokio::time::timeout(Duration::from_secs(6), owner.claim_identified(gate)).await??;
             let endpoint =
-                tokio::time::timeout(Duration::from_secs(6), owner.release_gate()).await??;
+                tokio::time::timeout(Duration::from_secs(6), owner.release_gate(Arc::new(OwnerLifecycle::new()))).await??;
             if mode == "wire" {
                 let response = endpoint
                     .models()

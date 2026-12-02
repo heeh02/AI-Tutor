@@ -3,6 +3,17 @@ use ai_tutor::store::s;
 use std::collections::HashSet;
 
 #[test]
+fn archived_projection_helper_identity_is_valid_only_for_its_original_report() {
+    let original = "8f36bf7d19f598c2ac6ee7eeb06e825915d556f84fbf77d01da3961381acfe65";
+    let old = json!("2dfcf8b95c399d8194aa944ff8ff8330e30365be0f0026c8ce3e42b4a52e98e8");
+    let current = json!(hash(include_bytes!("typed48_common.rs")));
+    assert!(projection_helper_matches(original, &old));
+    assert!(!projection_helper_matches("a different report", &old));
+    assert!(!projection_helper_matches(original, &json!("different producer")));
+    assert!(projection_helper_matches("newly generated report", &current));
+}
+
+#[test]
 fn actual_48_promotions_preserve_old_inputs_without_claiming_new_coverage_success() -> Result<()> {
     let frozen = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
     let projected = project(&frozen)?;

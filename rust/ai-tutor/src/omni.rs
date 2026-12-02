@@ -7,6 +7,10 @@ use tokio::task::JoinHandle;
 #[path = "omni_owner.rs"]
 mod owner;
 use owner::{OwnedEndpoint, OwnedProcess};
+#[path = "omni_lifecycle.rs"]
+mod lifecycle;
+pub(super) use lifecycle::OmniTeachingObservation;
+use lifecycle::{OmniTeachingPhase, OwnerLifecycle, TransportCall};
 
 const PORT: u16 = 18870;
 const MODEL_CHECKPOINT: &str = "Qwen/Qwen2.5-Omni-7B-GPTQ-Int4";
@@ -159,6 +163,7 @@ fn service_entry(root: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) struct OmniRuntime {
+    lifecycle: Arc<OwnerLifecycle>,
     owner_script: PathBuf,
     endpoint: Mutex<Option<Arc<OwnedEndpoint>>>,
     instance: String,
@@ -191,6 +196,7 @@ impl OmniRuntime {
         let (state, _) = watch::channel(json!({"phase":"starting","ready":false}));
         let (stop, _) = watch::channel(false);
         Ok(Arc::new(Self {
+            lifecycle: Arc::new(OwnerLifecycle::new()),
             owner_script,
             endpoint: Mutex::new(None),
             instance: uuid::Uuid::new_v4().simple().to_string(),
@@ -246,9 +252,11 @@ impl OmniRuntime {
                 return;
             }
         };
+        self.lifecycle.acquired(lease.id());
         if *stop.borrow() {
             observations::finish(&root, &self.instance, 0, Metric::ModelReady, Outcome::Cancelled);
             lease.finish(true);
+            self.lifecycle.finish_lease(true);
             self.state
                 .send_modify(|state| state["phase"] = json!("stopped"));
             return;
@@ -281,6 +289,7 @@ impl OmniRuntime {
             Err(error) => {
                 observations::finish(&root, &self.instance, 0, Metric::ModelReady, Outcome::Failed);
                 lease.finish(true); // spawn returned no process handle.
+                self.lifecycle.finish_lease(true);
                 self.invalidate();
                 self.state.send_modify(|state| {
                     state["phase"] = json!("error");
@@ -301,6 +310,7 @@ impl OmniRuntime {
         deadline: tokio::time::Instant,
         observation_root: Option<&Path>,
     ) {
+        self.lifecycle.mark("launcher_spawned");
         self.state
             .send_modify(|state| state["owner"] = owner.evidence());
         let outcome = self
@@ -313,6 +323,7 @@ impl OmniRuntime {
         }
         // A failed or exited owner invalidates in-flight HTTP work before cleanup.
         self.invalidate();
+        self.lifecycle.mark("stopping");
         lease.phase(ResourcePhase::Stopping);
         self.state.send_modify(|state| {
             state["ready"] = json!(false);
@@ -327,7 +338,9 @@ impl OmniRuntime {
                 })
             })
             .await;
-        lease.finish(owner.stopped());
+        let confirmed = owner.stopped();
+        lease.finish(confirmed);
+        self.lifecycle.finish_lease(confirmed);
         self.state.send_modify(|state| {
             if !owner.stopped() {
                 state["phase"] = json!("stop_unconfirmed");
@@ -359,12 +372,14 @@ impl OmniRuntime {
         tokio::time::timeout_at(deadline, owner.claim())
             .await
             .map_err(|_| anyhow!("omni_owner_gate_timeout"))??;
+        self.lifecycle.mark("interpreter_claimed");
         let endpoint = tokio::select! {
             biased;
             _ = stop.wait_for(|requested| *requested) => return Ok(()),
-            release = tokio::time::timeout_at(deadline, owner.release_gate()) =>
+            release = tokio::time::timeout_at(deadline, owner.release_gate(self.lifecycle.clone())) =>
                 release.map_err(|_| anyhow!("omni_owner_gate_timeout"))??,
         };
+        self.lifecycle.mark("endpoint_bound");
         {
             let mut slot = self.endpoint.lock().unwrap();
             if *stop.borrow() {
@@ -407,6 +422,7 @@ impl OmniRuntime {
                 let phase = match status["phase"].as_str() {
                     Some("ready") => {
                         if !was_ready {
+                            self.lifecycle.mark("model_ready");
                             if let Some(root) = observation_root {
                                 observations::finish(root, &self.instance, 0, Metric::ModelReady, Outcome::Observed);
                             }
@@ -501,6 +517,7 @@ impl OmniRuntime {
         }
         status["model"] = json!(MODEL);
         status["local"] = json!(true);
+        status["owner_lifecycle"] = self.lifecycle.snapshot(&self.instance);
         status
     }
     pub(crate) fn ready(&self) -> bool {
@@ -544,12 +561,19 @@ impl OmniRuntime {
         ensure!(self.ready(), "omni_not_ready");
         ensure!((1..=320).contains(&text.chars().count()), "omni_speech_length");
         let endpoint = self.endpoint.lock().unwrap().clone().ok_or_else(|| anyhow!("omni_service_stopping"))?;
-        let response = endpoint.speech().timeout(Duration::from_secs(90))
+        let observation = OmniTeachingObservation::new();
+        let request = endpoint.speech().timeout(Duration::from_secs(90))
             .header("x-ai-tutor-timeout-ms", "90000")
-            .json(&json!({"model":MODEL,"input":text,"voice":voice,"speed":speed,"response_format":"wav"}))
-            .send().await?;
-        ensure!(response.status().is_success(), "omni_speech_generation_failed");
+            .header("x-ai-tutor-omni-call", observation.call_id())
+            .json(&json!({"model":MODEL,"input":text,"voice":voice,"speed":speed,"response_format":"wav"}));
+        let call = TransportCall::dispatch(&self.lifecycle, &self.instance, &observation)?;
+        let response = request.send().await.map_err(|error| {
+            if error.is_connect() { call.finish(OmniTeachingPhase::NotAccepted); }
+            error
+        })?;
         ensure!(self.matches_instance(&response), "omni_response_instance_mismatch");
+        call.headers(response.status().as_u16());
+        ensure!(response.status().is_success(), "omni_speech_generation_failed");
         ensure!(response.headers().get("x-speech-validation").and_then(|h| h.to_str().ok()) == Some("model_text_match_only"),
             "omni_speech_not_verified");
         if speed != 1.0 {
@@ -559,14 +583,16 @@ impl OmniRuntime {
         }
         ensure!(response.headers().get("content-type").and_then(|h| h.to_str().ok()).and_then(|v| v.split(';').next()) == Some("audio/wav"),
             "omni_speech_media_type");
-        bounded_response(response, crate::audio::MAX_OMNI_WAV_BYTES).await
+        let bytes = bounded_response(response, crate::audio::MAX_OMNI_WAV_BYTES).await?;
+        call.finish(OmniTeachingPhase::ResponseComplete);
+        Ok(bytes)
     }
     pub(crate) async fn infer_with_timeout(
         &self,
         payload: Value,
         remaining: Duration,
     ) -> Result<Value> {
-        self.infer_bounded(payload, remaining, MULTIMODAL_RESPONSE_LIMIT)
+        self.infer_bounded(payload, remaining, MULTIMODAL_RESPONSE_LIMIT, &OmniTeachingObservation::new())
             .await
     }
     pub(crate) async fn infer_teaching_with_timeout(
@@ -574,20 +600,25 @@ impl OmniRuntime {
         payload: Value,
         remaining: Duration,
     ) -> Result<Value> {
-        self.infer_bounded(payload, remaining, TEACHING_RESPONSE_LIMIT)
-            .await
+        self.infer_teaching_observed(payload, remaining, &OmniTeachingObservation::new()).await
+    }
+    pub(crate) async fn infer_teaching_observed(
+        &self, payload: Value, remaining: Duration, observation: &OmniTeachingObservation,
+    ) -> Result<Value> {
+        self.infer_bounded(payload, remaining, TEACHING_RESPONSE_LIMIT, observation).await
     }
     async fn infer_bounded(
         &self,
         payload: Value,
         remaining: Duration,
         limit: usize,
+        observation: &OmniTeachingObservation,
     ) -> Result<Value> {
         let mut stop = self.stop.subscribe();
         tokio::select! {
             biased;
             _ = stop.wait_for(|requested| *requested) => bail!("omni_service_stopping"),
-            result = self.infer_current(payload, remaining, limit) => {
+            result = self.infer_current(payload, remaining, limit, observation) => {
                 ensure!(!*self.stop.borrow(), "omni_service_stopping");
                 result
             }
@@ -598,6 +629,7 @@ impl OmniRuntime {
         mut payload: Value,
         remaining: Duration,
         limit: usize,
+        observation: &OmniTeachingObservation,
     ) -> Result<Value> {
         let deadline = Instant::now() + request_budget(remaining)?;
         ensure!(self.ready(), "omni_not_ready");
@@ -622,25 +654,32 @@ impl OmniRuntime {
             .unwrap()
             .clone()
             .ok_or_else(|| anyhow!("omni_service_stopping"))?;
-        let response = endpoint
+        let request = endpoint
             .chat()
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("x-ai-tutor-timeout-ms", remaining.as_millis().to_string())
             .timeout(remaining)
-            .body(body)
-            .send()
+            .header("x-ai-tutor-omni-call", observation.call_id())
+            .body(body);
+        let call = TransportCall::dispatch(&self.lifecycle, &self.instance, observation)?;
+        let response = request.send()
             .await
             .map_err(|error| {
                 if error.is_timeout() && (!error.is_connect() || Instant::now() >= deadline) {
                     anyhow!("omni_deadline")
                 } else if error.is_connect() {
                     // TCP/TLS setup failed before the owned HTTP request could be sent.
+                    call.finish(OmniTeachingPhase::NotAccepted);
                     anyhow!("omni_transport_failed")
                 } else {
                     // EOF, reset, or other transport loss after handing off the POST.
                     anyhow!("omni_delivery_unknown")
                 }
             })?;
+        let matching_instance = self.matches_instance(&response);
+        if matching_instance {
+            call.headers(response.status().as_u16());
+        }
         ensure!(
             response.status() != reqwest::StatusCode::GATEWAY_TIMEOUT,
             "omni_deadline"
@@ -649,6 +688,7 @@ impl OmniRuntime {
             response.status().as_u16() != 499,
             "omni_client_disconnected"
         );
+        ensure!(matching_instance, "omni_response_instance_mismatch");
         if response.status().is_server_error() {
             let status = response.status();
             let detail = bounded_response(response, 4096)
@@ -658,6 +698,9 @@ impl OmniRuntime {
             let code = detail
                 .as_ref()
                 .and_then(|body| body["error"]["code"].as_str());
+            if status.as_u16() == 503 && matches!(code, Some("model_not_ready" | "service_busy" | "service_stopping")) {
+                call.finish(OmniTeachingPhase::NotAccepted);
+            }
             match (status.as_u16(), code) {
                 (503, Some("model_not_ready" | "service_busy")) => bail!("omni_not_ready"),
                 (503, Some("service_stopping")) => bail!("omni_service_stopping"),
@@ -667,11 +710,8 @@ impl OmniRuntime {
             }
         }
         ensure!(response.status().is_success(), "omni_request_rejected");
-        ensure!(
-            self.matches_instance(&response),
-            "omni_response_instance_mismatch"
-        );
         let bytes = bounded_response(response, limit).await?;
+        call.finish(OmniTeachingPhase::ResponseComplete);
         let value: Value = serde_json::from_slice(&bytes)?;
         ensure!(
             value["model"] == MODEL && value["x_ai_tutor"]["local_inference"] == true,
@@ -735,6 +775,7 @@ mod tests {
             )
             .await
             .unwrap();
+            self.lifecycle.acquired(lease.id());
             self.run_owned(owner, stop, lease, deadline, None).await;
         }
     }
@@ -898,6 +939,7 @@ mod tests {
         let (state, _) = watch::channel(json!({"phase":"starting", "ready":false}));
         let (stop, receiver) = watch::channel(false);
         let runtime = Arc::new(OmniRuntime {
+            lifecycle: Arc::new(OwnerLifecycle::new()),
             owner_script: PathBuf::new(),
             endpoint: Mutex::new(None),
             instance: uuid::Uuid::new_v4().simple().to_string(),
@@ -1000,6 +1042,85 @@ mod tests {
     #[cfg(any(unix, windows))]
     fn message(text: &str) -> Value {
         json!({"messages":[{"role":"user","content":text}]})
+    }
+
+    #[cfg(any(unix, windows))]
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "requires the candidate Windows Python venv")]
+    async fn owned_work_pipe_correlates_dispatch_and_worker_exit_independently() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let release = dir.path().join("return-worker");
+        let runtime = fixture_runtime(&format!("observed-work={}", release.display()), true).await?;
+        async fn wait_work(runtime: &OmniRuntime, id: &str, event: &str) -> Result<()> {
+            tokio::time::timeout(Duration::from_secs(4), async {
+                loop {
+                    if runtime.status()["owner_lifecycle"]["work_events"].as_array().unwrap()
+                        .iter().any(|v| v["call_id"] == id && v["event"] == event) { return; }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await?;
+            Ok(())
+        }
+        let checked = async {
+            let first = OmniTeachingObservation::new();
+            let observe = first.clone();
+            let active = runtime.clone();
+            let task = tokio::spawn(async move {
+                active.infer_teaching_observed(message("hold-observed-work"), Duration::from_secs(8), &observe).await
+            });
+            wait_work(&runtime, first.call_id(), "engine_started").await?;
+            task.abort();
+            let _ = task.await;
+            assert_eq!(first.phase(), OmniTeachingPhase::DeliveryUnknown);
+            assert_eq!(first.evidence()["instance_id"],runtime.instance);
+            wait_work(&runtime, first.call_id(), "caller_cancelled").await?;
+            let held = runtime.status()["owner_lifecycle"].clone();
+            assert_eq!(held["work_observation"], "negotiated");
+            assert_eq!(held["lease"],"held");
+            assert!(held["lease_id"].as_u64().is_some());
+            assert!(held["transport_events"].as_array().unwrap().iter()
+                .any(|v| v["call_id"]==first.call_id() && v["event"]=="waiter_ended_unknown"));
+            assert!(!held["work_events"].as_array().unwrap().iter()
+                .any(|v| v["call_id"]==first.call_id() && v["event"]=="engine_exited"));
+            std::fs::write(&release,b"done")?;
+            wait_work(&runtime, first.call_id(), "engine_exited").await?;
+            let second=OmniTeachingObservation::new();
+            runtime.infer_teaching_observed(message("fresh followup"),Duration::from_secs(4),&second).await?;
+            assert_eq!(second.phase(),OmniTeachingPhase::ResponseComplete);
+            assert_eq!(second.response_status(),Some(200));
+            assert_ne!(second.call_id(),first.call_id());
+            let wav=runtime.read_verbatim("test speech", "Chelsie", 0.85).await?;
+            assert_eq!(&wav[..4], b"RIFF");
+            assert_eq!(wav.len(),44+480*2);
+            let facts=runtime.status()["owner_lifecycle"].clone();
+            let speech=facts["work_events"].as_array().unwrap().iter()
+                .find(|v| v["event"]=="engine_exited" && v["operation"]=="speech").unwrap();
+            assert!(facts["transport_events"].as_array().unwrap().iter()
+                .any(|v| v["call_id"] == speech["call_id"] && v["event"]=="response_complete"));
+            let status=runtime.status()["owner_lifecycle"].to_string();
+            assert!(!status.contains("hold-observed-work") && !status.contains("fresh followup"));
+            Ok::<(),anyhow::Error>(())
+        }.await;
+        std::fs::write(&release,b"done")?;
+        runtime.stop().await;
+        checked?;
+        assert_eq!(runtime.status()["owner_lifecycle"]["lease"],"released");
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[tokio::test]
+    #[cfg_attr(windows, ignore = "requires the candidate Windows Python venv")]
+    async fn older_sidecar_with_no_work_observer_keeps_private_tls_teaching() -> Result<()> {
+        let runtime = fixture_runtime("old-observer", true).await?;
+        let reply=runtime.infer(message("still teach")).await;
+        runtime.stop().await;
+        assert_eq!(reply?["choices"][0]["message"]["content"],"synthetic");
+        let lifecycle=runtime.status()["owner_lifecycle"].clone();
+        assert_eq!(lifecycle["work_observation"],"unsupported");
+        assert_eq!(lifecycle["work_events"], json!([]));
+        assert_eq!(lifecycle["lease"],"released");
+        Ok(())
     }
 
     #[cfg(any(unix, windows))]

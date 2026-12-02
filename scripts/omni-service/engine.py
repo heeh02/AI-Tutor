@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import traceback
 
-from contract import MODEL_ID, MODEL_NAME, bind_tutor_reply, wav_bytes
+from contract import MODEL_ID, MODEL_NAME, SCENE_SKILLS, bind_tutor_reply, wav_bytes
 
 OFFICIAL_SYSTEM = "You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, capable of perceiving auditory and visual inputs, as well as generating text and speech."
 
@@ -169,18 +169,17 @@ class OmniEngine:
         finally:
             self.torch.cuda.empty_cache()
 
-    def tutor_logits(self, contract):
-        import xgrammar as xgr
-        if self.grammar_compiler is None:
-            size = self.model.config.thinker_config.text_config.vocab_size
-            tokens = xgr.TokenizerInfo.from_huggingface(self.processor.tokenizer, vocab_size=size)
-            # Each request has different evidence IDs, so don't retain past grammars.
-            self.grammar_compiler = xgr.GrammarCompiler(tokens, cache_enabled=False)
+    def compact_reply_schema(self, contract):
         schema_file = self.model_dir.parents[1] / "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"
         schema = json.loads(schema_file.read_text(encoding="utf-8-sig"))
         fields = schema["properties"]
         del fields["schema_version"], fields["request_id"]
         schema["required"] = ["reply_text", "teaching_move"]
+        if "scene_target" in contract:
+            if contract["scene_target"] != "red-block":
+                raise ValueError("Unknown teaching scene target")
+            fields["scene_skill"] = {"enum": list(SCENE_SKILLS)}
+            schema["required"].append("scene_skill")
         evidence = ["@" + str(i + 1) for i in range(len(contract["evidence_ids"]))]
         if evidence:
             fields["used_evidence_ids"]["items"] = {"enum": evidence}
@@ -189,6 +188,15 @@ class OmniEngine:
         else:
             for name in ("used_evidence_ids", "task_update_candidates", "memory_candidates"):
                 fields[name]["maxItems"] = 0
+        return schema
+
+    def tutor_logits(self, contract):
+        import xgrammar as xgr
+        if self.grammar_compiler is None:
+            size = self.model.config.thinker_config.text_config.vocab_size
+            tokens = xgr.TokenizerInfo.from_huggingface(self.processor.tokenizer, vocab_size=size)
+            self.grammar_compiler = xgr.GrammarCompiler(tokens, cache_enabled=False)
+        schema = self.compact_reply_schema(contract)
         grammar = self.grammar_compiler.compile_json_schema(schema, any_whitespace=False, separators=(",", ":"))
         matcher = xgr.GrammarMatcher(grammar)
         vocab_size = grammar.tokenizer_info.vocab_size

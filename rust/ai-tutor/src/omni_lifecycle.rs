@@ -234,6 +234,18 @@ impl OwnerLifecycle {
             entry["call_id"] = json!(id);
         }
         let mut state = self.state.lock().unwrap();
+        let previous = state.work.iter().rev().find(|old| old["work_id"] == entry["work_id"]);
+        if let Some(old) = previous {
+            if old["operation"] != entry["operation"] || old["call_id"] != entry["call_id"] {
+                return None;
+            }
+        } else if let Some(id) = entry["call_id"].as_str() {
+            // A correctly formatted id alone cannot join this worker to an HTTP
+            // request. The Rust owner must have published that dispatch first.
+            if !state.transport.iter().any(|row| row["call_id"] == id) {
+                return None;
+            }
+        }
         let seq = entry["seq"].as_u64()?;
         if entry["work_id"].as_u64()? == 0
             || seq == 0
