@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import traceback
+from functools import wraps
+from types import SimpleNamespace
 
 from contract import MODEL_ID, MODEL_NAME, SCENE_SKILLS, bind_tutor_reply, wav_bytes
 
@@ -33,6 +35,49 @@ def file_hash(path):
 
 def output_finished(token_count, last_token_id, max_tokens, eos_token_id):
     return token_count < max_tokens or last_token_id == eos_token_id
+
+
+def enable_verbatim_speech(thinker):
+    """Supply the pinned talker with causal states for an already displayed transcript."""
+    native_generate = thinker.generate
+
+    @wraps(native_generate)
+    def generate(*args, verbatim_sequence=None, **kwargs):
+        if verbatim_sequence is None:
+            return native_generate(*args, **kwargs)
+        import torch
+        if (args or not kwargs.get("output_hidden_states") or not kwargs.get("return_dict_in_generate")
+                or any(kwargs.get(k) is not None for k in ("input_features", "pixel_values", "pixel_values_videos"))):
+            raise ValueError("Verbatim speech requires a text-only talker request")
+        prompt = kwargs["input_ids"]
+        suffix, eos = verbatim_sequence
+        mask = kwargs.get("attention_mask")
+        if (prompt.ndim != 2 or prompt.shape[0] != 1 or not 0 < len(suffix) < 2048
+                or (mask is not None and mask.shape != prompt.shape)):
+            raise ValueError("Invalid verbatim speech sequence")
+        if mask is None:
+            mask = torch.ones_like(prompt)
+        tokens = prompt.new_tensor([suffix])
+        joined = torch.cat((prompt, tokens), dim=-1)
+        mask = torch.cat((mask, torch.ones_like(tokens, dtype=mask.dtype)), dim=-1)
+        # The vendor dispatcher moves the entire thinker to CUDA first. These
+        # two encoders have no inputs during synthesis of a known transcript.
+        thinker.visual.to("cpu")
+        thinker.audio_tower.to("cpu")
+        torch.cuda.empty_cache()
+        positions, _ = thinker.get_rope_index(joined, None, None, mask, False, None, None)
+        embeddings = thinker.get_input_embeddings()(joined)
+        final = thinker.model(inputs_embeds=embeddings, position_ids=positions, attention_mask=mask,
+                              use_cache=False, output_attentions=False, output_hidden_states=False,
+                              return_dict=True).last_hidden_state
+        # The talker consumes just the initial embedding and the last layer for
+        # each token. Its prompt is separate from the concatenated answer span.
+        n = prompt.shape[1]
+        return SimpleNamespace(sequences=torch.cat((joined, joined.new_tensor([[eos]])), dim=-1),
+                               hidden_states=((embeddings[:, :n], final[:, :n]),
+                                              (embeddings[:, n:], final[:, n:])))
+
+    thinker.generate = generate
 
 
 class OmniEngine:
@@ -132,6 +177,7 @@ class OmniEngine:
             str(model_dir), device_map=device_map, torch_dtype=torch.float16,
             backend=BACKEND.TORCH, attn_implementation=attention, trust_remote_code=False,
         )
+        enable_verbatim_speech(self.model.thinker)
         self.processor = Qwen2_5OmniProcessor.from_pretrained(str(model_dir), local_files_only=True)
         if not getattr(self.model, "has_talker", False):
             raise RuntimeError("The model does not include its speech generator")
@@ -249,10 +295,7 @@ class OmniEngine:
                     or tokenizer.decode(tokens, clean_up_tokenization_spaces=False) != source):
                 raise ValueError("Speech text cannot be represented verbatim")
             budget = len(tokens) + 1
-            def next_spoken_token(batch, sequence):
-                index = len(sequence) - input_length
-                return [tokens[index] if 0 <= index < len(tokens) else tokenizer.eos_token_id]
-            options["thinker_prefix_allowed_tokens_fn"] = next_spoken_token
+            options["thinker_verbatim_sequence"] = (tokens, tokenizer.eos_token_id)
         result = self.model.generate(
             **inputs, use_audio_in_video=False, return_audio=request["audio_output"],
             speaker=request["voice"], thinker_max_new_tokens=budget,
