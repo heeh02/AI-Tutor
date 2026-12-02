@@ -289,6 +289,9 @@ async fn workstation_operator_permission_controls_whole_and_segment_fallback_wit
                 let snapshot = f.app.tutor_stream(&f.sid, &rid).await?;
                 assert!(snapshot["shown_through"].is_null());
                 if enabled {
+                    let measurements=crate::gpu_resource_policy::observations::snapshot(&f.app.root);
+                    assert!(measurements["groups"].as_array().unwrap().iter().any(|g|
+                        g["metric"]=="first_segment" && g["endpoint"]=="deep_seek" && g["observed"]==1));
                     let delivered = f.app.display_segment(&f.sid, &rid, generation, 0).await?;
                     assert_eq!(delivered["shown_through"], 0);
                     assert_eq!(

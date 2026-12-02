@@ -148,6 +148,27 @@ pub(crate) fn finish_with_endpoint(root: &Path, raw: &str, generation: u64, metr
     endpoint: Endpoint, outcome: Outcome) -> bool {
     finish_inner(root, raw, generation, metric, Some(endpoint), outcome)
 }
+
+/// Retire an unfinished measurement when its owning future is dropped. A
+/// measurement completed by a validated receipt has already left the registry.
+pub(crate) struct Measurement<'a> {
+    root: &'a Path,
+    id: &'a str,
+    generation: u64,
+    metric: Metric,
+}
+impl<'a> Measurement<'a> {
+    pub(crate) fn start(root: &'a Path, id: &'a str, generation: u64, metric: Metric) -> Option<Self> {
+        begin(root,id,generation,metric,Endpoint::Unknown,Temperature::Unclassified)
+            .then(|| Self {root,id,generation,metric})
+    }
+    pub(crate) fn end(&self, outcome: Outcome) {
+        finish(self.root,self.id,self.generation,self.metric,outcome);
+    }
+}
+impl Drop for Measurement<'_> {
+    fn drop(&mut self) { self.end(Outcome::Unknown); }
+}
 fn finish_inner(root: &Path, raw: &str, generation: u64, metric: Metric,
     endpoint: Option<Endpoint>, outcome: Outcome) -> bool {
     let (Some(domains), Ok(root), Some(key)) = (DOMAINS.get(), root.canonicalize(), key(raw, generation, metric)) else { return false; };

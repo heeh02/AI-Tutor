@@ -85,6 +85,8 @@ pub struct DeliveryBinding {
 #[derive(Clone, Debug, Serialize)]
 pub struct TutorSegment {
     binding: DeliveryBinding,
+    #[serde(skip)]
+    pub(crate) observed_endpoint: Option<crate::gpu_resource_policy::observations::Endpoint>,
     sequence: usize,
     text: String,
     used_evidence_ids: Vec<String>,
@@ -291,6 +293,7 @@ impl SegmentDecoder {
                 );
                 let segment = TutorSegment {
                     binding: self.binding.clone(),
+                    observed_endpoint: None,
                     sequence,
                     text,
                     used_evidence_ids,

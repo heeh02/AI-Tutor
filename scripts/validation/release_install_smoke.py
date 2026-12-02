@@ -28,6 +28,8 @@ OMNI_VENDOR = frozenset("bin/omni-service/vendor/"+name for name in (
 OMNI = OMNI_SERVICE | OMNI_VENDOR
 NATIVE = {"ai-tutor.exe", "ptz-read-probe.exe", "tutorctl.exe", "ptz-calibrate-probe.exe"}
 TEACHING = frozenset(teaching_file_names(Path(__file__).resolve().parents[2]))
+SENIOR_OPERATOR = frozenset({"scripts/senior-teacher-session.py", "scripts/validation/c_teaching_permission.py"})
+PROMPT_ASSETS = TEACHING - SENIOR_OPERATOR - {"Parent-Tutor.cmd"}
 
 
 class InstallAssertion(AssertionError):
@@ -169,16 +171,18 @@ def verify_bundle(root, directory, manifest_pin, build_pin, *, previous=False):
         check_hash(name, pin, observed_native[name])
     programs = build.get("program_files")
     ensure(isinstance(programs, dict) and programs, "Missing frozen managed program inventory")
-    # Earlier frozen versions may predate the separately installed teaching assets.
-    teaching_inventory = (root/"scripts/teaching-runtime-files.txt").is_file()
-    if not previous or teaching_inventory or TEACHING.intersection(programs):
-        ensure(TEACHING.issubset(programs), "Incomplete frozen teaching runtime assets")
+    # The pinned source defines its package generation. The installed helper
+    # pair first appeared after the three prompt/schema assets.
+    teaching = frozenset(teaching_file_names(root))
+    supported = (PROMPT_ASSETS, PROMPT_ASSETS | SENIOR_OPERATOR, TEACHING)
+    ensure(teaching in supported or (previous and not teaching), "Unknown frozen teaching runtime inventory")
+    ensure(TEACHING.intersection(programs) == teaching, "Incomplete or unexpected frozen teaching runtime assets")
     omni_names = {name for name in programs if name.startswith("bin/omni-service/")}
     if source_requires_omni_vendor(root):
         ensure(omni_names == OMNI, "Incomplete current Omni service bundle or unexpected Omni file")
     else:
         ensure(OMNI_VENDOR.isdisjoint(programs), "Vendored Omni files are absent from the pinned source's packaging contract")
-        if not previous or teaching_inventory or omni_names:
+        if not previous or teaching or omni_names:
             ensure(omni_names == OMNI_SERVICE, "Incomplete historical five-file Omni service or unexpected Omni file")
     for name in programs:
         program_source(name)
@@ -473,7 +477,13 @@ def run_installed(project, bundle, report, label):
     exe = checked_path(project/"bin/ai-tutor.exe")
     expected = bundle.candidate["executable"]["sha256"]
     check_hash("installed executable before startup", expected, hash_file(exe))
-    ensure(not (project/"scripts").exists() and not (project/"inputs").exists(), "Source checkout leaked into installed root")
+    scripts = project/"scripts"
+    approved = {name.removeprefix("scripts/"): pin for name, pin in bundle.programs.items() if name.startswith("scripts/")}
+    ensure(not (project/"inputs").exists(), "Source checkout leaked into installed root")
+    if approved:
+        ensure(files_under(scripts, prefix="scripts/") == approved, "Unexpected or altered scripts in installed root")
+    else:
+        ensure(not scripts.exists(), "Source checkout leaked into installed root")
     observation = {"label": label, "executable_sha256": expected, "candidate_manifest_sha256": bundle.manifest_sha256,
                    "served_files": {}, "stages": []}
     report.setdefault("post_install_smokes", []).append(observation)
@@ -918,7 +928,7 @@ def exercise_recovery(perform, project, before, current, previous, report, start
     report["committed_backup"] = old_backup
     report["managed_programs_installed"] = len(current.programs)
     report["omni_installed"] = {name: hash_file(project/name) for name in sorted(OMNI)}
-    report["teaching_installed"] = {name: hash_file(project/name) for name in sorted(TEACHING)}
+    report["teaching_installed"] = {name: hash_file(project/name) for name in sorted(TEACHING.intersection(current.programs))}
     start_installed(current, "committed_current")
 
 

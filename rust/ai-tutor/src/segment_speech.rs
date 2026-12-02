@@ -513,10 +513,19 @@ impl Workstation {
                 }
             };
             let (started, receive) = oneshot::channel();
+            use crate::gpu_resource_policy::observations::{Measurement,Metric,Outcome};
+            let output_start=Measurement::start(&self.root,&work.attempt_id,work.audio_epoch,Metric::OutputStart);
             let result = observe_speech(speaker.speak(&work, started), receive, |receipt| {
                 self.segment_started(&key, &work, receipt)
             })
             .await;
+            if let Some(measurement)=&output_start {
+                match &result {
+                    Ok(end) if end.state==SpeechEnd::Interrupted => measurement.end(Outcome::Cancelled),
+                    Err(_) => measurement.end(Outcome::Failed),
+                    _ => {}
+                }
+            }
             let _control = self.control.lock().await;
             if !self.segment_flow_matches(&key) {
                 return;
@@ -581,6 +590,9 @@ impl Workstation {
             self.fail_segment_worker_locked(key, "receipt_store_failed");
             return;
         }
+        use crate::gpu_resource_policy::observations::{self as obs, Metric, Outcome};
+        obs::finish_with_endpoint(&self.root,&work.attempt_id,work.audio_epoch,Metric::OutputStart,
+            obs::output_endpoint(receipt.engine_kind),Outcome::Observed);
         if let Some(policy) =
             self.teaching_routes
                 .delivery(&key.session_id, &key.request_id, key.generation)

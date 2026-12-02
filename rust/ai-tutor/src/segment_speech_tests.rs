@@ -217,6 +217,11 @@ async fn final_before_display_ack_still_plays_once_in_order_and_text_complete_is
         f.calls.try_recv().is_err(),
         "duplicate final ACK must not replay"
     );
+    let measurements=crate::gpu_resource_policy::observations::snapshot(&f.app.root);
+    let group=measurements["groups"].as_array().unwrap().iter()
+        .find(|group|group["metric"]=="output_start" && group["endpoint"]=="native_pcm").unwrap();
+    assert_eq!(group["observed"],2);
+    assert_eq!(measurements["physical_output_measured"],false);
     f.app.close().await;
     Ok(())
 }

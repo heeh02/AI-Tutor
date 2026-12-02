@@ -324,7 +324,9 @@ impl TeachingCall<'_> {
         let mut trace = json!({});
         let candidate = self.candidate(selected, fallback, input, &mut trace, referral);
         let forward = async {
-            while let Some(segment) = receiver.recv().await {
+            while let Some(mut segment) = receiver.recv().await {
+                use crate::gpu_resource_policy::observations::Endpoint;
+                segment.observed_endpoint = Some(if local { Endpoint::Omni } else { Endpoint::DeepSeek });
                 let permit = self
                     .sender
                     .reserve()
@@ -544,7 +546,7 @@ impl ScriptedTeachingRequest {
 
     pub(crate) fn answer_fallback(self, records: String) -> Result<()> {
         ensure!(
-            self.selected == Selection::FlashOff,
+            self.selected == Selection::Senior,
             "expected one DeepSeek teaching fallback"
         );
         self.response
