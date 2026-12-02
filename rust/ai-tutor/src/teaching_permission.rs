@@ -366,6 +366,6 @@ impl OperatorPermission {
         json!({"enabled":enabled,"last_operator_event":latest_event,"current_session":current,"configuration_checked":attached,"configuration":if !attached && self.legacy == "enabled" {"awaiting_operator_file"} else if state.invalid {"invalid_disabled"} else if !state.configured {self.legacy} else if enabled {"scoped"} else {"disabled"},
             "source":if !attached {"startup_environment_pending_file_check"} else if state.configured {"local_operator_file"} else {"operator_environment"}, "setting":TEACHING_FALLBACK_SETTING, "startup_fixed":!state.configured && attached,
             "version":VERSION, "purpose":PURPOSE, "revision":state.revision(), "active_grants":count, "last_configuration_event":state.change,
-            "primary":"qwen_omni", "fallback":"deepseek_flash", "delivery_modes":["whole_reply","segments"]})
+            "primary":"qwen_omni", "fallback":"deepseek_v4_pro", "delivery_modes":["whole_reply","segments"]})
     }
 }

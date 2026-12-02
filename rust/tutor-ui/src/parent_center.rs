@@ -292,7 +292,7 @@ fn data_flows(props: &ParentCenterProps) -> Html {
             <dt>{t("本次教学请求的远端回退","Remote fallback for this teaching request")}</dt>
             <dd data-parent-fallback-transport="true">{transport.label(en)}</dd>
             <dt>{t("可能交给远端的教学内容","Teaching content that may be sent remotely")}</dt>
-            <dd>{t("使用 DeepSeek Flash 回退时，教学文字、选取的近期对话、记忆、相关依据与状态信息可能传到该服务。原始图片、录音及编辑前的转写留在本机。","Fallback to DeepSeek Flash may send teaching text, selected recent dialogue, memory, related evidence and status information. Original images, recordings and pre-edit transcripts stay on this workstation for this route.")}</dd>
+            <dd>{t("使用 DeepSeek V4 Pro 回退时，教学文字、选取的近期对话、记忆、相关依据与状态信息可能传到该服务。原始图片、录音及编辑前的转写留在本机。","Fallback to DeepSeek V4 Pro may send teaching text, selected recent dialogue, memory, related evidence and status information. Original images, recordings and pre-edit transcripts stay on this workstation for this route.")}</dd>
             <dt>{t("Kimi 自动候选整理","Automatic Kimi review")}</dt>
             <dd>{t("操作者可分别为真实和模拟数据空间设置空闲时自动整理所选来源文本。","The workstation operator can schedule Kimi to review selected source text when idle, separately for real and simulated data. ")}{" "}{shadow}</dd>
             <dt>{t("主动整理当前会话","On-demand review of this session")}</dt>

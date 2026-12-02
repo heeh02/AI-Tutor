@@ -103,7 +103,7 @@ function Get-OmniProgramFiles([ValidateSet(0,1,2)][int]$Version=2) {
 }
 
 function Get-TeachingRuntimeFiles {
-    # Exact project-relative names reviewed alongside the readers in TeachingPrompts.
+    # Exact project-relative teaching prompts, reply schema and local operator tools.
     foreach ($relative in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'teaching-runtime-files.txt'))) {
         [PSCustomObject]@{Source=$relative;Relative=$relative}
     }

@@ -351,7 +351,8 @@ def verify_teaching_fixture(source_root, installed_root, settings):
                 "independent_synthetic_teaching_seed_review_required")
     try:
         names = teaching_file_names(source_root)
-        check(set(names) == set(TEACHING_FILES), "candidate_teaching_file_inventory_invalid")
+        operator = {"scripts/senior-teacher-session.py", "scripts/validation/c_teaching_permission.py"}
+        check(set(names) in (set(TEACHING_FILES), set(TEACHING_FILES) | operator), "candidate_teaching_file_inventory_invalid")
         hashes = {}
         for name in names:
             source, installed = Path(source_root) / name, Path(installed_root) / name

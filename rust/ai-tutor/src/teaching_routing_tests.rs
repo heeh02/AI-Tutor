@@ -218,7 +218,7 @@ async fn poor_draft_reaches_only_the_authorized_senior_before_playback() -> Resu
         if allowed {
             let senior=fixture.next().await?;
             assert!(output.try_recv().is_err());
-            assert_eq!(senior.selected,Selection::FlashLow);
+            assert_eq!(senior.selected,Selection::Senior);
             assert!(!senior.prompt.contains("private_camera_marker"));
             respond(senior,Ok(Reply::Metadata(records(&["我们先看看折痕。"],true))))?;
         }
@@ -227,7 +227,7 @@ async fn poor_draft_reaches_only_the_authorized_senior_before_playback() -> Resu
         assert_ne!(output.recv().await.unwrap().text(),"你打算用什么材料？");
         if allowed {
             assert_eq!(route["reason"],"draft_repeated_answered_question");
-            assert_eq!(route["provider"],"deepseek_flash");
+            assert_eq!(route["provider"],"deepseek_v4_pro");
         } else {
             assert_eq!(route["origin"],"local_application_clarification");
         }
@@ -392,14 +392,15 @@ async fn teaching_permitted_fallback_pins_request_agent_and_policy_across_both_f
         )),
     )?;
     let remote = fixture.next().await?;
-    assert_eq!(remote.selected, Selection::FlashLow);
+    assert_eq!(remote.selected, Selection::Senior);
     assert_eq!(remote.system, system);
     assert_eq!(remote.snapshot_id, policy.snapshot_id());
     assert!(remote.prompt.contains("metadata_v2"));
-    assert_eq!(
-        remote.prompt.split_once("\n\nREQUEST_DATA:\n").unwrap().1,
-        data
-    );
+    let sent: Value=serde_json::from_str(remote.prompt.split_once("\n\nREQUEST_DATA:\n").unwrap().1)?;
+    let local_data: Value=serde_json::from_str(&data)?;
+    assert_eq!(sent["request_id"],local_data["request_id"]);
+    assert_eq!(sent["context"]["evidence"],local_data["context"]["evidence"]);
+    assert!(sent.get("learner_id").is_none());
     assert_eq!(fixture.provider.calls.lock().unwrap().len(), 1);
     respond(
         remote,
@@ -412,7 +413,7 @@ async fn teaching_permitted_fallback_pins_request_agent_and_policy_across_both_f
     assert_eq!(output.recv().await.unwrap().text(), "Observe the pattern.");
     assert!(output.recv().await.is_none());
     let metrics = fixture.metrics();
-    assert_eq!(metrics["provider"], "deepseek_flash");
+    assert_eq!(metrics["provider"], "deepseek_v4_pro");
     assert_eq!(metrics["fallback_from"], "qwen_omni");
     assert_eq!(metrics["fallback_reason"], "teaching_invalid_output");
     assert_eq!(metrics["context_snapshot_id"], policy.snapshot_id());
@@ -429,7 +430,7 @@ async fn teaching_unavailable_runtime_can_fallback_and_successful_local_stays_lo
     let mut absent = Fixture::new(Selection::Omni, false)?;
     let (task, _out) = absent.start(&req, TeachingRoutePolicy::new(&req, 7, true)?);
     let remote = absent.next().await?;
-    assert_eq!(remote.selected, Selection::FlashLow);
+    assert_eq!(remote.selected, Selection::Senior);
     respond(remote, Ok(Reply::Metadata(records(&["Remote."], true))))?;
     assert_eq!(finish(task).await??.reply()["reply_text"], "Remote.");
     assert_eq!(
@@ -508,7 +509,7 @@ async fn teaching_cancel_revoke_or_late_primary_receipt_discards_inflight_fallba
             Err(anyhow!("PRIVATE_PROVIDER_ERROR")),
         )?;
         let remote = fixture.next().await?;
-        assert_eq!(remote.selected, Selection::FlashLow);
+        assert_eq!(remote.selected, Selection::Senior);
         match action {
             "cancel" => fixture.provider.cancel_owner("learner-test").await?,
             "revoke" => policy.revoke_remote_fallback(),
@@ -596,7 +597,7 @@ async fn teaching_cancel_after_first_remote_handoff_drops_blocked_remaining_segm
     assert_eq!(out.recv().await.unwrap().text(), "First.");
     assert!(out.recv().await.is_none());
     assert_eq!(fixture.metrics()["segments_enqueued"], 1);
-    assert_eq!(fixture.metrics()["provider"], "deepseek_flash");
+    assert_eq!(fixture.metrics()["provider"], "deepseek_v4_pro");
     fixture.assert_idle();
     Ok(())
 }

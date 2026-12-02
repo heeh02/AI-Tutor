@@ -209,9 +209,9 @@ impl App {
             match self.data["teaching"]["provider"].as_str() {
                 Some("qwen_omni") => {
                     if en {
-                        "Omni processes teaching inputs locally first. An authorized fallback can send teaching text and selected conversation, memory and evidence context to DeepSeek Flash."
+                        "Omni processes teaching inputs locally first. An authorized fallback can send teaching text and selected conversation, memory and evidence context to DeepSeek V4 Pro."
                     } else {
-                        "教学输入优先由本机 Omni 处理；获准的远端回退可将教学文字及选取的对话、记忆和证据上下文发送到 DeepSeek Flash。"
+                        "教学输入优先由本机 Omni 处理；获准的远端回退可将教学文字及选取的对话、记忆和证据上下文发送到 DeepSeek V4 Pro。"
                     }
                 }
                 Some("deepseek_flash") => {

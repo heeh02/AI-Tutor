@@ -783,8 +783,8 @@ fn build_context_inner(
         }
         let mut value =
             json!({"turn_id":turn["turn_id"],"role":turn["role"],"delivery":turn["status"]});
-        if turn["role"] == "assistant" && turn["teaching_route"]["thinking"] == "thinking_low"
-            && turn["teaching_route"]["provider"] == "deepseek_flash" && turn["stream_phase"]=="completed" {
+        if turn["role"] == "assistant" && turn["teaching_route"]["thinking"] == "thinking_high"
+            && turn["teaching_route"]["provider"] == "deepseek_v4_pro" && turn["stream_phase"]=="completed" {
             value["senior_teacher"] = json!(true);
         }
         if turn["delivery_mode"] == "segments" {

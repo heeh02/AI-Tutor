@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('DeepSeekQwen','Omni')][string]$Mode,
+    [ValidateSet('DeepSeekQwen','Omni')][string]$Mode='Omni',
     [Parameter(Mandatory)][string]$ProjectRoot,
     [ValidateRange(1024,65535)][int]$Port=8878,
     [switch]$NoBrowser

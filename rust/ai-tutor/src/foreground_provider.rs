@@ -19,6 +19,7 @@ enum Selection {
     Kimi,
     FlashOff,
     FlashLow,
+    Senior,
     Omni,
     Invalid,
 }
@@ -27,6 +28,7 @@ impl Selection {
         match self {
             Self::FlashOff => Ok("non_thinking"),
             Self::FlashLow => Ok("thinking_low"),
+            Self::Senior => Ok("senior_high"),
             _ => bail!("foreground_selection_unavailable"),
         }
     }

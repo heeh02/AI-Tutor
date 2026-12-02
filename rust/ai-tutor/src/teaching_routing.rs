@@ -208,7 +208,7 @@ impl TeachingCall<'_> {
         let local = selected == Selection::Omni;
         let mut prompt = if local {
             self.prompts.complete(self.request)
-        } else if referral.is_some() {
+        } else if fallback {
             let mut handoff = json!({"request_id":self.request["request_id"],"generation":self.generation,"context":{}});
             for key in ["language","help_style","reading_level","reading_guidance","user_input","current_user_event_id",
                 "activity","activity_kind","activity_guidance","task","evidence","slow_memory","recent_delivered_dialogue",
@@ -306,7 +306,7 @@ impl TeachingCall<'_> {
     ) -> CandidateResult {
         self.check_current(fallback)?;
         let local = selected == Selection::Omni;
-        let name = if local { "qwen_omni" } else { "deepseek_flash" };
+        let name = if local { "qwen_omni" } else if selected == Selection::Senior { "deepseek_v4_pro" } else { "deepseek_flash" };
         metrics["route_target"] = json!(name);
         metrics["stream_contract"] = json!("metadata_v2");
         metrics["transport"] = json!(if local {
@@ -376,6 +376,7 @@ impl TeachingCall<'_> {
         // Save only typed/non-content evidence, scoped to the last candidate.
         metrics["candidate_evidence"] = json!({"http_status":trace["http_status"].as_u64(),
             "request_attempted":trace["request_attempted"].as_bool(), "api_stream_complete":trace["api_stream_complete"].as_bool()});
+        metrics["reported_teaching_model"] = trace["reported_model"].clone();
         self.check_current(fallback)?;
         if outcome.is_ok() {
             metrics["provider"] = json!(name);
@@ -391,8 +392,8 @@ impl TeachingCall<'_> {
         if selected == Selection::Omni && let Some(reason) = quality::direct(&self.request["context"]) && self.policy.try_begin_fallback() {
             metrics["fallback_from"] = json!("qwen_omni");
             metrics["fallback_reason"] = json!(reason.code());
-            metrics["senior_thinking"] = json!("thinking_low");
-            return self.attempt(Selection::FlashLow,true,metrics,Some(reason)).await;
+            metrics["senior_thinking"] = json!("thinking_high");
+            return self.attempt(Selection::Senior,true,metrics,Some(reason)).await;
         }
         match self.attempt(selected, false, metrics, None).await {
             Err(reason) if selected == Selection::Omni && reason.allows_fallback() => {
@@ -402,9 +403,9 @@ impl TeachingCall<'_> {
                 }
                 metrics["fallback_from"] = json!("qwen_omni");
                 metrics["fallback_reason"] = json!(reason.code());
-                metrics["senior_thinking"] = json!("thinking_low");
+                metrics["senior_thinking"] = json!("thinking_high");
                 let referral = if let Failure::Quality(referral) = reason {Some(referral)} else {None};
-                self.attempt(Selection::FlashLow,true,metrics,referral).await
+                self.attempt(Selection::Senior,true,metrics,referral).await
             }
             result => result,
         }
@@ -463,6 +464,7 @@ impl KimiProvider {
                 self.increment("completed");
                 reply.teaching_route = Some(json!({
                     "primary":metrics["selected_provider"],"provider":metrics["provider"],
+                    "reported_model":metrics["reported_teaching_model"],
                     "reason":metrics["fallback_reason"],"local_clarification":metrics["quality_reason"],
                     "thinking":metrics["senior_thinking"],"origin":metrics["reply_text_origin"]
                 }));

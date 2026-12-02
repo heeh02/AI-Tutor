@@ -48,8 +48,8 @@ pub(crate) fn verified_teaching_permission(permission: &Value) -> bool {
 /// Read the current-session permission. Transport evidence belongs to each request.
 pub(crate) fn teaching_fallback_notice(permission: &Value, en: bool) -> String {
     let unknown = (
-        "The workstation could not confirm whether this session permits remote teaching fallback to DeepSeek Flash.",
-        "工作台暂时无法确认此会话是否允许将教学请求转交远端 DeepSeek Flash。",
+        "The workstation could not confirm whether this session permits remote teaching fallback to DeepSeek V4 Pro.",
+        "工作台暂时无法确认此会话是否允许将教学请求转交远端 DeepSeek V4 Pro。",
     );
     let scope = &permission["current_session"];
     let notice = if verified_teaching_permission(permission) {
@@ -58,16 +58,16 @@ pub(crate) fn teaching_fallback_notice(permission: &Value, en: bool) -> String {
             scope["unexpired_request_grants"].as_u64(),
         ) {
             (Some(true), Some(_)) => (
-                "This session permits remote fallback to DeepSeek Flash for all ordinary teaching requests.",
-                "此会话允许在需要时将所有常规教学请求转交远端 DeepSeek Flash。",
+                "This session permits remote fallback to DeepSeek V4 Pro for all ordinary teaching requests.",
+                "此会话允许在需要时将所有常规教学请求转交远端 DeepSeek V4 Pro。",
             ),
             (Some(false), Some(0)) => (
-                "Remote teaching fallback to DeepSeek Flash is off for this session.",
-                "此会话未启用面向 DeepSeek Flash 的远端教学回退。",
+                "Remote teaching fallback to DeepSeek V4 Pro is off for this session.",
+                "此会话未启用面向 DeepSeek V4 Pro 的远端教学回退。",
             ),
             (Some(false), Some(_)) => (
-                "This session permits remote fallback to DeepSeek Flash only for individually authorized teaching requests.",
-                "此会话只允许将单独获得授权的教学请求转交远端 DeepSeek Flash。",
+                "This session permits remote fallback to DeepSeek V4 Pro only for individually authorized teaching requests.",
+                "此会话只允许将单独获得授权的教学请求转交远端 DeepSeek V4 Pro。",
             ),
             _ => unknown,
         }
