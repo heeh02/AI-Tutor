@@ -459,6 +459,25 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         self.assertEqual(set(old.candidate["teaching_runtime_files"]), smoke.PROMPT_ASSETS)
         self.assertTrue(smoke.SENIOR_OPERATOR.isdisjoint(old.programs))
 
+    @unittest.skipUnless(POWERSHELL, "PowerShell needed for public downgrade and restoration")
+    def test_public_downgrade_retires_senior_tools_for_the_three_prompt_generation(self):
+        native_helpers = self.current.programs.keys() - smoke.TEACHING - smoke.OMNI
+        old = synthetic_bundle(self.work/"prior teaching", "v1.5", native_helpers, previous=True, prior_teaching=True)
+        project, account = self.work/"isolated install", self.work/"profile"
+        protected = smoke.seed_protected(project, account)
+        before = smoke.retained_snapshot(protected)
+        for bundle in (self.current, old, self.current):
+            argv = [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-File", str(ROOT/"scripts/install-rust.ps1"), "-ProjectRoot", str(project),
+                    "-SourceCheckout", str(bundle.root), "-BundleDirectory", str(bundle.directory),
+                    "-CandidateManifestSha256", bundle.manifest_sha256, "-BuildReportSha256", bundle.build_sha256,
+                    "-PythonExecutable", sys.executable]
+            child = subprocess.run(argv, env={**os.environ, "LOCALAPPDATA": str(account)}, capture_output=True)
+            receipt = smoke.read_install_receipt(child.stdout)
+            self.assertEqual(child.returncode, 0, receipt)
+            self.assertEqual(smoke.installed_files(project), bundle.expected)
+            self.assertEqual(smoke.retained_snapshot(protected), before)
+
     def test_installed_boot_refuses_unregistered_scripts_next_to_operator_tools(self):
         project = self.work/"published"
         executable = self.current.directory/"bin/ai-tutor.exe"
