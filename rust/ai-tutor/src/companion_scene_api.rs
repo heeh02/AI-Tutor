@@ -4,7 +4,6 @@ use super::*;
 use crate::companion::{
     ActivitySceneCreate, SceneOwner, SceneRuntime, SceneSnapshot, SceneTaskIntent, SceneTaskKey,
 };
-use crate::store::{AnswerIdentity, SubmissionLookupV2};
 
 enum SceneOperation {
     Bind(SceneOwner, Option<SceneOwner>, bool),
@@ -93,51 +92,11 @@ impl Workstation {
     /// input in this exact activity, not a model-created identity or a copied
     /// answer receipt. Source words never enter the motion registry or reply.
     fn verify_scene_activity_source(&self, request: &ActivitySceneCreate) -> Result<Value> {
-        let wire = request.owner.identity.as_value();
-        let identity = AnswerIdentity {
-            namespace: request.owner.identity.namespace().into(),
-            learner_id: request.owner.identity.learner_id().into(),
-            session_id: request.owner.identity.session_id().into(),
-            learner_epoch: wire["learner_epoch"].as_i64().expect("validated identity"),
-            generation: request.source.original_generation,
-            activity_id: request.owner.activity_id.clone(),
-        };
-        // The caller already checked the selected session under control. Use
-        // the Store's public transactional receipt API; do not bypass its live
-        // event/turn and original-generation checks with a parallel SQL lookup.
         let stores = self.stores.lock().unwrap();
         let store = stores
-            .get(&identity.namespace)
+            .get(request.owner.identity.namespace())
             .ok_or_else(|| anyhow!("scene_intent_source_unavailable"))?;
-        let receipt = store
-            .lookup_submission(&SubmissionLookupV2 {
-                schema_version: 2,
-                identity,
-                client_submission_id: request.source.client_submission_id.clone(),
-            })
-            .map_err(|error| {
-                if Store::submission_conflict(&error).is_some() {
-                    anyhow!("scene_intent_source_unavailable")
-                } else {
-                    // A busy/corrupt/unavailable Store is not evidence that the
-                    // source was revoked. Refuse fresh work without rewriting
-                    // the task's last established execution outcome.
-                    anyhow!("scene_intent_source_lookup_failed")
-                }
-            })?
-            .ok_or_else(|| anyhow!("scene_intent_source_unavailable"))?;
-        ensure!(
-            receipt["status"] == "accepted"
-                && receipt["kind"] == "turn"
-                && receipt["request_id"] == request.opportunity_id
-                && receipt["generation"] == wire["generation"],
-            "scene_intent_source_unavailable"
-        );
-        Ok(json!({
-            "request_id": receipt["request_id"],
-            "event_id": receipt["event_id"],
-            "event_version": receipt["event_version"],
-        }))
+        store.scene_activity_source(request)
     }
 
     /// Explicit adapter for the proposed activity-intent extension. The frozen
@@ -276,16 +235,20 @@ impl Workstation {
                     &mut c1,
                     Instant::now(),
                 )?;
+                if source_event.is_some() {
+                    self.bind_teaching_scene_step(
+                        &mut scenes, &mut c1, &key.owner, &key.task_id, Instant::now(),
+                    )?;
+                }
                 Ok(view)
             }
             SceneOperation::Status(key) => {
                 let result = scenes.status(&key.owner, &key.task_id, &mut c1, now)?;
                 // Recovery/retired-owner reads are technical facts, not fresh
-                // learning evidence. Activity intents additionally require a
-                // durable link to their originating submission before publishing.
+                // learning evidence. The Store checks a teaching task's
+                // original submission and first-step binding before publishing.
                 if result["status"] == "completed"
                     && result["read_only"] != true
-                    && source_event.is_none()
                     && scenes.current_owner() == Some(&key.owner)
                 {
                     self.persist_scene_demonstration(
@@ -299,7 +262,6 @@ impl Workstation {
                 let result = scenes.finish(&key.owner, &key.task_id, &step, &mut c1, now)?;
                 if result["status"] == "completed"
                     && result["read_only"] != true
-                    && source_event.is_none()
                     && scenes.current_owner() == Some(&key.owner)
                 {
                     self.persist_scene_demonstration(

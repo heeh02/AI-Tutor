@@ -365,8 +365,20 @@ impl Store {
             self.selective_forget_target_exists(lid, mode, target)?;
             None
         };
+        let source_ids: Vec<String> = source.iter().map(|_| target.to_owned()).collect();
+        let teaching_demos = if source.is_some() {
+            self.forget_impact_rows("SELECT o.demonstration_id AS event_id,m.version AS event_version,o.namespace,o.learner_id,
+                o.session_id,o.activity_id,o.request_id,o.source_event_id,o.source_version FROM scene_teaching_origins o
+                JOIN education_event_meta m ON m.event_id=o.demonstration_id AND m.namespace=o.namespace
+                    AND m.learner_id=o.learner_id AND m.session_id=o.session_id AND m.status='active' AND m.kind='companion_demonstration'
+                WHERE o.namespace=? AND o.learner_id=? AND o.source_event_id=? ORDER BY o.demonstration_id",params![self.namespace,lid,target])?
+        } else {
+            Vec::new()
+        };
+        let related = ids(&teaching_demos, "event_id");
+        let effective: Vec<_> = source_ids.iter().chain(&related).cloned().collect();
         let direct_turns = if source.is_some() {
-            self.turns_using_source(lid, target)?
+            self.turns_using_source(lid, &effective)?
         } else {
             Vec::new()
         };
@@ -386,13 +398,13 @@ impl Store {
                 raw,
                 &turn_ids.iter().cloned().collect::<Vec<_>>(),
             )?;
-            let memories = self.selective_memory_rows(lid, mode, target, &answers)?;
+            let memories = self.selective_memory_rows(lid, mode, target, &answers, &related)?;
             let inputs = self.forget_impact_rows(
                 "SELECT i.request_id,i.input_kind,i.input_id,i.event_version,i.input_digest FROM tutor_request_context_inputs i
                  JOIN tutor_request_contexts c ON c.request_id=i.request_id AND c.learner_id=i.learner_id AND c.namespace=i.namespace
                  JOIN provider_runs r ON r.request_id=c.request_id AND r.learner_id=c.learner_id AND r.session_id=c.session_id
                  WHERE i.namespace=?1 AND i.learner_id=?2 AND (
-                    (i.input_kind='event' AND i.input_id=?3)
+                    (i.input_kind='event' AND i.input_id IN(SELECT value FROM json_each(?3)))
                     OR (i.input_kind='memory' AND i.input_id IN(SELECT value FROM json_each(?4)))
                     OR (i.input_kind='turn' AND i.input_id IN(SELECT value FROM json_each(?5)))
                     OR (i.input_kind='answer' AND i.input_id IN(SELECT value FROM json_each(?6)))
@@ -402,7 +414,7 @@ impl Store {
                         AND w.learner_id=c.learner_id AND w.request_id=c.request_id AND w.input_kind='legacy_hint'
                         AND w.input_id NOT IN(SELECT value FROM json_each(?5)))))
                  ORDER BY i.request_id,i.input_kind,i.input_id",
-                params![self.namespace,lid,raw,json!(ids(&memories,"memory_id")).to_string(),
+                params![self.namespace,lid,json!(effective).to_string(),json!(ids(&memories,"memory_id")).to_string(),
                     json!(turn_ids).to_string(),json!(answers).to_string()])?;
             // The query orders by request ID. Preserve the matching inputs for
             // both the digest and the explanation, without exposing unrelated inputs.
@@ -491,7 +503,6 @@ impl Store {
                 OR (?3='withdraw_source' AND (h.question_event_id=?4 OR h.preceding_answer_id=?4))
              ORDER BY h.turn_id,h.sequence,h.question_event_id",
             params![lid,tjson,mode,target])?;
-        let source_ids: Vec<String> = source.iter().map(|_| target.to_owned()).collect();
         let submission_impact = self.submission_forget_impact(
             lid,
             &source_ids,
@@ -504,7 +515,8 @@ impl Store {
         let outbox_impact = submission_impact["teaching_outbox"]
             .as_array()
             .ok_or_else(|| anyhow!("教学任务影响无效"))?;
-        let states = self.selective_state_changes(lid, source.as_ref(), &mids, &tids)?;
+        let states =
+            self.selective_state_changes(lid, source.as_ref(), &effective, &mids, &tids)?;
         let runs = self.forget_impact_rows("SELECT r.request_id,r.session_id,r.status,
             COALESCE(c.generation,(SELECT max(t.generation) FROM turns t WHERE t.learner_id=r.learner_id
                 AND t.session_id=r.session_id AND t.request_id=r.request_id AND t.turn_id IN(SELECT value FROM json_each(?2)))) AS generation
@@ -567,10 +579,10 @@ impl Store {
             "SELECT job_id,status,epoch,generation,state_revision,source_snapshot,attempts,lease_owner,lease_token,lease_until_ms FROM memory_jobs j
              WHERE learner_id=?1 AND namespace=?2 AND status!='invalidated' AND (
                 EXISTS(SELECT 1 FROM json_each(j.source_snapshot) WHERE
-                    (?3='withdraw_source' AND json_extract(value,'$.event_id')=?4) OR
+                    (?3='withdraw_source' AND json_extract(value,'$.event_id') IN(SELECT value FROM json_each(?4))) OR
                     json_extract(value,'$.event_id') IN (SELECT value FROM json_each(?6)))
                 OR (j.status IN('pending','leased','shadow_ready') AND session_id IN (SELECT value FROM json_each(?5))))
-             ORDER BY job_id",params![lid,self.namespace,mode,target,json!(changed_sids).to_string(),ajson])?;
+             ORDER BY job_id",params![lid,self.namespace,mode,json!(effective).to_string(),json!(changed_sids).to_string(),ajson])?;
         let job_ids = ids(&jobs, "job_id");
         let mut active_attempts = self.forget_impact_rows("SELECT job_id,attempt_no,status,claimed_at_ms,started_at_ms,prompt_written_at_ms
             FROM memory_job_attempts WHERE namespace=? AND learner_id=? AND status IN('reserved','started')
@@ -612,10 +624,11 @@ impl Store {
         };
         let demonstration_links = self.demonstration_forget_impact(
             lid,
-            source.as_ref().map(|_| target),
+            &effective,
             &tids.iter().cloned().collect::<Vec<_>>(),
         )?;
         let records = source_ids.len()
+            + teaching_demos.len()
             + memories.len()
             + links.len()
             + edges.len()
@@ -686,6 +699,12 @@ impl Store {
                 .unwrap()
                 .push(json!({"demonstration_links":demonstration_links}));
         }
+        if !teaching_demos.is_empty() {
+            graph
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"teaching_demonstrations":teaching_demos}));
+        }
         let preview_digest = digest(&graph)?;
         drop(graph);
         let memory_impact: Vec<_> = memories
@@ -749,6 +768,9 @@ impl Store {
         if !demonstration_links.is_empty() {
             preview["impact"]["demonstration_links"] = json!(demonstration_links);
         }
+        if !teaching_demos.is_empty() {
+            preview["impact"]["teaching_demonstrations"] = json!(teaching_demos);
+        }
         let mut size = PreviewSize::default();
         serde_json::to_writer(&mut size, &preview)?;
         if size.0 > MAX_PREVIEW_BYTES {
@@ -775,12 +797,14 @@ impl Store {
         mode: &str,
         target: &str,
         answers: &[String],
+        demonstrations: &[String],
     ) -> Result<Vec<Value>> {
-        let ajson = json!(answers).to_string();
+        let indirect: Vec<_> = answers.iter().chain(demonstrations).collect();
+        let ajson = json!(indirect).to_string();
         // Older databases also record the primary IDs on the summary itself.
         // A missing reverse link must not strand its text on withdrawal. A
         // conflicting reverse link is ambiguous, so require an integrity check.
-        if mode == SOURCE || !answers.is_empty() {
+        if mode == SOURCE || !indirect.is_empty() {
             let inconsistent: bool = self.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM memory_source_links l JOIN memories m ON m.memory_id=l.memory_id
                  WHERE (l.learner_id=?1 OR m.learner_id=?1) AND m.status NOT IN('forgotten','withdrawn')
@@ -809,10 +833,12 @@ impl Store {
              SELECT m.*,CASE WHEN m.memory_id NOT IN (SELECT id FROM roots) THEN 'derived_from_summary'
                     WHEN ?3='forget_summary' AND m.memory_id=?4 THEN 'selected_summary'
                     WHEN ?3='withdraw_source' AND EXISTS(SELECT 1 FROM json_each(m.source_event_ids) raw
-                        WHERE raw.value=?4) THEN 'cites_source' ELSE 'answer_evidence_withdrawn' END AS reason
+                        WHERE raw.value=?4) THEN 'cites_source'
+                    WHEN EXISTS(SELECT 1 FROM json_each(m.source_event_ids) raw WHERE raw.value IN(SELECT value FROM json_each(?6)))
+                        THEN 'cites_teaching_demonstration' ELSE 'answer_evidence_withdrawn' END AS reason
              FROM affected a JOIN memories m ON m.memory_id=a.id WHERE m.learner_id=?2
                 AND m.status NOT IN('forgotten','withdrawn') ORDER BY m.memory_id",
-            params![self.namespace,lid,mode,target,ajson],
+            params![self.namespace,lid,mode,target,ajson,json!(demonstrations).to_string()],
         )
     }
 
@@ -840,28 +866,28 @@ impl Store {
         cited == linked && self.validate_education_candidate(&payload, sources).is_ok()
     }
 
-    fn turns_using_source(&self, lid: &str, target: &str) -> Result<Vec<Value>> {
+    fn turns_using_source(&self, lid: &str, sources: &[String]) -> Result<Vec<Value>> {
         self.forget_impact_rows(
             "WITH direct AS MATERIALIZED (SELECT t.turn_id,t.request_id,t.session_id,t.role FROM turns t
-                WHERE t.learner_id=?1 AND (EXISTS(SELECT 1 FROM json_each(t.evidence) WHERE value=?2)
+                WHERE t.learner_id=?1 AND (EXISTS(SELECT 1 FROM json_each(t.evidence) WHERE value IN(SELECT value FROM json_each(?2)))
                 OR EXISTS(SELECT 1 FROM tutor_streams st JOIN tutor_segments seg ON seg.request_id=st.request_id
-                    JOIN json_each(seg.evidence) j ON j.value=?2 WHERE st.turn_id=t.turn_id)))
+                    JOIN json_each(seg.evidence) j ON j.value IN(SELECT value FROM json_each(?2)) WHERE st.turn_id=t.turn_id)))
              SELECT t.* FROM turns t WHERE t.learner_id=?1 AND (t.turn_id IN(SELECT turn_id FROM direct)
                 OR (t.role='assistant' AND EXISTS(SELECT 1 FROM direct d WHERE d.role='user'
                     AND d.session_id=t.session_id AND d.request_id=t.request_id)))
-             ORDER BY t.turn_id",params![lid,target])
+             ORDER BY t.turn_id",params![lid,json!(sources).to_string()])
     }
 
     fn selective_state_changes(
         &self,
         lid: &str,
         source: Option<&Value>,
+        sources: &[String],
         memories: &[String],
         turns: &BTreeSet<String>,
     ) -> Result<Vec<StateChange>> {
         let mut result = Vec::new();
         let defaults = empty_state();
-        let target = source.map(|row| s(row, "event_id")).unwrap_or("");
         let source_session = source.map(|row| s(row, "session_id")).unwrap_or("");
         let affected_turns = json!(turns).to_string();
         // Restrict the state scan to fields referring to an affected object.
@@ -870,24 +896,27 @@ impl Store {
             "SELECT s.session_id,s.state,v.revision FROM sessions s
              JOIN session_state_versions v ON v.session_id=s.session_id AND v.learner_id=s.learner_id
              WHERE s.learner_id=?1 AND v.namespace=?2 AND (
-               (?3!='' AND (s.session_id=?4 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.field_evidence') f,
-                    json_each(f.value,'$.source_event_ids') e WHERE e.value=?3)
-                 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.attempts') a,json_each(a.value,'$.source_event_ids') e WHERE e.value=?3)
-                 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.session_preferences.source_event_ids') e WHERE e.value=?3)))
+               (json_array_length(?3)>0 AND (s.session_id=?4 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.field_evidence') f,
+                    json_each(f.value,'$.source_event_ids') e WHERE e.value IN(SELECT value FROM json_each(?3)))
+                 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.attempts') a,json_each(a.value,'$.source_event_ids') e WHERE e.value IN(SELECT value FROM json_each(?3)))
+                 OR EXISTS(SELECT 1 FROM json_each(s.state,'$.session_preferences.source_event_ids') e WHERE e.value IN(SELECT value FROM json_each(?3)))))
                OR EXISTS(SELECT 1 FROM json_each(s.state,'$.finish_memory_ids') f WHERE f.value IN(SELECT value FROM json_each(?5)))
                OR EXISTS(SELECT 1 FROM turns t WHERE t.turn_id IN(SELECT value FROM json_each(?6))
                  AND t.learner_id=s.learner_id AND t.session_id=s.session_id AND (t.turn_id=json_extract(s.state,'$.last_delivered_turn_id')
                     OR (coalesce(json_extract(s.state,'$.last_delivered_turn_id'),'')='' AND t.role='assistant'
                      AND t.content=json_extract(s.state,'$.last_delivered_hint'))))) ORDER BY s.session_id",
-            params![lid,self.namespace,target,source_session,json!(memories).to_string(),affected_turns])?;
+            params![lid,self.namespace,json!(sources).to_string(),source_session,json!(memories).to_string(),affected_turns])?;
         for row in rows {
             let sid = s(&row, "session_id");
             let mut state: Value = serde_json::from_str(s(&row, "state"))?;
             let mut fields = Vec::new();
             if let Some(source) = source {
-                let target = &source["event_id"];
-                let cites =
-                    |refs: &Value| refs.as_array().is_some_and(|list| list.contains(target));
+                let cites = |refs: &Value| {
+                    refs.as_array().is_some_and(|list| {
+                        list.iter()
+                            .any(|id| sources.iter().any(|source| id == source))
+                    })
+                };
                 for field in [
                     "goal",
                     "stage",
@@ -1040,6 +1069,10 @@ impl Store {
                     params![lid,sid])?;
             }
             if mode==SOURCE {
+                for demo in plan.preview["impact"]["teaching_demonstrations"].as_array().into_iter().flatten() {
+                    ensure!(self.db.execute("DELETE FROM events WHERE learner_id=? AND event_id=?",params![lid,s(demo,"event_id")])?==1,
+                        "演示来源已变化");
+                }
                 let changed = self.db.execute("DELETE FROM events WHERE learner_id=? AND event_id=?",params![lid,target_id])?;
                 ensure!(changed==1, "待撤回来源已失效");
             }

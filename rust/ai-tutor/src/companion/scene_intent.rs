@@ -180,10 +180,11 @@ impl ActivitySceneCreate {
     }
 
     pub fn task_id(&self) -> String {
-        format!(
-            "activity-{:x}",
-            Sha256::digest(self.opportunity_id.as_bytes())
-        )
+        Self::task_id_for_opportunity(&self.opportunity_id)
+    }
+
+    pub(crate) fn task_id_for_opportunity(opportunity_id: &str) -> String {
+        format!("activity-{:x}", Sha256::digest(opportunity_id.as_bytes()))
     }
 
     /// Only A computes this digest. Typed field order is fixed and JSON object key order
