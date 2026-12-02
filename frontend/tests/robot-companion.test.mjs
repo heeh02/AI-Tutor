@@ -2400,6 +2400,7 @@ test('software WebGL keeps the articulated rig and verifies its wave on the smal
     const robot = new SceneRobot();
     active.add(robot);
     robot.adapter = adapter;
+    robot.room = true;
     robot.connectedCallback();
     intersect(robot, true);
     const counts = { meshes: 0, vertices: 0 };
@@ -2419,6 +2420,10 @@ test('software WebGL keeps the articulated rig and verifies its wave on the smal
   assert.equal(robot.dataset.graphicsQuality, 'economy');
   assert.equal(counts.meshes, hardware.counts.meshes);
   assert.ok(counts.vertices < hardware.counts.vertices / 2);
+  const envelope = { maxObstacleHeight: 0.5, margin: 0.01 };
+  const softwareFootprint = robot.measureSceneFootprint(envelope);
+  const hardwareFootprint = hardware.robot.measureSceneFootprint(envelope);
+  assert.deepEqual(softwareFootprint, hardwareFootprint);
   assert.equal(robot._fingers.length, 8);
   assert.ok(robot._contactShadow.visible);
   assert.equal(robot.getMotionBinding(), null);

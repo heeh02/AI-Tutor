@@ -488,6 +488,21 @@ test('explicit teaching preparation registers and observes without creating or c
   const resume=demo.prepareTeachingScene();
   await h.pump(() => h.count('scene/observe')===2 && !demo.activity.preparing);
   await resume;
+  const old = demo.activity, robot = demo.nodes.robot, priorRegistrations = h.count('renderer/register');
+  h.identity = { ...h.identity, generation: h.identity.generation + 1 };
+  demo.setAttribute('identity', JSON.stringify(h.identity));
+  assert.equal(old.disposed, true);
+  assert.equal(old.host, demo.activity.host);
+  assert.equal(robot, demo.nodes.robot);
+  assert.equal(demo.activity.bridge, undefined);
+  const rebound = demo.prepareTeachingScene();
+  await h.pump(() => h.count('scene/observe') === 3 && !demo.activity.preparing);
+  await rebound;
+  const observations = h.calls.filter(call => call.path === 'scene/observe').map(call => call.data);
+  assert.equal(observations[2].expected_identity.generation, h.identity.generation);
+  assert.equal(observations[2].snapshot.observation_seq, observations[1].snapshot.observation_seq + 1);
+  assert.notDeepEqual(observations[1].renderer, observations[2].renderer);
+  assert.equal(h.count('renderer/register'), priorRegistrations + 1);
   assert.equal(h.count('scene/create')+h.count('scene/claim'),0);
 });
 

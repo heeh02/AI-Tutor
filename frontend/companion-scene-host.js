@@ -291,11 +291,11 @@ export class CompanionSceneHost {
   /** Read the real scene graph, the measured mesh footprint and a completed GPU
    * presentation. Each actual read can be published as a new observation.
    * The world's tick changes only when its real root moved. */
-  coreSnapshot(observationSeq) {
+  coreSnapshot(observationSeq, sampleAfter = 0) {
     const world = this.#world.snapshot(), robot = this.#attachment.readRoot(), draw = this.#lastPresentation;
     if (this.#disposed || !Number.isSafeInteger(observationSeq) || observationSeq < 1
         || !this.#captureSceneState() || !samePose(robot, world.robot)
-        || !freshPresentation(draw, this.#clock()) || !draw.meshes_match_world
+        || !freshPresentation(draw, this.#clock()) || draw.submitted_at_ms < sampleAfter || !draw.meshes_match_world
         || draw.tick !== world.tick || draw.layout_revision !== world.layout_revision
         || !samePose(draw.robot, robot) || !this.#element.getMotionBinding()) {
       throw error('scene_presentation_required');

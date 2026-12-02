@@ -59,10 +59,6 @@ async fn model_reply(call: ScriptedSegmentRequest, scenario: String, gates: Path
         .as_array()
         .ok_or_else(|| anyhow!("no model evidence"))?;
     let (words, source) = match scenario.as_str() {
-        "scene-teaching" => {
-            ensure!(ctx["user_input"] == "Please walk up to the red block, face it, and wave. Then ask me which object you faced.");
-            ("We can look at the red block together.", s(&evidence[0],"event_id").to_owned())
-        }
         "activity" | "background-visibility" => {
             ensure!(ctx["activity_kind"] == "story" && ctx["user_input"] == "  让小鲸鱼去找月亮\n");
             // Release only after the browser observes the specified real visibility condition.
@@ -171,9 +167,18 @@ async fn d12_product_browser() -> Result<()> {
     app.delivery_mode = DeliveryMode::Segments;
     let provider =
         Arc::get_mut(&mut app.provider).ok_or_else(|| anyhow!("provider already shared"))?;
-    let mut teaching = provider.scripted_segments_for_test();
+    let scene_case = case == "scene-teaching";
+    let mut teaching = if scene_case { None } else { Some(provider.scripted_segments_for_test()) };
     let mut motion = provider.scripted_motion_for_test();
-    if !matches!(case.as_str(), "motion" | "motion-preempt") {
+    let mut scene_teacher = scene_case.then(|| provider.scripted_omni_for_workstation(true));
+    if scene_case {
+        for path in ["prompts/tutor_core.md","prompts/tutor-agent.md",
+            "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"] {
+            let target = root.join(path);
+            std::fs::create_dir_all(target.parent().unwrap())?;
+            std::fs::copy(repo.join(path), target)?;
+        }
+    } else if !matches!(case.as_str(), "motion" | "motion-preempt") {
         provider.select_scripted_flash_for_test();
     }
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
@@ -202,9 +207,24 @@ async fn d12_product_browser() -> Result<()> {
             tokio::select! {
                 status = client.wait() => break status?,
                 _ = interval.tick() => owner.pump(),
-                Some(call) = teaching.recv() => {
+                Some(call) = async { teaching.as_mut().unwrap().recv().await }, if teaching.is_some() => {
                     teaching_calls += 1;
                     tasks.spawn(model_reply(call, case.clone(), root.clone()));
+                }
+                Some(call) = async { scene_teacher.as_mut().unwrap().recv().await }, if scene_teacher.is_some() => {
+                    teaching_calls += 1;
+                    let bound = call.request["_scene_opportunity"]["binding"]["expected_target"]["entity_id"]=="red-block";
+                    ensure!(call.request["context"]["user_input"]=="Please walk up to the red block, face it, and wave. Then ask me which object you faced.");
+                    let reply = json!({"schema_version":"1.0","request_id":call.request["request_id"],
+                        "reply_text":"We can look at the red block together.","teaching_move":"give_hint",
+                        "task_update_candidates":[],"memory_candidates":[],"used_evidence_ids":[],"needs_clarification":false});
+                    if !bound {
+                        call.answer_local(reply.to_string())?;
+                        continue;
+                    }
+                    call.answer_local(json!({"schema_version":"teaching_scene_reply_v1","reply":reply,
+                        "scene_decision":{"schema_version":"teaching_scene_proposal_v1","proposal":{"purpose":"identify_target",
+                        "target_entity_id":"red-block","skills":["approach_entity","face_entity","wave"]}}}).to_string())?;
                 }
                 Some(call) = motion.recv() => {
                     motion_calls += 1;

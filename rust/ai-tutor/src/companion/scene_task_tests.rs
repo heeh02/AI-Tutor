@@ -33,6 +33,23 @@ fn ready(goal: &SceneTaskIntent, snapshot: &SceneSnapshot, now: Instant) -> Scen
 }
 
 #[test]
+fn teaching_in_the_same_room_needs_an_observation_from_the_new_owner() {
+    let previous = intent("first", false).owner;
+    let mut current = previous.clone();
+    current.renderer.execution_epoch += 1;
+    let mut kernel = SceneTaskKernel::default();
+    let start = Instant::now();
+    let mut sample = room();
+    kernel.bind(&previous, None, start).unwrap();
+    kernel.observe(&previous, sample.clone(), start).unwrap();
+    kernel.bind(&current, Some(&previous), start).unwrap();
+    assert!(kernel.owner_observed_snapshot(&current).is_none());
+    sample.observation_seq += 1;
+    kernel.observe(&current, sample, at(start, 1)).unwrap();
+    assert!(kernel.owner_observed_snapshot(&current).is_some());
+}
+
+#[test]
 fn stop_before_create_is_idempotent_and_bounded_without_reopening_older_ids() {
     let req = intent("first", false);
     let o = &req.owner;

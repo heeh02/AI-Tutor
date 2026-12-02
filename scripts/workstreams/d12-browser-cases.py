@@ -1677,21 +1677,8 @@ def stop_before_scene_create(c, page, demo, scene):
 
 
 def scene_teaching(c, page):
-    """Real v2 submissions and scene observations; isolate the D/B offer and create boundary."""
-    state_path = "/api/state"
+    """Exercise the authenticated product from an ordinary turn through explicit scene creation."""
     scene = "/api/companion/scene/"
-    offer = [None]
-    def teacher_offer(route):
-        upstream = route.fetch(max_retries=0)
-        data = successful(upstream)
-        # The source fixture has a scripted teaching transport. Only the exposed
-        # choice/offer are simulated; normal submissions, receipts, renderer
-        # registers, binds, observations and display receipts reach real Core.
-        data["teaching"]["provider"] = "qwen_omni"
-        data["scene_teaching_proposal"] = offer[0]
-        route.fulfill(response=upstream, json=data)
-    state_route = lambda url: urlsplit(url).path == state_path
-    page.route(state_route, teacher_offer)
     page.locator("nav [data-scene-nav]").click()
     demo = page.locator("main.scene-view ai-tutor-scene-demo")
     ask = page.locator("[data-scene-ask]")
@@ -1699,15 +1686,11 @@ def scene_teaching(c, page):
     webgl_ready(page)
     sid = c.state(page)["session"]["session_id"]
     path = f"/api/sessions/{sid}/turns"
-    create_path = lambda url: urlsplit(url).path == scene + "create"
-    # The provider-side proposal is synthetic in this UI case. Intercept the
-    # single proposed create to avoid attributing it to a real model decision.
-    page.route(create_path, lambda route: route.abort("connectionreset"))
     for choice in ("reject", "accept"):
-        offer[0] = None
         start_posts = len(c.sent(path))
         before_obs = len(c.sent(scene + "observe"))
         receipt = submit(page, path, ask.click)
+        next_input_at = time.monotonic() + 1.55
         assert len(c.sent(path)) == start_posts + 1
         body = c.sent(path)[-1]
         verify_receipt(c,body,receipt,"turn",replayed=False)
@@ -1726,31 +1709,59 @@ def scene_teaching(c, page):
         expect(page.locator(".scene-teaching-reply")).to_contain_text("We can look at the red block together.",timeout=20000)
         context=demo.evaluate("el => el.getTeachingSceneContext()")
         target=next(t for t in context["targets"] if t["entity_id"]=="red-block")
-        now=int(time.time()*1000)
-        intent={"schema_version":"companion_activity_scene_intent_v1","opportunity_id":receipt["request_id"],
-                "source":{"client_submission_id":body["client_submission_id"],"original_generation":body["identity"]["generation"]},
-                "expected_target":target,"proposal":{"schema_version":"companion_scene_proposal_v1","skill":"approach_face_wave",
-                "target":{"entity_id":"red-block"},"budget":{"max_steps":64,"max_replans":4,"timeout_ms":60000}}}
-        offer[0]={"schema_version":"companion_teaching_scene_projection_v1","identity":observed[-1]["expected_identity"],
-                  "activity_id":receipt["identity"]["activity_id"] if "identity" in receipt else body["identity"]["activity_id"],
-                  "scene_instance_id":context["scene_instance_id"],"layout_revision":context["layout_revision"],
-                  "issued_at_ms":now,"expires_at_ms":now+60000,"activity_intent":intent}
+        # The first text segment can appear before the completed reply is validated.
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            offer = c.state(page)["scene_teaching_proposal"]
+            if offer and offer["activity_intent"]["opportunity_id"] == receipt["request_id"]:
+                break
+            page.wait_for_timeout(100)
+        assert offer and offer["activity_intent"]["opportunity_id"] == receipt["request_id"], \
+            "the real router did not publish a teaching offer for the rebound room"
+        assert offer["identity"] == observed[-1]["expected_identity"]
+        assert offer["activity_id"] == body["identity"]["activity_id"]
+        assert offer["scene_instance_id"] == context["scene_instance_id"]
+        assert offer["layout_revision"] == context["layout_revision"]
+        assert offer["expires_at_ms"] - offer["issued_at_ms"] == 60000
+        intent = offer["activity_intent"]
+        assert intent["opportunity_id"] == receipt["request_id"]
+        assert intent["source"] == {"client_submission_id":body["client_submission_id"],
+                                    "original_generation":body["identity"]["generation"]}
+        assert intent["expected_target"] == target
+        assert intent["proposal"]["skill"] == "approach_face_wave"
         assert not c.sent(scene+"create") and not c.sent(scene+"claim")
         decision=page.locator(f"[data-scene-proposal-{choice}]")
         expect(decision).to_be_enabled(timeout=16000)
         if choice=="reject":
-            decision.click()
+            result = submit(page, scene+"decision", decision.click)
+            assert result == {"decision":"rejected","opportunity_id":receipt["request_id"]}
             expect(page.locator("[data-scene-proposal-accept]")).to_have_count(0)
+            assert c.state(page)["scene_teaching_proposal"] is None
             assert not c.sent(scene+"create") and not c.sent(scene+"claim")
+            # Each click sends an independent ordinary turn through the live 1.5 s input limit.
+            page.wait_for_timeout(max(0, (next_input_at - time.monotonic()) * 1000))
         else:
-            with page.expect_request(lambda req: req.method=="POST" and urlsplit(req.url).path==scene+"create"):
-                decision.click()
-            created=c.sent(scene+"create")
-            assert len(created)==1 and created[0]["activity_intent"]==intent
-            assert not c.sent(scene+"claim")
+            with page.expect_response(response_for(scene+"claim")) as claimed:
+                created = submit(page, scene+"create", decision.click)
+            grant = successful(claimed.value)
+            task = "activity-" + hashlib.sha256(receipt["request_id"].encode()).hexdigest()
+            assert created["status"]=="queued" and created["task_id"]==task and created["steps_issued"]==0
+            assert created["source_event"]["event_id"] == receipt["event_id"]
+            assert len(c.sent(scene+"create"))==1 and c.sent(scene+"create")[0]["activity_intent"]==intent
+            assert grant["task_id"]==task and grant["status"]=="awaiting_result" and grant["step"]
+            stopped = submit(page, scene+"cancel", demo.locator("[data-scene-stop]").click)
+            assert stopped["task_id"] == task and stopped["status"] == "cancelled"
+            original = c.sent(scene+"create")[0]
+            replay = successful(page.request.post(urljoin(c.args.url, scene+"create"), data=original))
+            assert (replay["task_id"], replay["status"], replay["steps_issued"]) == (
+                task, stopped["status"], stopped["steps_issued"])
+            changed = dict(original, activity_intent=dict(intent, proposal=dict(intent["proposal"], skill="approach_face")))
+            conflict = page.request.post(urljoin(c.args.url, scene+"create"), data=changed)
+            assert conflict.status == 400 and conflict.json()["detail"] == "scene_task_conflict"
     c.evidence.update(ordinary_submissions=2,scene_generation_rebound=True,displayed_scoped_teacher_reply=True,
-                      create_after_rejection=0,create_after_explicit_accept=1,claim_after_unconfirmed_create=0,
-                      provider_projection="synthetic",create_transport="intercepted_before_delivery")
+                      create_after_rejection=0,create_after_explicit_accept=1,first_scene_step_granted=True,
+                      stopped_task_replay="same_task_and_step_count",changed_replay_rejected=True,
+                      provider_transport="scripted_local_complete_reply",create_transport="authenticated_product_router")
 
 
 def scene_navigation(c, page):

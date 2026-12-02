@@ -161,7 +161,7 @@ impl SceneRuntime {
             return None;
         }
         c1.registered_rig(&owner.identity, &owner.renderer).ok()?;
-        let world = self.tasks.accepted_snapshot(owner).ok()??;
+        let world = self.tasks.owner_observed_snapshot(owner)?;
         if world.surface != SceneSurface::ProductRug {
             return None;
         }

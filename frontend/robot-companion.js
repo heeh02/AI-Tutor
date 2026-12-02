@@ -1461,19 +1461,19 @@ class AiTutorRobot extends HTMLElement {
     const segments = full => compact ? Math.max(4, 2 * Math.round(full / 6)) : full;
     const box = (width, height, depth, radius, bevel) => roundedBox(width, height, depth, radius, bevel, compact);
 
-    // Group each boot and ankle independently from the breathing torso.
+    // The navigation envelope is measured from these boot and ankle vertices on every adapter.
     const feet = [];
     for (const side of [-1, 1]) {
       const foot = new THREE.Group();
       robot.add(foot);
       feet.push(foot);
       foot.position.x = side * 0.34;
-      addMesh(foot, box(0.53, 0.16, 0.74, 0.16, 0.045), lavender, 0, 0.135, 0.12);
-      addMesh(foot, box(0.48, 0.25, 0.65, 0.15, 0.06), shell, 0, 0.25, 0.11);
-      addMesh(foot, box(0.4, 0.115, 0.19, 0.075, 0.025), lavender, 0, 0.245, 0.395);
-      addMesh(foot, box(0.38, 0.14, 0.12, 0.055, 0.025), joint, 0, 0.19, -0.245);
-      addMesh(foot, new THREE.CylinderGeometry(0.13, 0.145, 0.27, segments(32)), joint, side * -0.02, 0.475, 0);
-      addMesh(foot, new THREE.TorusGeometry(0.137, 0.022, segments(10), segments(32)), lavender,
+      addMesh(foot, roundedBox(0.53, 0.16, 0.74, 0.16, 0.045), lavender, 0, 0.135, 0.12);
+      addMesh(foot, roundedBox(0.48, 0.25, 0.65, 0.15, 0.06), shell, 0, 0.25, 0.11);
+      addMesh(foot, roundedBox(0.4, 0.115, 0.19, 0.075, 0.025), lavender, 0, 0.245, 0.395);
+      addMesh(foot, roundedBox(0.38, 0.14, 0.12, 0.055, 0.025), joint, 0, 0.19, -0.245);
+      addMesh(foot, new THREE.CylinderGeometry(0.13, 0.145, 0.27, 32), joint, side * -0.02, 0.475, 0);
+      addMesh(foot, new THREE.TorusGeometry(0.137, 0.022, 10, 32), lavender,
         side * -0.02, 0.38, 0).rotation.x = Math.PI / 2;
     }
     this._bodyMotion = new THREE.Group();
