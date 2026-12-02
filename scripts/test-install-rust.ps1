@@ -415,7 +415,16 @@ function Test-TeachingAssetTransaction([string]$Fixture) {
     $files = @()
     $old = @{}
     $assets = @(Get-TeachingRuntimeFiles)
-    Assert-Install ($assets.Count -eq 3) 'Expected the three runtime teaching inputs.'
+    $expectedTeachingFiles = @(
+        'prompts/tutor-agent.md',
+        'prompts/tutor_core.md',
+        'implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json',
+        'scripts/senior-teacher-session.py',
+        'scripts/validation/c_teaching_permission.py',
+        'Parent-Tutor.cmd'
+    )
+    $different = @(Compare-Object -CaseSensitive $expectedTeachingFiles @($assets.Relative))
+    Assert-Install ($different.Count -eq 0) 'Expected the reviewed teaching files and local parent controls.'
     foreach ($asset in $assets) {
         $relative = $asset.Relative
         $from = 'inputs/program-files/' + $relative
@@ -436,7 +445,10 @@ function Test-TeachingAssetTransaction([string]$Fixture) {
     $late = [PSCustomObject]@{Source=$files[0].Source;Relative='bin/local-asr/recognizer.py'}
     $failed = $false
     try { Publish-ProjectFiles $Fixture ($files + @($late)) | Out-Null }
-    catch { $failed = $_.Exception.Data['install_status'] -eq 'rolled_back' }
+    catch {
+        if ($_.Exception.Data['install_status'] -ne 'rolled_back') { throw }
+        $failed = $true
+    }
     Assert-Install $failed 'Expected the late fault to revert the teaching assets.'
     foreach ($asset in $assets) {
         $target = Get-ProjectPath $Fixture $asset.Relative
@@ -458,7 +470,9 @@ function Test-TeachingAssetTransaction([string]$Fixture) {
     Assert-Install ($rejected -and (Get-TestFileDigest $custom) -ceq $customPin) 'An unlisted custom prompt entered the publication.'
 }
 
-$taskTestRoot = Join-Path ([IO.Path]::GetTempPath()) ('ai-tutor-install-test-' + [Guid]::NewGuid().ToString('N') + ' with spaces')
+# Leave room for the schema's directory and the transaction's backup name on
+# Windows PowerShell. The fixture still exercises spaces and exclusive creation.
+$taskTestRoot = Join-Path ([IO.Path]::GetTempPath()) ('ai test ' + [Guid]::NewGuid().ToString('N').Substring(0,12))
 New-Item -ItemType Directory -Path $taskTestRoot | Out-Null
 try {
     $v2Ui = Join-Path $taskTestRoot 'version 2 development UI'
@@ -705,6 +719,6 @@ try {
     $taskResolved = [IO.Path]::GetFullPath($taskTestRoot)
     $taskSeparator = [IO.Path]::DirectorySeparatorChar
     $taskTempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd($taskSeparator) + $taskSeparator
-    if (-not $taskResolved.StartsWith($taskTempBase,[StringComparison]::OrdinalIgnoreCase) -or -not ([IO.Path]::GetFileName($taskResolved)).StartsWith('ai-tutor-install-test-')) { throw 'Refusing to clean an unverified test path.' }
+    if ([IO.Path]::GetDirectoryName($taskResolved) -ne $taskTempBase.TrimEnd($taskSeparator) -or [IO.Path]::GetFileName($taskResolved) -cnotmatch '^ai test [a-f0-9]{12}$') { throw 'Refusing to clean an unverified test path.' }
     Remove-Item -LiteralPath $taskResolved -Recurse -Force
 }
