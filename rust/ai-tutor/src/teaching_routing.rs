@@ -544,7 +544,7 @@ impl ScriptedTeachingRequest {
 
     pub(crate) fn answer_fallback(self, records: String) -> Result<()> {
         ensure!(
-            self.selected == Selection::FlashOff,
+            self.selected == Selection::Senior,
             "expected one DeepSeek teaching fallback"
         );
         self.response

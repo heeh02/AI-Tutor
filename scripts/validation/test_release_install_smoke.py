@@ -29,10 +29,13 @@ def write(path, data):
     path.write_bytes(data if isinstance(data, bytes) else (json.dumps(data)+"\n").encode("utf-8"))
 
 
-def synthetic_bundle(base, version, program_names, extra_ui=(), *, previous=False, legacy_five=False):
+def synthetic_bundle(base, version, program_names, extra_ui=(), *, previous=False, legacy_five=False, prior_teaching=False):
     root, bundle = base/"source checkout", base/"candidate bundle"
     if not previous:
         program_names = sorted(set(program_names) | smoke.TEACHING | (smoke.OMNI_SERVICE if legacy_five else smoke.OMNI))
+    if prior_teaching:
+        teaching = smoke.PROMPT_ASSETS
+        program_names = sorted(set(program_names) | teaching | smoke.OMNI_SERVICE)
     payload = version.encode("ascii")
     whale = b"synthetic companion "+payload
     write(root/"models/companion/whale-child.glb", whale)
@@ -45,6 +48,9 @@ def synthetic_bundle(base, version, program_names, extra_ui=(), *, previous=Fals
     write(root/"frontend/release_assets.json", {"schema_version": 1, "static": ["index.html", *extra_ui],
           "vendor_sha256": {}, "generated": ["tutor_ui.js", "tutor_ui_bg.wasm"], "companion": ["whale-child.glb"]})
     scripts = ["scripts/install-rust.ps1", "scripts/validation/release_install_driver.ps1", "scripts/build-release-candidate.ps1"]
+    if prior_teaching:
+        write(root/"scripts/teaching-runtime-files.txt", ("\n".join(sorted(teaching))+"\n").encode("utf-8"))
+        scripts.extend(teaching)
     if not previous:
         scripts.extend(["scripts/teaching-runtime-files.txt", *smoke.TEACHING])
         if not legacy_five:
@@ -112,7 +118,7 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
                                     env={**os.environ, "AI_TUTOR_FIXTURE_INSTALL_SOURCE": str(ROOT/"scripts/install-rust.ps1")},
                                     capture_output=True, text=True, check=True)
             programs = result.stdout.strip().splitlines()
-            if len(programs) != 31:
+            if len(programs) != 28 + len(smoke.TEACHING):
                 raise AssertionError("Expected the current production managed asset set")
         cls.current = synthetic_bundle(cls.base/"new", "v2", programs, extra_ui=["current-ui.js"])
         cls.previous = synthetic_bundle(cls.base/"old", "v1", [*sorted(set(programs)-smoke.TEACHING-smoke.OMNI), "bin/local-speech/previous-program.py"],
@@ -198,7 +204,7 @@ foreach ($entry in $items) { $entry.Relative.Replace('\\','/') }
     @unittest.skipUnless(POWERSHELL, "PowerShell required for sealed five- and nine-file installations")
     def test_pinned_five_file_release_upgrades_and_retires_all_four_vendor_assets(self):
         old = synthetic_bundle(self.work/"five", "five", sorted(self.current.programs.keys()-smoke.OMNI_VENDOR), legacy_five=True)
-        self.assertEqual(len(old.programs), 27)
+        self.assertEqual(set(old.programs), self.current.programs.keys() - smoke.OMNI_VENDOR)
         self.assertEqual(smoke.omni_bundle_version(old.programs), 1)
         self.assertEqual(smoke.omni_bundle_version(self.current.programs), 2)
         project, account = self.work/"programs only", self.work/"synthetic profile"
@@ -448,9 +454,27 @@ ConvertTo-InstallReceiptJson ([PSCustomObject]@{installation=[PSCustomObject]@{b
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             smoke.verify_bundle(b.root, location, b.manifest_sha256, b.build_sha256)
 
+    def test_prior_source_and_bundle_with_teaching_but_no_senior_tools_can_upgrade(self):
+        old = synthetic_bundle(self.work/"prior teaching", "v1.5", [], previous=True, prior_teaching=True)
+        self.assertEqual(set(old.candidate["teaching_runtime_files"]), smoke.PROMPT_ASSETS)
+        self.assertTrue(smoke.SENIOR_OPERATOR.isdisjoint(old.programs))
+
+    def test_installed_boot_refuses_unregistered_scripts_next_to_operator_tools(self):
+        project = self.work/"published"
+        executable = self.current.directory/"bin/ai-tutor.exe"
+        write(project/"bin/ai-tutor.exe", executable.read_bytes())
+        for name in smoke.SENIOR_OPERATOR:
+            write(project/name, (self.current.directory/"program-files"/name).read_bytes())
+        write(project/"scripts/unregistered.py", b"not part of the candidate")
+        with self.assertRaisesRegex(artifacts.ArtifactError, "Unexpected or altered scripts"):
+            smoke.run_installed(project, self.current, {}, "installed_current")
+
     def test_cold_teaching_assets_are_exact_complete_and_bound_to_source_and_staging(self):
         b = self.current
-        self.assertEqual(len(smoke.TEACHING), 3)
+        self.assertEqual(smoke.PROMPT_ASSETS, {
+            "prompts/tutor-agent.md", "prompts/tutor_core.md",
+            "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"})
+        self.assertTrue(smoke.SENIOR_OPERATOR.issubset(smoke.TEACHING))
         self.assertEqual(set(b.candidate["teaching_runtime_files"]), smoke.TEACHING)
         self.assertNotIn("teaching_runtime_files", self.previous.candidate)
         smoke.stage_bundle(self.work, "current", b)
@@ -902,7 +926,7 @@ assert (volume/"retry").read_bytes() == installed.read_bytes()
         interruptions = [row["interruption"] for row in report["stages"] if "interruption" in row]
         self.assertEqual(len(interruptions), 5)
         self.assertTrue(all(row["owned_driver_reaped"] for row in interruptions))
-        self.assertEqual(report["managed_programs_installed"], 31)
+        self.assertEqual(report["managed_programs_installed"], len(self.current.programs))
         self.assertEqual(set(report["omni_installed"]), smoke.OMNI)
         self.assertEqual(set(report["teaching_installed"]), smoke.TEACHING)
         self.assertEqual(report["protected_before"], report["protected_after"])

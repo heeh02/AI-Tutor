@@ -173,7 +173,6 @@ fn cold_candidate_prepares_real_teaching_prompts_from_only_its_runtime_inventory
     let cold = tempfile::tempdir()?;
     let inventory = include_str!("../../../scripts/teaching-runtime-files.txt");
     let names: Vec<_> = inventory.lines().collect();
-    assert_eq!(names.len(), 3);
     // Build the same published layout without falling back to the source checkout.
     for name in &names {
         let dest = cold.path().join(name);
@@ -189,7 +188,8 @@ fn cold_candidate_prepares_real_teaching_prompts_from_only_its_runtime_inventory
     for name in names {
         let path = cold.path().join(name);
         fs::remove_file(&path)?;
-        assert!(TeachingPrompts::load(cold.path()).is_err(), "{name}");
+        let required = name.starts_with("prompts/") || name.starts_with("implementation-package/");
+        assert_eq!(TeachingPrompts::load(cold.path()).is_err(), required, "{name}");
         fs::copy(checkout.join(name), path)?;
     }
     Ok(())

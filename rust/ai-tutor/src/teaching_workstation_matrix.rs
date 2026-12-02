@@ -41,12 +41,7 @@ fn documents(root: &Path) -> Result<()> {
         ),
     ];
     let inventory = include_str!("../../../scripts/teaching-runtime-files.txt");
-    assert!(
-        assets.len() == inventory.lines().count()
-            && assets
-                .iter()
-                .all(|(name, _)| inventory.lines().any(|listed| listed == *name))
-    );
+    assert!(assets.iter().all(|(name, _)| inventory.lines().any(|listed| listed == *name)));
     for (name, content) in assets {
         let dest = root.join(name);
         std::fs::create_dir_all(dest.parent().unwrap())?;
@@ -282,10 +277,15 @@ async fn matrix(mode: DeliveryMode) -> Result<()> {
                     remote_count += 1;
                     let (remote_wire, remote_hash, remote_remaining) = remote.snapshot()?;
                     assert_eq!(remote_hash, hash);
-                    assert!(
-                        wire == remote_wire,
-                        "fallback changed the prepared teaching request"
-                    );
+                    assert_eq!(remote_wire["request_id"], wire["request_id"]);
+                    assert_eq!(remote_wire["generation"], wire["generation"]);
+                    assert_eq!(remote_wire["context"]["user_input"], wire["context"]["user_input"]);
+                    assert_eq!(remote_wire["context"]["evidence"], wire["context"]["evidence"]);
+                    assert!(remote_wire.get("learner_id").is_none());
+                    assert!(remote_wire["context"].get("vision").is_none());
+                    for (key, value) in remote_wire["context"].as_object().unwrap() {
+                        assert_eq!(value, &wire["context"][key], "changed handoff field {key}");
+                    }
                     assert!(remote_remaining < remaining);
                     let [segment, final_record] = records(rid);
                     match case {
