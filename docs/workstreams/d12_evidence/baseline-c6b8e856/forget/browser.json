@@ -1,0 +1,66 @@
+{
+  "case": "forget",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "durable_readback": "WAIT_DEP",
+  "initial_impact": {
+    "affected_provider_requests": [],
+    "affected_turns": [],
+    "answer_event_ids_losing_context": [],
+    "candidate_ids": [],
+    "comparison_ids": [],
+    "continuation_session_ids": [],
+    "embedding_indexes": [],
+    "job_ids": [],
+    "memories": [
+      {
+        "id": "memory_3779bbc5baf246b28f7a451e36116fec",
+        "reason": "cites_source"
+      },
+      {
+        "id": "memory_965552f44a404f1c896d284a4a14f995",
+        "reason": "cites_source"
+      }
+    ],
+    "provider_request_ids": [],
+    "sessions_cancelling_pending_work": [],
+    "source_event_ids": [
+      "event_19ce7cfcfb5742ff82052c236c4ef8db"
+    ],
+    "state_fields": [],
+    "summary_dependencies": [],
+    "turn_ids": [],
+    "tutor_segments": [],
+    "tutor_streams": []
+  },
+  "competing_commit": "2b76393724dd5fdf1d81f9f6e5921d5b9bfeea6fdbed1450163cbfd48fb399ba",
+  "conflict": "stale_preview",
+  "fresh_impact": {
+    "affected_provider_requests": [],
+    "affected_turns": [],
+    "answer_event_ids_losing_context": [],
+    "candidate_ids": [],
+    "comparison_ids": [],
+    "continuation_session_ids": [],
+    "embedding_indexes": [],
+    "job_ids": [],
+    "memories": [
+      {
+        "id": "memory_965552f44a404f1c896d284a4a14f995",
+        "reason": "cites_source"
+      }
+    ],
+    "provider_request_ids": [],
+    "sessions_cancelling_pending_work": [],
+    "source_event_ids": [
+      "event_19ce7cfcfb5742ff82052c236c4ef8db"
+    ],
+    "state_fields": [],
+    "summary_dependencies": [],
+    "turn_ids": [],
+    "tutor_segments": [],
+    "tutor_streams": []
+  },
+  "accepted_digest": "1d0473837f4df11adb70ff83b6777e3d86e8b8f0d587b4e75cffe08dd5a42855",
+  "surviving_summary": "D12 whale"
+}

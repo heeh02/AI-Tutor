@@ -1,0 +1,180 @@
+warning: variable does not need to be mutable
+  --> rust/ai-tutor/src/local_memory/owned.rs:35:9
+   |
+35 |     let mut command = Command::new("wsl.exe");
+   |         ----^^^^^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `transport` is never read
+   --> rust/ai-tutor/src/audio/streaming_asr.rs:454:5
+    |
+450 | struct ObservedResponse {
+    |        ---------------- field in this struct
+...
+454 |     transport: ObservedTransport,
+    |     ^^^^^^^^^
+    |
+    = note: `ObservedResponse` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `CREATION_NO_WINDOW` is never used
+  --> rust/ai-tutor/src/kimi.rs:44:7
+   |
+44 | const CREATION_NO_WINDOW: u32 = 0x08000000;
+   |       ^^^^^^^^^^^^^^^^^^
+
+warning: function `http_request` is never used
+   --> rust/ai-tutor/src/deepseek_client.rs:616:4
+    |
+616 | fn http_request(client: &Client, system: &str, user: &str, arm: &str) -> Result<reqwest::Request> {
+    |    ^^^^^^^^^^^^
+
+warning: function `response_headers` is never used
+   --> rust/ai-tutor/src/deepseek_client.rs:625:4
+    |
+625 | fn response_headers(response: &reqwest::Response, metrics: &mut Value) -> Result<()> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `stream` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1006:21
+     |
+1006 | pub(super) async fn stream(
+     |                     ^^^^^^
+
+warning: function `call` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1064:21
+     |
+1064 | pub(super) async fn call(
+     |                     ^^^^
+
+warning: function `call_with_contract` is never used
+    --> rust/ai-tutor/src/deepseek_client.rs:1085:21
+     |
+1085 | pub(super) async fn call_with_contract(
+     |                     ^^^^^^^^^^^^^^^^^^
+
+warning: method `diagnostic_instance_id` is never used
+   --> rust/ai-tutor/src/final_asr_runtime.rs:139:19
+    |
+137 | impl FinalAsrRuntime {
+    | -------------------- method in this implementation
+138 |     #[cfg(test)]
+139 |     pub(super) fn diagnostic_instance_id(&self) -> Option<String> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ai-tutor` (lib test) generated 9 warnings (run `cargo fix --lib -p ai-tutor --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized] target(s) in 0.48s
+     Running unittests src/lib.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/e9f97768a9aa7a15/out/ai_tutor-e9f97768a9aa7a15)
+
+running 1 test
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5728:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM default
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5205:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5728:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM default
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pipewire
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pipewire
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pulse
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM pulse
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM jack
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM jack
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM oss
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) Unknown PCM oss
+{"requests":[["/api/companion/renderer/register",null,null],["/api/companion/motion/execution/cancel",null,"unmounted"]],"responses":[["/api/companion/renderer/register",200,null,null,null,"motion-4100f1e735d3c13d7aa963f215422b12"],["/api/companion/motion/execution/cancel",200,"retired","unmounted",null,"motion-4100f1e735d3c13d7aa963f215422b12"]],"errors":[],"state":{"phase":"idle","disabled":false,"button":{"x":482.5,"y":706.796875,"width":59,"height":31,"top":706.796875,"right":541.5,"bottom":737.796875,"left":482.5},"robot":{"x":0,"y":132,"width":1024,"height":594,"top":132,"right":1024,"bottom":726,"left":0},"binding":{"identity":{"namespace":"simulator","learner_id":"sim_3d9cc158f1384f3494958b3946644086","learner_epoch":0,"session_id":"session_bde376eebb98448ba3885cd9c51742ef","generation":0},"renderer_instance_id":"renderer-4947c3447cd70c3fe1ab6d0646a3e57c","execution_epoch":1,"rig_version":"xiaoyu_wave_v1"},"controller":{"binding":{"identity":{"namespace":"simulator","learner_id":"sim_3d9cc158f1384f3494958b3946644086","learner_epoch":0,"session_id":"session_bde376eebb98448ba3885cd9c51742ef","generation":0},"renderer_instance_id":"renderer-4947c3447cd70c3fe1ab6d0646a3e57c","execution_epoch":1,"rig_version":"xiaoyu_wave_v1"},"active":null,"owners":{"root":"roaming","right_arm":"idle","expression_head":"idle"},"replay_size":0,"replay_capacity":128,"mount":{"identity":{"namespace":"simulator","learner_id":"sim_3d9cc158f1384f3494958b3946644086","learner_epoch":0,"session_id":"session_bde376eebb98448ba3885cd9c51742ef","generation":0},"renderer_instance_id":"renderer-4947c3447cd70c3fe1ab6d0646a3e57c","execution_epoch":1,"rig_version":"xiaoyu_wave_v1"},"unavailable_reason":null,"rig":{"shoulder_z_deg":5.020144223290143,"elbow_z_deg":0,"wrist_z_deg":0,"root":{"x":-0.58,"y":0,"z":0.42,"yaw_deg":-54.090276920822326},"recovering":false,"angles_deg":{"right_arm":{"lift":5.020144223290143,"swing":-0.10119800408299441,"twist":0,"bend":2.0053522829578814,"elbow_roll":0,"pitch":0,"yaw":0},"left_arm":{"lift":5.43969480114711,"swing":-0.3375846184249673,"twist":0,"bend":2.0053522829578814,"elbow_roll":0,"pitch":0,"yaw":0},"expression_head":{"pitch":0,"yaw":0,"roll":-0.27830329133822684}}}},"detail":"让小宇挥手"}}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+locator.click: Timeout 8000ms exceeded.
+Call log:
+[2m  - waiting for locator('main.voice-view').locator('button[data-motion-start]')[22m
+[2m    - locator resolved to <button type="button" class="text-button" data-motion-start="true">让小宇挥手</button>[22m
+[2m  - attempting click action[22m
+[2m    2 × waiting for element to be visible, enabled and stable[22m
+[2m      - element is visible, enabled and stable[22m
+[2m      - scrolling into view if needed[22m
+[2m      - done scrolling[22m
+[2m      - <ai-tutor-robot lang="zh" mood="idle" data-mood="idle" character="robot" data-pose-held="true" data-character="robot" data-render-state="ready" data-pose-source="unknown" aria-label="显示摄像头转动姿态的3D伙伴" pose="{"camera_session_id":null,"connected":false,"fresh":false,"neutral_pan_deg":0,"neutral_tilt_deg":0,"pan_deg":null,"pan_sign":-1,"revision":null,"source":"unknown","tilt_deg":null,"tilt_sign":1}"></ai-tutor-robot> from <div class="home-robot-scene voice-robot-scene has-room">…</div> subtree intercepts pointer events[22m
+[2m    - retrying click action[22m
+[2m    - waiting 20ms[22m
+[2m    - waiting for element to be visible, enabled and stable[22m
+[2m    - element is visible, enabled and stable[22m
+[2m    - scrolling into view if needed[22m
+[2m    - done scrolling[22m
+[2m    - <ai-tutor-robot lang="zh" mood="idle" data-mood="idle" character="robot" data-pose-held="true" data-character="robot" data-render-state="ready" data-pose-source="unknown" aria-label="显示摄像头转动姿态的3D伙伴" pose="{"camera_session_id":null,"connected":false,"fresh":false,"neutral_pan_deg":0,"neutral_tilt_deg":0,"pan_deg":null,"pan_sign":-1,"revision":null,"source":"unknown","tilt_deg":null,"tilt_sign":1}"></ai-tutor-robot> from <div class="home-robot-scene voice-robot-scene has-room">…</div> subtree intercepts pointer events[22m
+[2m  - retrying click action[22m
+[2m    - waiting 100ms[22m
+[2m    - waiting for element to be visible, enabled and stable[22m
+[2m    - element is not stable[22m
+[2m  - retrying click action[22m
+[2m    - waiting 100ms[22m
+[2m    10 × waiting for element to be visible, enabled and stable[22m
+[2m       - element is visible, enabled and stable[22m
+[2m       - scrolling into view if needed[22m
+[2m       - done scrolling[22m
+[2m       - <ai-tutor-robot lang="zh" mood="idle" data-mood="idle" character="robot" data-pose-held="true" data-character="robot" data-render-state="ready" data-pose-source="unknown" aria-label="显示摄像头转动姿态的3D伙伴" pose="{"camera_session_id":null,"connected":false,"fresh":false,"neutral_pan_deg":0,"neutral_tilt_deg":0,"pan_deg":null,"pan_sign":-1,"revision":null,"source":"unknown","tilt_deg":null,"tilt_sign":1}"></ai-tutor-robot> from <div class="home-robot-scene voice-robot-scene has-room">…</div> subtree intercepts pointer events[22m
+[2m     - retrying click action[22m
+[2m       - waiting 500ms[22m
+[2m    - waiting for element to be visible, enabled and stable[22m
+
+    at /workspace/scratch/f36f4f3513b3/ai-tutor-integration/frontend/tests/companion-product-wave.browser.mjs:51:12 {
+  log: [
+    "  - waiting for locator('main.voice-view').locator('button[data-motion-start]')",
+    '    - locator resolved to <button type="button" class="text-button" data-motion-start="true">让小宇挥手</button>',
+    '  - attempting click action',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is visible, enabled and stable',
+    '      - scrolling into view if needed',
+    '      - done scrolling',
+    '      - <ai-tutor-robot lang="zh" mood="idle" data-mood="idle" character="robot" data-pose-held="true" data-character="robot" data-render-state="ready" data-pose-source="unknown" aria-label="显示摄像头转动姿态的3D伙伴" pose="{"camera_session_id":null,"connected":false,"fresh":false,"neutral_pan_deg":0,"neutral_tilt_deg":0,"pan_deg":null,"pan_sign":-1,"revision":null,"source":"unknown","tilt_deg":null,"tilt_sign":1}"></ai-tutor-robot> from <div class="home-robot-scene voice-robot-scene has-room">…</div> subtree intercepts pointer events',
+    '    - retrying click action',
+    '    - waiting 20ms',
+    '    - waiting for element to be visible, enabled and stable',
+    '    - element is visible, enabled and stable',
+    '    - scrolling into view if needed',
+    '    - done scrolling',
+    '    - <ai-tutor-robot lang="zh" mood="idle" data-mood="idle" character="robot" data-pose-held="true" data-character="robot" data-render-state="ready" data-pose-source="unknown" aria-label="显示摄像头转动姿态的3D伙伴" pose="{"camera_session_id":null,"connected":false,"fresh":false,"neutral_pan_deg":0,"neutral_tilt_deg":0,"pan_deg":null,"pan_sign":-1,"revision":null,"source":"unknown","tilt_deg":null,"tilt_sign":1}"></ai-tutor-robot> from <div class="home-robot-scene voice-robot-scene has-room">…</div> subtree intercepts pointer events',
+    '  - retrying click action',
+    '    - waiting 100ms',
+    '    - waiting for element to be visible, enabled and stable',
+    '    - element is not stable',
+    '  - retrying click action',
+    '    - waiting 100ms',
+    '    10 × waiting for element to be visible, enabled and stable',
+    '       - element is visible, enabled and stable',
+    '       - scrolling into view if needed',
+    '       - done scrolling',
+    '       - <ai-tutor-robot lang="zh" mood="idle" data-mood="idle" character="robot" data-pose-held="true" data-character="robot" data-render-state="ready" data-pose-source="unknown" aria-label="显示摄像头转动姿态的3D伙伴" pose="{"camera_session_id":null,"connected":false,"fresh":false,"neutral_pan_deg":0,"neutral_tilt_deg":0,"pan_deg":null,"pan_sign":-1,"revision":null,"source":"unknown","tilt_deg":null,"tilt_sign":1}"></ai-tutor-robot> from <div class="home-robot-scene voice-robot-scene has-room">…</div> subtree intercepts pointer events',
+    '     - retrying click action',
+    '       - waiting 500ms',
+    '    - waiting for element to be visible, enabled and stable'
+  ],
+  name: 'TimeoutError'
+}
+
+Node.js v24.22.3
+Error: product wave browser failed
+test server::companion_motion::tests::product_voice_wave_reaches_the_core_and_the_visible_renderer ... FAILED
+
+failures:
+
+failures:
+    server::companion_motion::tests::product_voice_wave_reaches_the_core_and_the_visible_renderer
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 820 filtered out; finished in 32.15s
+
+error: test failed, to rerun pass `-p ai-tutor --lib`

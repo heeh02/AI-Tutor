@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "kind": "windows_fixture_success_observation",
+  "source_sha": "d605113694343348b479e2473ef622e3e6d377d1",
+  "source_tree": "90843feac79fa458fb066e1932eca04db3a7f006",
+  "run_id": 46608462520,
+  "job_id": 142507201993,
+  "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46608462520/job/142507201993",
+  "job_conclusion": "success",
+  "exit_code": 0,
+  "python": "3.12.10",
+  "test_methods_run": 370,
+  "passed": 365,
+  "skipped": 5,
+  "test_method_failures": 0,
+  "test_method_errors": 0,
+  "suite_setup_errors": 0,
+  "duration_seconds": 543.151,
+  "archive_tests": {
+    "passed": 16,
+    "failed": 0,
+    "copied_policy_fault_was_injected_and_no_archive_was_published": true
+  },
+  "native_stat_observation": {
+    "same_file": true,
+    "different_fields": [
+      "st_ctime_ns"
+    ]
+  },
+  "node_renderer_tests": {
+    "tests": 88,
+    "passed": 88,
+    "failed": 0,
+    "skipped": 0
+  },
+  "full_job_log": {
+    "retention": "GitHub job log; bounded excerpt archived here",
+    "bytes": 148316,
+    "sha256": "2c77f85cb1e7ce58294220e3d91638770a02d6b553fab6ce5e8cdfa40f2f2fde"
+  },
+  "excerpt": {
+    "path": "windows-fixture-excerpt.txt",
+    "bytes": 5053,
+    "sha256": "89d2cea310c4cbdfb132e80b1f024a6b8fbaef04094cf50c36dc820d52fa7089"
+  },
+  "scope": "Native Windows software fixtures and Node renderer subset. Synthetic candidate/model interfaces are not full native product, physical device, model quality, or full candidate acceptance.",
+  "recorded_at": "2026-12-01T08:48:02.837226+00:00"
+}

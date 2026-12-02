@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46424966340",
+  "job_id": 141869461428,
+  "workflow": "Release offline checks",
+  "job": "fixture-checks",
+  "platform": "Windows Server 2022",
+  "conclusion": "success",
+  "branch_head": "a858240518b25d963fec1486bb9b49f0f6337a0f",
+  "production_source": "b63c3fd9919c26e5dd77887dc6ca30ba098ea23f",
+  "integration_source": "12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7",
+  "checked_out_merge_source": "b82c9cbcc009eb703430ff0cbd195b81f1305e56",
+  "results": {
+    "python": {
+      "ran": 140,
+      "passed": 139,
+      "skipped": 1,
+      "failed": 0
+    },
+    "node_renderer_subset": {
+      "passed": 88,
+      "failed": 0
+    },
+    "powershell_toolchain_tests": 12,
+    "installer_transactions": "passed",
+    "central_preflight_eligible": 12,
+    "central_preflight_total": 31,
+    "central_actual_scenarios_run": 0
+  },
+  "scope": "Real Windows software fixtures; renderer subset excludes the new standalone scene tests. No full native product build, real models, hardware GPU or devices.",
+  "raw_log": {
+    "path": "windows-fixture-run46424966340.log",
+    "sha256": "de302146ee8eaf4b8dd4e9c28f5226c52f1c9abf460742c71c86bf53558a7628",
+    "bytes": 93759
+  }
+}

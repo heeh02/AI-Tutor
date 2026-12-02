@@ -15,7 +15,7 @@ pub struct CompanionContextSnapshot {
 }
 
 impl CompanionContextSnapshot {
-    pub fn new(identity: &CompanionIdentity, task: &str, value: Value) -> Result<Self> {
+    pub fn new(identity: &CompanionIdentity, task: &str, mut value: Value) -> Result<Self> {
         ensure!(
             [
                 "tutor_turn",
@@ -34,18 +34,21 @@ impl CompanionContextSnapshot {
             identity: Value,
             task: &'a str,
         }
-        let envelope = Envelope {
-            context: &value,
-            identity: identity.as_value(),
-            task,
-        };
         // A fixed-capacity writer rejects oversized contexts before hashing or copying
         // their world projection; this is a model request path, not a frame loop.
         let mut bytes = vec![0; MAX_CONTEXT_BYTES];
-        let mut remaining = bytes.as_mut_slice();
-        serde_json::to_writer(&mut remaining, &envelope)
-            .map_err(|_| anyhow::anyhow!("companion_context_too_large"))?;
-        let used = MAX_CONTEXT_BYTES - remaining.len();
+        let mut encode = |value: &Value| -> Result<usize> {
+            let mut remaining = bytes.as_mut_slice();
+            let envelope = Envelope {
+                context: value,
+                identity: identity.as_value(),
+                task,
+            };
+            serde_json::to_writer(&mut remaining, &envelope)
+                .map_err(|_| anyhow::anyhow!("companion_context_too_large"))?;
+            Ok(MAX_CONTEXT_BYTES - remaining.len())
+        };
+        let mut used = encode(&value)?;
         if task == "motion_plan" {
             let world = &value["world"];
             ensure!(
@@ -61,6 +64,12 @@ impl CompanionContextSnapshot {
                         .is_some_and(|revision| world["world_revision"] == revision),
                 "companion_context_world_contract"
             );
+            // Keep the full input bound above. The fixed model snapshot contains
+            // the rig and mount but no continuously changing browser reports.
+            // Both attempts on a fallback therefore see exactly this same payload.
+            if super::world::clear_renderer_samples(&mut value["world"]) {
+                used = encode(&value)?;
+            }
         }
         Ok(Self {
             id: format!("ctx_{:x}", Sha256::digest(&bytes[..used])),
@@ -174,5 +183,29 @@ mod tests {
                 "{pointer}"
             );
         }
+    }
+
+    #[test]
+    fn execution_runtime_is_local_and_does_not_change_the_model_snapshot() {
+        let mut world = super::super::world_snapshot(Some(&identity()), &json!({}), "lite");
+        let revision = world["world_revision"].clone();
+        let first =
+            CompanionContextSnapshot::new(&identity(), "motion_plan", json!({"world":world}))
+                .unwrap();
+        world["execution_runtime"]["diagnostics"] =
+            json!({"events":[{"code":"motion_start_pose_stale","request_tag":"opaque"}]});
+        world["execution_runtime"]["recovery"] = json!({"next_action":"new_intent"});
+        let second =
+            CompanionContextSnapshot::new(&identity(), "motion_plan", json!({"world":world}))
+                .unwrap();
+        assert!(first.matches(&second));
+        assert_eq!(world["world_revision"], revision);
+        assert!(second.value()["world"].get("execution_runtime").is_none());
+        // Excluding diagnostics must not exclude any ordinary planning fact.
+        world["perception"]["capture_running"] = json!(true);
+        assert!(
+            CompanionContextSnapshot::new(&identity(), "motion_plan", json!({"world":world}))
+                .is_err()
+        );
     }
 }

@@ -69,12 +69,6 @@ pub struct RecallCandidate {
 fn digest(value: &Value) -> String {
     format!("{:x}", Sha256::digest(value.to_string().as_bytes()))
 }
-fn allowed_memory(memory: &Value) -> bool {
-    s(memory, "activity_scope") == "modular_rover"
-        && (s(memory, "scope") == "current_activity"
-            || (s(memory, "scope") == "cross_session_explicit"
-                && s(memory, "kind") == "help_preference"))
-}
 fn decode_vector(bytes: &[u8], profile: EmbeddingProfile) -> Option<Vec<f32>> {
     if bytes.len() != profile.dimension() * 4 {
         return None;
@@ -192,7 +186,9 @@ impl Store {
             Err(_) => return Ok(None),
         };
         let memory = &evidence["memory"];
-        if !allowed_memory(memory) || evidence["comparison_context"]["status"] == "unavailable" {
+        if evidence["comparison_context"]["status"] == "unavailable"
+            || !self.admitted_memory_evidence(&evidence, None)?
+        {
             return Ok(None);
         }
         let mut links = evidence["source_links"].as_array().unwrap().clone();
@@ -261,19 +257,32 @@ impl Store {
 
     /// Count the exact teaching recall scope, including selected ancestors and
     /// separately authorized preferences. TooLong remains eligible but unindexed.
-    pub fn embedding_coverage_for_session(&self, sid: &str, model_key: &str) -> Result<EmbeddingCoverage> {
-        ensure!(EmbeddingProfile::from_model_key(model_key).is_some(), "向量模型profile未注册");
+    pub fn embedding_coverage_for_session(
+        &self,
+        sid: &str,
+        model_key: &str,
+    ) -> Result<EmbeddingCoverage> {
+        ensure!(
+            EmbeddingProfile::from_model_key(model_key).is_some(),
+            "向量模型profile未注册"
+        );
         self.tx(|| {
             let (lid, activities) = self.session_memory_activities(sid)?;
-            let indexed: HashSet<_> = self.eligible_memory_embeddings(&lid, model_key)?
-                .into_iter().map(|row| row.snapshot.memory_id).collect();
+            let indexed: HashSet<_> = self
+                .eligible_memory_embeddings(&lid, model_key)?
+                .into_iter()
+                .map(|row| row.snapshot.memory_id)
+                .collect();
             let mut coverage = EmbeddingCoverage::default();
             for memory in self.active_memories(&lid)? {
-                if !allowed_memory(&memory) || !self.memory_in_activity(&lid, &memory, &activities)? {
+                if !self.memory_in_activity(&lid, &memory, &activities)? {
                     continue;
                 }
                 let mid = s(&memory, "memory_id");
-                if self.memory_embedding_snapshot(&lid, mid, model_key)?.is_some() {
+                if self
+                    .memory_embedding_snapshot(&lid, mid, model_key)?
+                    .is_some()
+                {
                     coverage.eligible += 1;
                     coverage.indexed += usize::from(indexed.contains(mid));
                 }
@@ -289,23 +298,26 @@ impl Store {
             let (lid, activities) = self.session_memory_activities(sid)?;
             let mut preferences = Vec::new();
             for memory in self.active_memories(&lid)? {
-                if memory["kind"] != "help_preference" || memory["scope"] != "cross_session_explicit"
-                    || !self.memory_in_activity(&lid, &memory, &activities)? {
+                if memory["kind"] != "help_preference"
+                    || memory["scope"] != "cross_session_explicit"
+                    || !self.memory_in_activity(&lid, &memory, &activities)?
+                {
                     continue;
                 }
-                // Recheck live source links and source grades just as the final
-                // context does; never promote a stored summary's asserted grade.
-                if self.memory_evidence(&lid, s(&memory,"memory_id")).is_ok() {
-                    preferences.push(memory);
-                }
+                preferences.push(memory);
             }
-            preferences.sort_by(|a,b| s(b,"updated_at").cmp(s(a,"updated_at"))
-                .then_with(||s(a,"memory_id").cmp(s(b,"memory_id"))));
+            preferences.sort_by(|a, b| {
+                s(b, "updated_at")
+                    .cmp(s(a, "updated_at"))
+                    .then_with(|| s(a, "memory_id").cmp(s(b, "memory_id")))
+            });
             let mut result = Vec::new();
             let mut remaining = 2400usize;
             for memory in preferences {
-                if result.len() == 5 { break; }
-                let size = s(&memory,"content").chars().count();
+                if result.len() == 5 {
+                    break;
+                }
+                let size = s(&memory, "content").chars().count();
                 if size <= remaining {
                     remaining -= size;
                     result.push(memory);
@@ -471,15 +483,17 @@ impl Store {
         // A short local transaction keeps ranking and final evidence checks on
         // one snapshot. The query vector was computed before entering here.
         self.tx(|| {
-            let lexical: Vec<_> = if ranking == CandidateRanking::HybridRrf {
-                self.recall_in_activity(lid, query, 5, activity)?
-                    .into_iter()
-                    .filter(allowed_memory)
-                    .filter(|memory| self.memory_evidence(lid, s(memory, "memory_id")).is_ok())
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let mut lexical = Vec::new();
+            if ranking == CandidateRanking::HybridRrf {
+                for memory in self.recall_in_activity(lid, query, 5, activity)? {
+                    let Ok(evidence) = self.memory_evidence(lid, s(&memory, "memory_id")) else {
+                        continue;
+                    };
+                    if self.admitted_memory_evidence(&evidence, activity)? {
+                        lexical.push(memory);
+                    }
+                }
+            }
             let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
             for (rank, memory) in lexical.into_iter().enumerate() {
                 candidates.insert(
@@ -501,13 +515,8 @@ impl Store {
                 let mut dense = Vec::new();
                 for row in self.eligible_memory_embeddings(lid, query.model_key)? {
                     let evidence = self.memory_evidence(lid, &row.snapshot.memory_id)?;
-                    if !allowed_memory(&evidence["memory"]) {
+                    if !self.admitted_memory_evidence(&evidence, activity)? {
                         continue;
-                    }
-                    if let Some(activity) = activity {
-                        if !self.memory_in_activity(lid, &evidence["memory"], activity)? {
-                            continue;
-                        }
                     }
                     dense.push((cosine(query.values, &row.vector), row.snapshot.memory_id));
                 }

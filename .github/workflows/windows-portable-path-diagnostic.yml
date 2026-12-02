@@ -1,0 +1,47 @@
+name: Windows portable path diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-paths:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify portable evidence and native Windows path aliases
+        shell: pwsh
+        env:
+          PYTHONPATH: scripts/validation
+        run: python -B -m unittest -v test_release_portable
+
+      - name: Check the platform monotonic-time boundary without changing product code
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc +1.100.1 --version --verbose
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc +1.100.1 --edition=2024 --crate-name instant_boundary scripts/validation/instant_boundary_diagnostic.rs -o "$env:RUNNER_TEMP/instant_boundary.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/instant_boundary.exe"
+          exit $LASTEXITCODE
+      - name: Check independent exporter path aliases and uninstall evidence rejection
+        shell: pwsh
+        env:
+          PYTHONPATH: scripts/validation
+        run: python -B -m unittest -v test_release_ci_export
+
+      - name: Exercise the public installer and native Windows file transactions
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
+      - name: Exercise installer and uninstaller path and interruption contracts
+        shell: pwsh
+        env:
+          PYTHONPATH: scripts/validation
+        run: python -B -m unittest -v test_release_install_smoke

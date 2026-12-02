@@ -1,0 +1,44 @@
+{
+  "base": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "sql_cases": 10,
+  "rust_tests_completed": 0,
+  "build_result": "terminated_before_tests",
+  "raw_logs": {
+    "baseline-c0080c3-store.log": {
+      "sha256": "ed14252daff6a94c6a1d046d30d4cb1d9d8efb81222e7b4963b59a24d3085ebc",
+      "bytes": 32331
+    },
+    "e13-recovery-first.log": {
+      "sha256": "dfa2699c34ac57119a309f77b0290c4e22ac012363c50a4d6c47b6c781cf5fb6",
+      "bytes": 500
+    },
+    "baseline-c0080c3-workstation.log": {
+      "sha256": "1fe73abbf8c0d3329c1eff0277d71e7ada470c9ca9d087096725ab6f4bf75e8f",
+      "bytes": 32613
+    },
+    "baseline-c0080c3-serial-backend.log": {
+      "sha256": "7e298473c40aa1c89712305456e7599da21365647e96f1ebc59e6e1862702c7d",
+      "bytes": 32364
+    },
+    "e13-library-check.log": {
+      "sha256": "353f5b6e1b008061489a0b4e5de24eb6a7a66ee98d2d32619ebd1c5a3ad4acd8",
+      "bytes": 1139
+    },
+    "e13-recovery-second.log": {
+      "sha256": "405bc9ac0fa0bac83e3b73887559fe50ad3648c4494425f1f3d8b876eca3f0cf",
+      "bytes": 43854
+    },
+    "e13-view-sql.log": {
+      "sha256": "d0c7e93dbab6bcbf043b6c67277c04823e32d7315ae54a0e38c772b0497d4750",
+      "bytes": 81
+    },
+    "e13-library-check-fixed.log": {
+      "sha256": "45855209c501fe9c757ba1f8ffb68f33233b52ff25991e2402b91698087bed52",
+      "bytes": 32263
+    },
+    "e13-recovery-codegen256.log": {
+      "sha256": "0771bb13e92b308800873293c2c6703fbd8ef15f047a73cb30a04fc92b5e6680",
+      "bytes": 11086
+    }
+  }
+}

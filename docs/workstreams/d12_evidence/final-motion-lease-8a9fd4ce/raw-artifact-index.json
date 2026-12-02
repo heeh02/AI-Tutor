@@ -1,0 +1,35 @@
+{
+  "source_root": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T132455Z-l1lqq5js",
+  "files": [
+    {
+      "relative_path": "compile.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T132455Z-l1lqq5js/compile.log",
+      "bytes": 2431,
+      "sha256": "d9f7b602dee5ee163e3da1a7c2e9c9696ee842cd98619151d82d3a86cd102e32"
+    },
+    {
+      "relative_path": "motion/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T132455Z-l1lqq5js/motion/browser.json",
+      "bytes": 2099,
+      "sha256": "6f7df2163b79ffeaaf2ad95fc7425156a6c06dccbf027c27542817464aa87156"
+    },
+    {
+      "relative_path": "motion/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T132455Z-l1lqq5js/motion/case.log",
+      "bytes": 202,
+      "sha256": "f1e60740b056a27fff7c2925219473dd6ec9d174bc3e2728270a9d742f397d38"
+    },
+    {
+      "relative_path": "motion/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T132455Z-l1lqq5js/motion/rust.json",
+      "bytes": 240,
+      "sha256": "2a298bead959dfec814b8545cc7587fdda86e08029cdc44f316d3d4fcd374ac3"
+    },
+    {
+      "relative_path": "summary.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T132455Z-l1lqq5js/summary.json",
+      "bytes": 2035,
+      "sha256": "d4bb5dd1d47b3684ef43c5b147fbf2e62cd31337d74b95fe864f55eb3fc21bc0"
+    }
+  ]
+}

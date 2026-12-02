@@ -1,0 +1,513 @@
+{
+  "cases": [
+    {
+      "available": true,
+      "case_id": "f.toolchain.fixtures",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "f.install.portable",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "f.release.python_fixtures",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "b.renderer.node",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.windows.backend_integration",
+      "issues": [
+        {
+          "detail": "Missing installed prerequisite: libclang",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/yolov8n-face-lindevs.onnx: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/native/onnxruntime.dll: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/native/onnxruntime_providers_shared.dll: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.windows.face_onnx",
+      "issues": [
+        {
+          "detail": "Missing installed prerequisite: libclang",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/yolov8n-face-lindevs.onnx: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/native/onnxruntime.dll: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/native/onnxruntime_providers_shared.dll: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "d.windows.ui_tests",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.windows.wasm_check",
+      "issues": [
+        {
+          "detail": "Missing installed prerequisite: wasm32_rust_std",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "f.windows.ntfs_transactions",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.windows.frozen_install",
+      "issues": [
+        {
+          "detail": "Freeze the candidate's --build-report and its independently recorded --build-report-sha256.",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.windows.clean_system",
+      "issues": [
+        {
+          "detail": "Operator scope required: disposable_windows_image",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "A pinned, redacted operator field observation is required.",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Freeze the candidate's --build-report and its independently recorded --build-report-sha256.",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.windows.previous_release_upgrade",
+      "issues": [
+        {
+          "detail": "Freeze the candidate's --build-report and its independently recorded --build-report-sha256.",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Freeze a pinned --previous-install spec for this upgrade.",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.windows.frozen_rollback",
+      "issues": [
+        {
+          "detail": "Freeze the candidate's --build-report and its independently recorded --build-report-sha256.",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.release.http",
+      "issues": [
+        {
+          "detail": "Required file models/companion/whale-child.glb: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/companion/whale-full.png: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/companion/whale-lips.png: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.release.webgl",
+      "issues": [
+        {
+          "detail": "Missing installed prerequisite: python_playwright",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/companion/whale-child.glb: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/companion/whale-full.png: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/companion/whale-lips.png: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "ab.m1.wave_stay",
+      "issues": [
+        {
+          "detail": "Missing installed prerequisite: node_playwright",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "de.m1.story",
+      "issues": [
+        {
+          "detail": "Missing installed prerequisite: python_playwright",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "a.motion_lifecycle",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "b.rig_interruption",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "c.capability_evidence",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "c.teaching_fallback",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "d.visible_delivery",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": true,
+      "case_id": "e.learning_memory",
+      "issues": [],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "c.real_omni_motion",
+      "issues": [
+        {
+          "detail": "Operator scope required: local_omni_inference",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "Required file runtime/omni-runtime/Scripts/python.exe: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00001-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00002-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00003-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00004-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Provide a reserved C6 slot and pinned model_batch config and site inventory.",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource gpu: unknown",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource omni_port: unknown",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "c.real_deepseek_fallback",
+      "issues": [
+        {
+          "detail": "Operator scope required: local_omni_inference",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "Operator scope required: remote_deepseek_synthetic_text",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "Missing installed prerequisite: deepseek_dpapi_file",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file runtime/omni-runtime/Scripts/python.exe: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00001-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00002-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00003-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/qwen-omni/model-00004-of-00004.safetensors: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Provide a reserved C6 slot and pinned model_batch config and site inventory.",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource gpu: unknown",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource omni_port: unknown",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "c.synthetic_voice",
+      "issues": [
+        {
+          "detail": "Operator scope required: local_voice_inference",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "Provide a reserved C6 slot and pinned model_batch config and site inventory.",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource gpu: unknown",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource audio_output: unknown",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.field_touch",
+      "issues": [
+        {
+          "detail": "Operator scope required: physical_touch",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "A pinned, redacted operator field observation is required.",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "c.field_listening",
+      "issues": [
+        {
+          "detail": "Operator scope required: speaker_listening",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "A pinned, redacted operator field observation is required.",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "c.field_microphone",
+      "issues": [
+        {
+          "detail": "Operator scope required: physical_microphone",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "Provide the independently reviewed physical microphone key-set SHA-256.",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource microphone: unknown",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.field_camera",
+      "issues": [
+        {
+          "detail": "Operator scope required: physical_single_camera_stream",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "Python package websockets requires 15.0.1; observed missing",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Python package Pillow requires 12.3.0; observed missing",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Python package psutil requires 7.0.0; observed missing",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/yolov8n-face-lindevs.onnx: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/native/onnxruntime.dll: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Required file models/native/onnxruntime_providers_shared.dll: FileNotFoundError",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource camera: unknown",
+          "reason": "ENV_REQUIRED"
+        },
+        {
+          "detail": "Exclusive resource workstation: unknown",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    },
+    {
+      "available": false,
+      "case_id": "f.field_ptz",
+      "issues": [
+        {
+          "detail": "Operator scope required: physical_ptz_motion",
+          "reason": "NOT_AUTHORIZED"
+        },
+        {
+          "detail": "A pinned, redacted operator field observation is required.",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "required": true
+    }
+  ],
+  "environment": {
+    "authorizations": [],
+    "dependencies": [],
+    "machine": "AMD64",
+    "model_site": null,
+    "observed": {
+      "descriptor_pid": null,
+      "descriptor_pid_exists": null,
+      "descriptor_port": null,
+      "gpu_vram_mib": null,
+      "listening_project_ports": [],
+      "project_descriptor": "absent"
+    },
+    "operator_occupancy": {},
+    "physical_microphone_key_set_sha256": null,
+    "python_version": "3.12.10",
+    "system": "Windows",
+    "tools_found": {
+      "cargo": true,
+      "chromium": true,
+      "cmake": true,
+      "git": true,
+      "libclang": false,
+      "msvc_x64": true,
+      "node": true,
+      "node_playwright": false,
+      "powershell": true,
+      "python": true,
+      "python_playwright": false,
+      "wasm32_rust_std": false,
+      "windows_sdk": true
+    }
+  },
+  "exit_code": 2,
+  "kind": "acceptance_preflight",
+  "schema_version": 1
+}

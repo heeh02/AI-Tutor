@@ -7,6 +7,27 @@ use crate::{
 use serde_json::Value;
 use yew::prelude::*;
 
+pub(crate) fn render_recap(language: &str, items: &[Value]) -> Html {
+    if items.is_empty() { return Html::default(); }
+    let en = language == "en";
+    let title = if en {"Activity recap · In the learner's words"} else {"活动小结 · 孩子原话"};
+    html! {<section class="activity-recap" aria-label={title}>
+        <h4>{title}</h4>
+        <dl>{for items.iter().take(3).map(|item| {
+            let label = match (item["kind"].as_str(), en) {
+                (Some("project"), true) => "Project",
+                (Some("project"), false) => "作品和任务",
+                (Some("reported"), true) => "Reported observation",
+                (Some("reported"), false) => "当时的观察",
+                (Some("planned"), true) => "Planned next step",
+                (Some("planned"), false) => "当时的计划",
+                _ => return Html::default(),
+            };
+            html!{<><dt>{label}</dt><dd>{item["text"].as_str().unwrap_or("")}</dd></>}
+        })}</dl>
+    </section>}
+}
+
 fn field_source(state: &Value, field: &str) -> Value {
     state[field]
         .get("source_type")

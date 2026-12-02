@@ -1,7 +1,12 @@
+use std::time::Instant;
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{CompanionIdentity, motion::LITE_RIG_VERSION};
+use super::{
+    CompanionIdentity, execution::MotionExecutionKernel, motion::LITE_RIG_VERSION,
+    motion_execution_capabilities,
+};
 
 const TARGET_MAX_AGE_MS: f64 = 400.0;
 const IMAGE_SPACE: &str = "normalized_image_unmirrored";
@@ -148,12 +153,42 @@ fn camera_pose(camera: &Value) -> Option<Value> {
     )
 }
 
-// Exclude only observation clocks and sample identifiers. Re-sampling the same
-// planning facts must not invalidate a pending plan. Hash all other projected
-// fields, including source spaces, freshness transitions and lifecycle epochs.
+// A registered renderer reports pose and progress independently of planning.
+// Keep the registry facts (binding, rig and mount state), as well as unknown
+// top-level facts, in the digest. Legacy unbound worlds retain their original checks.
+pub(super) fn clear_renderer_samples(world: &mut Value) -> bool {
+    let runtime_removed = world
+        .as_object_mut()
+        .is_some_and(|fields| fields.remove("execution_runtime").is_some());
+    let Some(virtual_state) = world.get_mut("virtual").and_then(Value::as_object_mut) else {
+        return runtime_removed;
+    };
+    if !virtual_state
+        .get("renderer_binding")
+        .is_some_and(Value::is_object)
+    {
+        return runtime_removed;
+    }
+    let mut changed = runtime_removed;
+    for key in [
+        "position",
+        "yaw_deg",
+        "observation",
+        "active_plan",
+        "previous_mount_action",
+    ] {
+        if let Some(value) = virtual_state.get_mut(key) {
+            changed |= !value.is_null();
+            *value = Value::Null;
+        }
+    }
+    changed
+}
+
 pub(super) fn planning_revision(world: &Value) -> Option<String> {
     let mut facts = world.clone();
     facts.as_object_mut()?.remove("world_revision");
+    clear_renderer_samples(&mut facts);
     let perception = facts.get_mut("perception")?.as_object_mut()?;
     perception.remove("frame_id");
     perception.remove("frame_age_ms");
@@ -178,6 +213,48 @@ pub fn world_snapshot(
     identity: Option<&CompanionIdentity>,
     camera: &Value,
     renderer: &str,
+) -> Value {
+    let mut world = build_world(identity, camera, renderer, Value::Null);
+    world["execution_runtime"] = json!({"schema_version":"motion_runtime_projection_v1",
+        "capabilities":motion_execution_capabilities(),"recovery":null,"diagnostics":null});
+    world
+}
+
+pub fn world_snapshot_with_execution(
+    identity: &CompanionIdentity,
+    camera: &Value,
+    kernel: &mut MotionExecutionKernel,
+    now: Instant,
+) -> Value {
+    let mut world = planning_world_with_execution(identity, camera, kernel, now);
+    world["execution_runtime"] = json!({"schema_version":"motion_runtime_projection_v1",
+        "capabilities":motion_execution_capabilities(),
+        "recovery":kernel.recovery_projection(identity, now),
+        "diagnostics":kernel.diagnostics_for(identity, now)});
+    world
+}
+
+/// The same planning facts without constructing local recovery/diagnostic views.
+/// Claim's original start window includes this work, so keep the fast path bounded.
+pub fn planning_world_with_execution(
+    identity: &CompanionIdentity,
+    camera: &Value,
+    kernel: &mut MotionExecutionKernel,
+    now: Instant,
+) -> Value {
+    build_world(
+        Some(identity),
+        camera,
+        "lite",
+        kernel.world_projection(identity, now),
+    )
+}
+
+fn build_world(
+    identity: Option<&CompanionIdentity>,
+    camera: &Value,
+    renderer: &str,
+    projection: Value,
 ) -> Value {
     let owner = identity.map(CompanionIdentity::as_value);
     let rig = (renderer == "lite").then_some(LITE_RIG_VERSION);
@@ -213,6 +290,16 @@ pub fn world_snapshot(
         },
         "execution":{"virtual_only":true,"actuator_execution":false}
     });
+    if let Value::Object(projection) = projection {
+        let virtual_state = world["virtual"]
+            .as_object_mut()
+            .expect("virtual world object");
+        virtual_state.extend(projection);
+        virtual_state.insert(
+            "note".into(),
+            json!("root_pose_is_last_accepted_browser_report"),
+        );
+    }
     world["world_revision"] = json!(
         planning_revision(&world).expect("world projection has perception and virtual fields")
     );

@@ -85,6 +85,8 @@ pub struct DeliveryBinding {
 #[derive(Clone, Debug, Serialize)]
 pub struct TutorSegment {
     binding: DeliveryBinding,
+    #[serde(skip)]
+    pub(crate) observed_endpoint: Option<crate::gpu_resource_policy::observations::Endpoint>,
     sequence: usize,
     text: String,
     used_evidence_ids: Vec<String>,
@@ -111,6 +113,8 @@ pub struct ValidatedTutorReply {
     binding: DeliveryBinding,
     segment_count: usize,
     reply: Value,
+    pub(crate) teaching_route: Option<Value>,
+    pub(crate) scene_skill: Option<&'static str>,
 }
 impl ValidatedTutorReply {
     pub fn reply(&self) -> &Value {
@@ -210,26 +214,27 @@ impl SegmentDecoder {
             failure("output_limit", "流式输出总量超限")
         );
         self.bytes += bytes.len();
-        self.pending.extend_from_slice(bytes);
         let mut emitted = vec![];
-        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
+        // Retain only the unfinished line. Draining an entire provider burst
+        // from the front of a Vec once per newline makes blank-line bursts quadratic.
+        for part in bytes.split_inclusive(|byte| *byte == b'\n') {
+            let terminated = part.ends_with(b"\n");
+            let body = part.strip_suffix(b"\n").unwrap_or(part);
             ensure!(
-                end <= MAX_LINE_BYTES,
+                body.len() <= MAX_LINE_BYTES - self.pending.len(),
                 failure("line_limit", "流式输出单行超限")
             );
-            let line: Vec<u8> = self.pending.drain(..=end).collect();
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
-            }
-            let record = parse_record(&line)?;
-            if let Some(segment) = self.consume_record(record)? {
-                emitted.push(segment);
+            self.pending.extend_from_slice(body);
+            if terminated {
+                if !self.pending.iter().all(u8::is_ascii_whitespace) {
+                    let record = parse_record(&self.pending)?;
+                    if let Some(segment) = self.consume_record(record)? {
+                        emitted.push(segment);
+                    }
+                }
+                self.pending.clear();
             }
         }
-        ensure!(
-            self.pending.len() <= MAX_LINE_BYTES,
-            failure("line_limit", "流式输出单行超限")
-        );
         ensure!(
             self.final_reply.is_none() || self.pending.iter().all(u8::is_ascii_whitespace),
             failure("text_after_final", "final之后仍有输出")
@@ -248,9 +253,16 @@ impl SegmentDecoder {
                 request_id,
                 sequence,
                 text,
-                used_evidence_ids,
+                mut used_evidence_ids,
             } => {
                 self.validate_binding(&schema_version, &request_id)?;
+                if self.metadata_final {
+                    for id in &mut used_evidence_ids {
+                        if let Some(event) = self.resolve_label(id) {
+                            *id = event.to_owned();
+                        }
+                    }
+                }
                 ensure!(
                     sequence == self.segments.len() && sequence < MAX_SEGMENTS,
                     failure("segment_sequence", "教学片段编号或段数无效")
@@ -282,6 +294,7 @@ impl SegmentDecoder {
                 );
                 let segment = TutorSegment {
                     binding: self.binding.clone(),
+                    observed_endpoint: None,
                     sequence,
                     text,
                     used_evidence_ids,
@@ -320,6 +333,25 @@ impl SegmentDecoder {
             }
         }
     }
+    fn resolve_label(&self, id: &str) -> Option<&str> {
+        // Full IDs from older clients/fixtures retain their original meaning.
+        if self.evidence.contains(id) { return None; }
+        let digits = id.strip_prefix('@')?;
+        if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        let index = digits.parse::<usize>().ok()?.checked_sub(1)?;
+        self.request["context"]["evidence"].get(index)?["event_id"].as_str()
+    }
+
+    fn expand_citations(&self, ids: Option<&mut Value>) {
+        if let Some(list) = ids.and_then(Value::as_array_mut) {
+            for id in list {
+                if let Some(event) = id.as_str().and_then(|label| self.resolve_label(label)) {
+                    *id = json!(event);
+                }
+            }
+        }
+    }
+
     fn accept_final(
         &mut self,
         schema_version: &str,
@@ -343,6 +375,16 @@ impl SegmentDecoder {
                 failure("metadata_reply_text_forbidden", "元数据终稿不得提供正文")
             );
             metadata.insert("reply_text".into(), json!(exact));
+        }
+        if derive_text {
+            self.expand_citations(reply.get_mut("used_evidence_ids"));
+            for field in ["task_update_candidates", "memory_candidates"] {
+                if let Some(candidates) = reply.get_mut(field).and_then(Value::as_array_mut) {
+                    for candidate in candidates {
+                        self.expand_citations(candidate.get_mut("source_event_ids"));
+                    }
+                }
+            }
         }
         validate_reply(&reply, &self.request).map_err(|error| {
             citation_failure(
@@ -392,6 +434,8 @@ impl SegmentDecoder {
             binding: self.binding,
             segment_count: self.segments.len(),
             reply,
+            teaching_route: None,
+            scene_skill: None,
         })
     }
     /// The caller must first confirm ACP end_turn and the final profile audit.

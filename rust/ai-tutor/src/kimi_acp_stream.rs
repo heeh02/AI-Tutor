@@ -341,8 +341,30 @@ fn stream_prompt(policy: &str, reply_schema: Value, request: &Value) -> Result<S
     build_prompt(&policy, &schema, request)
 }
 
-fn complete_prompt(policy: &str, reply_schema: Value, request: &Value) -> Result<String> {
-    build_prompt(policy, &reply_schema, request)
+fn complete_prompt(policy: &str, mut reply_schema: Value, request: &Value) -> Result<String> {
+    let fields = reply_schema["properties"].as_object_mut().ok_or_else(|| anyhow!("local_reply_schema_invalid"))?;
+    fields.remove("request_id");
+    fields.remove("schema_version");
+    reply_schema["required"] = json!(["reply_text", "teaching_move"]);
+    if request["_scene_opportunity"]["binding"]["expected_target"]["entity_id"] == "red-block" {
+        reply_schema["properties"]["scene_skill"] = json!({"enum":["none","approach_face","approach_face_wave"]});
+        reply_schema["required"].as_array_mut().unwrap().push(json!("scene_skill"));
+    }
+    let instruction = "Return one JSON object only. Start with reply_text in the child's language and teaching_move. Include task_update_candidates or memory_candidates only for a supported update, and needs_clarification only when appropriate. Use the short citation_label from context.evidence, such as @1, for used_evidence_ids and candidate source_event_ids. The host binds protocol and request identity. Omitted candidate or citation lists mean no proposal. Do not produce markdown.";
+    let policy = policy.replace("Return one JSON object only, exactly matching the supplied TutorReply schema.", instruction);
+    http_teaching_prompt(&policy, &reply_schema, &labelled_request(request))
+}
+
+fn labelled_request(request: &Value) -> Value {
+    let mut labelled = request.clone();
+    if let Some(rows) = labelled["context"]["evidence"].as_array_mut() {
+        for (index, row) in rows.iter_mut().enumerate() {
+            if row["event_id"].as_str().is_some() {
+                row["citation_label"] = json!(format!("@{}", index + 1));
+            }
+        }
+    }
+    labelled
 }
 
 /// Explicit metadata-final protocol. Legacy formatting above stays unchanged.
@@ -381,14 +403,14 @@ fn stream_prompt_metadata(
     );
     required.retain(|v| v.as_str() != Some("reply_text"));
     let policy = policy.replace(OLD_FORMAT,
-        "Return only newline-terminated JSONL records matching OUTPUT_SCHEMA using metadata_v2. Emit 1 to 12 segment records in order, then exactly one final_metadata record and no more text. Each segment is one short teachable sentence, 1 to 320 Unicode characters; keep the entire reply at most 1600 characters. Sequence starts at 0. Generate teaching text only in segment.text. final_metadata.reply must omit reply_text entirely, including null: provide only the other required reply metadata. The server derives standard TutorReply 1.0 reply_text from the exact concatenation of validated segment.text strings. Include language-appropriate sentence spacing in segment.text itself: an English sentence after another sentence normally starts with a space. No separator is inserted between segments. Every segment used_evidence_ids must be available in this request, and final_metadata.reply.used_evidence_ids must include their union. Do not emit task or memory candidates before final_metadata. End every record, including final_metadata, with a newline.");
+        "Return only newline-terminated JSONL records matching OUTPUT_SCHEMA using metadata_v2. Emit 1 to 12 segment records in order, then exactly one final_metadata record and no more text. Each segment is one short teachable sentence, 1 to 320 Unicode characters; keep the entire reply at most 1600 characters. Sequence starts at 0. Generate teaching text only in segment.text. final_metadata.reply must omit reply_text entirely, including null: provide only the other required reply metadata. The server derives standard TutorReply 1.0 reply_text from the exact concatenation of validated segment.text strings. Include language-appropriate sentence spacing in segment.text itself: an English sentence after another sentence normally starts with a space. No separator is inserted between segments. In all used_evidence_ids and source_event_ids arrays, use only the short citation_label (for example @1) from a matching REQUEST_DATA.context.evidence entry, at most once. Copy only labels actually present. The server resolves these labels. Use [] for normal conversation, arithmetic, and facts from user_input or conversation history when no listed evidence item was used. Never cite a turn ID, request ID, a person's words, or an invented label. If context.evidence is empty all citation lists must be empty. final_metadata.reply.used_evidence_ids must include the union of the segment citations. Do not emit task or memory candidates before final_metadata. End every record, including final_metadata, with a newline.");
     let schema = json!({"oneOf":[
         {"type":"object","additionalProperties":false,"required":["schema_version","type","request_id","sequence","text","used_evidence_ids"],
          "properties":{"schema_version":{"const":"1.0"},"type":{"const":"segment"},"request_id":{"const":request["request_id"]},"sequence":{"type":"integer","minimum":0,"maximum":MAX_SEGMENTS-1},"text":{"type":"string","minLength":1,"maxLength":MAX_SEGMENT_CHARS},"used_evidence_ids":{"type":"array","maxItems":20,"uniqueItems":true,"items":{"type":"string"}}}},
         {"type":"object","additionalProperties":false,"required":["schema_version","type","request_id","segment_count","reply"],
          "properties":{"schema_version":{"const":"1.0"},"type":{"const":"final_metadata"},"request_id":{"const":request["request_id"]},"segment_count":{"type":"integer","minimum":1,"maximum":MAX_SEGMENTS},"reply":reply_schema}}
     ]});
-    build_prompt(&policy, &schema, request)
+    http_teaching_prompt(&policy, &schema, &labelled_request(request))
 }
 
 async fn publish(sender: &mpsc::Sender<TutorSegment>, segment: TutorSegment) -> Result<()> {
@@ -559,28 +581,31 @@ async fn workflow<R: AsyncRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
                     metrics["first_delta_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
                 }
                 phase(metrics, Phase::SegmentValidation);
-                let segments = match decoder.push(text.as_bytes()) {
-                    Ok(segments) => segments,
-                    Err(error) => {
-                        metrics["contract_diagnostics"] = decoder.diagnostics();
-                        return Err(error);
-                    }
-                };
-                for segment in segments {
-                    // A previously proven profile is not enough after a config
-                    // notification: fold the current durable journal again.
-                    verified_profile(home, &session, Some("low"), updates, metrics).await?;
-                    phase(metrics, Phase::SegmentValidation);
-                    if metrics["first_validated_segment_ms"].is_null() {
-                        metrics["first_validated_segment_ms"] =
-                            json!(started.elapsed().as_secs_f64() * 1000.0);
-                    }
-                    publish(sender, segment).await?;
-                    metrics["segments_enqueued"] =
-                        json!(metrics["segments_enqueued"].as_u64().unwrap_or(0) + 1);
-                    if metrics["first_segment_enqueued_ms"].is_null() {
-                        metrics["first_segment_enqueued_ms"] =
-                            json!(started.elapsed().as_secs_f64() * 1000.0);
+                // Publish a validated prefix before inspecting the next record in the same wire delta.
+                for line in text.as_bytes().split_inclusive(|byte| *byte == b'\n') {
+                    let segments = match decoder.push(line) {
+                        Ok(segments) => segments,
+                        Err(error) => {
+                            metrics["contract_diagnostics"] = decoder.diagnostics();
+                            return Err(error);
+                        }
+                    };
+                    for segment in segments {
+                        // A previously proven profile is not enough after a config
+                        // notification: fold the current durable journal again.
+                        verified_profile(home, &session, Some("low"), updates, metrics).await?;
+                        phase(metrics, Phase::SegmentValidation);
+                        if metrics["first_validated_segment_ms"].is_null() {
+                            metrics["first_validated_segment_ms"] =
+                                json!(started.elapsed().as_secs_f64() * 1000.0);
+                        }
+                        publish(sender, segment).await?;
+                        metrics["segments_enqueued"] =
+                            json!(metrics["segments_enqueued"].as_u64().unwrap_or(0) + 1);
+                        if metrics["first_segment_enqueued_ms"].is_null() {
+                            metrics["first_segment_enqueued_ms"] =
+                                json!(started.elapsed().as_secs_f64() * 1000.0);
+                        }
                     }
                 }
             }
@@ -651,6 +676,32 @@ impl KimiProvider {
         generation: u64,
         sender: mpsc::Sender<TutorSegment>,
     ) -> Result<ValidatedTutorReply> {
+        self.generate_segments_configured(request, generation, sender, None)
+            .await
+    }
+
+    /// An additive, explicitly authorized teaching route. Keep a policy clone
+    /// for identity-checked shown/audio receipts and permission revocation.
+    /// The policy binds this immutable request and shares one 90-second budget
+    /// across queueing, local inference, optional fallback, and channel delivery.
+    pub async fn generate_segments_with_route_policy(
+        &self,
+        request: &Value,
+        generation: u64,
+        sender: mpsc::Sender<TutorSegment>,
+        policy: TeachingRoutePolicy,
+    ) -> Result<ValidatedTutorReply> {
+        self.generate_segments_configured(request, generation, sender, Some(policy))
+            .await
+    }
+
+    async fn generate_segments_configured(
+        &self,
+        request: &Value,
+        generation: u64,
+        sender: mpsc::Sender<TutorSegment>,
+        route_policy: Option<TeachingRoutePolicy>,
+    ) -> Result<ValidatedTutorReply> {
         let kimi = self.foreground.is_kimi();
         let mut metrics = if kimi {
             initial_metrics(request, generation)
@@ -667,7 +718,13 @@ impl KimiProvider {
             metrics["requested_model_alias"] = json!(alias);
         }
         let result = self
-            .generate_segments_inner(request, generation, sender, &mut metrics)
+            .generate_segments_inner(
+                request,
+                generation,
+                sender,
+                &mut metrics,
+                route_policy.as_ref(),
+            )
             .await;
         // Preparation/spawn failures also replace the previous call's metrics.
         // Cleanup fields stay null when that outcome was not explicitly observed.
@@ -682,6 +739,10 @@ impl KimiProvider {
                     metrics["failure_code"] = json!(code);
                 } else if matches!(acp_failure(error), Some(AcpFailure::Cancelled)) {
                     metrics["failure_code"] = json!("request_cancelled");
+                } else if matches!(acp_failure(error), Some(AcpFailure::Deadline)) {
+                    metrics["failure_code"] = json!("teaching_deadline");
+                } else if matches!(acp_failure(error), Some(AcpFailure::ConsumerClosed)) {
+                    metrics["failure_code"] = json!("consumer_closed");
                 } else if metrics["failure_code"].is_null() {
                     metrics["failure_code"] = json!("foreground_operation_failed");
                 }
@@ -702,15 +763,21 @@ impl KimiProvider {
         generation: u64,
         sender: mpsc::Sender<TutorSegment>,
         metrics: &mut Value,
+        route_policy: Option<&TeachingRoutePolicy>,
     ) -> Result<ValidatedTutorReply> {
         phase(metrics, Phase::Prepare);
+        if let Some(policy) = route_policy {
+            policy.validate(request, generation)?;
+            metrics["context_snapshot_id"] = json!(policy.snapshot_id());
+            ensure!(!sender.is_closed(), AcpFailure::ConsumerClosed);
+        }
         if self.foreground.is_kimi() {
             ensure!(
                 self.state.lock().unwrap().ready,
                 "Kimi尚未完成原生无工具验证"
             );
         } else {
-            self.foreground.ensure_ready()?;
+            self.foreground.ensure_ready_for_route(route_policy)?;
         }
         ensure!(
             sender.max_capacity() <= SEGMENT_CHANNEL_CAPACITY,
@@ -718,33 +785,59 @@ impl KimiProvider {
         );
         SegmentDecoder::new(request, generation)?;
         let rid = s(request, "request_id");
+        let deadline = route_policy.map(|_| tokio::time::Instant::now() + DEADLINE);
         let (_guard, _, mut cancellation) =
             self.register_call(rid, s(request, "learner_id"), false)?;
         let queued = Instant::now();
         phase(metrics, Phase::Queue);
-        let _permit = tokio::select! { biased; _=cancellation.changed()=>bail!(AcpFailure::Cancelled), permit=self.gate.acquire()=>permit? };
+        let _permit = if let Some(deadline) = deadline {
+            tokio::select! { biased;
+                _ = cancellation.changed() => bail!(AcpFailure::Cancelled),
+                _ = tokio::time::sleep_until(deadline) => bail!(AcpFailure::Deadline),
+                _ = sender.closed() => bail!(AcpFailure::ConsumerClosed),
+                permit = self.gate.acquire() => permit?,
+            }
+        } else {
+            tokio::select! { biased;
+                _ = cancellation.changed() => bail!(AcpFailure::Cancelled),
+                permit = self.gate.acquire() => permit?,
+            }
+        };
         let acquired = Instant::now();
         ensure!(!*cancellation.borrow(), AcpFailure::Cancelled);
         #[cfg(test)]
         {
             let transport = self.scripted_segments.lock().unwrap().clone();
             if let Some(transport) = transport {
-                return self
-                    .run_scripted_segments(
-                        transport,
-                        request,
-                        generation,
-                        &sender,
-                        &mut cancellation,
-                    )
-                    .await;
+                let operation = self.run_scripted_segments(
+                    transport,
+                    request,
+                    generation,
+                    &sender,
+                    &mut cancellation,
+                );
+                return if let Some(deadline) = deadline {
+                    tokio::time::timeout_at(deadline, operation)
+                        .await
+                        .map_err(|_| AcpFailure::Deadline)?
+                } else {
+                    operation.await
+                };
             }
         }
         if !self.foreground.is_kimi() {
             metrics["queue_wait_ms"] =
                 json!(acquired.duration_since(queued).as_secs_f64() * 1000.0);
             return self
-                .run_flash_stream(request, generation, sender, cancellation, metrics)
+                .run_flash_stream(
+                    request,
+                    generation,
+                    sender,
+                    cancellation,
+                    metrics,
+                    route_policy,
+                    deadline,
+                )
                 .await;
         }
         phase(metrics, Phase::Prepare);
@@ -756,6 +849,9 @@ impl KimiProvider {
             .map_err(|_| AcpFailure::Prepare)?;
         let prompt = stream_prompt(&policy, schema, request).map_err(|_| AcpFailure::Prepare)?;
         ensure!(!*cancellation.borrow(), AcpFailure::Cancelled);
+        if let Some(deadline) = deadline {
+            ensure!(tokio::time::Instant::now() < deadline, AcpFailure::Deadline);
+        }
         let launching = Instant::now();
         phase(metrics, Phase::Spawn);
         let mut child = isolated_command(self, &home)
@@ -764,8 +860,7 @@ impl KimiProvider {
         let job = match ProcessJob::attach(&child) {
             Ok(job) => job,
             Err(_) => {
-                let _ = child.kill().await;
-                let _ = child.wait().await;
+                self.reap_teaching_child(&mut child).await;
                 return Err(AcpFailure::ProcessOwnership.into());
             }
         };
@@ -786,7 +881,7 @@ impl KimiProvider {
         metrics["prompt_utf8_bytes"] = json!(prompt.len());
         self.increment("requests");
         self.increment("acp_segment_requests");
-        let (result, stderr_done, mut stderr_ok, mut stderr_bytes) = {
+        let (mut result, stderr_done, mut stderr_ok, mut stderr_bytes) = {
             let operation = workflow(
                 &home, &mut wire, request, generation, &prompt, &sender, metrics,
             );
@@ -795,7 +890,9 @@ impl KimiProvider {
                 &mut cancellation,
                 &sender,
                 &mut stderr_task,
-                DEADLINE,
+                deadline
+                    .map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()))
+                    .unwrap_or(DEADLINE),
             )
             .await
         };
@@ -805,17 +902,15 @@ impl KimiProvider {
         }
         let _ = tokio::time::timeout(Duration::from_millis(200), wire.writer.shutdown()).await;
         drop(job);
-        let _ = child.kill().await;
-        let reaped = matches!(
-            tokio::time::timeout(Duration::from_secs(2), child.wait()).await,
-            Ok(Ok(_))
-        );
+        self.reap_teaching_child(&mut child).await;
         if !stderr_done {
             match tokio::time::timeout(Duration::from_secs(1), &mut stderr_task).await {
                 Ok(Ok(Ok(bytes))) => stderr_bytes = Some(bytes),
-                _ => {
+                Ok(_) => stderr_ok = false,
+                Err(_) => {
                     stderr_ok = false;
                     stderr_task.abort();
+                    let _ = stderr_task.await;
                 }
             }
         }
@@ -824,7 +919,24 @@ impl KimiProvider {
         metrics["thought_chunks_discarded"] = json!(wire.thought_chunks_discarded);
         metrics["total_duration_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         metrics["stderr_bytes"] = json!(stderr_bytes);
-        let cleanup_ok = record_cleanup(metrics, reaped, cleaned, stderr_ok);
+        let cleanup_ok = record_cleanup(metrics, true, cleaned, stderr_ok);
+        if result.is_ok()
+            && let Some(deadline) = deadline
+        {
+            let stale = if *cancellation.borrow() {
+                Some(AcpFailure::Cancelled)
+            } else if tokio::time::Instant::now() >= deadline {
+                Some(AcpFailure::Deadline)
+            } else if sender.is_closed() {
+                Some(AcpFailure::ConsumerClosed)
+            } else {
+                None
+            };
+            if let Some(stale) = stale {
+                result = Err(stale.into());
+                record_operation(metrics, &result);
+            }
+        }
         match result {
             Err(error) => {
                 self.increment(if *cancellation.borrow() {

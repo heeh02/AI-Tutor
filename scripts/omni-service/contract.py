@@ -8,6 +8,7 @@ MAX_TEXT_CHARS = 64 * 1024
 MAX_AUDIO_SECONDS = 20
 MODEL_ID = "qwen2_5_omni"
 MODEL_NAME = "Qwen2.5-Omni-7B-GPTQ-Int4"
+SCENE_SKILLS = ("none", "approach_face", "approach_face_wave")
 
 
 class ContractError(ValueError):
@@ -123,20 +124,94 @@ def normalize_request(payload):
         require(isinstance(message, dict) and message.get("role") in {"system", "user", "assistant"}, "invalid_messages", "Invalid message role")
         require(message["role"] != "system" or isinstance(message.get("content"), str), "invalid_messages", "System instructions must be text only")
         normalized.append({"role": message["role"], "content": content_parts(message.get("content"), counters)})
-    return {
+    result = {
         "messages": normalized,
         "audio_output": "audio" in modalities,
         "voice": voice,
         "max_tokens": max_tokens,
     }
+    if "tutor_contract" in payload:
+        contract = payload["tutor_contract"]
+        fields = {"request_id", "evidence_ids"}
+        require(modalities == ["text"] and not counters["images"] and not counters["audios"]
+                and isinstance(contract, dict) and set(contract) in (fields, fields | {"scene_target"}),
+                "invalid_tutor_contract", "Invalid teaching request binding")
+        rid, evidence = contract["request_id"], contract["evidence_ids"]
+        require(isinstance(rid, str) and 1 <= len(rid) <= 128 and rid.isprintable()
+                and isinstance(evidence, list) and len(evidence) <= 100
+                and all(isinstance(v, str) and 1 <= len(v) <= 128 and v.isprintable() for v in evidence)
+                and len(set(evidence)) == len(evidence), "invalid_tutor_contract", "Invalid teaching identity or evidence")
+        result["tutor_contract"] = contract
+        if "scene_target" in contract:
+            require(contract["scene_target"] == "red-block", "invalid_tutor_contract", "Unknown teaching scene target")
+    return result
 
 
-def wav_bytes(samples, sample_rate=24000):
+def bind_tutor_reply(compact, contract):
+    """Bind suggestions to this authenticated call before Rust validates the full reply."""
+    allowed = {"reply_text", "teaching_move", "needs_clarification", "used_evidence_ids",
+               "task_update_candidates", "memory_candidates"}
+    required = {"reply_text", "teaching_move"}
+    scene_bound = "scene_target" in contract
+    if scene_bound:
+        if contract["scene_target"] != "red-block":
+            raise ValueError("Unknown teaching scene target")
+        required.add("scene_skill")
+        allowed.add("scene_skill")
+    if not isinstance(compact, dict) or not required <= compact.keys() <= allowed:
+        raise ValueError("Invalid compact teaching reply")
+    labels = {"@" + str(i + 1): value for i, value in enumerate(contract["evidence_ids"])}
+    def resolve(items):
+        if not isinstance(items, list) or any(not isinstance(v, str) or v not in labels for v in items):
+            raise ValueError("Invalid teaching evidence reference")
+        return [labels[v] for v in items]
+    full = dict(compact, schema_version="1.0", request_id=contract["request_id"])
+    full.setdefault("needs_clarification", False)
+    full["used_evidence_ids"] = resolve(full.get("used_evidence_ids", []))
+    for field in ("task_update_candidates", "memory_candidates"):
+        full[field] = [dict(c, source_event_ids=resolve(c["source_event_ids"])) for c in full.get(field, [])]
+    if scene_bound:
+        choice = full.pop("scene_skill")
+        if choice not in SCENE_SKILLS:
+            raise ValueError("Unknown teaching scene skill")
+        proposal = None
+        if choice != "none":
+            skills = ["approach_entity", "face_entity"]
+            if choice == "approach_face_wave":
+                skills.append("wave")
+            proposal = {"purpose": "identify_target", "target_entity_id": contract["scene_target"], "skills": skills}
+        return {"schema_version": "teaching_scene_reply_v1", "reply": full,
+                "scene_decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": proposal}}
+    return full
+
+
+def speech_speed(value):
+    if type(value) not in (float, int) or not 0.80 <= value <= 1.25:
+        raise ContractError("invalid_speed", "Speech speed must be between 0.80 and 1.25")
+    return float(value)
+
+
+def wav_bytes(samples, sample_rate=24000, speed=1.0):
     import numpy as np
     import soundfile as sf
     samples = np.asarray(samples, dtype=np.float32).reshape(-1)
     if not samples.size or not np.isfinite(samples).all():
         raise RuntimeError("Model returned invalid audio")
+    if speed != 1.0:
+        # Change tempo on the finished mono waveform, preserving the model
+        # voice's pitch and the 24 kHz CPAL contract. No model or GPU call.
+        import torch
+        from torchaudio.functional import phase_vocoder
+        signal = torch.from_numpy(np.ascontiguousarray(samples, dtype=np.float32))
+        with torch.inference_mode():
+            window = torch.hann_window(1024, device=signal.device, dtype=signal.dtype)
+            spectrum = torch.stft(signal, 1024, hop_length=256, window=window,
+                                  return_complex=True, pad_mode="constant")
+            advance = torch.linspace(0, torch.pi * 256, spectrum.size(-2),
+                                     device=signal.device, dtype=signal.dtype).unsqueeze(-1)
+            adjusted = phase_vocoder(spectrum, speed, advance)
+            samples = torch.istft(adjusted, 1024, hop_length=256, window=window,
+                                  length=max(1, round(signal.numel() / speed))).numpy()
     clipped = np.clip(samples, -1.0, 1.0)
     output = io.BytesIO()
     sf.write(output, clipped, sample_rate, format="WAV", subtype="PCM_16")

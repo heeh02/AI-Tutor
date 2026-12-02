@@ -10,6 +10,8 @@ mod capture_endpoint_tests;
 mod capture_processing;
 #[cfg(test)]
 mod capture_processing_tests;
+#[cfg(test)]
+mod capability_evidence_tests;
 mod echo_cancel;
 mod final_transcript;
 mod input_devices;
@@ -18,9 +20,22 @@ mod render_reference;
 mod render_reference_diagnostic;
 use final_transcript::FinalAsrSlot;
 mod pcm_output;
+mod omni_speech;
+pub(crate) use omni_speech::{OmniReader, bounded_speech_chunks};
+use omni_speech::PcmVoice;
+pub(crate) use wav_pcm::MAX_WAV_BYTES as MAX_OMNI_WAV_BYTES;
 #[cfg(test)]
 pub(crate) mod recording_test;
 mod speech_output;
+mod wav_pcm;
+
+pub(crate) fn validate_omni_wav(encoded: &str) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    anyhow::ensure!(!encoded.is_empty() && encoded.len() <= wav_pcm::MAX_WAV_BASE64, "omni_audio_size");
+    let bytes = STANDARD.decode(encoded).map_err(|_| anyhow!("omni_audio_encoding"))?;
+    wav_pcm::validate(&bytes).map_err(anyhow::Error::msg)?;
+    Ok(())
+}
 mod streaming_asr;
 #[cfg(all(test, windows))]
 pub(crate) mod voice_loop_source;
@@ -125,7 +140,7 @@ pub struct TtsConfigurationReceipt {
     pub engine_kind: Option<&'static str>,
 }
 struct TtsConfigurationRequest {
-    client: Option<Arc<streaming_tts::TtsClient>>,
+    client: Option<PcmVoice>,
     expected: u64,
     preparation: Option<TtsPreparationToken>,
     response: Response<TtsConfigurationReceipt>,
@@ -177,22 +192,26 @@ fn patch(info: &Arc<Mutex<Value>>, key: &str, value: Value) {
 
 impl AudioService {
     pub fn new(root: PathBuf) -> Self {
-        Self::with_initial_services(root, false, true)
+        Self::with_initial_services(root, false, true, None)
     }
     /// Future managed startup can keep SAPI available while a separate module
     /// prepares a streaming voice. This constructor does not start any service.
     pub fn new_with_deferred_tts(root: PathBuf) -> Self {
-        Self::with_initial_services(root, true, true)
+        Self::with_initial_services(root, true, true, None)
     }
     /// Workstation services require explicit lifecycle policies. Diagnostic
     /// constructors retain the legacy descriptor behavior for manual probes.
     pub fn new_for_workstation(root: PathBuf) -> Self {
-        Self::with_initial_services(root, true, false)
+        Self::with_initial_services(root, true, false, None)
+    }
+    pub(crate) fn with_workstation_voice(root: PathBuf, omni: Option<OmniReader>) -> Self {
+        Self::with_initial_services(root, true, false, omni)
     }
     fn with_initial_services(
         root: PathBuf,
         defer_initial_tts: bool,
         legacy_asr_descriptor: bool,
+        omni: Option<OmniReader>,
     ) -> Self {
         // No logging backend is enabled: suppress native token/text diagnostics.
         // Editable ASR text must not leak into server logs before confirmation.
@@ -211,6 +230,9 @@ impl AudioService {
             state["capture_pending_result"] = json!(false);
             state["endpoint_mode"] = json!(EndpointMode::Manual);
             state["capture_processing"] = processing_policy.status();
+            state["whisper_runtime"] = json!({
+                "model_loaded":false, "ready":false, "inference":"not_observed"
+            });
         }
         let (capture, receive) = mpsc::sync_channel(AUDIO_QUEUE_CAPACITY);
         let capture_info = info.clone();
@@ -263,6 +285,7 @@ impl AudioService {
                     speech_closing,
                     defer_initial_tts,
                     speech_reference,
+                    omni,
                 ) {
                     patch(&speech_info, "error", json!(error.to_string()));
                 }
@@ -289,6 +312,20 @@ impl AudioService {
 
     pub fn status(&self) -> Value {
         let mut status = self.info.lock().unwrap().clone();
+        // Model presence and the generic ASR admission flag also cover unloaded
+        // fallback/other engines. Only the Whisper owner records its successful
+        // load. Read that cached fact without waiting for the inference mutex.
+        let whisper_loaded = status["whisper_runtime"]["model_loaded"] == true;
+        let whisper_inference = if status["whisper_runtime"]["inference"] == "last_request_succeeded" {
+            "last_request_succeeded"
+        } else {
+            "not_observed"
+        };
+        status["whisper_runtime"] = json!({
+            "model_loaded":whisper_loaded,
+            "ready":whisper_loaded && !self.closing.load(Ordering::SeqCst),
+            "inference":whisper_inference,
+        });
         status["recording_generation"] = json!(self.record_generation.load(Ordering::SeqCst));
         if status["barge_in"]["recording_generation"]
             .as_u64()
@@ -362,7 +399,12 @@ impl AudioService {
         client: Option<Arc<streaming_tts::TtsClient>>,
         expected: u64,
     ) -> Result<TtsConfigurationReceipt> {
-        self.configure_tts_request(client, expected, None).await
+        self.configure_tts_request(client.map(PcmVoice::Streaming), expected, None).await
+    }
+    pub(crate) async fn configure_omni_reader(
+        &self, reader: OmniReader, expected: u64,
+    ) -> Result<TtsConfigurationReceipt> {
+        self.configure_tts_request(Some(PcmVoice::Omni(reader)), expected, None).await
     }
     pub(crate) async fn configure_prepared_tts(
         &self,
@@ -370,12 +412,12 @@ impl AudioService {
         expected: u64,
         preparation: TtsPreparationToken,
     ) -> Result<TtsConfigurationReceipt> {
-        self.configure_tts_request(Some(client), expected, Some(preparation))
+        self.configure_tts_request(Some(PcmVoice::Streaming(client)), expected, Some(preparation))
             .await
     }
     async fn configure_tts_request(
         &self,
-        client: Option<Arc<streaming_tts::TtsClient>>,
+        client: Option<PcmVoice>,
         expected: u64,
         preparation: Option<TtsPreparationToken>,
     ) -> Result<TtsConfigurationReceipt> {
@@ -750,6 +792,7 @@ impl AudioService {
                         path.to_str().ok_or_else(|| anyhow!("模型路径无效"))?,
                         options,
                     )?);
+                    info.lock().unwrap()["whisper_runtime"]["model_loaded"] = json!(true);
                 }
                 let mut pcm = resample(&samples, rate, 16000);
                 samples.fill(0.0);
@@ -767,9 +810,11 @@ impl AudioService {
                 params.set_print_realtime(false);
                 params.set_print_timestamps(false);
                 params.set_print_special(false);
-                params.set_initial_prompt(
-                    "主控、电机、测距、超声波、停车距离、绿灯。control, motor, distance, light.",
-                );
+                params.set_initial_prompt(if language.starts_with("zh") {
+                    "小宇，小澜。主控、电机、测距、超声波、停车距离、绿灯。"
+                } else {
+                    "Xiao Yu, Xiao Lan. Control, motor, distance, light."
+                });
                 let abort_gen = generation.clone();
                 let abort_devices = input_devices.clone();
                 let abort_binding = inference_binding.clone();
@@ -800,6 +845,13 @@ impl AudioService {
                 }
                 Ok(text.trim().to_owned())
             })();
+            // Local inference evidence only, not confirmation of delivery,
+            // transcript accuracy, learner understanding, or learning gain.
+            info.lock().unwrap()["whisper_runtime"]["inference"] = json!(if result.is_ok() {
+                "last_request_succeeded"
+            } else {
+                "not_observed"
+            });
             samples.fill(0.0);
             patch(&info, "asr_backend_ms", json!(start.elapsed().as_millis()));
             patch(&info, "asr_ms", json!(asr_started.elapsed().as_millis()));
@@ -934,8 +986,14 @@ impl TestTtsRequest {
         client: &mut Option<Arc<streaming_tts::TtsClient>>,
         current_epoch: u64,
     ) -> TtsConfigurationReceipt {
-        speech_output::configure_tts_slot(client, self.0, current_epoch, false, false)
-            .expect("the installer must still own its receipt")
+        let mut slot = client.take().map(PcmVoice::Streaming);
+        let receipt = speech_output::configure_tts_slot(&mut slot, self.0, current_epoch, false, false)
+            .expect("the installer must still own its receipt");
+        *client = slot.map(|v| match v {
+            PcmVoice::Streaming(c) => c,
+            PcmVoice::Omni(_) => panic!("unexpected Omni reader in the standalone service fixture"),
+        });
+        receipt
     }
 }
 #[cfg(test)]

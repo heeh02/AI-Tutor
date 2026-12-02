@@ -1,7 +1,7 @@
 //! Local PCM transport. The Rust audio owner, never the model service, owns output.
 //! Receiving PCM is not a playback receipt. Callers must not replay via fallback
 //! after any samples have actually been presented to the output device.
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -305,10 +305,17 @@ impl TtsClient {
             .unwrap_or("")
             .trim();
         validate_pcm_media(media)?;
+        let declared = response.content_length();
+        ensure!(
+            declared.is_none_or(|n| n > 0 && n % 2 == 0 && n <= MAX_AUDIO_BYTES as u64),
+            "Local TTS declared PCM length is invalid"
+        );
         let mut stream = response.bytes_stream();
         let mut decoder = PcmDecoder::default();
         let (mut received, mut chunks, mut emitted, mut first_pcm_ms) =
             (0usize, 0usize, 0usize, None);
+        let mut has_signal = false;
+        let mut prefix = Vec::with_capacity(12);
         loop {
             let chunk = tokio::time::timeout(limits.chunk, stream.next())
                 .await
@@ -321,6 +328,14 @@ impl TtsClient {
                 chunk.len() <= MAX_CHUNK_BYTES,
                 "Local TTS chunk exceeds its bound"
             );
+            if prefix.len() < 12 {
+                prefix.extend(chunk.iter().take(12 - prefix.len()));
+                ensure!(
+                    !encoded_container(&prefix),
+                    "Local TTS returned a container instead of raw PCM"
+                );
+            }
+            has_signal |= chunk.iter().any(|byte| *byte != 0);
             received += chunk.len();
             ensure!(
                 received <= MAX_AUDIO_BYTES,
@@ -349,7 +364,14 @@ impl TtsClient {
                 .await
                 .map_err(|_| anyhow!("PCM consumer closed"))?;
         }
-        ensure!(emitted > 0, "Local TTS returned no PCM");
+        ensure!(
+            emitted > 0 && has_signal,
+            "Local TTS returned empty or silent PCM"
+        );
+        ensure!(
+            declared.is_none_or(|n| n == received as u64),
+            "Local TTS PCM length mismatch"
+        );
         Ok(
             json!({"provider":self.provider_name(),"sample_rate":SAMPLE_RATE,"samples":emitted,
             "network_chunks":chunks,"first_pcm_available_ms":first_pcm_ms,
@@ -360,6 +382,13 @@ impl TtsClient {
     }
 }
 
+fn encoded_container(prefix: &[u8]) -> bool {
+    (prefix.starts_with(b"RIFF") && prefix.get(8..12) == Some(b"WAVE"))
+        || prefix.starts_with(b"OggS")
+        || prefix.starts_with(b"fLaC")
+        || prefix.starts_with(b"ID3")
+}
+
 fn validate_pcm_media(header: &str) -> Result<()> {
     let mut parts = header.split(';');
     let media = parts.next().unwrap_or("").trim().to_ascii_lowercase();
@@ -367,17 +396,40 @@ fn validate_pcm_media(header: &str) -> Result<()> {
         ["audio/pcm", "application/octet-stream"].contains(&media.as_str()),
         "Local TTS did not return agreed PCM16LE"
     );
+    let mut parameters = std::collections::HashSet::new();
     for parameter in parts {
-        if let Some((key, value)) = parameter.trim().split_once('=') {
-            let value = value.trim().trim_matches('"');
-            match key.trim().to_ascii_lowercase().as_str() {
-                "rate" | "sample_rate" => ensure!(
-                    value == "24000",
-                    "Local TTS sample rate conflicts with 24kHz contract"
-                ),
-                "channels" => ensure!(value == "1", "Local TTS must return mono PCM"),
-                _ => {}
-            }
+        let (key, raw) = parameter
+            .trim()
+            .split_once('=')
+            .ok_or_else(|| anyhow!("Malformed PCM parameter"))?;
+        let value = raw.trim();
+        let value = if value.starts_with('"') {
+            value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .ok_or_else(|| anyhow!("Malformed PCM parameter"))?
+        } else {
+            value
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let key = match key.as_str() {
+            "sample_rate" => "rate",
+            "format" => "encoding",
+            other => other,
+        };
+        ensure!(parameters.insert(key.to_owned()), "Duplicate PCM parameter");
+        match key {
+            "rate" => ensure!(
+                value == "24000",
+                "Local TTS sample rate conflicts with 24kHz contract"
+            ),
+            "channels" => ensure!(value == "1", "Local TTS must return mono PCM"),
+            "encoding" => ensure!(
+                ["pcm_s16le", "s16le"].contains(&value),
+                "Local TTS must return PCM16LE"
+            ),
+            "bits" => ensure!(value == "16", "Local TTS must return 16-bit samples"),
+            _ => bail!("Unsupported PCM media parameter"),
         }
     }
     Ok(())
@@ -437,7 +489,7 @@ mod tests {
                     if stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/pcm\r\nContent-Length: 960\r\nConnection: close\r\n\r\n").await.is_err() {return;}
                     let _=stream.flush().await;
                     tokio::time::sleep(Duration::from_millis(80)).await;
-                    let _=stream.write_all(&[0u8;960]).await;
+                    let _=stream.write_all(&[4u8;960]).await;
                 }));
             }
             for child in children {
@@ -481,6 +533,15 @@ mod tests {
         assert!(validate_pcm_media("audio/L16; rate=24000; channels=1").is_err());
         assert!(validate_pcm_media("audio/pcm; rate=48000").is_err());
         assert!(validate_pcm_media("audio/pcm; channels=2").is_err());
+        for bad in [
+            "audio/pcm;format=f32le",
+            "audio/pcm;bits=8",
+            "audio/pcm;format",
+            "audio/pcm;rate=24000;sample_rate=24000",
+            "audio/pcm;charset=utf8",
+        ] {
+            assert!(validate_pcm_media(bad).is_err());
+        }
         Ok(())
     }
     #[test]
@@ -525,7 +586,7 @@ mod tests {
             post(|| async {
                 Response::builder()
                     .header("content-type", "audio/pcm")
-                    .body(Body::from(vec![0u8; SAMPLE_RATE as usize * 2]))
+                    .body(Body::from(vec![4u8; SAMPLE_RATE as usize * 2]))
                     .unwrap()
             }),
         );

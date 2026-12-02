@@ -1,0 +1,18 @@
+{
+  "source_sha": "f51d51c191532ec730db14cff16286bedc84822b",
+  "workflow_run_id": 46489546518,
+  "job_id": 142098128385,
+  "source": "GitHub Actions decoded job log",
+  "job_log_sha256": "01db8a3d0da9ba144df9b9f956fbbdb3cbb6568924a26ccdf577fc45003c78a2",
+  "status": "PASS",
+  "tests": {
+    "test_control_reader_rejects_oversize_truncated_and_wrong_version": "PASS",
+    "test_gated_interpreter_then_real_http_and_correct_instance_shutdown": "PASS",
+    "test_old_trust_anchor_rejected_on_new_owner_at_same_port": "PASS",
+    "test_owner_eof_after_identity_prevents_start": "PASS",
+    "test_plaintext_protocol_request_fails_closed_before_listener_or_site": "PASS",
+    "test_silent_owner_expires_at_gate_without_loading": "PASS",
+    "test_wrong_instance_cannot_bootstrap_or_open_port": "PASS"
+  },
+  "elapsed_seconds": 1.348
+}

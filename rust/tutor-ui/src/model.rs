@@ -1,12 +1,85 @@
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 
+/// The state endpoint lists both stores. Resolve the session's exact profile,
+/// and reject an ambiguous legacy projection rather than choosing its first row.
+pub fn session_learner(data: &Value) -> Value {
+    let Some(id) = data["session"]["learner_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+    else {
+        return Value::Null;
+    };
+    let namespace = data["session"]["namespace"].as_str();
+    let mut matches = data["learners"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|learner| {
+            learner["learner_id"] == id
+                && namespace.is_none_or(|namespace| learner["namespace"] == namespace)
+        });
+    match (matches.next(), matches.next()) {
+        (Some(learner), None) => learner.clone(),
+        _ => Value::Null,
+    }
+}
+
+/// Accepted child text belongs to an activity, not the memory-source revision.
+/// Saving a preference advances learner.epoch without discarding these drafts.
+pub fn local_activity_owner(data: &Value) -> String {
+    let learner = session_learner(data);
+    let namespace = data["session"]["namespace"]
+        .as_str()
+        .or_else(|| learner["namespace"].as_str());
+    json!([
+        namespace,
+        data["session"]["learner_id"],
+        data["session"]["session_id"]
+    ])
+    .to_string()
+}
+
+/// Request tokens remain unique when a profile leaves and later returns to the
+/// same persisted session. A late response may only retire its own slot.
+#[derive(Default)]
+pub struct DeliveryRequests {
+    sequence: u64,
+    pending: HashMap<String, u64>,
+}
+impl DeliveryRequests {
+    pub fn begin(&mut self, turn: &str) -> Option<u64> {
+        if self.contains(turn) {
+            return None;
+        }
+        self.sequence = self.sequence.wrapping_add(1);
+        self.pending.insert(turn.to_owned(), self.sequence);
+        Some(self.sequence)
+    }
+    pub fn contains(&self, turn: &str) -> bool {
+        self.pending.contains_key(turn)
+    }
+    pub fn complete(&mut self, turn: &str, sequence: u64) -> bool {
+        if self.pending.get(turn) != Some(&sequence) {
+            return false;
+        }
+        self.pending.remove(turn);
+        true
+    }
+    pub fn clear(&mut self) {
+        self.pending.clear();
+    }
+    pub fn retain(&mut self, turns: &HashSet<String>) {
+        self.pending.retain(|turn, _| turns.contains(turn));
+    }
+}
+
 /// An explicit return to current messages is a retry opportunity, not another
 /// delivery. Successful and in-flight receipts retain their existing ownership.
 pub fn retry_unshown_turns(
     turns: &Value,
     shown: &VecDeque<String>,
-    pending: &HashSet<String>,
+    pending: &DeliveryRequests,
     attempts: &mut HashMap<String, u8>,
     blocked: &mut HashSet<String>,
 ) {
@@ -401,6 +474,59 @@ mod tests {
             .collect::<Vec<_>>())
     }
     #[test]
+    fn old_receipt_cannot_retire_the_second_request_after_profile_aba() {
+        let mut requests = DeliveryRequests::default();
+        let old = requests.begin("same-turn").unwrap();
+        assert!(requests.begin("same-turn").is_none());
+        requests.clear();
+        let current = requests.begin("same-turn").unwrap();
+        assert_ne!(old, current);
+        assert!(!requests.complete("same-turn", old));
+        assert!(requests.contains("same-turn"));
+        assert!(requests.complete("same-turn", current));
+        assert!(!requests.complete("same-turn", current));
+    }
+
+    #[test]
+    fn session_namespace_resolves_duplicate_ids_without_crossing_stores() {
+        let mut data = json!({"session":{"session_id":"s","learner_id":"same","namespace":"simulator"},
+            "learners":[{"learner_id":"same","namespace":"real","name":"Real","epoch":5},
+                {"learner_id":"same","namespace":"simulator","name":"Synthetic","epoch":1}]});
+        assert_eq!(session_learner(&data)["name"], "Synthetic");
+        data["session"]["namespace"] = json!("real");
+        assert_eq!(session_learner(&data)["name"], "Real");
+        data["session"].as_object_mut().unwrap().remove("namespace");
+        assert_eq!(session_learner(&data), Value::Null);
+        data["learners"].as_array_mut().unwrap().pop();
+        assert_eq!(session_learner(&data)["name"], "Real");
+    }
+
+    #[test]
+    fn accepted_draft_owner_survives_source_updates_but_not_profile_or_activity_changes() {
+        let mut data = json!({"session":{"session_id":"s","learner_id":"l","namespace":"simulator","generation":1},
+            "learners":[{"learner_id":"l","namespace":"simulator","epoch":1}]});
+        let owner = local_activity_owner(&data);
+        data["learners"][0]["epoch"] = json!(2);
+        data["session"]["generation"] = json!(2);
+        assert_eq!(local_activity_owner(&data), owner);
+        for (field, value) in [
+            ("namespace", "real"),
+            ("learner_id", "another"),
+            ("session_id", "another"),
+        ] {
+            let mut changed = data.clone();
+            changed["session"][field] = json!(value);
+            assert_ne!(local_activity_owner(&changed), owner, "{field}");
+        }
+        // Even an unavailable learner directory must expose a change in the
+        // raw authoritative session owner instead of preserving another draft.
+        data["learners"] = json!([]);
+        assert_eq!(local_activity_owner(&data), owner);
+        data["session"]["learner_id"] = json!("another");
+        assert_ne!(local_activity_owner(&data), owner);
+    }
+
+    #[test]
     fn rolling_twenty_four_turn_window_follows_the_newest_id() {
         let mut viewport = ChatViewport::default();
         viewport.observe("a", &turn_window(1, 24));
@@ -530,7 +656,8 @@ mod tests {
             {"turn_id":"user","role":"user","status":"generated","content":"Learner text"}
         ]);
         let mut shown = VecDeque::from(["shown".into()]);
-        let pending = HashSet::from(["pending".into()]);
+        let mut pending = DeliveryRequests::default();
+        pending.begin("pending").unwrap();
         let mut attempts: HashMap<String, u8> = [
             "retry",
             "shown",

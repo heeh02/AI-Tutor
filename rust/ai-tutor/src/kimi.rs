@@ -11,8 +11,11 @@ pub mod acp_stream;
 pub(crate) use acp_stream::ScriptedSegmentRequest;
 #[path = "memory_contract.rs"]
 pub mod memory_contract;
+#[path = "teaching_route_policy.rs"]
+pub mod teaching_route_policy;
 #[path = "tutor_segments.rs"]
 pub mod tutor_segments;
+pub use teaching_route_policy::TeachingRoutePolicy;
 
 use crate::{
     context::quote_windows_arg,
@@ -535,6 +538,16 @@ pub fn parse_stream_json(bytes: &[u8]) -> Result<(String, Value)> {
     Ok((text, usage))
 }
 pub fn build_prompt(policy: &str, schema: &Value, request: &Value) -> Result<String> {
+    bounded_prompt(policy, schema, request, 26_000)
+}
+
+// HTTP requests carry JSON in the body. The selected context is already
+// bounded to whole records; reserve room for the stream schema and policy.
+fn http_teaching_prompt(policy: &str, schema: &Value, request: &Value) -> Result<String> {
+    bounded_prompt(policy, schema, request, 40_000)
+}
+
+fn bounded_prompt(policy: &str, schema: &Value, request: &Value, max_chars: usize) -> Result<String> {
     let mut data = request.clone();
     let object = data
         .as_object_mut()
@@ -549,7 +562,7 @@ pub fn build_prompt(policy: &str, schema: &Value, request: &Value) -> Result<Str
     let prompt =
         format!("{policy}{comparison_policy}\n\nOUTPUT_SCHEMA:\n{schema}\n\nREQUEST_DATA:\n{data}");
     ensure!(
-        prompt.chars().count() <= 26_000,
+        prompt.chars().count() <= max_chars,
         "教学上下文超过本机调用上限；未截断事实"
     );
     Ok(prompt)
@@ -588,10 +601,8 @@ pub fn validate_command_budget(args: &[String]) -> Result<()> {
         .map(|arg| quote_windows_arg(arg))
         .collect::<Vec<_>>()
         .join(" ");
-    ensure!(
-        command.encode_utf16().count() + 1 <= 30_000,
-        "教学上下文超过 Windows 调用上限；未截断事实"
-    );
+    let units = command.encode_utf16().count() + 1;
+    ensure!(units <= 30_000, "教学上下文超过 Windows 调用上限（{units}/30000）；未截断事实");
     Ok(())
 }
 
@@ -1002,10 +1013,17 @@ impl KimiProvider {
         bounded_observed(reader, limit, |_, _| {}).await
     }
     pub async fn generate(&self, request: &Value) -> Result<Value> {
+        self.generate_whole_for_workstation(request, None).await
+    }
+    pub(crate) async fn generate_whole_for_workstation(
+        &self,
+        request: &Value,
+        policy: Option<TeachingRoutePolicy>,
+    ) -> Result<Value> {
         let result = if self.foreground.is_kimi() {
             self.invoke(request, false).await.map(|v| v.0)
         } else {
-            self.generate_flash_whole(request).await
+            self.generate_flash_whole(request, policy).await
         };
         // Record after invoke/OwnedRun has returned, including early failures.
         // This is the last completed call, not a greatest-generation watermark.
@@ -1026,6 +1044,31 @@ impl KimiProvider {
         );
         self.consolidate_acp(request, started).await
     }
+    /// The request/gate owner remains on this stack until our own child actually
+    /// exits. Publishing a slow-cleanup observation does not admit another worker.
+    async fn reap_teaching_child(&self, child: &mut tokio::process::Child) {
+        let started = Instant::now();
+        let mut delayed = false;
+        loop {
+            let _ = child.start_kill();
+            match tokio::time::timeout(Duration::from_secs(2), child.wait()).await {
+                Ok(Ok(_)) => {
+                    if delayed {
+                        self.state.lock().unwrap().metrics["teaching_child_cleanup"] =
+                            json!({"phase":"exited","exit_observed":true,"elapsed_ms":started.elapsed().as_millis()});
+                    }
+                    return;
+                }
+                _ => {
+                    delayed = true;
+                    self.state.lock().unwrap().metrics["teaching_child_cleanup"] =
+                        json!({"phase":"awaiting_owned_child_exit","exit_observed":false,"elapsed_ms":started.elapsed().as_millis()});
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    }
+
     async fn invoke(&self, request: &Value, verification: bool) -> Result<(Value, Value)> {
         self.invoke_for(request, verification, false, None).await
     }
@@ -1197,7 +1240,7 @@ impl KimiProvider {
         let job = match ProcessJob::attach(&child) {
             Ok(job) => job,
             Err(error) => {
-                let _ = child.kill().await;
+                self.reap_teaching_child(&mut child).await;
                 return Err(error);
             }
         };
@@ -1233,8 +1276,7 @@ impl KimiProvider {
             Ok(v) => v,
             Err(error) => {
                 drop(job);
-                let _ = child.kill().await;
-                let _ = child.wait().await;
+                self.reap_teaching_child(&mut child).await;
                 self.increment(if *receiver.borrow() {
                     "cancelled"
                 } else {

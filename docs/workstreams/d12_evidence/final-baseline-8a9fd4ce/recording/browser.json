@@ -1,0 +1,26 @@
+{
+  "case": "recording",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "input": {
+    "session_id": "session_75830db68d3840fe9268d8e8f355b7c7",
+    "learner_id": "sim_f6a36a7d8001436698da00124324a666",
+    "words": "  Edited 海豚\n",
+    "source": {
+      "asr_transcript": "最终 editable text",
+      "input_source": "asr_confirmed",
+      "text": "  Edited 海豚\n"
+    },
+    "kind": "learner_statement",
+    "namespace": "simulator",
+    "status": "active",
+    "turn_id": "turn_cb2650083fc54574bc8c18fc82b7ab9d",
+    "event_id": "event_b38ecd687b7e40bc93adb4dc5975bf7c"
+  },
+  "review_before_confirm": {
+    "ordinary_turns": 0,
+    "teaching_streams": 0
+  },
+  "confirmed_turns": 1,
+  "answer_posts": 0
+}

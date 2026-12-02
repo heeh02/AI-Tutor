@@ -1,0 +1,11 @@
+--- a/rust/ai-tutor/src/recording.rs
++++ b/rust/ai-tutor/src/recording.rs
+@@ -160,7 +160,7 @@
+         );
+         let new_generation = self.stores.lock().unwrap()[&namespace].bump(sid, "idle")?;
+         self.provider.cancel_motion_for_session(&namespace, sid);
+-        self.invalidate_companion_execution(&self.motion_execution, "preempted");
++        self.invalidate_companion_execution_with_scene(&self.motion_execution, &self.motion_scenes, "preempted");
+         self.teaching_routes.revoke_session(sid);
+         self.completed_transcript.lock().unwrap().take();
+         ensure!(new_generation == old_generation + 1, "打断录音代次不连续");

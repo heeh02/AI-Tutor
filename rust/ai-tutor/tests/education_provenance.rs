@@ -1,7 +1,7 @@
 //! Additive migration, typed evidence, optimistic updates and deletion contracts.
 use ai_tutor::{
     context::build_context,
-    store::{Store, empty_state, s},
+    store::{ConfirmedInputSource, Store, empty_state, s},
 };
 use anyhow::{Result, ensure};
 use rusqlite::Connection;
@@ -79,6 +79,121 @@ fn legacy_migration_preserves_content_and_reopening_does_not_reactivate_links() 
 }
 
 #[test]
+fn pre_domain_database_keeps_its_instances_versions_and_continuation_across_reopens() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("pre-domain.sqlite3");
+    let text = "互动故事里的小车开进了月亮湾";
+    legacy_database(&path, "[\"legacy-event\"]")?;
+    {
+        // A pre-domain database already had typed evidence and explicit selection receipts.
+        let db = Connection::open(&path)?;
+        db.execute_batch("
+            CREATE TABLE education_event_meta(
+                event_id TEXT PRIMARY KEY, learner_id TEXT NOT NULL, session_id TEXT NOT NULL,
+                namespace TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'legacy_report',
+                version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+                status TEXT NOT NULL DEFAULT 'active' CHECK(status IN('active','invalidated')),
+                supersedes_event_id TEXT
+            );
+            CREATE TABLE memory_source_links(
+                memory_id TEXT NOT NULL, event_id TEXT NOT NULL, learner_id TEXT NOT NULL,
+                namespace TEXT NOT NULL, event_version INTEGER NOT NULL,
+                status TEXT NOT NULL CHECK(status IN('active','invalidated')),
+                PRIMARY KEY(memory_id,event_id)
+            );
+            CREATE TABLE session_continuations(
+                session_id TEXT PRIMARY KEY, activity_id TEXT NOT NULL, learner_id TEXT NOT NULL,
+                namespace TEXT NOT NULL, source_session_id TEXT NOT NULL, source_activity_id TEXT NOT NULL,
+                client_submission_id TEXT NOT NULL, expected_current_session_id TEXT NOT NULL,
+                expected_generation INTEGER NOT NULL, selection_event_id TEXT NOT NULL,
+                selection_event_version INTEGER NOT NULL, created_at TEXT NOT NULL,
+                UNIQUE(namespace,learner_id,client_submission_id)
+            );
+            UPDATE sessions SET status='finished' WHERE session_id='legacy-session';
+            INSERT INTO education_event_meta VALUES
+                ('legacy-event','legacy-learner','legacy-session','real','observation',4,'active',NULL),
+                ('old-selection','legacy-learner','old-child','real','learner_statement',1,'active',NULL);
+            INSERT INTO memory_source_links VALUES
+                ('legacy-memory','legacy-event','legacy-learner','real',4,'active');
+            INSERT INTO session_continuations VALUES
+                ('old-child','old-child-activity','legacy-learner','real','legacy-session','legacy-activity',
+                 'old-intent','legacy-session',0,'old-selection',1,'2026-01-02');
+        ")?;
+        db.execute(
+            "UPDATE events SET content=? WHERE event_id='legacy-event'",
+            [json!({"text":text}).to_string()],
+        )?;
+        db.execute(
+            "UPDATE memories SET content=? WHERE memory_id='legacy-memory'",
+            [text],
+        )?;
+        db.execute(
+            "INSERT INTO sessions VALUES
+                 ('old-child','legacy-learner','old-child-activity',0,'idle',?1,'2026-01-02'),
+                 ('old-rover','legacy-learner','old-rover-activity',2,'finished',?1,'2026-01-03')",
+            [empty_state().to_string()],
+        )?;
+        db.execute("INSERT INTO events VALUES
+                 ('old-selection','legacy-learner','old-child','operator_confirmed',?1,'2026-01-02'),
+                 ('rover-report','legacy-learner','old-rover','operator_confirmed',?2,'2026-01-03')",
+            [json!({"action":"continue_finished_activity","source_session_id":"legacy-session","source_activity_id":"legacy-activity"}).to_string(),
+             json!({"modules":["motor","light"],"report":"小车停下后绿灯亮起"}).to_string()],
+        )?;
+        db.execute("INSERT INTO memories VALUES
+                ('rover-memory','legacy-learner','modular_rover','reported_progress','小车停下后绿灯亮起',
+                 ?,'operator_confirmed','current_activity','2026-01-03','2026-01-03','active','[]',0)",
+            [json!(["rover-report"]).to_string()],
+        )?;
+    }
+
+    for _ in 0..2 {
+        let store = Store::open(&path, "real")?;
+        for (sid, aid) in [
+            ("legacy-session", "legacy-activity"),
+            ("old-child", "old-child-activity"),
+            ("old-rover", "old-rover-activity"),
+        ] {
+            let session = store.session(sid)?;
+            assert_eq!(session["session_id"], sid);
+            assert_eq!(session["activity_id"], aid);
+            assert_eq!(session["activity_kind"], "unknown");
+            assert_eq!(store.session_activity_kind(sid)?, "unknown");
+        }
+        let link = store.session_continuation("old-child")?;
+        assert_eq!(link["source_session_id"], "legacy-session");
+        assert_eq!(link["selection_event_id"], "old-selection");
+        assert_eq!(link["selection_event_version"], 1);
+
+        let evidence = store.memory_evidence("legacy-learner", "legacy-memory")?;
+        assert_eq!(evidence["memory"]["activity_scope"], "modular_rover");
+        assert_eq!(evidence["memory"]["content"], text);
+        assert_eq!(
+            evidence["activity_binding"]["activity_id"],
+            "legacy-activity"
+        );
+        assert_eq!(evidence["activity_binding"]["activity_kind"], "unknown");
+        assert_eq!(
+            evidence["source_links"],
+            json!([{"event_id":"legacy-event","event_version":4}])
+        );
+        let source = &evidence["sources"][0];
+        assert_eq!(source["event_id"], "legacy-event");
+        assert_eq!(source["event_version"], 4);
+        assert_eq!(source["content"]["text"], text);
+        let recalled = store.recall_for_session("old-child", text, 5)?;
+        assert_eq!(recalled.len(), 1);
+        assert_eq!(recalled[0]["memory_id"], "legacy-memory");
+        let rover = store.recall_for_session("old-rover", "绿灯亮起", 5)?;
+        assert_eq!(rover.len(), 1);
+        assert_eq!(rover[0]["memory_id"], "rover-memory");
+        assert_eq!(rover[0]["activity_scope"], "modular_rover");
+        assert_eq!(rover[0]["source_event_ids"], json!(["rover-report"]));
+    }
+    Ok(())
+}
+
+#[test]
 fn failed_legacy_migration_is_atomic_and_can_be_retried() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("bad-legacy.sqlite3");
@@ -140,6 +255,98 @@ fn typed_evidence_requires_matching_versions_owners_and_namespaces() -> Result<(
         Store::open(&path, "real").is_err(),
         "namespace corruption must not be silently migrated"
     );
+    Ok(())
+}
+
+#[test]
+fn confirmed_input_pairs_are_atomic_and_preserve_edits_without_accepting_stale_writers()
+-> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open(dir.path().join("confirmed-input.db"), "real")?;
+    let learner = store.create_learner("A", "zh", "guided")?;
+    let lid = s(&learner, "learner_id");
+    let session = store.create_session_with_kind(lid, "story")?;
+    let sid = s(&session, "session_id");
+    let generation = store.bump(sid, "generating")?;
+    let words = "我写的是  两个月亮。";
+    let typed = || {
+        store.record_confirmed_learner_input(
+            lid,
+            sid,
+            generation,
+            "typed-1",
+            words,
+            ConfirmedInputSource::Typed,
+        )
+    };
+
+    store.db.execute_batch("CREATE TEMP TRIGGER reject_user_turn BEFORE INSERT ON turns WHEN NEW.role='user' BEGIN SELECT RAISE(ABORT,'synthetic turn failure'); END;")?;
+    assert!(typed().is_err());
+    assert!(store.recent_evidence(sid)?.is_empty());
+    assert_eq!(store.session(sid)?["turns"], json!([]));
+    store.db.execute_batch("DROP TRIGGER reject_user_turn")?;
+    let written = typed()?;
+    assert_eq!(written["input_source"], "typed");
+    assert!(typed().is_err());
+    let original = "他游进了森林";
+    let edited = "它游进了森林。";
+    let confirmed = || ConfirmedInputSource::AsrConfirmed {
+        transcript: original.to_owned(),
+    };
+    assert!(
+        store
+            .record_confirmed_learner_input(lid, sid, generation - 1, "asr-1", edited, confirmed())
+            .is_err()
+    );
+    let other = store.create_learner("B", "zh", "guided")?;
+    assert!(
+        store
+            .record_confirmed_learner_input(
+                s(&other, "learner_id"),
+                sid,
+                generation,
+                "asr-1",
+                edited,
+                confirmed()
+            )
+            .is_err()
+    );
+    let spoken =
+        store.record_confirmed_learner_input(lid, sid, generation, "asr-1", edited, confirmed())?;
+    let evidence = store.recent_evidence(sid)?;
+    assert_eq!(evidence.len(), 2);
+    assert_eq!(evidence[0]["event_id"], written["event_id"]);
+    assert_eq!(evidence[0]["content"]["text"], words);
+    assert_eq!(evidence[0]["content"]["input_source"], "typed");
+    assert!(evidence[0]["content"].get("asr_transcript").is_none());
+    assert_eq!(evidence[1]["event_id"], spoken["event_id"]);
+    assert_eq!(evidence[1]["content"]["text"], edited);
+    assert_eq!(evidence[1]["content"]["input_source"], "asr_confirmed");
+    assert_eq!(evidence[1]["content"]["asr_transcript"], original);
+    let turns = store.session(sid)?["turns"].as_array().unwrap().clone();
+    assert_eq!(turns.len(), 2);
+    for (turn, receipt, text) in [(&turns[0], &written, words), (&turns[1], &spoken, edited)] {
+        assert_eq!(turn["turn_id"], receipt["turn_id"]);
+        assert_eq!(turn["content"], text);
+        assert_eq!(turn["evidence"], json!([receipt["event_id"]]));
+    }
+
+    let next = store.create_session_with_kind(lid, "story")?;
+    let archived_generation = store.session(sid)?["generation"].as_i64().unwrap();
+    assert!(
+        store
+            .record_confirmed_learner_input(
+                lid,
+                sid,
+                archived_generation,
+                "late-asr",
+                edited,
+                confirmed()
+            )
+            .is_err()
+    );
+    assert_eq!(store.recent_evidence(sid)?, evidence);
+    assert!(store.recent_evidence(s(&next, "session_id"))?.is_empty());
     Ok(())
 }
 

@@ -1,0 +1,221 @@
+{
+  "source_root": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo",
+  "files": [
+    {
+      "relative_path": "accessibility/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/accessibility/browser.json",
+      "bytes": 618,
+      "sha256": "b7b0b1c9f2180192944cb6b19e86d460bc3ee42396bf3153e7e7f7529c7d6608"
+    },
+    {
+      "relative_path": "accessibility/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/accessibility/case.log",
+      "bytes": 202,
+      "sha256": "0cec9f66dd064d49d431bd30af716543bf1d53cbfa7a194e705590661e0057cd"
+    },
+    {
+      "relative_path": "accessibility/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/accessibility/rust.json",
+      "bytes": 247,
+      "sha256": "1ae0dd37a3aaa81aca1cf3d69c2c58b97b28e4cf9112d3b80e883ce5d337e8bd"
+    },
+    {
+      "relative_path": "activity/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/case.log",
+      "bytes": 1267,
+      "sha256": "5960323cbb21f2e2e9de2e658129db392da152cf3132c7f53740ea293fc92bfd"
+    },
+    {
+      "relative_path": "activity/failure-1.png",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/failure-1.png",
+      "bytes": 448765,
+      "sha256": "46224178cbb10bc08c98f5f870462ac2781d49a0bf4579ce59fa8cd05ce818ef"
+    },
+    {
+      "relative_path": "activity/failure.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/failure.json",
+      "bytes": 4305,
+      "sha256": "319d2627591af9bdc2ff390524c0e5ae553f176370497fc3217e9e32840d7c41"
+    },
+    {
+      "relative_path": "activity/failure.sqlite3",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/failure.sqlite3",
+      "bytes": 425984,
+      "sha256": "649f26f9b400afb4b5ce97efae0c63b8184b388bf752f5fca75770a25371b528"
+    },
+    {
+      "relative_path": "activity/failure.sqlite3-shm",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/failure.sqlite3-shm",
+      "bytes": 32768,
+      "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb"
+    },
+    {
+      "relative_path": "activity/failure.sqlite3-wal",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/failure.sqlite3-wal",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "relative_path": "activity/run-error.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/run-error.json",
+      "bytes": 60,
+      "sha256": "cd3c8bc293ed7eeacfa2fffdf01d15190c0e0a98df63bb7a95b13ac7a95c085c"
+    },
+    {
+      "relative_path": "activity/trace.zip",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/activity/trace.zip",
+      "bytes": 18660697,
+      "sha256": "2b9b3b8e80464700cea04c55a59b65241a9b43e506de347c649763caa680cb81"
+    },
+    {
+      "relative_path": "compile.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/compile.log",
+      "bytes": 2431,
+      "sha256": "5c15f6925f4870d6101e4cd842a739da4dc111b825cbf6ccd4466c6909d34cfc"
+    },
+    {
+      "relative_path": "forget/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/forget/browser.json",
+      "bytes": 1822,
+      "sha256": "dcbd12c2fd7713d876606072c62dcf8f0a1b3ca7f3156b5f44e4ef430c1833d0"
+    },
+    {
+      "relative_path": "forget/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/forget/case.log",
+      "bytes": 202,
+      "sha256": "bb5bb3641a8b7a29b4397142a1fca166b9c0dbcf133b7e65f27c3e5c67bcf398"
+    },
+    {
+      "relative_path": "forget/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/forget/rust.json",
+      "bytes": 240,
+      "sha256": "0b80e22c8caefc91cdc4685cf85f181789ae6aa5bc18e6596481f891f3192569"
+    },
+    {
+      "relative_path": "motion/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion/case.log",
+      "bytes": 3631,
+      "sha256": "5cbee04bca9420c87445e7aef5a948f741054f819a0eabc62b28f3cbb37a80a4"
+    },
+    {
+      "relative_path": "motion/failure.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion/failure.json",
+      "bytes": 2675,
+      "sha256": "384c39f03e9a0de829e972cd6d19dbd755029c392954344f77acee80de0d5899"
+    },
+    {
+      "relative_path": "motion/failure.sqlite3",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion/failure.sqlite3",
+      "bytes": 425984,
+      "sha256": "56a5d635091f58956b40ec267cc8917df0e8eab6196c104adee5deee1d2bba79"
+    },
+    {
+      "relative_path": "motion/run-error.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion/run-error.json",
+      "bytes": 58,
+      "sha256": "11df55b9e01504d7553d72cb95f9f6a3432d6e2372b2e161494a17ea68d86690"
+    },
+    {
+      "relative_path": "motion/trace.zip",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion/trace.zip",
+      "bytes": 18796646,
+      "sha256": "26987a69673c000e93eb5f322d0da776cb9159e9c64e3e41c206836d070d9ffb"
+    },
+    {
+      "relative_path": "motion-preempt/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion-preempt/browser.json",
+      "bytes": 546,
+      "sha256": "338745a4372dcea78ce2b7d7e318bd8b0cd4ce660aac55f2b9cdd4f2fa0ec008"
+    },
+    {
+      "relative_path": "motion-preempt/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion-preempt/case.log",
+      "bytes": 202,
+      "sha256": "82c6c42966b10f7633a9905caa61dbf3632b02f74b90b14dfa92e2638b33af4c"
+    },
+    {
+      "relative_path": "motion-preempt/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/motion-preempt/rust.json",
+      "bytes": 248,
+      "sha256": "a9c6040d4fd4e6a728c9d80892ce9194e586ae2464576e26bbbdcc6df91e5f9a"
+    },
+    {
+      "relative_path": "question/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/question/browser.json",
+      "bytes": 802,
+      "sha256": "0bca7ceca83224b42fb04456b526ed27b70e0ea1ff68c3a63bb557e2132e012d"
+    },
+    {
+      "relative_path": "question/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/question/case.log",
+      "bytes": 202,
+      "sha256": "15340dfa71c3f35594ef0a39b6ebf5be0203fd7b2073e5fd250c5921d2fcc79f"
+    },
+    {
+      "relative_path": "question/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/question/rust.json",
+      "bytes": 242,
+      "sha256": "03cda6a5d7d96da7373ea35af59d148158ae85acf2158f53ffcb0a38195cb15c"
+    },
+    {
+      "relative_path": "question-voice/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/question-voice/browser.json",
+      "bytes": 379,
+      "sha256": "c666b93e792645bab6c475ad2458aeaccd995f4018563f9bb0b6cacc2d22ea0e"
+    },
+    {
+      "relative_path": "question-voice/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/question-voice/case.log",
+      "bytes": 202,
+      "sha256": "4c5ada7c1f6dbab7261c58558debbd30a26f7b4e9439c3afcaa1278ef7b95427"
+    },
+    {
+      "relative_path": "question-voice/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/question-voice/rust.json",
+      "bytes": 248,
+      "sha256": "65022b79b41942c7c97680cc576679bf36fd50828130051872dca07702bb96b1"
+    },
+    {
+      "relative_path": "recording/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/recording/browser.json",
+      "bytes": 722,
+      "sha256": "6f9b08bf73d47476eb48854ecc26547758899b5f9e56a8a79c1333e41ac1abf7"
+    },
+    {
+      "relative_path": "recording/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/recording/case.log",
+      "bytes": 202,
+      "sha256": "ae77710f76b1a982e3cbf4ea87d442a04185feebb017da4871bbae764628c99f"
+    },
+    {
+      "relative_path": "recording/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/recording/rust.json",
+      "bytes": 243,
+      "sha256": "f3e17bb8ea227ac55bde3f134ae8fe8fc05d19a6928b89569de1f028ac2b080a"
+    },
+    {
+      "relative_path": "summary.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/summary.json",
+      "bytes": 2252,
+      "sha256": "2d2fe5ad609cbbf63e1974ecb136a4fb50c689870050929075de8b7f40f0bcb7"
+    },
+    {
+      "relative_path": "turn-recovery/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/turn-recovery/browser.json",
+      "bytes": 410,
+      "sha256": "c4948166a48d647a7d64bd92e5b638c9b3fed6bfd328c1f5b3d068104a2bd955"
+    },
+    {
+      "relative_path": "turn-recovery/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/turn-recovery/case.log",
+      "bytes": 202,
+      "sha256": "95794ee22a8c8031f734e1e416125c0846a5a01008942c61ecf87458aee77d99"
+    },
+    {
+      "relative_path": "turn-recovery/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130549Z-vtxwz6zo/turn-recovery/rust.json",
+      "bytes": 247,
+      "sha256": "4c67fb899907e4f2acb193af47035c993aff23cbd78110b8497e39928d136830"
+    }
+  ]
+}

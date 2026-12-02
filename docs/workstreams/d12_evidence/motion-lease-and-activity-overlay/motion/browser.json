@@ -1,0 +1,66 @@
+{
+  "case": "motion",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "graphics": {
+    "renderer": "WebKit WebGL"
+  },
+  "terminal_network_order": {
+    "delayed_requests": 1,
+    "replacement": {
+      "request_id": "wave-ea84967ced1d93a498f36407df0ca217",
+      "execution_id": "wave-666758662906552-wave-ea84967ced1d93a498f36407df0ca217",
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_b5856de9751f46799702a927831a38b0",
+        "namespace": "simulator",
+        "session_id": "session_777407dc562a4e079158600845f7700f"
+      },
+      "renderer": {
+        "execution_epoch": 666758662906552,
+        "renderer_instance_id": "motion-e85e2e319a14d27a2cb018fa8f35aa66",
+        "rig_version": "wave_stay_v1"
+      },
+      "status": "revoked_unconfirmed",
+      "source": "server_revocation",
+      "lease_remaining_ms": 4886
+    },
+    "receipt_seq": 2,
+    "held_ms": 59
+  },
+  "held_lease": {
+    "initial_ms": 4813,
+    "observed_ms": 4787,
+    "button_disabled": true,
+    "text": "The service is waiting for the previous motion's execution window to close. You can choose a new action when the button becomes available.",
+    "extra_plans": 0
+  },
+  "eligible_again": {
+    "status": "revoked_unconfirmed",
+    "remaining_ms": 0
+  },
+  "ui_before_second_action": {
+    "phase": "revoked_unconfirmed",
+    "text": "Request revoked. The motion outcome is unconfirmed."
+  },
+  "recovery_graphics": {
+    "renderer": "WebKit WebGL"
+  },
+  "explicit_cancel_http": 200,
+  "interruption_receipt_http": 400,
+  "cancel_authority": "revoked_unconfirmed",
+  "first_core_source": "server_revocation",
+  "first_core_reason": "explicit_cancel",
+  "first_core_result": "revoked_unconfirmed",
+  "first_execution": "wave-666758662906552-wave-ea84967ced1d93a498f36407df0ca217",
+  "new_core_result": "completed",
+  "new_execution": "wave-666758662906553-wave-5f472d7360deb02ea17f877b913a109b",
+  "unchanged_learning_counts": {
+    "user_turns": 0,
+    "answers": 0,
+    "teaching_streams": 0,
+    "provider_runs": 0
+  },
+  "actuator_execution": false
+}

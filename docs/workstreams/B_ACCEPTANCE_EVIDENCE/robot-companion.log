@@ -1,0 +1,427 @@
+{"cwd":"/workspace/scratch/51378d175129/ai-tutor-pro-b/","command":["/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node","--test","--test-reporter=tap","frontend/tests/robot-companion.test.mjs"],"candidate_sha":"f45ded68fa923788cb21eb7f43c587c0dc26e15b"}
+TAP version 13
+# Subtest: same-session live data, stale hold, reconnect and demo exit preserve real pose
+ok 1 - same-session live data, stale hold, reconnect and demo exit preserve real pose
+  ---
+  duration_ms: 2.946728
+  type: 'test'
+  ...
+# Subtest: A-live to B-unknown clears the old device pose
+ok 2 - A-live to B-unknown clears the old device pose
+  ---
+  duration_ms: 0.467479
+  type: 'test'
+  ...
+# Subtest: A-live to B-demo then exit never restores A
+ok 3 - A-live to B-demo then exit never restores A
+  ---
+  duration_ms: 0.390185
+  type: 'test'
+  ...
+# Subtest: hidden pages and offscreen elements stop RAF, then display the newest pose
+ok 4 - hidden pages and offscreen elements stop RAF, then display the newest pose
+  ---
+  duration_ms: 8.134988
+  type: 'test'
+  ...
+# Subtest: WebGL loss pauses rendering; restore rebuilds environment and keeps current pose
+ok 5 - WebGL loss pauses rendering; restore rebuilds environment and keeps current pose
+  ---
+  duration_ms: 5.344619
+  type: 'test'
+  ...
+# Subtest: unmount releases scene references, listeners and RAF; remount uses latest real pose
+ok 6 - unmount releases scene references, listeners and RAF; remount uses latest real pose
+  ---
+  duration_ms: 2.16008
+  type: 'test'
+  ...
+# Subtest: moods and greetings animate expression without altering the accepted head pose
+ok 7 - moods and greetings animate expression without altering the accepted head pose
+  ---
+  duration_ms: 1.914989
+  type: 'test'
+  ...
+# Subtest: shoulder, elbow, wrist and finger motion stays separate from hardware head pose
+ok 8 - shoulder, elbow, wrist and finger motion stays separate from hardware head pose
+  ---
+  duration_ms: 1.277
+  type: 'test'
+  ...
+# Subtest: reduced motion stops greeting and gaze movement without losing mood feedback
+ok 9 - reduced motion stops greeting and gaze movement without losing mood feedback
+  ---
+  duration_ms: 0.980734
+  type: 'test'
+  ...
+# Subtest: canvas taps and Enter greet while dragging changes only the viewer
+ok 10 - canvas taps and Enter greet while dragging changes only the viewer
+  ---
+  duration_ms: 1.598013
+  type: 'test'
+  ...
+# Subtest: the 1200 ms wave draws the same speed-bounded shoulder, elbow, wrist and fixed root at 12 and 60 Hz
+ok 11 - the 1200 ms wave draws the same speed-bounded shoulder, elbow, wrist and fixed root at 12 and 60 Hz
+  ---
+  duration_ms: 176.785621
+  type: 'test'
+  ...
+# Subtest: only the bound current Xiao Yu rig can admit a feasible authorized wave/stay
+ok 12 - only the bound current Xiao Yu rig can admit a feasible authorized wave/stay
+  ---
+  duration_ms: 104.07969
+  type: 'test'
+  ...
+# Subtest: on a strictly periodic 12 Hz display the terminal receipt waits for the first frame after 1200 ms
+ok 13 - on a strictly periodic 12 Hz display the terminal receipt waits for the first frame after 1200 ms
+  ---
+  duration_ms: 52.591051
+  type: 'test'
+  ...
+# Subtest: listening retires the old grant immediately and recovery uses the latest device pose
+ok 14 - listening retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 59.291492
+  type: 'test'
+  ...
+# Subtest: speaking retires the old grant immediately and recovery uses the latest device pose
+ok 15 - speaking retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 51.309955
+  type: 'test'
+  ...
+# Subtest: hidden page retires the old grant immediately and recovery uses the latest device pose
+ok 16 - hidden page retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 52.770135
+  type: 'test'
+  ...
+# Subtest: offscreen element retires the old grant immediately and recovery uses the latest device pose
+ok 17 - offscreen element retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 52.857644
+  type: 'test'
+  ...
+# Subtest: reduced motion retires the old grant immediately and recovery uses the latest device pose
+ok 18 - reduced motion retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 71.299327
+  type: 'test'
+  ...
+# Subtest: character switch retires the old grant immediately and recovery uses the latest device pose
+ok 19 - character switch retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 134.357238
+  type: 'test'
+  ...
+# Subtest: WebGL loss retires the old grant immediately and recovery uses the latest device pose
+ok 20 - WebGL loss retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 52.698109
+  type: 'test'
+  ...
+# Subtest: unmount retires the old grant immediately and recovery uses the latest device pose
+ok 21 - unmount retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 79.865478
+  type: 'test'
+  ...
+# Subtest: explicit cancel retires the old grant immediately and recovery uses the latest device pose
+ok 22 - explicit cancel retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 35.132957
+  type: 'test'
+  ...
+# Subtest: profile change retires the old grant immediately and recovery uses the latest device pose
+ok 23 - profile change retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 37.071251
+  type: 'test'
+  ...
+# Subtest: fresh synthetic attention owns only the expression pivot while the wave owns root and arm
+ok 24 - fresh synthetic attention owns only the expression pivot while the wave owns root and arm
+  ---
+  duration_ms: 35.663558
+  type: 'test'
+  ...
+# Subtest: a render failure on the final scene frame cannot report completion
+ok 25 - a render failure on the final scene frame cannot report completion
+  ---
+  duration_ms: 34.408551
+  type: 'test'
+  ...
+# Subtest: irregular render intervals bound actual angle changes at the edge of the reachable pose range
+ok 26 - irregular render intervals bound actual angle changes at the edge of the reachable pose range
+  ---
+  duration_ms: 35.713152
+  type: 'test'
+  ...
+# Subtest: sustained stop, privacy and profile barriers share joint ownership until explicitly released
+ok 27 - sustained stop, privacy and profile barriers share joint ownership until explicitly released
+  ---
+  duration_ms: 34.160715
+  type: 'test'
+  ...
+# Subtest: touching a viewport edge with zero visible area cannot register or revive an old mount
+ok 28 - touching a viewport edge with zero visible area cannot register or revive an old mount
+  ---
+  duration_ms: 75.972957
+  type: 'test'
+  ...
+# Subtest: room robot walks with alternating boot meshes and a following contact shadow
+ok 29 - room robot walks with alternating boot meshes and a following contact shadow
+  ---
+  duration_ms: 33.53824
+  type: 'test'
+  ...
+# Subtest: voice, greeting, viewer input and fresh head poses preempt the route in place
+ok 30 - voice, greeting, viewer input and fresh head poses preempt the route in place
+  ---
+  duration_ms: 35.37261
+  type: 'test'
+  ...
+# Subtest: unsupported characters and standalone views keep their own stationary roots
+ok 31 - unsupported characters and standalone views keep their own stationary roots
+  ---
+  duration_ms: 252.956546
+  type: 'test'
+  ...
+# Subtest: roaming suspends without catch-up and remount starts a fresh route
+ok 32 - roaming suspends without catch-up and remount starts a fresh route
+  ---
+  duration_ms: 89.256715
+  type: 'test'
+  ...
+# Subtest: fixed-step circuit stays bounded and repeats across render rates and pauses
+ok 33 - fixed-step circuit stays bounded and repeats across render rates and pauses
+  ---
+  duration_ms: 12.197619
+  type: 'test'
+  ...
+# Subtest: late GLB success and failure after remount cannot replace the current character
+ok 34 - late GLB success and failure after remount cannot replace the current character
+  ---
+  duration_ms: 141.031609
+  type: 'test'
+  ...
+# Subtest: late texture decode releases its texture and preserves the remounted fallback
+ok 35 - late texture decode releases its texture and preserves the remounted fallback
+  ---
+  duration_ms: 74.098958
+  type: 'test'
+  ...
+# Subtest: current binary glTF binds its local texture and redraws under reduced motion
+ok 36 - current binary glTF binds its local texture and redraws under reduced motion
+  ---
+  duration_ms: 46.116884
+  type: 'test'
+  ...
+# Subtest: the extended profile is opt-in and switching it retires the old permission before rebind
+ok 37 - the extended profile is opt-in and switching it retires the old permission before rebind
+  ---
+  duration_ms: 70.714145
+  type: 'test'
+  ...
+# Subtest: the rest fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 38 - the rest fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 76.594672
+  type: 'test'
+  ...
+# Subtest: the nod fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 39 - the nod fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 75.399423
+  type: 'test'
+  ...
+# Subtest: the listen fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 40 - the listen fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 75.251395
+  type: 'test'
+  ...
+# Subtest: the think fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 41 - the think fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 72.408749
+  type: 'test'
+  ...
+# Subtest: the left sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+ok 42 - the left sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+  ---
+  duration_ms: 77.738812
+  type: 'test'
+  ...
+# Subtest: the right sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+ok 43 - the right sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+  ---
+  duration_ms: 85.976006
+  type: 'test'
+  ...
+# Subtest: upper-body admission rejects zero-time jumps, unreachable first targets, invalid sparse segments and joint sets
+ok 44 - upper-body admission rejects zero-time jumps, unreachable first targets, invalid sparse segments and joint sets
+  ---
+  duration_ms: 40.638694
+  type: 'test'
+  ...
+# Subtest: preempting a sparse trajectory checks the last displayed pose before replacing the old arm owner
+ok 45 - preempting a sparse trajectory checks the last displayed pose before replacing the old arm owner
+  ---
+  duration_ms: 40.143965
+  type: 'test'
+  ...
+# Subtest: camera cues preempt only AI expression owners; a sparse arm continues while its expression child follows the cue
+ok 46 - camera cues preempt only AI expression owners; a sparse arm continues while its expression child follows the cue
+  ---
+  duration_ms: 45.999026
+  type: 'test'
+  ...
+# Subtest: a failed final keyframe render restores the prior displayed Euler angles and interrupts its exact execution
+ok 47 - a failed final keyframe render restores the prior displayed Euler angles and interrupts its exact execution
+  ---
+  duration_ms: 36.750699
+  type: 'test'
+  ...
+# Subtest: a detached joint on an active upper-body mount retires it on the next scheduled frame
+ok 48 - a detached joint on an active upper-body mount retires it on the next scheduled frame
+  ---
+  duration_ms: 35.794301
+  type: 'test'
+  ...
+# Subtest: slow renders bound active motion and recovery from the prior successful render end
+ok 49 - slow renders bound active motion and recovery from the prior successful render end
+  ---
+  duration_ms: 104.549121
+  type: 'test'
+  ...
+# Subtest: admission inside an in-progress render charges its completion before moving the next frame
+ok 50 - admission inside an in-progress render charges its completion before moving the next frame
+  ---
+  duration_ms: 33.906732
+  type: 'test'
+  ...
+# Subtest: hidden required branches cannot register, complete, or resume a retired profile
+ok 51 - hidden required branches cannot register, complete, or resume a retired profile
+  ---
+  duration_ms: 36.03156
+  type: 'test'
+  ...
+# Subtest: losing visibility during the final render cannot confirm an invisible arm
+ok 52 - losing visibility during the final render cannot confirm an invisible arm
+  ---
+  duration_ms: 34.608927
+  type: 'test'
+  ...
+# Subtest: a partial rig write exception rolls back the last displayed pose and closes its execution
+ok 53 - a partial rig write exception rolls back the last displayed pose and closes its execution
+  ---
+  duration_ms: 32.960669
+  type: 'test'
+  ...
+# Subtest: a wholly missed out-and-back interrupts, while an actually rendered constant hold completes
+ok 54 - a wholly missed out-and-back interrupts, while an actually rendered constant hold completes
+  ---
+  duration_ms: 109.459481
+  type: 'test'
+  ...
+# Subtest: pose guard freezes the rendered left arm and root while the other arm and device readback stay live
+ok 55 - pose guard freezes the rendered left arm and root while the other arm and device readback stay live
+  ---
+  duration_ms: 38.89778
+  type: 'test'
+  ...
+# Subtest: pose guard freezes the rendered right arm and root while the other arm and device readback stay live
+ok 56 - pose guard freezes the rendered right arm and root while the other arm and device readback stay live
+  ---
+  duration_ms: 37.358819
+  type: 'test'
+  ...
+# Subtest: pose guard timer releases without a RAF, retains tombstones and ignores an old timer or release after recapture
+ok 57 - pose guard timer releases without a RAF, retains tombstones and ignores an old timer or release after recapture
+  ---
+  duration_ms: 35.700343
+  type: 'test'
+  ...
+# Subtest: pose guard invalidates pending captures immediately on all renderer lifecycle barriers
+ok 58 - pose guard invalidates pending captures immediately on all renderer lifecycle barriers
+  ---
+  duration_ms: 353.823315
+  type: 'test'
+  ...
+# Subtest: pose guard rejects unpresented, drifted or busy joints and cannot be bypassed by an ordinary grant
+ok 59 - pose guard rejects unpresented, drifted or busy joints and cannot be bypassed by an ordinary grant
+  ---
+  duration_ms: 33.900854
+  type: 'test'
+  ...
+# Subtest: pose guard checks time after confirming real joints and only retires the matching owner on reentry
+ok 60 - pose guard checks time after confirming real joints and only retires the matching owner on reentry
+  ---
+  duration_ms: 33.202865
+  type: 'test'
+  ...
+# Subtest: pose guard measures the positive render return and interrupts a late first draw without a started receipt
+ok 61 - pose guard measures the positive render return and interrupts a late first draw without a started receipt
+  ---
+  duration_ms: 131.739723
+  type: 'test'
+  ...
+# Subtest: short upper-body named actions admit only trajectories reachable at the advertised axis speed
+ok 62 - short upper-body named actions admit only trajectories reachable at the advertised axis speed
+  ---
+  duration_ms: 32.502615
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the arm-left trajectory and receipts
+ok 63 - C1 v2 actual robot and coordinator deliver the arm-left trajectory and receipts
+  ---
+  duration_ms: 41.58039
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the arm-right trajectory and receipts
+ok 64 - C1 v2 actual robot and coordinator deliver the arm-right trajectory and receipts
+  ---
+  duration_ms: 46.935655
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-rest trajectory and receipts
+ok 65 - C1 v2 actual robot and coordinator deliver the named-rest trajectory and receipts
+  ---
+  duration_ms: 43.128364
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-wave trajectory and receipts
+ok 66 - C1 v2 actual robot and coordinator deliver the named-wave trajectory and receipts
+  ---
+  duration_ms: 41.141744
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-nod trajectory and receipts
+ok 67 - C1 v2 actual robot and coordinator deliver the named-nod trajectory and receipts
+  ---
+  duration_ms: 38.395321
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-listen trajectory and receipts
+ok 68 - C1 v2 actual robot and coordinator deliver the named-listen trajectory and receipts
+  ---
+  duration_ms: 47.307021
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-think trajectory and receipts
+ok 69 - C1 v2 actual robot and coordinator deliver the named-think trajectory and receipts
+  ---
+  duration_ms: 37.208353
+  type: 'test'
+  ...
+1..69
+# tests 69
+# suites 0
+# pass 69
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4118.056111
+
+{"status":"PASS","reason":null,"exit_code":0,"signal":null}

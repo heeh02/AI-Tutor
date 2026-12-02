@@ -1,0 +1,149 @@
+{
+  "fixture_version":"pro_a_scene_s1_vectors_v1",
+  "pm_reference_commit":"12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7",
+  "task":{"protocol_version":"companion_scene_task_v1","expected_identity":{"namespace":"simulator","learner_id":"scene-test","learner_epoch":1,"session_id":"scene-session","generation":3},"renderer":{"renderer_instance_id":"scene-tab","execution_epoch":17,"rig_version":"upper_limb_v1"},"scope":{"activity_id":"lesson-blocks"},"backend":{"kind":"kinematic_v1","instance_id":"classroom-a"},"task_id":"visit-red","goal":{"target_entity_id":"red-block","max_distance":0.28,"yaw_tolerance_rad":0.08,"wave":true}},
+  "scenes":{
+    "clear":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":1,"observation_seq":1,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24}
+      ]
+    },
+    "self_tick":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":1,"observation_seq":2,"tick":1,
+      "robot":{"x":-0.84,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24}
+      ]
+    },
+    "moved_target":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":2,"observation_seq":2,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":2,"kind":"target","x":0.45,"z":1.13,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24}
+      ]
+    },
+    "target_returned":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":3,"observation_seq":3,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":3,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24}
+      ]
+    },
+    "detour":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":2,"observation_seq":2,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":2,"kind":"obstacle","x":0,"z":0.61,"half_x":0.012,"half_z":0.24}
+      ]
+    },
+    "sealed":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":3,"observation_seq":3,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":3,"kind":"obstacle","x":0,"z":0.625,"half_x":0.012,"half_z":0.875}
+      ]
+    },
+    "missing":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":2,"observation_seq":2,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24},
+        {"entity_id":"red-block-spare","revision":1,"kind":"target","x":0.97,"z":0.61,"half_x":0.06,"half_z":0.06}
+      ]
+    },
+    "near":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":1,"observation_seq":2,"tick":1,
+      "robot":{"x":0.72,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24}
+      ]
+    },
+    "facing":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":1,"observation_seq":3,"tick":2,
+      "robot":{"x":0.72,"z":0.61,"yaw_rad":1.5707963267948966,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24}
+      ]
+    },
+    "decor":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":2,"observation_seq":2,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24},
+        {"entity_id":"curtain","revision":1,"kind":"decoration","x":-0.1,"z":0.7,"half_x":0.09,"half_z":0.15}
+      ]
+    },
+    "decor_moved":{
+      "schema_version":"companion_scene_snapshot_v1","scene_instance_id":"classroom-a","layout_revision":3,"observation_seq":3,"tick":0,
+      "robot":{"x":-0.9,"z":0.61,"yaw_rad":0,"radius":0.08},
+      "entities":[
+        {"entity_id":"red-block","revision":1,"kind":"target","x":0.98,"z":0.61,"half_x":0.06,"half_z":0.06},
+        {"entity_id":"gate","revision":1,"kind":"obstacle","x":0,"z":1.23,"half_x":0.012,"half_z":0.24},
+        {"entity_id":"curtain","revision":2,"kind":"decoration","x":-0.06,"z":0.7,"half_x":0.09,"half_z":0.15}
+      ]
+    }
+  },
+  "geometry_cases":[
+    {"id":"direct","scene":"clear","geometry":"direct","status":"ready","next":"approach_entity","arrived":false,"facing":false},
+    {"id":"moved-same-id","scene":"moved_target","geometry":"route","status":"ready","next":"approach_entity","arrived":false,"facing":false},
+    {"id":"detour","scene":"detour","geometry":"detour","status":"ready","next":"approach_entity","arrived":false,"facing":false,"cross_gate":"gate"},
+    {"id":"full-wall","scene":"sealed","geometry":"blocked","status":"blocked","error":"scene_path_blocked"},
+    {"id":"different-red-id","scene":"missing","geometry":"missing","status":"target_missing","error":"scene_target_missing"},
+    {"id":"arrived-await-face","scene":"near","geometry":"arrived","status":"ready","next":"face_entity","arrived":true,"facing":false},
+    {"id":"facing-await-wave","scene":"facing","geometry":"arrived","status":"ready","next":"wave","arrived":true,"facing":true}
+  ],
+  "dependency_cases":[
+    {"id":"self-tick","from":"clear","to":"self_tick","dependency_changed":false},
+    {"id":"target-revision","from":"clear","to":"moved_target","dependency_changed":true},
+    {"id":"identical-geometry-higher-target-revision","from":"clear","to":"target_returned","dependency_changed":true},
+    {"id":"solid-obstacle","from":"clear","to":"detour","dependency_changed":true},
+    {"id":"obstacle-size","from":"detour","to":"sealed","dependency_changed":true},
+    {"id":"decor-add","from":"clear","to":"decor","dependency_changed":false},
+    {"id":"decor-move","from":"decor","to":"decor_moved","dependency_changed":false}
+  ],
+  "lifecycle":{
+    "near_scene": "facing",
+    "owner_variants": [
+      {
+        "id": "stale-learner",
+        "path": "/expected_identity/learner_epoch",
+        "value": 0
+      },
+      {
+        "id": "stale-generation",
+        "path": "/expected_identity/generation",
+        "value": 2
+      },
+      {
+        "id": "different-activity",
+        "path": "/scope/activity_id",
+        "value": "another-activity"
+      },
+      {
+        "id": "previous-backend",
+        "path": "/backend/instance_id",
+        "value": "classroom-old"
+      },
+      {
+        "id": "old-renderer",
+        "path": "/renderer/execution_epoch",
+        "value": 16
+      }
+    ],
+    "max_advance": 256,
+    "max_distance_per_tick": 0.06,
+    "max_turn_per_tick_rad": 0.18,
+    "target_id": "red-block"
+  }
+}

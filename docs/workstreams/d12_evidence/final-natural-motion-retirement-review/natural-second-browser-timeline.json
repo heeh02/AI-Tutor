@@ -1,0 +1,2486 @@
+{
+  "trace_sha256": "1a0fc815ecbeb88b65065da8f8276c0b7653e01d4d42562ffa710cd46f1c324a",
+  "visibility_observed_directly": false,
+  "renderer_custom_event_log_present": false,
+  "snapshots": [
+    {
+      "timestamp_ms": 37579.589,
+      "name": "after@call@97",
+      "route": "/voice",
+      "viewport": {
+        "width": 1230,
+        "height": 900
+      },
+      "elements": {
+        "HTML": [
+          {
+            "lang": "en"
+          }
+        ],
+        "BODY": [
+          {}
+        ],
+        "MAIN": [
+          {
+            "class": "app-main voice-view"
+          }
+        ],
+        "SECTION": [
+          {
+            "data-vision-audio": "idle",
+            "aria-label": "Voice companion",
+            "class": "voice-companion"
+          },
+          {
+            "data-motion-phase": "revoked_unconfirmed",
+            "aria-label": "Virtual motion",
+            "class": "motion-controls"
+          }
+        ],
+        "CANVAS": [
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "class": "room-canvas",
+            "aria-hidden": "true",
+            "width": "766",
+            "height": "360"
+          },
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "width": "766",
+            "height": "360",
+            "tabindex": "0",
+            "role": "img",
+            "aria-label": "Cream-colored 3D robot learning companion",
+            "aria-describedby": "robot-help"
+          }
+        ],
+        "AI-TUTOR-ROBOT": [
+          {
+            "data-character": "robot",
+            "data-mood": "idle",
+            "data-render-state": "ready",
+            "pose": "{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}",
+            "data-pose-source": "unknown",
+            "data-pose-held": "true",
+            "mood": "idle",
+            "character": "robot",
+            "lang": "en",
+            "aria-label": "3D companion showing camera orientation",
+            "data-gesture": "rest"
+          }
+        ],
+        "motion_status_text": [
+          "Request revoked. The motion outcome is unconfirmed."
+        ]
+      }
+    },
+    {
+      "timestamp_ms": 37601.298,
+      "name": "before@call@103",
+      "route": "/voice",
+      "viewport": {
+        "width": 1230,
+        "height": 900
+      },
+      "elements": {
+        "HTML": [
+          {
+            "lang": "en"
+          }
+        ],
+        "BODY": [
+          {}
+        ],
+        "MAIN": [
+          {
+            "class": "app-main voice-view"
+          }
+        ],
+        "SECTION": [
+          {
+            "data-vision-audio": "idle",
+            "aria-label": "Voice companion",
+            "class": "voice-companion"
+          },
+          {
+            "data-motion-phase": "revoked_unconfirmed",
+            "aria-label": "Virtual motion",
+            "class": "motion-controls"
+          }
+        ],
+        "CANVAS": [
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "class": "room-canvas",
+            "aria-hidden": "true",
+            "width": "766",
+            "height": "360"
+          },
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "width": "766",
+            "height": "360",
+            "tabindex": "0",
+            "role": "img",
+            "aria-label": "Cream-colored 3D robot learning companion",
+            "aria-describedby": "robot-help"
+          }
+        ],
+        "AI-TUTOR-ROBOT": [
+          {
+            "data-character": "robot",
+            "data-mood": "idle",
+            "data-render-state": "ready",
+            "pose": "{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}",
+            "data-pose-source": "unknown",
+            "data-pose-held": "true",
+            "mood": "idle",
+            "character": "robot",
+            "lang": "en",
+            "aria-label": "3D companion showing camera orientation",
+            "data-gesture": "rest"
+          }
+        ],
+        "motion_status_text": [
+          "Request revoked. The motion outcome is unconfirmed."
+        ]
+      }
+    },
+    {
+      "timestamp_ms": 37667.414,
+      "name": "input@call@103",
+      "route": "/voice",
+      "viewport": {
+        "width": 1230,
+        "height": 900
+      },
+      "elements": {
+        "HTML": [
+          {
+            "lang": "en"
+          }
+        ],
+        "BODY": [
+          {}
+        ],
+        "MAIN": [
+          {
+            "class": "app-main voice-view"
+          }
+        ],
+        "SECTION": [
+          {
+            "data-vision-audio": "idle",
+            "aria-label": "Voice companion",
+            "class": "voice-companion"
+          },
+          {
+            "data-motion-phase": "revoked_unconfirmed",
+            "aria-label": "Virtual motion",
+            "class": "motion-controls"
+          }
+        ],
+        "CANVAS": [
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "class": "room-canvas",
+            "aria-hidden": "true",
+            "width": "766",
+            "height": "360"
+          },
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "width": "766",
+            "height": "360",
+            "tabindex": "0",
+            "role": "img",
+            "aria-label": "Cream-colored 3D robot learning companion",
+            "aria-describedby": "robot-help"
+          }
+        ],
+        "AI-TUTOR-ROBOT": [
+          {
+            "data-character": "robot",
+            "data-mood": "idle",
+            "data-render-state": "ready",
+            "pose": "{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}",
+            "data-pose-source": "unknown",
+            "data-pose-held": "true",
+            "mood": "idle",
+            "character": "robot",
+            "lang": "en",
+            "aria-label": "3D companion showing camera orientation",
+            "data-gesture": "rest"
+          }
+        ],
+        "motion_status_text": [
+          "Request revoked. The motion outcome is unconfirmed."
+        ],
+        "target": {
+          "tag": "BUTTON",
+          "class": "text-button",
+          "label": "Ask Xiao Yu to wave"
+        }
+      }
+    },
+    {
+      "timestamp_ms": 37722.98,
+      "name": "after@call@103",
+      "route": "/voice",
+      "viewport": {
+        "width": 1230,
+        "height": 900
+      },
+      "elements": {
+        "HTML": [
+          {
+            "lang": "en"
+          }
+        ],
+        "BODY": [
+          {}
+        ],
+        "MAIN": [
+          {
+            "class": "app-main voice-view"
+          }
+        ],
+        "SECTION": [
+          {
+            "data-vision-audio": "idle",
+            "aria-label": "Voice companion",
+            "class": "voice-companion"
+          },
+          {
+            "data-motion-phase": "planned_only",
+            "aria-label": "Virtual motion",
+            "class": "motion-controls"
+          }
+        ],
+        "CANVAS": [
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "class": "room-canvas",
+            "aria-hidden": "true",
+            "width": "766",
+            "height": "360"
+          },
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "width": "766",
+            "height": "360",
+            "tabindex": "0",
+            "role": "img",
+            "aria-label": "Cream-colored 3D robot learning companion",
+            "aria-describedby": "robot-help"
+          }
+        ],
+        "AI-TUTOR-ROBOT": [
+          {
+            "data-character": "robot",
+            "data-mood": "idle",
+            "data-render-state": "ready",
+            "pose": "{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}",
+            "data-pose-source": "unknown",
+            "data-pose-held": "true",
+            "mood": "idle",
+            "character": "robot",
+            "lang": "en",
+            "aria-label": "3D companion showing camera orientation",
+            "data-gesture": "rest"
+          }
+        ],
+        "motion_status_text": [
+          "Planned. Execution has not started."
+        ],
+        "target": {
+          "tag": "BUTTON",
+          "class": "text-button",
+          "label": "Ask Xiao Yu to wave"
+        }
+      }
+    },
+    {
+      "timestamp_ms": 57600.601,
+      "name": "before@call@111",
+      "route": "/voice",
+      "viewport": {
+        "width": 1230,
+        "height": 900
+      },
+      "elements": {
+        "HTML": [
+          {
+            "lang": "en"
+          }
+        ],
+        "BODY": [
+          {}
+        ],
+        "MAIN": [
+          {
+            "class": "app-main voice-view"
+          }
+        ],
+        "SECTION": [
+          {
+            "data-vision-audio": "idle",
+            "aria-label": "Voice companion",
+            "class": "voice-companion"
+          },
+          {
+            "data-motion-phase": "unconfirmed",
+            "aria-label": "Virtual motion",
+            "class": "motion-controls"
+          }
+        ],
+        "CANVAS": [
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "class": "room-canvas",
+            "aria-hidden": "true",
+            "width": "766",
+            "height": "360"
+          },
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "width": "766",
+            "height": "360",
+            "tabindex": "0",
+            "role": "img",
+            "aria-label": "Cream-colored 3D robot learning companion",
+            "aria-describedby": "robot-help"
+          }
+        ],
+        "AI-TUTOR-ROBOT": [
+          {
+            "data-character": "robot",
+            "data-mood": "idle",
+            "data-render-state": "ready",
+            "pose": "{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}",
+            "data-pose-source": "unknown",
+            "data-pose-held": "true",
+            "mood": "idle",
+            "character": "robot",
+            "lang": "en",
+            "aria-label": "3D companion showing camera orientation",
+            "data-gesture": "rest"
+          }
+        ],
+        "motion_status_text": [
+          "The motion outcome could not be confirmed."
+        ]
+      }
+    },
+    {
+      "timestamp_ms": 59748.1,
+      "name": "after@call@111",
+      "route": "/voice",
+      "viewport": {
+        "width": 1230,
+        "height": 900
+      },
+      "elements": {
+        "HTML": [
+          {
+            "lang": "en"
+          }
+        ],
+        "BODY": [
+          {}
+        ],
+        "MAIN": [
+          {
+            "class": "app-main voice-view"
+          }
+        ],
+        "SECTION": [
+          {
+            "data-vision-audio": "idle",
+            "aria-label": "Voice companion",
+            "class": "voice-companion"
+          },
+          {
+            "data-motion-phase": "unconfirmed",
+            "aria-label": "Virtual motion",
+            "class": "motion-controls"
+          }
+        ],
+        "CANVAS": [
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "class": "room-canvas",
+            "aria-hidden": "true",
+            "width": "766",
+            "height": "360"
+          },
+          {
+            "__playwright_bounding_rect__": "{\"left\":25,\"top\":132,\"right\":1205,\"bottom\":686}",
+            "data-engine": "three.js r180",
+            "width": "766",
+            "height": "360",
+            "tabindex": "0",
+            "role": "img",
+            "aria-label": "Cream-colored 3D robot learning companion",
+            "aria-describedby": "robot-help"
+          }
+        ],
+        "AI-TUTOR-ROBOT": [
+          {
+            "data-character": "robot",
+            "data-mood": "idle",
+            "data-render-state": "ready",
+            "pose": "{\"camera_session_id\":null,\"connected\":false,\"fresh\":false,\"neutral_pan_deg\":0,\"neutral_tilt_deg\":0,\"pan_deg\":null,\"pan_sign\":-1,\"revision\":null,\"source\":\"unknown\",\"tilt_deg\":null,\"tilt_sign\":1}",
+            "data-pose-source": "unknown",
+            "data-pose-held": "true",
+            "mood": "idle",
+            "character": "robot",
+            "lang": "en",
+            "aria-label": "3D companion showing camera orientation",
+            "data-gesture": "rest"
+          }
+        ],
+        "motion_status_text": [
+          "The motion outcome could not be confirmed."
+        ]
+      }
+    }
+  ],
+  "inputs_and_click_log": [
+    {
+      "type": "after",
+      "callId": "call@97",
+      "endTime": 37572.927
+    },
+    {
+      "type": "before",
+      "callId": "call@99",
+      "startTime": 37584.382,
+      "method": "__waitInfo__",
+      "params": {
+        "waitId": "0d3a3c482dc04483b6a5ec799ad3141c",
+        "phase": "before",
+        "event": "page.expect_event(response)"
+      }
+    },
+    {
+      "type": "before",
+      "callId": "call@101",
+      "startTime": 37584.527,
+      "method": "__waitInfo__",
+      "params": {
+        "waitId": "91f637209d9040ab9ebf885e92645e92",
+        "phase": "before",
+        "event": "page.expect_event(response)"
+      }
+    },
+    {
+      "type": "before",
+      "callId": "call@103",
+      "startTime": 37584.638,
+      "method": "click",
+      "params": {
+        "selector": "main [data-motion-start]",
+        "strict": true,
+        "timeout": 20000
+      }
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37601.856,
+      "message": "waiting for locator(\"main [data-motion-start]\")"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37606.616,
+      "message": "  locator resolved to <button type=\"button\" class=\"text-button\" data-motion-start=\"true\">Ask Xiao Yu to wave</button>"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37612.634,
+      "message": "attempting click action"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37612.704,
+      "message": "  waiting for element to be visible, enabled and stable"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37662.778,
+      "message": "  element is visible, enabled and stable"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37662.803,
+      "message": "  scrolling into view if needed"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37663.455,
+      "message": "  done scrolling"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37668.941,
+      "message": "  performing click action"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37690.64,
+      "message": "  click action done"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37690.666,
+      "message": "  waiting for scheduled navigations to finish"
+    },
+    {
+      "type": "log",
+      "callId": "call@103",
+      "time": 37713.773,
+      "message": "  navigations have finished"
+    },
+    {
+      "type": "after",
+      "callId": "call@103",
+      "endTime": 37714.118
+    },
+    {
+      "type": "after",
+      "callId": "call@101",
+      "endTime": 37830.335
+    },
+    {
+      "type": "before",
+      "callId": "call@107",
+      "startTime": 37831.463,
+      "method": "body",
+      "params": {}
+    },
+    {
+      "type": "after",
+      "callId": "call@107",
+      "endTime": 37831.824
+    },
+    {
+      "type": "after",
+      "callId": "call@99",
+      "endTime": 57585.409
+    },
+    {
+      "type": "before",
+      "callId": "call@111",
+      "startTime": 57585.911,
+      "method": "screenshot",
+      "params": {
+        "type": "png",
+        "timeout": 5000
+      }
+    },
+    {
+      "type": "after",
+      "callId": "call@111",
+      "endTime": 59744.918
+    }
+  ],
+  "network_state_and_motion": [
+    {
+      "timestamp_ms": 35086.8,
+      "duration_ms": 9.548,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 30,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": null,
+        "execution_id": null,
+        "status": null,
+        "reason": null,
+        "source": null,
+        "receipt_seq": null,
+        "lease_remaining_ms": null,
+        "last_receipt": null
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 36106.077,
+      "duration_ms": 32.705,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 31,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": null,
+        "execution_id": null,
+        "status": null,
+        "reason": null,
+        "source": null,
+        "receipt_seq": null,
+        "lease_remaining_ms": null,
+        "last_receipt": null
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 37141.527,
+      "duration_ms": 12.86,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 32,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": null,
+        "execution_id": null,
+        "status": null,
+        "reason": null,
+        "source": null,
+        "receipt_seq": null,
+        "lease_remaining_ms": null,
+        "last_receipt": null
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 37679.84,
+      "duration_ms": 22.705,
+      "path": "/api/companion/motion/plan",
+      "http": 200,
+      "method": "POST",
+      "request": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        }
+      },
+      "response": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        }
+      }
+    },
+    {
+      "timestamp_ms": 37716.521,
+      "duration_ms": 19.064,
+      "path": "/api/companion/renderer/observe",
+      "http": 200,
+      "method": "POST",
+      "request": {
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        }
+      },
+      "response": {
+        "identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    },
+    {
+      "timestamp_ms": 37734.568,
+      "duration_ms": 10,
+      "path": "/api/companion/motion/claim",
+      "http": 200,
+      "method": "POST",
+      "request": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        }
+      },
+      "response": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        },
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "authorized",
+        "reason": null,
+        "source": "server_authorization",
+        "receipt_seq": 0,
+        "lease_remaining_ms": 5000
+      }
+    },
+    {
+      "timestamp_ms": 37829.122,
+      "duration_ms": 31.559,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 33,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "authorized",
+        "reason": null,
+        "source": "server_authorization",
+        "receipt_seq": 0,
+        "lease_remaining_ms": 4893,
+        "last_receipt": null
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 37991.685,
+      "duration_ms": 22.461,
+      "path": "/api/companion/motion/receipt",
+      "http": 200,
+      "method": "POST",
+      "request": {
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        },
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "started",
+        "receipt_seq": 1
+      },
+      "response": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        },
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "started",
+        "reason": null,
+        "source": "browser_renderer_report",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 4736
+      }
+    },
+    {
+      "timestamp_ms": 38011.245,
+      "duration_ms": 18.782,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 34,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "started",
+        "reason": null,
+        "source": "browser_renderer_report",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 4717,
+        "last_receipt": {
+          "age_ms": 19,
+          "fresh": true,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 38716.517,
+      "duration_ms": 6.92,
+      "path": "/api/companion/motion/execution/cancel",
+      "http": 200,
+      "method": "POST",
+      "request": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        },
+        "reason": "preempted"
+      },
+      "response": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+          "namespace": "simulator",
+          "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+        },
+        "renderer": {
+          "execution_epoch": 2900544251653665,
+          "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+          "rig_version": "wave_stay_v1"
+        },
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 4028
+      }
+    },
+    {
+      "timestamp_ms": 38718.248,
+      "duration_ms": 12.885,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 35,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 4016,
+        "last_receipt": {
+          "age_ms": 719,
+          "fresh": true,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 39739.4,
+      "duration_ms": 18.158,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 36,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 2991,
+        "last_receipt": {
+          "age_ms": 1744,
+          "fresh": true,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 40758.923,
+      "duration_ms": 27.75,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 37,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 1961,
+        "last_receipt": {
+          "age_ms": 2775,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 41787.932,
+      "duration_ms": 16.505000000000003,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 38,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 940,
+        "last_receipt": {
+          "age_ms": 3796,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 42808.07,
+      "duration_ms": 13.83,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 39,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 4808,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 43824.096,
+      "duration_ms": 12.779,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 40,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 5827,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 44840.101,
+      "duration_ms": 21.825,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 41,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 6853,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 45865.856,
+      "duration_ms": 10.731,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 42,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 7867,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 46881.479,
+      "duration_ms": 10.312,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 43,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 8881,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 47905.024,
+      "duration_ms": 9.967,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 44,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 9906,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 48919.397,
+      "duration_ms": 25.201999999999998,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 45,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 10933,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 49947.471,
+      "duration_ms": 11.044,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 46,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 11948,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 50960.716,
+      "duration_ms": 24.432,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 47,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 12974,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 51988.73,
+      "duration_ms": 14.696,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 48,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 13989,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 53006.548,
+      "duration_ms": 13.185,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 49,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 15009,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 54022.136,
+      "duration_ms": 11.087,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 50,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 16024,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 55042.021,
+      "duration_ms": 29.736,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 51,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 17054,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 56074.198,
+      "duration_ms": 10.088000000000001,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 52,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 18073,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 57085.862,
+      "duration_ms": 9.234,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 53,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 19086,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 58107.507,
+      "duration_ms": 13.991,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 54,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 20108,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    },
+    {
+      "timestamp_ms": 59128.153,
+      "duration_ms": 29.676000000000002,
+      "path": "/api/state",
+      "http": 200,
+      "method": "GET",
+      "get_ordinal": 55,
+      "identity": {
+        "generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d"
+      },
+      "world_revision": "world_121083767d2e4908d87c930680b6c40b10a1b40dc7d100d85559bd77dfb05bfa",
+      "scope": {
+        "namespace": "simulator",
+        "session_id": "session_a4d31bd0db5e4c77879d7159c816a85d",
+        "learner_id": "sim_33d66477f7144e0b8887afda5df81755",
+        "generation": 0,
+        "activity_id": "activity_766469d262ab43f58547ba89ad4318cf",
+        "activity_kind": "story",
+        "state_revision": 1,
+        "status": "idle"
+      },
+      "mount_state": "active",
+      "renderer": {
+        "execution_epoch": 2900544251653665,
+        "renderer_instance_id": "motion-dbe2ec08df448c4a18fd71987902a722",
+        "rig_version": "wave_stay_v1"
+      },
+      "active": {
+        "request_id": "wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "execution_id": "wave-2900544251653665-wave-35996fdd61d316ad75eb1efe3f93a5d5",
+        "status": "revoked_unconfirmed",
+        "reason": "preempted",
+        "source": "server_revocation",
+        "receipt_seq": 1,
+        "lease_remaining_ms": 0,
+        "last_receipt": {
+          "age_ms": 21140,
+          "fresh": false,
+          "reason": null,
+          "receipt_seq": 1,
+          "source": "browser_renderer_report",
+          "status": "started"
+        }
+      },
+      "previous": {
+        "request_id": "wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "execution_id": "wave-2900544251653664-wave-df3b5bdcedb6b82e280e1a7ba90f599c",
+        "status": "revoked_unconfirmed",
+        "reason": "explicit_cancel",
+        "lease_remaining_ms": 0
+      },
+      "audio": {
+        "recording": false,
+        "recording_generation": 0,
+        "transcribing": null
+      },
+      "voice_loop": {
+        "phase": null,
+        "state": null
+      }
+    }
+  ],
+  "screencast_frame_timestamps": [
+    37152.396,
+    37360.896,
+    37838.453,
+    38025.003,
+    38131.564,
+    38233.694,
+    38332.024,
+    38535.01,
+    38878.581,
+    39235.769,
+    39638.913,
+    39900.769
+  ]
+}

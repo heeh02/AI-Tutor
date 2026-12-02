@@ -1,0 +1,130 @@
+{
+  "schema_version": "pro_a13_ci_checkpoint_v1",
+  "candidate": "85374b96ddfd1c1e20d7ea9f8d99236007760e0e",
+  "run_id": 46518074505,
+  "url": "https://github.com/heeh02/AI-Tutor/actions/runs/46518074505",
+  "artifact": {
+    "id": 15425673309,
+    "sha256": "71ff97f412aeb075c3303da3c0c09029bd83cf424154f7b742c11d9f524f1816"
+  },
+  "portable": [
+    {
+      "status": "FAIL",
+      "exit_code": 1,
+      "source_sha": "85374b96ddfd1c1e20d7ea9f8d99236007760e0e",
+      "source_dirty": false,
+      "source_input_sha256": "252e997630f6b85cac16a3da634b192ca04591504baeb8651d84581d485fbe7b",
+      "started_at": "2026-11-30T21:35:12.715642+00:00",
+      "finished_at": "2026-11-30T21:41:08.516079+00:00",
+      "part": "native",
+      "summary_sha256": "f3fd41031095d35503438398cc0d2912283cc4ba158cfdb0a6f03e6b16152e6f",
+      "results": {
+        "backend": {
+          "status": "FAIL",
+          "counts": {
+            "failed": 1,
+            "filtered": 14,
+            "ignored": 22,
+            "passed": 1292
+          },
+          "failed_groups": [
+            {
+              "artifact_sha256": "9bed824290e66b6eb3bddcd963d93340f220bd723e039c388d3c0790d47093ae",
+              "counts": {
+                "failed": 1,
+                "filtered": 1,
+                "ignored": 17,
+                "passed": 971
+              },
+              "failed_tests": [
+                "server::companion_motion::tests::scene_api_tests::v13::a13_http_late_scene_reply_cancel_recovery_and_successor_owner"
+              ],
+              "failure_locations": [
+                {
+                  "column": 5,
+                  "file": "rust/ai-tutor/src/companion_scene_v13_api_tests.rs",
+                  "line": 381
+                }
+              ],
+              "source": "rust/ai-tutor/src/lib.rs",
+              "unpublished_failure_names": 0
+            }
+          ]
+        },
+        "node": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 304,
+            "unknown": 0
+          }
+        },
+        "python": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 9,
+            "passed": 285,
+            "unknown": 0
+          }
+        },
+        "simulation": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 20
+          },
+          "execution_layer": "headless_reference_lab",
+          "scenarios": 7
+        },
+        "ui": {
+          "status": "PASS",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 354
+          },
+          "failed_groups": []
+        }
+      }
+    },
+    {
+      "status": "SOFTWARE_PASS",
+      "exit_code": 0,
+      "source_sha": "85374b96ddfd1c1e20d7ea9f8d99236007760e0e",
+      "source_dirty": false,
+      "source_input_sha256": "252e997630f6b85cac16a3da634b192ca04591504baeb8651d84581d485fbe7b",
+      "started_at": "2026-11-30T21:41:09.968560+00:00",
+      "finished_at": "2026-11-30T21:41:37.305703+00:00",
+      "part": "wasm",
+      "summary_sha256": "fdc869acc090a73fbd618d2dee7675f9dd0afea5cc915cffb74c5dd8956562f0",
+      "results": {
+        "wasm": {
+          "status": "PASS",
+          "execution_layer": "wasm_compile"
+        }
+      }
+    }
+  ],
+  "browser": {
+    "status": "NOT_RUN",
+    "blocker": "tool_download",
+    "step": "Prepare pinned UI assets and bindgen executable",
+    "command": "python -B scripts/validation/release_prepare_tools.py --directory target/pinned-tools",
+    "observed_error": "HTTP Error 618: jwt:expired",
+    "owner": "F"
+  },
+  "notes": [
+    "The prior restart error-code assertion passed in this run.",
+    "The sole native failure is the unconfirmed resource wait in same-process read-only recover. The production projection incorrectly used the zero clock value intended only for cross-process persisted facts.",
+    "The next code commit restores the original same-process resource hold without returning a plan or grant. The existing HTTP assertion is retained.",
+    "The new journal-failure witness HTTP test executed in this native set; no failure was recorded for it.",
+    "No browser assertion ran for this candidate because the fixed tool download failed. This does not replace the previous candidate product wave FAIL."
+  ]
+}

@@ -1,0 +1,283 @@
+{
+  "scope": "Single focused fresh-browser diagnostic after the original 8/10. Same pinned 36 assets and fixture. Moved stable-ID goal independently compared against the original validated direct trace. Late-grant cancellation read by exact historical scope. No Core or product App.",
+  "candidate": "064b1ee11d9447dbdd0a209e8874a5a1d854754f",
+  "status": "FAIL",
+  "mode": "pinned_dist",
+  "input": "2f43e8ddf5e96dfce57466b2e3f3eee4bcd33ab891a66bfbd3e652334f1af2d6",
+  "raw_report_sha256": "58ab6f998b47ee43ab2e9ac785c8fd1dde911134a1da2e291be0acaecdb7a595",
+  "gzip_sha256": "78b43b11db8677f6510921ba83b631e079ae365a3f6522b304c69d4663d0b834",
+  "bytes": 268203,
+  "gzip_bytes": 15528,
+  "driver_sha256": "f496948e989208076e78a7f8e4fcd58bd216774dd234f6971bdfe6b2585fd2e3",
+  "fixture_sha256": "78beae6373ae6119b7642ac88d2362774709a2f0fd588d0cbc162efe753a08cb",
+  "browser": "158.0.8127.0",
+  "webgl": {
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "renderer": "WebKit WebGL",
+    "device_pixel_ratio": 0.6499999761581421,
+    "buffer": [
+      129,
+      90
+    ],
+    "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "vendor": "Google Inc. (Google)",
+    "classification": "software"
+  },
+  "cases": [
+    {
+      "name": "moved-target",
+      "status": "PASS",
+      "endpoint_change": 0.35810954342989454,
+      "moved": {
+        "status": "completed",
+        "reason": null,
+        "samples": 214,
+        "from": {
+          "at": 3994,
+          "tick": 0,
+          "observation_seq": 2,
+          "status": "interrupted",
+          "actual": {
+            "x": -1.18,
+            "y": 0,
+            "z": 1,
+            "yaw": 0
+          },
+          "world": {
+            "x": -1.18,
+            "z": 1,
+            "y": 0,
+            "yaw": 0,
+            "radius": 1.0135693293413723
+          },
+          "frame": 21,
+          "gpu_draws": 19
+        },
+        "to": {
+          "at": 7536.4000000003725,
+          "tick": 205,
+          "observation_seq": 207,
+          "status": "completed",
+          "actual": {
+            "x": 0.02952159049605469,
+            "y": 0,
+            "z": 0.6844726285662462,
+            "yaw": 1.8259787174157147
+          },
+          "world": {
+            "x": 0.02952159049605469,
+            "z": 0.6844726285662462,
+            "y": 0,
+            "yaw": 1.825978717415715,
+            "radius": 1.0135693293413723
+          },
+          "frame": 58,
+          "gpu_draws": 56
+        },
+        "reports": [
+          {
+            "source": "webgl_gpu_completed",
+            "submitted_at_ms": 7436.60000000149,
+            "completed_at_ms": 7534.60000000149,
+            "robot": {
+              "x": 0.02952159049605469,
+              "y": 0,
+              "z": 0.6844726285662462,
+              "yaw": 1.825978717415715
+            },
+            "runtime_id": "fixture-moved-target-fresh",
+            "matches_current_world": true,
+            "meshes_match_world": true
+          }
+        ]
+      },
+      "face": {
+        "status": "completed",
+        "reason": null,
+        "samples": 13,
+        "from": {
+          "at": 7606.800000000745,
+          "tick": 205,
+          "observation_seq": 207,
+          "status": "completed",
+          "actual": {
+            "x": 0.02952159049605469,
+            "y": 0,
+            "z": 0.6844726285662462,
+            "yaw": 1.8259787174157147
+          },
+          "world": {
+            "x": 0.02952159049605469,
+            "z": 0.6844726285662462,
+            "y": 0,
+            "yaw": 1.825978717415715,
+            "radius": 1.0135693293413723
+          },
+          "frame": 58,
+          "gpu_draws": 56
+        },
+        "to": {
+          "at": 7810.700000001118,
+          "tick": 205,
+          "observation_seq": 207,
+          "status": "completed",
+          "actual": {
+            "x": 0.02952159049605469,
+            "y": 0,
+            "z": 0.6844726285662462,
+            "yaw": 1.8259787174157147
+          },
+          "world": {
+            "x": 0.02952159049605469,
+            "z": 0.6844726285662462,
+            "y": 0,
+            "yaw": 1.825978717415715,
+            "radius": 1.0135693293413723
+          },
+          "frame": 60,
+          "gpu_draws": 59
+        },
+        "reports": [
+          {
+            "source": "webgl_gpu_completed",
+            "submitted_at_ms": 7719.9000000003725,
+            "completed_at_ms": 7810.4000000003725,
+            "robot": {
+              "x": 0.02952159049605469,
+              "y": 0,
+              "z": 0.6844726285662462,
+              "yaw": 1.825978717415715
+            },
+            "runtime_id": "fixture-moved-target-fresh",
+            "matches_current_world": true,
+            "meshes_match_world": true
+          }
+        ]
+      },
+      "matched_direct_reference": {
+        "raw_sha256": "a4172c43e011402a56fa9b0f148bb200c3b04f97b3e2a373bac442c70d27d4a4",
+        "driver_sha256": "46c50b26ee3059f35a37d5c50d8d6bd517b5db2cc82c247eeb4bf2e2fb2bfa0d",
+        "step": "approach-direct",
+        "start": {
+          "at": 3775.2000000011176,
+          "tick": 0,
+          "observation_seq": 1,
+          "status": "idle",
+          "actual": {
+            "x": -1.18,
+            "y": 0,
+            "z": 1,
+            "yaw": 0
+          },
+          "world": {
+            "x": -1.18,
+            "z": 1,
+            "y": 0,
+            "yaw": 0,
+            "radius": 1.0135693293413723
+          },
+          "frame": 16,
+          "gpu_draws": 14
+        },
+        "end": {
+          "at": 7109.200000001118,
+          "tick": 188,
+          "observation_seq": 189,
+          "status": "completed",
+          "actual": {
+            "x": -0.005710130759128415,
+            "y": 0,
+            "z": 1.0408448650170739,
+            "yaw": 1.5360277349388143
+          },
+          "world": {
+            "x": -0.005710130759128415,
+            "z": 1.0408448650170739,
+            "y": 0,
+            "yaw": 1.5360277349388143,
+            "radius": 1.0135693293413723
+          },
+          "frame": 48,
+          "gpu_draws": 47
+        },
+        "sample_count": 196
+      },
+      "revisions": [
+        1,
+        2
+      ],
+      "edit_interruption": "target_changed",
+      "handoff_before_delete": {
+        "runtime_id": "fixture-moved-target-fresh",
+        "observation_seq": 207,
+        "dependencies": {
+          "runtime_id": "fixture-moved-target-fresh",
+          "target_id": "red-block",
+          "target_revision": 2,
+          "collision_revision": 2
+        },
+        "actual_root": {
+          "x": 0.02952159049605469,
+          "y": 0,
+          "z": 0.6844726285662462,
+          "yaw": 1.825978717415715
+        },
+        "execution_permission": false
+      },
+      "handoff_after_delete": null
+    },
+    {
+      "name": "stop-late-grant",
+      "status": "FAIL",
+      "reason": "ASSERTION_OR_RUNTIME_FAILURE",
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n... Skipped lines\n\n  [\n    [\n      'stop-running',\n      'scripted-stop-running'\n    ],\n...\n    ],\n+   [\n+     'successor',\n+     'scripted-successor'\n+   ]\n  ]\n\n    at Object.stopped [as stop-late-grant] (file:///workspace/scratch/51378d175129/ai-tutor-pro-b-v1.2/frontend/tests/companion-scene-browser.mjs:383:10)\n    at async file:///workspace/scratch/51378d175129/ai-tutor-pro-b-v1.2/frontend/tests/companion-scene-browser.mjs:505:9",
+      "old_at_driver_read": {
+        "status": "cancelled",
+        "reason": "explicit_stop",
+        "execution_id": "scripted-old-deferred",
+        "iterations": 0,
+        "cancel_confirmation": "accepted"
+      },
+      "scope_cancellations": [
+        {
+          "task_id": "scripted-task-stop-late-grant",
+          "step_id": "stop-running",
+          "execution_id": "scripted-stop-running",
+          "reason": "explicit_stop"
+        },
+        {
+          "task_id": "scripted-task-stop-late-grant",
+          "step_id": "old-deferred",
+          "execution_id": "scripted-old-deferred",
+          "reason": "explicit_stop"
+        },
+        {
+          "task_id": "scripted-task-stop-late-grant",
+          "step_id": "successor",
+          "execution_id": "scripted-successor",
+          "reason": "frame_gap"
+        }
+      ],
+      "successor": {
+        "status": "paused",
+        "reason": "frame_gap",
+        "execution_id": "scripted-successor",
+        "iterations": 97,
+        "confirmation": "none",
+        "cancel_confirmation": "accepted"
+      },
+      "successor_reports": [],
+      "last_gap_ms": 293.40000000037253,
+      "failure_interpretation": "Former execution cancellation acknowledged, iterations zero; successor paused and cancelled its own execution after a frame gap"
+    }
+  ],
+  "screenshots": {},
+  "status_counts": {
+    "PASS": 1,
+    "FAIL": 1,
+    "NOT_RUN": 0
+  },
+  "asset_errors": [],
+  "page_errors": [],
+  "api_requests": []
+}

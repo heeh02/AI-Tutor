@@ -8,6 +8,8 @@ pub type ApiResult = Result<Value, String>;
 fn request_timeout_ms(path: &str, method: &str) -> u32 {
     if path == "/api/omni/infer" {
         300_000
+    } else if path == crate::motion_adapter::PLAN_PATH && method == "POST" {
+        crate::motion_intent::MOTION_PLAN_TIMEOUT_MS
     } else if path.contains("/voice-loop/")
         || (matches!(path, "/api/audio/status" | "/api/camera/pose") && method == "GET")
     {
@@ -33,6 +35,128 @@ pub async fn api(path: &str, method: &str, body: Option<Value>) -> ApiResult {
     Ok(data)
 }
 
+/// Only exact, versioned pre-transaction checks prove that this original write
+/// did not run. Generic HTTP 400/409 and network failure remain uncertain.
+pub enum TurnWriteResult {
+    Accepted(Value),
+    RejectedBeforeWrite(String),
+    NeverDispatched,
+    Unknown(String),
+}
+
+fn turn_write_result(result: Result<(u16, Value), String>, legacy: bool) -> TurnWriteResult {
+    match result {
+        Ok((status, value)) if (200..300).contains(&status) => TurnWriteResult::Accepted(value),
+        Ok((400, value))
+            if legacy
+                && matches!(
+                    value["detail"].as_str(),
+                    Some(
+                        "输入过于频繁，请稍后"
+                            | "请先结束录音"
+                            | "录音终稿凭据已过期，请核对当前草稿"
+                    )
+                ) =>
+        {
+            TurnWriteResult::RejectedBeforeWrite(error_detail(&value))
+        }
+        Ok((409, value))
+            if !legacy
+                && value.as_object().is_some_and(|object| object.len() == 2)
+                && value["schema_version"] == 2
+                && matches!(
+                    value["code"].as_str(),
+                    Some(
+                        "local_action_required"
+                            | "submission_rate_limited"
+                            | "recording_in_progress"
+                            | "recording_receipt_unavailable"
+                    )
+                ) =>
+        {
+            let message = match value["code"].as_str() {
+                Some("local_action_required") => "请从家长页选择需要遗忘的内容，并预览影响后确认。",
+                Some("submission_rate_limited") => "输入过于频繁，请稍后",
+                Some("recording_in_progress") => "请先结束录音",
+                _ => "录音终稿凭据已过期，请核对当前草稿",
+            };
+            TurnWriteResult::RejectedBeforeWrite(message.into())
+        }
+        Ok((_, value)) => TurnWriteResult::Unknown(error_detail(&value)),
+        Err(error) => TurnWriteResult::Unknown(error),
+    }
+}
+
+pub async fn submit_turn(path: &str, body: Value) -> TurnWriteResult {
+    let legacy = body.get("schema_version").is_none();
+    turn_write_result(request(path, "POST", Some(body)).await, legacy)
+}
+
+#[cfg(test)]
+mod turn_write_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_known_legacy_preflight_failures_restore_text() {
+        let detail = json!({"detail":"录音终稿凭据已过期，请核对当前草稿"});
+        assert!(matches!(
+            turn_write_result(Ok((400, detail.clone())), true),
+            TurnWriteResult::RejectedBeforeWrite(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Ok((400, detail.clone())), false),
+            TurnWriteResult::Unknown(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Ok((500, detail)), true),
+            TurnWriteResult::Unknown(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Ok((409, json!({"detail":"duplicate"}))), true),
+            TurnWriteResult::Unknown(_)
+        ));
+        assert!(matches!(
+            turn_write_result(Err("connection lost".into()), true),
+            TurnWriteResult::Unknown(_)
+        ));
+    }
+
+    #[test]
+    fn recovery_preflight_requires_the_exact_negotiated_conflict() {
+        for code in [
+            "local_action_required",
+            "submission_rate_limited",
+            "recording_in_progress",
+            "recording_receipt_unavailable",
+        ] {
+            let body = json!({"schema_version":2,"code":code});
+            assert!(matches!(
+                turn_write_result(Ok((409, body.clone())), false),
+                TurnWriteResult::RejectedBeforeWrite(_)
+            ));
+            assert!(matches!(
+                turn_write_result(Ok((409, body.clone())), true),
+                TurnWriteResult::Unknown(_)
+            ));
+            assert!(matches!(
+                turn_write_result(Ok((500, body)), false),
+                TurnWriteResult::Unknown(_)
+            ));
+        }
+        for body in [
+            json!({"schema_version":1,"code":"recording_in_progress"}),
+            json!({"schema_version":2,"code":"submission_generation_changed"}),
+            json!({"schema_version":2,"code":"submission_rate_limited","request_id":"ambiguous"}),
+        ] {
+            assert!(matches!(
+                turn_write_result(Ok((409, body)), false),
+                TurnWriteResult::Unknown(_)
+            ));
+        }
+    }
+}
+
 fn error_detail(data: &Value) -> String {
     data["detail"]
         .as_str()
@@ -41,8 +165,8 @@ fn error_detail(data: &Value) -> String {
         .to_owned()
 }
 
-/// Only continuation needs to distinguish a definite rejection from a lost
-/// result: its server contract guarantees no new session on a 4xx response.
+/// Continuation distinguishes definite rejection from a lost result because
+/// its server contract guarantees no new session on a 4xx response.
 pub enum ContinueResult {
     Applied(Value),
     Rejected(String),
@@ -62,10 +186,81 @@ pub async fn continue_activity(path: &str, body: Value) -> ContinueResult {
     continuation_result(request(path, "POST", Some(body)).await)
 }
 
-async fn request(path: &str, method: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+pub(crate) async fn request(
+    path: &str,
+    method: &str,
+    body: Option<Value>,
+) -> Result<(u16, Value), String> {
+    request_with_timeout(path, method, body, request_timeout_ms(path, method)).await
+}
+
+/// C1 control jobs have lease-sized budgets; other application calls keep their defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionApiError {
+    Unknown,
+    PredecessorChanged,
+    OwnerLost,
+    Revoked,
+    Expired,
+}
+pub type MotionApiResult = Result<Value, MotionApiError>;
+
+impl MotionApiError {
+    fn from_response(status: u16, body: &Value) -> Self {
+        if !(400..500).contains(&status) {
+            return Self::Unknown;
+        }
+        match body["detail"].as_str() {
+            Some("motion_renderer_replace_required" | "motion_renderer_replace_mismatch") => {
+                Self::PredecessorChanged
+            }
+            Some(
+                "motion_execution_revoked" | "motion_start_pose_stale" | "motion_start_pose_epoch",
+            ) => Self::Revoked,
+            Some("motion_execution_expired") => Self::Expired,
+            Some(
+                "motion_identity_mismatch"
+                | "motion_renderer_mismatch"
+                | "motion_renderer_unregistered"
+                | "motion_execution_unknown"
+                | "motion_execution_terminal",
+            ) => Self::OwnerLost,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+pub(crate) async fn motion_api(
+    request: crate::motion_adapter::MotionPost,
+    timeout_ms: u32,
+) -> MotionApiResult {
+    if !request.path.starts_with("/api/companion/") || timeout_ms == 0 {
+        return Err(MotionApiError::Unknown);
+    }
+    let (method, body) = if request.path == crate::motion_adapter::WORLD_PATH {
+        ("GET", None)
+    } else {
+        ("POST", Some(request.body))
+    };
+    let budget = timeout_ms.min(request_timeout_ms(request.path, method));
+    let (status, data) = request_with_timeout(request.path, method, body, budget)
+        .await
+        .map_err(|_| MotionApiError::Unknown)?;
+    if !(200..300).contains(&status) {
+        return Err(MotionApiError::from_response(status, &data));
+    }
+    Ok(data)
+}
+
+async fn request_with_timeout(
+    path: &str,
+    method: &str,
+    body: Option<Value>,
+    timeout_ms: u32,
+) -> Result<(u16, Value), String> {
     let controller = AbortController::new().map_err(|_| "无法建立本机请求".to_owned())?;
     let abort = controller.clone();
-    let timeout = Timeout::new(request_timeout_ms(path, method), move || abort.abort());
+    let timeout = Timeout::new(timeout_ms, move || abort.abort());
     let request = RequestBuilder::new(path)
         .method(method.parse().map_err(|_| "请求方式无效".to_owned())?)
         .credentials(RequestCredentials::SameOrigin)
@@ -191,6 +386,23 @@ mod tests {
     };
 
     #[test]
+    fn only_a_definitive_c1_owner_error_can_end_an_active_grant() {
+        let detail = serde_json::json!({"detail":"motion_renderer_mismatch"});
+        assert_eq!(
+            MotionApiError::from_response(400, &detail),
+            MotionApiError::OwnerLost
+        );
+        assert_eq!(
+            MotionApiError::from_response(503, &detail),
+            MotionApiError::Unknown
+        );
+        assert_eq!(
+            MotionApiError::from_response(400, &serde_json::json!({"detail":"unexpected"})),
+            MotionApiError::Unknown
+        );
+    }
+
+    #[test]
     fn continuation_distinguishes_rejection_from_an_unknown_commit() {
         assert!(matches!(
             continuation_result(Ok((409, serde_json::json!({"detail":"stale"})))),
@@ -224,6 +436,27 @@ mod tests {
             request_timeout_ms("/api/audio/local-asr/stop", "POST"),
             15_000
         );
+    }
+    #[test]
+    fn only_motion_planning_gets_the_ninety_second_budget_margin() {
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/plan", "POST"),
+            95_000
+        );
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/plan", "GET"),
+            20_000
+        );
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/cancel", "POST"),
+            20_000
+        );
+        assert_eq!(
+            request_timeout_ms("/api/companion/motion/claim", "POST"),
+            20_000
+        );
+        assert_eq!(request_timeout_ms("/api/omni/infer", "POST"), 300_000);
+        assert_eq!(request_timeout_ms("/api/state", "GET"), 20_000);
     }
     #[test]
     fn finish_and_new_activity_save_the_last_observation_first() {

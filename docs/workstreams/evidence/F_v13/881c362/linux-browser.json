@@ -1,0 +1,572 @@
+{
+  "environment_excluded_tests": [
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::preparation_rejects_changed_query_text_instead_of_using_an_old_vector"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen_semantic_pairs_keep_five_positive_one_negative_and_dense_then_hybrid"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::six_real_stores_import_32_plus_16_and_build_same_snapshot_scoped_context_pairs"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::only_selected_snapshot_content_and_versions_enter_teacher_context"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen36_preserves_original_labels_and_distinguishes_retrieval_misses"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::preparation_is_local_and_refuses_to_overwrite_evidence"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::valid_in_request_citations_are_not_automatically_semantic_success"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::all_twelve_actual_store_contexts_keep_real_sources_and_unmodified_question"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::citation_coverage_includes_continuation_but_never_hidden_source"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen_order_is_five_original_positive_one_negative_and_six_distinct_boundaries"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::leakage_guard_rejects_fixture_metadata_without_rejecting_natural_source_language"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/typed48_projection_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::declared_mapping_never_relabels_constraints_plans_or_temporary_requests"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/typed48_projection_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::actual_48_promotions_preserve_old_inputs_without_claiming_new_coverage_success"
+    },
+    {
+      "group": "native_face",
+      "owner": "F",
+      "source": "rust/ai-tutor/src/lib.rs",
+      "status": "WAIT_ENV",
+      "test": "vision::tests::native_face_model_contract_and_blank_inference"
+    }
+  ],
+  "exit_code": 0,
+  "finished_at": "2026-12-01T08:28:17.394010+00:00",
+  "kind": "portable_software_gate",
+  "logs": [
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 8,
+          "samples": [
+            {
+              "name": "unlisted_executable",
+              "pid": 23051,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23053,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23056,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23057,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23171,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23173,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23176,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23177,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/ab.m1.wave_stay/machine.log",
+      "log_bytes": 129,
+      "log_sha256": "ea1a21d35d5e69360ea3887ce79f2ee899cf7ae0c81971550cc096ee029fb937",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 4,
+          "samples": [
+            {
+              "name": "unlisted_executable",
+              "pid": 23312,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23314,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23317,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23318,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/ab.scene_activity/machine.log",
+      "log_bytes": 131,
+      "log_sha256": "f1cfb1de860f3218746f885d935b323260f7a15da95745fdf0cb0f4358cf20b8",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 5,
+          "samples": [
+            {
+              "name": "unlisted_executable",
+              "pid": 23467,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23469,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23472,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23473,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23494,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/de.m1.story/machine.log",
+      "log_bytes": 125,
+      "log_sha256": "80041a9d4744f5eb19b6066596ead9ff471fe056396f1ae8c891d9ca6a75be11",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 4,
+          "samples": [
+            {
+              "name": "unlisted_executable",
+              "pid": 23615,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23617,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23620,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23621,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/de.question_voice/machine.log",
+      "log_bytes": 131,
+      "log_sha256": "428143e6b37243a252d513bb0aed3185cd55b948db25d4510a528cfc8b8a088f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 4,
+          "samples": [
+            {
+              "name": "unlisted_executable",
+              "pid": 23784,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23786,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23789,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23790,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/de.turn_recovery/machine.log",
+      "log_bytes": 130,
+      "log_sha256": "a9175b41ea7a89ed15aaa7e0ce11e0af464df3fc01a325897878675dbe6291b0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 4,
+          "samples": [
+            {
+              "name": "unlisted_executable",
+              "pid": 23943,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23945,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23948,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "unlisted_executable",
+              "pid": 23949,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/de.forget/machine.log",
+      "log_bytes": 123,
+      "log_sha256": "463c2c05253a0e20e71a2207025ec58b91bb214a2ba59a8e2c9035606088c5c8",
+      "supervisor_error": null
+    }
+  ],
+  "release_acceptance": false,
+  "report_sha256": "5723d63aacb8f2862320d3397f37fb915cd1cfdc5e9de7ddaacae4058d9cdb81",
+  "results": {
+    "browser": {
+      "cases": [
+        {
+          "browser_failure": null,
+          "browser_scenario": null,
+          "case_id": "ab.m1.wave_stay",
+          "exit_code": 0,
+          "failure_locations": [],
+          "probe_status": "PASS",
+          "reason": null,
+          "report_sha256": "be11046ae02b40534e13c8d8755d3a503ff85bc0487d998cfd4e5ee5b4a1797b",
+          "status": "PASS",
+          "substitution": "scripted model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::companion_motion::tests::http_tests::authenticated_http_c1_webgl_renderer": "ok",
+                "server::companion_motion::tests::product_voice_wave_reaches_the_core_and_the_visible_renderer": "ok"
+              }
+            }
+          ]
+        },
+        {
+          "browser_failure": null,
+          "browser_scenario": null,
+          "case_id": "ab.scene_activity",
+          "exit_code": 0,
+          "failure_locations": [],
+          "probe_status": "PASS",
+          "reason": null,
+          "report_sha256": "24d3db23560208b6195dac27242c99e504f752bec671491495b4cc3eff6b488f",
+          "status": "PASS",
+          "substitution": "no model; real Core, Yew and WebGL scene actions",
+          "test_results": [
+            {
+              "artifact_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::companion_motion::tests::product_scene_activity_reaches_core_from_yew": "ok"
+              }
+            }
+          ]
+        },
+        {
+          "browser_failure": null,
+          "browser_scenario": null,
+          "case_id": "de.m1.story",
+          "exit_code": 0,
+          "failure_locations": [],
+          "probe_status": "PASS",
+          "reason": null,
+          "report_sha256": "9d364f0a61417a93d238db229fae1b32a02c1f5ad79262f8f14768947d4aaf09",
+          "status": "PASS",
+          "substitution": "scripted model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::activity_history::evidence::tests::browser_story_to_visible_receipt_and_selective_forget": "ok"
+              }
+            }
+          ]
+        },
+        {
+          "browser_failure": null,
+          "browser_scenario": {
+            "asr_finals": 2,
+            "browser_sha256": "5d6f33f23934a4a6ecdf72e16d74c33ec797825e13881ce3be00f93e410f1426",
+            "browser_status": "PASS",
+            "capture_opens": 2,
+            "core_sha256": "deb476660b64a1928b0d89bdd1d5c7c69807053e3ae9307c542400d7de82e1ae",
+            "passed": true,
+            "scenario": "question-voice",
+            "teaching_model_requests": 0
+          },
+          "case_id": "de.question_voice",
+          "exit_code": 0,
+          "failure_locations": [],
+          "probe_status": "PASS",
+          "reason": null,
+          "report_sha256": "628a14478a307d4ea51bd5334bccda6de0691804fab11b03668dffe73a1ae935",
+          "status": "PASS",
+          "substitution": "synthetic PCM and ASR; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::integration_contract_tests::d12_browser_tests::d12_product_browser": "ok"
+              }
+            }
+          ]
+        },
+        {
+          "browser_failure": null,
+          "browser_scenario": {
+            "asr_finals": 0,
+            "browser_sha256": "eda33d13016e5b9a7b36b4069857ce722218af37dc524bd89f63190e2e7de844",
+            "browser_status": "PASS",
+            "capture_opens": 0,
+            "core_sha256": "4c67fb899907e4f2acb193af47035c993aff23cbd78110b8497e39928d136830",
+            "passed": true,
+            "scenario": "turn-recovery",
+            "teaching_model_requests": 1
+          },
+          "case_id": "de.turn_recovery",
+          "exit_code": 0,
+          "failure_locations": [],
+          "probe_status": "PASS",
+          "reason": null,
+          "report_sha256": "8087a3cef79cd946983f61453a755245d5e2cf42d4c92d1681797eedfd5c6bc0",
+          "status": "PASS",
+          "substitution": "scripted model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::integration_contract_tests::d12_browser_tests::d12_product_browser": "ok"
+              }
+            }
+          ]
+        },
+        {
+          "browser_failure": null,
+          "browser_scenario": {
+            "asr_finals": 0,
+            "browser_sha256": "593f49e3b22b9db3868c14614440e14160bec170976f5545b48e25f84e1a9d5e",
+            "browser_status": "PASS",
+            "capture_opens": 0,
+            "core_sha256": "0b80e22c8caefc91cdc4685cf85f181789ae6aa5bc18e6596481f891f3192569",
+            "passed": true,
+            "scenario": "forget",
+            "teaching_model_requests": 0
+          },
+          "case_id": "de.forget",
+          "exit_code": 0,
+          "failure_locations": [],
+          "probe_status": "PASS",
+          "reason": null,
+          "report_sha256": "5a0e8c0ce8fd4f126e2cfa7e3e23477b87c507a76d1abf9cd717978c16c7d3d9",
+          "status": "PASS",
+          "substitution": "no model; real Core, SQLite and browser",
+          "test_results": [
+            {
+              "artifact_sha256": "ecf1bcdafd3cd763a266b7203c98c62b0202603ac39f9c5a51c08b8fbb50bbe7",
+              "package": "ai-tutor",
+              "target": "lib",
+              "tests": {
+                "server::integration_contract_tests::d12_browser_tests::d12_product_browser": "ok"
+              }
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "browser_executable_sha256": "0b20b130e7edd9dd51873be867761295fe0cfad490c2b9a64f95bd3cfc08fa71",
+        "ui_manifest_sha256": "8202b9969db34e367f6d199e19286559375f79ae6caa89e9f9245ffacf893f9c",
+        "ui_source_inputs_sha256": "92b4b25c4e2606ae1e1a26e925ed5cef567a5c24c1c84f2ea519e1933a3c3402",
+        "ui_wasm_sha256": "0eb36fc3c1b2898521cd3b57e9cbbac5d08d109bcb397d0d6c7e94206800727f"
+      },
+      "status": "PASS"
+    }
+  },
+  "run_id": "d485b7afef3148438c7f6ac35f31b948",
+  "schema_version": 1,
+  "source_dirty": false,
+  "source_input_sha256": "0149e1de615b7eb9685348e40c2aed7e08051ad4727b2e590eaa8e07988c5d1e",
+  "source_sha": "881c362d8f036406b4c609526deeebe4aff30ce8",
+  "started_at": "2026-12-01T08:25:28.615725+00:00",
+  "status": "SOFTWARE_PASS"
+}

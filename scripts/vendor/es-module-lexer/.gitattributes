@@ -1,0 +1,3 @@
+# Preserve the exact upstream npm distribution bytes on Windows and Unix.
+lexer.mjs -text
+LICENSE -text whitespace=cr-at-eol

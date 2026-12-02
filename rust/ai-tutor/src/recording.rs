@@ -1,6 +1,50 @@
 //! Bind an editable transcript to the exact session and language that recorded it.
 //! The single capture owner still lives in AudioService; this is only its context.
 use super::*;
+use crate::gpu_resource_policy::observations::{self, Endpoint, Metric, Outcome, Temperature};
+use crate::store::{
+    AnswerIdentity, AnswerRevision, AnswerSourceRef, AnswerSubmissionV2, ConfirmedInputSource,
+    HintReceiptRef,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Clone, Copy)]
+enum VoiceAnswerVersion {
+    #[serde(rename = "voice_answer_v1")]
+    V1,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct RecordingQuestion {
+    event_id: String,
+    event_version: i64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerTarget {
+    contract_version: VoiceAnswerVersion,
+    identity: AnswerIdentity,
+    question: RecordingQuestion,
+}
+
+fn check_current_question(
+    store: &Store,
+    identity: &AnswerIdentity,
+    event_id: &str,
+    version: i64,
+) -> Result<()> {
+    let current = store.current_learning_question(identity)?;
+    ensure!(
+        current["can_answer"] == true
+            && current["question"]["event_id"] == event_id
+            && current["question"]["event_version"] == version,
+        "voice_answer_question_stale"
+    );
+    Ok(())
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RecordingBinding {
@@ -8,15 +52,89 @@ pub(super) struct RecordingBinding {
     learner_id: String,
     learner_epoch: i64,
     session_id: String,
+    activity_id: String,
+    question: Option<RecordingQuestion>,
     session_generation: i64,
     language: String,
     recording_generation: u64,
+}
+
+impl RecordingBinding {
+    fn observation_key(&self) -> String {
+        json!([self.namespace, self.session_id, self.learner_epoch, self.session_generation]).to_string()
+    }
+    fn finish_observation(&self, root: &std::path::Path, outcome: Outcome) {
+        observations::finish(root, &self.observation_key(), self.recording_generation,
+            Metric::RecordingFinal, outcome);
+    }
+}
+
+/// One bounded in-memory ASR final. The original is never taken from a turn POST.
+pub(super) struct CompletedTranscript {
+    binding: RecordingBinding,
+    receipt_id: String,
+    transcript: String,
+}
+
+pub(super) use crate::store::SubmissionOriginV2 as TurnInputOrigin;
+
+/// The public v1 answer wire has no field that can supply an original ASR final.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct VoiceAnswerSubmission {
+    contract_version: VoiceAnswerVersion,
+    identity: AnswerIdentity,
+    request_id: String,
+    question: AnswerSourceRef,
+    text: String,
+    input: TurnInputOrigin,
+    revision: AnswerRevision,
+    hint: Option<HintReceiptRef>,
+}
+
+impl VoiceAnswerSubmission {
+    fn into_submission(self) -> AnswerSubmissionV2 {
+        AnswerSubmissionV2 {
+            schema_version: 2,
+            identity: self.identity,
+            client_submission_id: self.request_id,
+            question: self.question,
+            text: self.text,
+            input_origin: self.input,
+            revision: self.revision,
+            hint: self.hint,
+        }
+    }
+
+    fn parse(data: &Value) -> Result<(Self, String)> {
+        let wire: Self = serde_json::from_value(data.clone())?;
+        ensure!(
+            wire.contract_version == VoiceAnswerVersion::V1
+                && !wire.text.trim().is_empty()
+                && wire.text.chars().count() <= 4000,
+            "voice_answer_text_invalid"
+        );
+        ensure!(
+            !wire.request_id.is_empty()
+                && wire.request_id.len() <= 96
+                && wire
+                    .request_id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b)),
+            "voice_answer_nonce_invalid"
+        );
+        let mut canonical = data.clone();
+        canonical.sort_all_objects();
+        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&canonical)?));
+        Ok((wire, digest))
+    }
 }
 
 struct RecordingTicket<'a> {
     session_id: &'a str,
     recording_generation: u64,
     context: Option<(i64, &'a str)>,
+    answer_target: Option<AnswerTarget>,
 }
 impl<'a> RecordingTicket<'a> {
     fn parse(data: &'a Value) -> Result<Self> {
@@ -27,6 +145,7 @@ impl<'a> RecordingTicket<'a> {
                 "session_generation",
                 "language",
                 "recording_generation",
+                "answer_target",
             ],
         )?;
         let context = if data.get("session_generation").is_some() || data.get("language").is_some()
@@ -52,11 +171,24 @@ impl<'a> RecordingTicket<'a> {
                 .as_u64()
                 .ok_or_else(|| anyhow!("缺少有效录音代次"))?,
             context,
+            answer_target: data
+                .get("answer_target")
+                .map(|target| serde_json::from_value(target.clone()))
+                .transpose()?,
         })
     }
     fn matches(&self, binding: &RecordingBinding) -> bool {
         self.session_id == binding.session_id
             && self.recording_generation == binding.recording_generation
+            && match (&self.answer_target, &binding.question) {
+                (None, None) => true,
+                (Some(target), Some(question)) => {
+                    self.context.is_some()
+                        && question == &target.question
+                        && binding.matches_identity(&target.identity)
+                }
+                _ => false,
+            }
             && self.context.is_none_or(|(generation, language)| {
                 generation == binding.session_generation && language == binding.language
             })
@@ -82,15 +214,116 @@ pub(super) fn check_expected_generation(session: &Value, expected: Option<i64>) 
 }
 
 impl RecordingBinding {
+    fn identity(&self) -> AnswerIdentity {
+        AnswerIdentity {
+            namespace: self.namespace.clone(),
+            learner_id: self.learner_id.clone(),
+            session_id: self.session_id.clone(),
+            activity_id: self.activity_id.clone(),
+            learner_epoch: self.learner_epoch,
+            generation: self.session_generation,
+        }
+    }
+    fn matches_identity(&self, id: &AnswerIdentity) -> bool {
+        self.namespace == id.namespace
+            && self.learner_id == id.learner_id
+            && self.session_id == id.session_id
+            && self.activity_id == id.activity_id
+            && self.learner_epoch == id.learner_epoch
+            && self.session_generation == id.generation
+    }
     fn stamp(&self, value: &mut Value) {
         value["session_id"] = json!(self.session_id);
         value["session_generation"] = json!(self.session_generation);
         value["language"] = json!(self.language);
         value["recording_generation"] = json!(self.recording_generation);
+        if let Some(question) = &self.question {
+            value["answer_target"] = json!({"contract_version":VoiceAnswerVersion::V1,
+                "identity":self.identity(),"question":question});
+        }
     }
 }
 
 impl Workstation {
+    /// Caller holds workstation control and has not yet cancelled the prior generation.
+    pub(super) fn confirmed_turn_source(
+        &self,
+        sid: &str,
+        origin: Option<&TurnInputOrigin>,
+    ) -> Result<crate::store::ConfirmedInputSource> {
+        self.resolve_recorded_input(origin, |binding| {
+            ensure!(
+                binding.session_id == sid && binding.question.is_none(),
+                "录音终稿不属于当前普通输入"
+            );
+            self.recording_is_current(binding)
+        })
+    }
+
+    /// The caller holds control and the Store write transaction. Do not reacquire
+    /// the stores mutex here. The Store verifies the current question and identity.
+    pub(super) fn confirmed_answer_source(
+        &self,
+        store: &Store,
+        intent: &AnswerSubmissionV2,
+    ) -> Result<ConfirmedInputSource> {
+        self.resolve_recorded_input(Some(&intent.input_origin), |binding| {
+            ensure!(
+                binding.matches_identity(&intent.identity)
+                    && binding
+                        .question
+                        .as_ref()
+                        .is_some_and(|question| question.event_id == intent.question.event_id
+                            && question.event_version == intent.question.event_version)
+                    && self.audio.status()["recording_generation"] == binding.recording_generation
+                    && store.learner(&intent.identity.learner_id)?["language"] == binding.language,
+                "voice_answer_ticket_stale"
+            );
+            Ok(())
+        })
+    }
+
+    fn resolve_recorded_input(
+        &self,
+        origin: Option<&TurnInputOrigin>,
+        validate: impl FnOnce(&RecordingBinding) -> Result<()>,
+    ) -> Result<ConfirmedInputSource> {
+        match origin {
+            None => Ok(ConfirmedInputSource::Unspecified),
+            Some(TurnInputOrigin::Typed {}) => Ok(ConfirmedInputSource::Typed),
+            Some(TurnInputOrigin::ReviewedText {}) => Ok(ConfirmedInputSource::ReviewedText),
+            Some(TurnInputOrigin::ConfirmedTranscript { receipt_id }) => {
+                let (binding, transcript) = {
+                    let completed = self.completed_transcript.lock().unwrap();
+                    let entry = completed
+                        .as_ref()
+                        .filter(|entry| entry.receipt_id == *receipt_id)
+                        .ok_or_else(|| anyhow!("录音终稿凭据已过期，请核对当前草稿"))?;
+                    (entry.binding.clone(), entry.transcript.clone())
+                };
+                validate(&binding)?;
+                Ok(ConfirmedInputSource::AsrConfirmed { transcript })
+            }
+        }
+    }
+
+    pub(super) fn consume_answer_recording(&self, origin: &TurnInputOrigin) {
+        if let TurnInputOrigin::ConfirmedTranscript { receipt_id } = origin {
+            self.completed_transcript
+                .lock()
+                .unwrap()
+                .take_if(|entry| entry.receipt_id == *receipt_id);
+        }
+    }
+
+    /// Compatibility with clients that use the question recording v1 write wire.
+    /// The original wire digest, event and ticket live in the shared submission ledger.
+    pub(super) async fn submit_voice_answer_v1(&self, data: &Value) -> Result<Value> {
+        let (wire, digest) = VoiceAnswerSubmission::parse(data)?;
+        self.submit_bound_answer(&wire.into_submission(), Some(&digest))
+            .await
+    }
+
     /// The barge-in owner already has an open, promoted input. Caller holds
     /// workstation control and the matching lease while committing this ticket.
     pub(super) fn adopt_barge_in_recording(
@@ -118,31 +351,56 @@ impl Workstation {
         );
         let new_generation = self.stores.lock().unwrap()[&namespace].bump(sid, "idle")?;
         self.provider.cancel_motion_for_session(&namespace, sid);
+        self.invalidate_companion_execution_with_scene(
+            &self.motion_execution,
+            &self.motion_scenes,
+            "preempted",
+        );
+        self.teaching_routes.revoke_session(sid);
+        self.completed_transcript.lock().unwrap().take();
         ensure!(new_generation == old_generation + 1, "打断录音代次不连续");
-        let binding = self.recording_context(sid, token)?;
+        let binding = self.recording_context(sid, token, None)?;
         self.recording_is_current(&binding)?;
         binding.stamp(response);
         *self.recording.lock().unwrap() = Some(binding);
         Ok(())
     }
 
-    fn recording_context(&self, sid: &str, recording_generation: u64) -> Result<RecordingBinding> {
+    fn recording_context(
+        &self,
+        sid: &str,
+        recording_generation: u64,
+        question: Option<RecordingQuestion>,
+    ) -> Result<RecordingBinding> {
         let (namespace, session) = self.writable(sid)?;
         let learner_id = s(&session, "learner_id").to_owned();
-        let learner = self.stores.lock().unwrap()[&namespace].learner(&learner_id)?;
-        Ok(RecordingBinding {
+        let stores = self.stores.lock().unwrap();
+        let store = &stores[&namespace];
+        let learner = store.learner(&learner_id)?;
+        let binding = RecordingBinding {
             namespace,
             learner_id,
             learner_epoch: learner["epoch"]
                 .as_i64()
                 .ok_or_else(|| anyhow!("档案版本无效"))?,
             session_id: sid.into(),
+            activity_id: s(&session, "activity_id").into(),
+            question,
             session_generation: session["generation"]
                 .as_i64()
                 .ok_or_else(|| anyhow!("会话代次无效"))?,
             language: s(&learner, "language").to_owned(),
             recording_generation,
-        })
+        };
+        if let Some(question) = &binding.question {
+            check_current_question(
+                store,
+                &binding.identity(),
+                &question.event_id,
+                question.event_version,
+            )?;
+        }
+        Ok(binding)
     }
     fn recording_is_current(&self, binding: &RecordingBinding) -> Result<()> {
         ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
@@ -151,7 +409,11 @@ impl Workstation {
             "录音请求已过期，请重新录音"
         );
         ensure!(
-            self.recording_context(&binding.session_id, binding.recording_generation)? == *binding,
+            self.recording_context(
+                &binding.session_id,
+                binding.recording_generation,
+                binding.question.clone()
+            )? == *binding,
             "录音所用会话或语言已变化，请重新录音"
         );
         Ok(())
@@ -176,11 +438,20 @@ impl Workstation {
                 "expected_input_topology_revision",
                 "endpoint_mode",
                 "voice_loop",
+                "answer_target",
             ],
         )?;
         let sid = text(data, "session_id", 1, 80)?;
         let expected = expected_generation(data)?;
         let loop_tag = voice_loop::LoopTag::parse(data.get("voice_loop"))?;
+        let target: Option<AnswerTarget> = data
+            .get("answer_target")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()?;
+        ensure!(
+            target.is_none() || loop_tag.is_none(),
+            "voice_answer_requires_manual_review"
+        );
         let mode: crate::audio::EndpointMode = data
             .get("endpoint_mode")
             .map(|value| serde_json::from_value(value.clone()))
@@ -219,6 +490,17 @@ impl Workstation {
         ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
         let (_, session) = self.writable(sid)?;
         check_expected_generation(&session, expected)?;
+        if let Some(target) = &target {
+            ensure!(
+                expected == Some(target.identity.generation),
+                "voice_answer_identity_stale"
+            );
+            let before = self.recording_context(sid, 0, Some(target.question.clone()))?;
+            ensure!(
+                before.matches_identity(&target.identity),
+                "voice_answer_identity_stale"
+            );
+        }
         // A stale selection cannot cancel a teaching turn or reserve audio.
         self.audio.validate_endpoint_selection(&selection, mode)?;
         let status = self.audio.status();
@@ -254,16 +536,33 @@ impl Workstation {
         let token = response["recording_generation"]
             .as_u64()
             .ok_or_else(|| anyhow!("录音回执缺少代次"))?;
-        let binding = self.recording_context(sid, token)?;
-        // Shutdown invalidates audio synchronously before waiting for control.
-        // Never publish a late Start receipt after that invalidation.
-        if let Err(error) = self
-            .recording_is_current(&binding)
-            .and_then(|_| self.audio.validate_input_selection(&selection))
-        {
-            let _ = self.audio.discard_recording_expected(token);
-            return Err(error);
-        }
+        // Selection/cancel may advance the generation once. Bind the new recording to
+        // that returned identity; never transfer an old question to another activity.
+        let binding = (|| -> Result<_> {
+            let binding =
+                self.recording_context(sid, token, target.as_ref().map(|t| t.question.clone()))?;
+            if let Some(target) = target {
+                let mut expected = target.identity;
+                expected.generation = expected
+                    .generation
+                    .checked_add(1)
+                    .ok_or_else(|| anyhow!("voice_answer_identity_stale"))?;
+                ensure!(
+                    binding.matches_identity(&expected),
+                    "voice_answer_identity_stale"
+                );
+            }
+            self.recording_is_current(&binding)?;
+            self.audio.validate_input_selection(&selection)?;
+            Ok(binding)
+        })();
+        let binding = match binding {
+            Ok(binding) => binding,
+            Err(error) => {
+                let _ = self.audio.discard_recording_expected(token);
+                return Err(error);
+            }
+        };
         binding.stamp(&mut response);
         if let Some(tag) = &loop_tag {
             if let Err(error) = self.loop_recording_started(tag, token) {
@@ -272,6 +571,8 @@ impl Workstation {
             }
             response["voice_loop"] = self.voice_loop_echo(tag)?;
         }
+        observations::begin(&self.root, &binding.observation_key(), binding.recording_generation,
+            Metric::RecordingFinal, Endpoint::Unknown, Temperature::Unclassified);
         *self.recording.lock().unwrap() = Some(binding);
         if let Some(operation) = &mut loop_operation {
             operation.complete();
@@ -289,6 +590,7 @@ impl Workstation {
         self.audio
             .discard_recording_expected(binding.recording_generation)?;
         self.pause_voice_loop_recording(binding.recording_generation, "discarded");
+        binding.finish_observation(&self.root, Outcome::Cancelled);
         *self.recording.lock().unwrap() = None;
         let mut response = json!({"ok":true});
         binding.stamp(&mut response);
@@ -311,6 +613,7 @@ impl Workstation {
         {
             Ok(response) => response,
             Err(error) => {
+                binding.finish_observation(&self.root, Outcome::Failed);
                 self.pause_voice_loop_recording(
                     binding.recording_generation,
                     "transcription_failed",
@@ -323,6 +626,7 @@ impl Workstation {
         if let Ok(response) = &result {
             self.loop_recording_final(binding.recording_generation, response);
         } else {
+            binding.finish_observation(&self.root, Outcome::Cancelled);
             self.pause_voice_loop_recording(binding.recording_generation, "transcript_stale");
         }
         result
@@ -339,6 +643,25 @@ impl Workstation {
             "转写请求已过期，请重新录音"
         );
         binding.stamp(&mut response);
+        let completed = response["text"]
+            .as_str()
+            .filter(|text| {
+                response["error"].is_null()
+                    && !text.trim().is_empty()
+                    && text.chars().count() <= 4000
+            })
+            .map(|text| CompletedTranscript {
+                binding: binding.clone(),
+                receipt_id: uid("transcript"),
+                transcript: text.to_owned(),
+            });
+        if let Some(entry) = &completed {
+            response["transcript_receipt_id"] = json!(entry.receipt_id);
+            response["transcript_learner_epoch"] = json!(binding.learner_epoch);
+        }
+        binding.finish_observation(&self.root,
+            if completed.is_some() { Outcome::Observed } else { Outcome::Failed });
+        *self.completed_transcript.lock().unwrap() = completed;
         *active = None;
         Ok(response)
     }
@@ -348,6 +671,8 @@ impl Workstation {
 mod tests {
     use super::*;
     use crate::audio::recording_test::TestRecordingOwner;
+
+    include!("recording_tests.rs");
     use std::{
         future::{Future, poll_fn},
         task::Poll,
@@ -496,6 +821,83 @@ mod tests {
         assert_eq!(*app.last_input.lock().unwrap(), last_input);
         owner.pump();
         assert_eq!((owner.starts, owner.stops, owner.discards), (0, 0, 0));
+        pump(&mut owner, app.close()).await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn verified_final_receipt_binds_store_words_and_rejects_replaced_or_stale_recordings()
+    -> Result<()> {
+        use crate::store::ConfirmedInputSource;
+        let (_dir, app, sid, lid, mut owner) = fixture().await?;
+        let mut last = String::new();
+        for original in ["first final", "  让小金鱼去找月亮\n"] {
+            let ticket = start(&app, &sid, &mut owner).await?;
+            let binding = app.recording.lock().unwrap().clone().unwrap();
+            // A real recording owner closes its input. Only its ASR result is synthetic.
+            pump(
+                &mut owner,
+                app.audio
+                    .stop_recording_expected(&binding.language, binding.recording_generation),
+            )
+            .await?;
+            let final_text = app.finish_bound_recording(&binding, json!({"text":original}))?;
+            assert_eq!(
+                ticket["recording_generation"],
+                final_text["recording_generation"]
+            );
+            let receipt_id = s(&final_text, "transcript_receipt_id").to_owned();
+            assert!(!receipt_id.is_empty() && receipt_id != last);
+            let wrong = TurnInputOrigin::ConfirmedTranscript {
+                receipt_id: last.clone(),
+            };
+            assert!(app.confirmed_turn_source(&sid, Some(&wrong)).is_err());
+            let origin = TurnInputOrigin::ConfirmedTranscript {
+                receipt_id: receipt_id.clone(),
+            };
+            assert!(
+                app.confirmed_turn_source("wrong-session", Some(&origin))
+                    .is_err()
+            );
+            let resolved = app.confirmed_turn_source(&sid, Some(&origin))?;
+            assert!(
+                matches!(&resolved,ConfirmedInputSource::AsrConfirmed{transcript} if transcript==original)
+            );
+            if !last.is_empty() {
+                let stores = app.stores.lock().unwrap();
+                let store = &stores["simulator"];
+                let accepted = "  让小鲸鱼去找月亮\n";
+                let saved = store.record_confirmed_learner_input(
+                    &lid,
+                    &sid,
+                    binding.session_generation,
+                    "receipt-word-test",
+                    accepted,
+                    resolved,
+                )?;
+                let facts = store.source_events(&lid, &[s(&saved, "event_id").to_owned()])?;
+                assert_eq!(facts[0]["content"]["text"], accepted);
+                assert_eq!(facts[0]["content"]["asr_transcript"], original);
+                store.bump(&sid, "idle")?;
+            }
+            last = receipt_id;
+        }
+        let past = TurnInputOrigin::ConfirmedTranscript { receipt_id: last };
+        assert!(app.confirmed_turn_source(&sid, Some(&past)).is_err());
+        assert!(matches!(
+            app.confirmed_turn_source(&sid, None)?,
+            ConfirmedInputSource::Unspecified
+        ));
+        assert!(matches!(
+            app.confirmed_turn_source(&sid, Some(&TurnInputOrigin::ReviewedText {}))?,
+            ConfirmedInputSource::ReviewedText
+        ));
+        assert!(
+            serde_json::from_value::<TurnInputOrigin>(
+                json!({"kind":"confirmed_transcript","receipt_id":"fake","transcript":"invented"})
+            )
+            .is_err()
+        );
         pump(&mut owner, app.close()).await;
         Ok(())
     }

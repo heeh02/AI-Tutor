@@ -234,7 +234,6 @@ impl OwnedManagedTts {
     pub(crate) async fn launch(
         root: &Path,
         config: &ManagedSpeechConfig,
-        token: &str,
         instance: &str,
         cancellation: &AtomicU64,
         expected: u64,
@@ -324,7 +323,7 @@ impl OwnedManagedTts {
             let mut bytes = [0u8; 8192];
             while stderr.read(&mut bytes).await.is_ok_and(|count| count > 0) {}
         });
-        let mut owned = Self {
+        Ok(Self {
             child,
             input,
             events,
@@ -332,10 +331,25 @@ impl OwnedManagedTts {
             instance: instance.into(),
             lifecycle: ManagedLifecycle::default(),
             prepared_sent: false,
-        };
+        })
+    }
+
+    /// The caller must retain this owner before releasing its private loading
+    /// gate. Even a failed/partial write can have reached the peer; only stop()
+    /// can later establish whether that exact process tree was reclaimed.
+    pub(crate) async fn bootstrap(
+        &mut self,
+        token: &str,
+        cancellation: &AtomicU64,
+        expected: u64,
+    ) -> Result<()> {
+        ensure!(
+            cancellation.load(Ordering::SeqCst) == expected,
+            "Managed bootstrap cancelled"
+        );
         let bootstrap = format!("{}\n", json!({"protocol_version":1,"bearer_token":token}));
         let sent = tokio::time::timeout(Duration::from_secs(2), async {
-            let input = owned
+            let input = self
                 .input
                 .as_mut()
                 .ok_or_else(|| anyhow!("Managed control pipe unavailable"))?;
@@ -345,10 +359,9 @@ impl OwnedManagedTts {
         })
         .await;
         if !matches!(sent, Ok(Ok(()))) {
-            let _ = owned.stop().await;
-            bail!("Managed bootstrap failed; owned bridge cleanup attempted");
+            bail!("Managed bootstrap failed; owned bridge cleanup required");
         }
-        Ok(owned)
+        Ok(())
     }
 
     fn receive_events(&mut self) -> Result<()> {
@@ -484,6 +497,10 @@ impl Drop for OwnedManagedTts {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "managed_resource_tests.rs"]
+mod managed_resource_tests;
 
 #[cfg(test)]
 mod tests {

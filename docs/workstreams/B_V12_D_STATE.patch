@@ -1,0 +1,14 @@
+--- a/rust/tutor-ui/src/view.rs
++++ b/rust/tutor-ui/src/view.rs
+@@ -592,7 +592,11 @@
+     fn render_motion_controls(&self, ctx: &Context<Self>) -> Html {
+         let en = self.ui_language == "en";
+         let phase = self.motion_phase();
++        let motion_state = self.motion_session.state();
+         html! {<section class="motion-controls" data-motion-phase={phase.id()}
++            data-motion-core-phase={self.motion_session.enabled().then(|| motion_state["phase"].as_str().unwrap_or("retired").to_owned())}
++            data-motion-core-outcome={motion_state["outcome"].as_str().map(str::to_owned)}
++            data-motion-registered={self.motion_session.enabled().then(|| motion_state["registered"].as_bool().unwrap_or(false).to_string())}
+             aria-label={if en {"Virtual motion"} else {"虚拟动作"}}>
+             <button type="button" class="text-button" data-motion-start="true"
+                 disabled={!self.can_plan_motion()} onclick={ctx.link().callback(|_|Msg::PlanMotion)}>

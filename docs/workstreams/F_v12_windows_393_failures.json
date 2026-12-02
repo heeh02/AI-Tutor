@@ -1,0 +1,109 @@
+{
+  "kind": "windows_393_actual_native_failure_handoff",
+  "source_sha": "39386e138f878b611abd3fe2cebfe5bf8e25a593",
+  "run_url": "https://github.com/heeh02/AI-Tutor/actions/runs/46445859507",
+  "job_id": 141943014850,
+  "artifact_id": 15393107036,
+  "artifact_zip_sha256": "6d6a2b09ebd6f57f1a3b0ab10dc0f80446144a27562502a1757476bd1866390a",
+  "public_summary_sha256": "c5348126c710bff5968592045388083cf2bf60c34264fe096472898867485ead",
+  "private_report_sha256": "f4d1bf2a1b4bb89f85a12eaeaa7aa94ed38f78e4b5785b6797e7ec6e562209af",
+  "actual_backend_counts": {
+    "failed": 14,
+    "filtered": 14,
+    "ignored": 30,
+    "passed": 1120
+  },
+  "failures": [
+    {
+      "artifact_sha256": "4c33fada9aaac242d925c05f95bd54bab94ce9b775aa227b7700e129ccef3207",
+      "counts": {
+        "failed": 7,
+        "filtered": 1,
+        "ignored": 28,
+        "passed": 852
+      },
+      "failed_tests": [
+        "audio::streaming_asr::ascend_asr_diagnostic::tests::paraformer_method_retains_population_scoring_and_fixed_asset_identity",
+        "companion::capabilities::tests::omni_empty_or_metadata_only_exposes_all_four_missing_shards",
+        "companion::trajectory::tests::identity_binding_ownership_and_core_clock_must_match",
+        "kimi::io_contract_tests::io_contract_concurrent_pipe_drain_and_nonzero_exit",
+        "kimi::io_contract_tests::io_contract_fragmented_utf8_reassembles_before_json_decoding",
+        "kimi::io_contract_tests::io_contract_short_deadline_cleans_sleeping_child_and_directory",
+        "kimi::io_contract_tests::io_contract_stdout_and_stderr_limits_stop_owned_children"
+      ],
+      "failure_locations": [
+        {
+          "column": 9,
+          "file": "rust/ai-tutor/src/companion/capabilities_tests.rs",
+          "line": 146
+        },
+        {
+          "column": 40,
+          "file": "rust/ai-tutor/src/companion/trajectory_tests.rs",
+          "line": 215
+        }
+      ],
+      "source": "rust/ai-tutor/src/lib.rs",
+      "unpublished_failure_names": 0
+    },
+    {
+      "artifact_sha256": "8988e0371f996704a38706f1f010ed729b60ef234f3c2c07022364081e2fd995",
+      "counts": {
+        "failed": 2,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 8
+      },
+      "failed_tests": [
+        "tests::frozen_method_and_original_question_labels_remain_intact",
+        "tests::source_checked_fixture_keeps_plan_and_temporary_request_types"
+      ],
+      "failure_locations": [],
+      "source": "rust/ai-tutor/src/bin/lexical-recall-probe.rs",
+      "unpublished_failure_names": 0
+    },
+    {
+      "artifact_sha256": "b173acc4d3a668389770d60d91c805d2818db547c8af94ffaec7f5415bde387c",
+      "counts": {
+        "failed": 4,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 0
+      },
+      "failed_tests": [
+        "tests::all_sources_use_real_typed_projection_without_inventing_progress",
+        "tests::exact_quote_version_and_live_correction_remain_authoritative",
+        "tests::hinted_evidence_cannot_be_relabelled_as_independent",
+        "tests::unaccepted_plan_and_temporary_request_cannot_pass_promotion"
+      ],
+      "failure_locations": [],
+      "source": "scripts/memory-lab/typed_projection_probe.rs",
+      "unpublished_failure_names": 0
+    },
+    {
+      "artifact_sha256": "9f923714ef6388fa1ab09f97ff200041f2487a288f57f3a987219511c1b913b2",
+      "counts": {
+        "failed": 1,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 1
+      },
+      "failed_tests": [
+        "fixture::tests::fixed_source_hashes_and_all_challenge_rows_are_required"
+      ],
+      "failure_locations": [
+        {
+          "column": 58,
+          "file": "rust/ai-tutor/src/bin/voice_endpoint_probe/fixture.rs",
+          "line": 232
+        }
+      ],
+      "source": "rust/ai-tutor/src/bin/voice-endpoint-probe.rs",
+      "unpublished_failure_names": 0
+    }
+  ],
+  "later_fixes_do_not_change_original_failures": true,
+  "actual_windows_retest_of_later_fixes": "pending_new_candidate",
+  "remaining_core_owner": "A / PM",
+  "core_test": "companion::trajectory::tests::identity_binding_ownership_and_core_clock_must_match"
+}

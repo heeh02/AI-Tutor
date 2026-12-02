@@ -1,5 +1,6 @@
 //! One explicitly enabled voice lifecycle; no automatic restart loop.
 use super::*;
+use crate::gpu_resource_policy::resources::{self, ModelLease, ModelRole, ResourcePhase};
 use crate::{
     audio::streaming_tts::wait_cancelled,
     local_speech::{LocalSpeech, LocalSpeechMode, WarmupPolicy, managed::OwnedManagedTts},
@@ -38,7 +39,13 @@ impl LocalSpeechRuntime {
             .as_ref()
             .map(|local| {
                 let mut status = local.status();
-                status["mode"] = json!(mode_name(local.policy().mode));
+                let policy = local.policy();
+                status["mode"] = json!(mode_name(policy.mode));
+                if let Some(engine @ ("qwen" | "cosy")) =
+                    policy.managed.as_ref().map(|config| config.engine.as_str())
+                {
+                    status["configured_engine"] = json!(engine);
+                }
                 status
             })
             .unwrap_or_else(|| self.fallback.lock().unwrap().clone());
@@ -61,10 +68,10 @@ impl LocalSpeechRuntime {
         let local = self.current.lock().unwrap().clone();
         if let Some(local) = &local {
             local.cancel_preparation();
-            if local.status()["linux_cleanup_confirmed"] == false {
-                local.update_lifecycle(json!({"phase":"cleanup_failed","retry_available":false}));
-            } else if self.running.load(Ordering::SeqCst) {
+            if self.running.load(Ordering::SeqCst) {
                 local.update_lifecycle(json!({"phase":"stopping","retry_available":false}));
+            } else if local.status()["linux_cleanup_confirmed"] == false {
+                local.update_lifecycle(json!({"phase":"cleanup_failed","retry_available":false}));
             }
         }
         (stop_nonce, local)
@@ -91,6 +98,19 @@ impl LocalSpeechRuntime {
             *self.fallback.lock().unwrap() = fields;
         }
     }
+    fn drain_pending(&self, stop_nonce: u64, local: &Option<Arc<LocalSpeech>>) {
+        if !self.matches_stop(stop_nonce, local) {
+            return;
+        }
+        // Timeout is a fact about this waiter, not the eventual cleanup. Do
+        // not overwrite a terminal receipt published at the deadline boundary.
+        let pending = json!({"cleanup_wait_timed_out":true});
+        if let Some(local) = local {
+            local.update_lifecycle(pending);
+        } else {
+            self.fallback.lock().unwrap()["cleanup_wait_timed_out"] = json!(true);
+        }
+    }
     async fn drain(&self, stop_nonce: u64) {
         let (task, local) = {
             let mut slot = self.task.lock().unwrap();
@@ -107,22 +127,10 @@ impl LocalSpeechRuntime {
                     self.drain_failed(stop_nonce, &local);
                 }
                 Err(_) => {
-                    let abort_owned = {
-                        let _slot = self.task.lock().unwrap();
-                        if self.matches_stop(stop_nonce, &local) {
-                            // Publish unconfirmed cleanup before abort can clear running.
-                            self.drain_failed(stop_nonce, &local);
-                            task.abort();
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if abort_owned {
-                        let _ = task.await;
-                    }
-                    // A superseding Stop can still wait for this old task's own
-                    // cleanup; dropping its handle does not abort another epoch.
+                    let _slot = self.task.lock().unwrap();
+                    self.drain_pending(stop_nonce, &local);
+                    // The bounded waiter retires, not the supervisor. Its task
+                    // and residency lease live until actual owned cleanup ends.
                 }
             }
         } else {
@@ -139,7 +147,7 @@ impl LocalSpeechRuntime {
             .is_ok();
             if !finished {
                 let _slot = self.task.lock().unwrap();
-                self.drain_failed(stop_nonce, &local);
+                self.drain_pending(stop_nonce, &local);
             }
         }
     }
@@ -192,6 +200,23 @@ async fn disable_voice_client(audio: &AudioService) -> Result<()> {
 impl Workstation {
     pub(super) fn local_speech_status(&self) -> Value {
         let mut status = self.local_speech.status();
+        let shared_voice = self.local_speech.current.lock().unwrap().as_ref()
+            .and_then(|local| local.policy().omni_voice.clone());
+        if let Some(voice) = shared_voice {
+            let teaching = self.provider.foreground_status();
+            let installed = self.audio.status()["tts_configured_engine"] == "omni_pcm";
+            let ready = installed && teaching["available"] == true && teaching["provider"] == "qwen_omni";
+            status["mode"] = json!("owned_omni");
+            status["configured_engine"] = json!("omni");
+            status["voice"] = json!(voice);
+            status["phase"] = if installed { teaching["service"]["phase"].clone() } else { json!("stopped") };
+            status["ready"] = json!(ready);
+            status["active"] = json!(ready);
+            status["warmup_completed"] = json!(ready);
+            status["retry_available"] = json!(!installed && teaching["available"] == true);
+            status["readiness_basis"] = json!("shared_teaching_owner_text_and_speech_warmup");
+        }
+        status["model_resources"] = resources::snapshot(&self.root);
         let shutting_down = self.shutting_down.load(Ordering::SeqCst);
         status["shutting_down"] = json!(shutting_down);
         if shutting_down {
@@ -278,6 +303,13 @@ impl Workstation {
     }
     pub(super) async fn retry_local_speech(self: &Arc<Self>) -> Result<Value> {
         let _control = self.control.lock().await;
+        if let Some(voice) = crate::local_speech::LocalSpeechPolicy::load(&self.root)?.omni_voice {
+            let reader = self.provider.omni_reader(voice).ok_or_else(|| anyhow!("Omni 教学服务未就绪"))?;
+            let receipt = self.audio.configure_omni_reader(reader, self.audio.speech_epoch()).await?;
+            ensure!(receipt.applied, "Omni 朗读仍在进行或播放代次已改变");
+            self.notify("tts.status");
+            return Ok(json!({"ok":true,"mode":"owned_omni","queued":false}));
+        }
         self.queue_local_speech()
     }
     pub(super) async fn stop_local_speech(&self) -> Result<Value> {
@@ -342,10 +374,44 @@ impl Workstation {
     }
 
     async fn run_local_speech(self: Arc<Self>, local: Arc<LocalSpeech>, epoch: u64) {
+        let mut resource = if local.policy().mode == LocalSpeechMode::Managed {
+            local.update_lifecycle(json!({"phase":"waiting_gpu","ready":false,"active":false}));
+            self.notify("tts.status");
+            let role = if local.policy().managed.as_ref().unwrap().engine == "qwen" {
+                ModelRole::QwenTts
+            } else {
+                ModelRole::CosyTts
+            };
+            match resources::acquire(
+                &self.root,
+                role,
+                tokio::time::Instant::now() + Duration::from_secs(300),
+                wait_cancelled(&self.local_speech.epoch, epoch),
+            )
+            .await
+            {
+                Ok(mut lease) => {
+                    lease.phase(ResourcePhase::Loading);
+                    Some(lease)
+                }
+                Err(error) => {
+                    let cancelled = self.local_speech.epoch.load(Ordering::SeqCst) != epoch;
+                    local.update_lifecycle(
+                        json!({"phase":if cancelled {"stopped"} else {"degraded"},
+                        "ready":false,"active":false,"resource_admission_error":error.to_string(),
+                        "linux_cleanup_confirmed":true,"model_process_started":false}),
+                    );
+                    self.notify("tts.status");
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let mut owned = None;
         let mut installed = false;
         let result = self
-            .prepare_and_install_voice(&local, epoch, &mut owned, &mut installed)
+            .prepare_and_install_voice(&local, epoch, &mut owned, &mut installed, resource.as_mut())
             .await;
         let cancelled = self.local_speech.epoch.load(Ordering::SeqCst) != epoch
             || self.shutting_down.load(Ordering::SeqCst);
@@ -365,11 +431,24 @@ impl Workstation {
                 Err(error) => self.error(format!("本地语音停用确认失败：{error}")),
             }
         }
+        if let Some(lease) = resource.as_mut() {
+            lease.phase(ResourcePhase::Stopping);
+        }
         let cleanup = if let Some(owned) = &mut owned {
             Some(owned.stop().await)
         } else {
             None
         };
+        if let Some(lease) = resource {
+            // No owner means the existing launch gate never released a model.
+            // Otherwise only the validated owned stop receipt releases residency.
+            let confirmed = cleanup.as_ref().is_none_or(|result| {
+                result
+                    .as_ref()
+                    .is_ok_and(|receipt| receipt["linux_cleanup_confirmed"] == true)
+            });
+            lease.finish(confirmed);
+        }
         let phase = terminal_phase(cancelled, deactivation_confirmed, &cleanup);
         let cleanup_failed = phase == "cleanup_failed";
         local.update_lifecycle(json!({"mode":mode_name(local.policy().mode),"active":!deactivation_confirmed,"ready":false,
@@ -395,6 +474,7 @@ impl Workstation {
         epoch: u64,
         owned: &mut Option<OwnedManagedTts>,
         installed: &mut bool,
+        resource: Option<&mut ModelLease>,
     ) -> Result<()> {
         let prepared = match local.policy().mode {
             LocalSpeechMode::Managed => {
@@ -416,6 +496,9 @@ impl Workstation {
         };
         local.update_lifecycle(json!({"mode":mode_name(local.policy().mode),"active":false,
             "phase":"warm_ready_pending_install"}));
+        if let Some(lease) = resource {
+            lease.phase(ResourcePhase::Resident);
+        }
         self.notify("tts.status");
         loop {
             ensure!(
@@ -469,6 +552,133 @@ impl Workstation {
 mod tests {
     use super::*;
     use crate::local_speech::{ManagedSpeechConfig, managed_prepare::managed_client};
+
+    #[tokio::test(start_paused = true)]
+    async fn bounded_stop_wait_keeps_owned_cleanup_and_residency_until_late_confirmation()
+    -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let runtime = Arc::new(LocalSpeechRuntime::default());
+        let local = Arc::new(LocalSpeech::new(root.path())?);
+        *runtime.current.lock().unwrap() = Some(local.clone());
+        runtime.epoch.store(1, Ordering::SeqCst);
+        runtime.running.store(true, Ordering::SeqCst);
+        let lease = resources::acquire(
+            root.path(),
+            ModelRole::QwenTts,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+            std::future::pending(),
+        )
+        .await?;
+        let (release, wait) = oneshot::channel::<()>();
+        let kept_runtime = runtime.clone();
+        let kept_local = local.clone();
+        *runtime.task.lock().unwrap() = Some(tokio::spawn(async move {
+            let _running = RunningVoice(kept_runtime);
+            wait.await.unwrap();
+            lease.finish(true);
+            kept_local.update_lifecycle(
+                json!({"phase":"stopped","linux_cleanup_confirmed":true,"active":false}),
+            );
+        }));
+        let stop = runtime.preempt();
+        let waiter = runtime.drain(stop);
+        tokio::pin!(waiter);
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_secs(31)).await;
+        waiter.await;
+        assert_eq!(runtime.status()["phase"], "stopping");
+        assert_eq!(runtime.status()["busy"], true);
+        assert_eq!(runtime.status()["cleanup_wait_timed_out"], true);
+        assert_eq!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        // The first waiter detached the JoinHandle. A repeated Stop still
+        // waits for the same owner and must neither abort it nor free its slot.
+        let repeated = runtime.preempt();
+        let waiter = runtime.drain(repeated);
+        tokio::pin!(waiter);
+        assert!(futures_util::poll!(waiter.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_secs(31)).await;
+        waiter.await;
+        assert_eq!(runtime.status()["phase"], "stopping");
+        assert_eq!(runtime.status()["busy"], true);
+        assert_eq!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        release
+            .send(())
+            .expect("stop waiter must not abort the actual owner");
+        while runtime.running.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(runtime.status()["linux_cleanup_confirmed"], true);
+        // A timeout callback scheduled at the same deadline cannot undo the
+        // actual owner's later success or turn its terminal state into stopping.
+        {
+            let _slot = runtime.task.lock().unwrap();
+            runtime.drain_pending(repeated, &Some(local));
+        }
+        assert_eq!(runtime.status()["phase"], "stopped");
+        assert_eq!(runtime.status()["linux_cleanup_confirmed"], true);
+        assert!(
+            resources::snapshot(root.path())["active"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn workstation_model_queue_cancel_does_not_launch_or_release_other_resident() -> Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        std::fs::create_dir(root.path().join("runtime"))?;
+        std::fs::write(
+            root.path().join("runtime/local-speech-policy.json"),
+            r#"{"protocol_version":1,"mode":"managed","warmup":"synthetic_bilingual","managed":{"engine":"qwen","distribution":"Ubuntu"}}"#,
+        )?;
+        let mut app = Workstation::new(root.path().into(), "resource-queue-fixture".into())?;
+        app.audio.close().await;
+        let (audio, _owner) = AudioService::configuration_test_channel(0);
+        Arc::get_mut(&mut app).unwrap().audio = Arc::new(audio);
+        let mut resident = resources::acquire(
+            root.path(),
+            ModelRole::Omni,
+            tokio::time::Instant::now() + Duration::from_secs(2),
+            std::future::pending(),
+        )
+        .await?;
+        resident.phase(ResourcePhase::Resident);
+        assert_eq!(app.queue_local_speech()?["queued"], true);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while resources::snapshot(root.path())["queued"] != 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert_eq!(app.local_speech_status()["phase"], "waiting_gpu");
+        let stop = app.local_speech.preempt();
+        app.local_speech.drain(stop).await;
+        let status = app.local_speech_status();
+        assert_eq!(status["phase"], "stopped");
+        assert_eq!(status["model_process_started"], false);
+        assert_eq!(status["busy"], false);
+        assert_eq!(status["model_resources"]["queued"], 0);
+        assert_eq!(status["model_resources"]["active"][0]["role"], "omni");
+        assert_eq!(status["model_resources"]["active"][0]["phase"], "resident");
+        resident.finish(true);
+        assert!(!root.path().join("bin/local-speech").exists());
+        Ok(())
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn workstation_queue_rejects_changed_disk_distribution_while_captured_peer_runs()

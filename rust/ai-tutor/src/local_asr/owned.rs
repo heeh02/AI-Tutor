@@ -363,10 +363,10 @@ async fn read_event(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Value> {
 }
 
 #[cfg(windows)]
-struct AsrJob(isize);
+pub(crate) struct AsrJob(isize);
 #[cfg(windows)]
 impl AsrJob {
-    fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         use windows_sys::Win32::{Foundation::CloseHandle, System::JobObjects::*};
         let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         ensure!(!handle.is_null(), "无法建立识别进程停止保障");
@@ -386,7 +386,7 @@ impl AsrJob {
         }
         Ok(Self(handle as isize))
     }
-    fn attach(&self, child: &Child) -> Result<()> {
+    pub(crate) fn attach(&self, child: &Child) -> Result<()> {
         let handle = child
             .raw_handle()
             .ok_or_else(|| anyhow!("识别子进程句柄缺失"))?;
@@ -418,7 +418,7 @@ impl AsrJob {
         );
         Ok(contains != 0)
     }
-    fn empty(&self) -> bool {
+    pub(crate) fn empty(&self) -> bool {
         use windows_sys::Win32::System::JobObjects::*;
         let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
         unsafe {
@@ -432,7 +432,7 @@ impl AsrJob {
                 && info.ActiveProcesses == 0
         }
     }
-    fn terminate(&self) {
+    pub(crate) fn terminate(&self) {
         unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0 as _, 1) };
     }
 }
@@ -443,7 +443,7 @@ impl Drop for AsrJob {
     }
 }
 #[cfg(windows)]
-struct InterpreterWait {
+pub(crate) struct InterpreterWait {
     handle: isize,
     /// A venv redirector may have created this interpreter before its own
     /// assignment. An empty job can be nested under that interpreter's existing
@@ -453,7 +453,7 @@ struct InterpreterWait {
 }
 #[cfg(windows)]
 impl InterpreterWait {
-    fn open(pid: u32) -> Result<Self> {
+    pub(crate) fn open(pid: u32) -> Result<Self> {
         // PID comes only from our private bootstrap pipe. Keep this same handle
         // for assignment, ownership verification and exit confirmation. The
         // terminate right is required by AssignProcessToJobObject; termination
@@ -475,7 +475,7 @@ impl InterpreterWait {
             owned: false,
         })
     }
-    fn ensure_owned(&mut self, launcher_job: &AsrJob) -> Result<()> {
+    pub(crate) fn ensure_owned(&mut self, launcher_job: &AsrJob) -> Result<()> {
         if launcher_job.contains(self.handle as _)? {
             self.owned = true;
             return Ok(());
@@ -492,18 +492,18 @@ impl InterpreterWait {
         self.owned = true;
         Ok(())
     }
-    fn terminate_owned_job(&self) {
+    pub(crate) fn terminate_owned_job(&self) {
         if let Some(job) = &self.separate_job {
             job.terminate();
         }
     }
-    fn job_empty(&self) -> bool {
+    pub(crate) fn job_empty(&self) -> bool {
         self.separate_job.as_ref().is_none_or(AsrJob::empty)
     }
     fn cleanup_complete(&self) -> bool {
         self.exited() && self.job_empty()
     }
-    fn exited(&self) -> bool {
+    pub(crate) fn exited(&self) -> bool {
         unsafe {
             windows_sys::Win32::System::Threading::WaitForSingleObject(self.handle as _, 0)
                 == windows_sys::Win32::Foundation::WAIT_OBJECT_0

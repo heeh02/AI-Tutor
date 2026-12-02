@@ -1,0 +1,21 @@
+test_another_workflows_backend_cannot_certify_this_one (__main__.EvidenceTests.test_another_workflows_backend_cannot_certify_this_one) ... ok
+test_background_visibility_is_never_an_implicit_case (__main__.EvidenceTests.test_background_visibility_is_never_an_implicit_case) ... ok
+test_background_visibility_requires_native_events_and_distinct_receipts (__main__.EvidenceTests.test_background_visibility_requires_native_events_and_distinct_receipts) ... ok
+test_combined_learning_journey_requires_distinct_receipts_questions_sources_and_call_counts (__main__.EvidenceTests.test_combined_learning_journey_requires_distinct_receipts_questions_sources_and_call_counts) ... ok
+test_connection_timeout_distinguishes_missing_mount_or_state_without_retrying (__main__.EvidenceTests.test_connection_timeout_distinguishes_missing_mount_or_state_without_retrying) ... ok
+test_copied_tab_requires_manual_selection_but_original_reload_can_read (__main__.EvidenceTests.test_copied_tab_requires_manual_selection_but_original_reload_can_read) ... ok
+test_empty_successful_runner_has_no_product_evidence (__main__.EvidenceTests.test_empty_successful_runner_has_no_product_evidence) ... ok
+test_late_activity_keeps_committed_answer_in_previous_activity (__main__.EvidenceTests.test_late_activity_keeps_committed_answer_in_previous_activity) ... ok
+test_missing_web_distribution_is_an_environment_result (__main__.EvidenceTests.test_missing_web_distribution_is_an_environment_result) ... ok
+test_no_trusted_tab_transition_requires_zero_teaching (__main__.EvidenceTests.test_no_trusted_tab_transition_requires_zero_teaching) ... ok
+test_positive_voice_requires_two_captures_and_no_teaching (__main__.EvidenceTests.test_positive_voice_requires_two_captures_and_no_teaching) ... ok
+test_public_forget_reload_exposes_only_named_counters_and_dom_flags (__main__.EvidenceTests.test_public_forget_reload_exposes_only_named_counters_and_dom_flags) ... ok
+test_realistic_legacy_disabled_outcome_stays_wait_dep (__main__.EvidenceTests.test_realistic_legacy_disabled_outcome_stays_wait_dep) ... ok
+test_scene_keyboard_stop_is_an_independent_case_without_teaching_or_capture (__main__.EvidenceTests.test_scene_keyboard_stop_is_an_independent_case_without_teaching_or_capture) ... ok
+test_ui_result_alone_has_no_backend_evidence (__main__.EvidenceTests.test_ui_result_alone_has_no_backend_evidence) ... ok
+test_unverified_missing_capability_cannot_be_downgraded (__main__.EvidenceTests.test_unverified_missing_capability_cannot_be_downgraded) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.090s
+
+OK

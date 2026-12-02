@@ -21,6 +21,10 @@ const PREBUFFER_SAMPLES: usize = SAMPLE_RATE as usize * 120 / 1000;
 pub(super) struct PcmStats {
     pub accepted_source_samples: u64,
     pub callback_submitted_frames: u64,
+    pub source_has_signal: bool,
+    pub callback_signal_frames: u64,
+    pub first_signal_callback_ms: Option<f64>,
+    pub tail_callback_observed: bool,
     pub underruns: u64,
     pub callback_lock_misses: u64,
     pub first_callback_submission_ms: Option<f64>,
@@ -60,6 +64,7 @@ impl Buffer {
         if self.input_done || self.samples.len() + packet.len() > RING_SAMPLES {
             return false;
         }
+        self.stats.source_has_signal |= packet.iter().any(|sample| *sample != 0);
         self.samples.extend(packet);
         self.stats.accepted_source_samples += packet.len() as u64;
         true
@@ -83,13 +88,18 @@ impl Buffer {
         &mut self,
         data: &mut [T],
         now: Instant,
-        device_delay: Duration,
+        device_delay: Option<Duration>,
         valid: impl Fn() -> bool,
     ) {
         data.fill(T::from_sample(0.0));
         if !valid() {
             self.clear();
             return;
+        }
+        if self.drained(now) && device_delay.is_some() {
+            // A real later device callback ran after the last frame's predicted
+            // playout time. A sleeping waiter or an empty ring cannot establish this.
+            self.stats.tail_callback_observed = true;
         }
         if !self.playing {
             if self.samples.len() >= PREBUFFER_SAMPLES
@@ -122,15 +132,24 @@ impl Buffer {
             }
             let second = self.samples.get(1).copied().unwrap_or(first);
             let sample = (first as f64 + (second as f64 - first as f64) * self.phase) / 32768.0;
-            frame.fill(T::from_sample(sample as f32));
+            let native = T::from_sample(sample as f32);
+            frame.fill(native);
+            self.stats.tail_callback_observed = false;
             self.stats.callback_submitted_frames += 1;
+            if native != T::from_sample(0.0) {
+                self.stats.callback_signal_frames += 1;
+                self.stats
+                    .first_signal_callback_ms
+                    .get_or_insert(now.duration_since(self.started).as_secs_f64() * 1000.0);
+            }
             self.stats
                 .first_callback_submission_ms
                 .get_or_insert(now.duration_since(self.started).as_secs_f64() * 1000.0);
-            self.last_output_deadline = Some(
-                now + device_delay
-                    + Duration::from_secs_f64((frame_index + 1) as f64 / rate as f64),
-            );
+            self.last_output_deadline = device_delay.and_then(|delay| {
+                now.checked_add(delay)?.checked_add(Duration::from_secs_f64(
+                    (frame_index + 1) as f64 / rate as f64,
+                ))
+            });
             self.phase += ratio;
             while self.phase >= 1.0 && !self.samples.is_empty() {
                 self.samples.pop_front();
@@ -250,7 +269,8 @@ impl PcmOutput {
         self.failed.load(Ordering::SeqCst)
     }
     pub fn drained(&self) -> bool {
-        !self.failed() && self.buffer.lock().unwrap().drained(Instant::now())
+        let buffer = self.buffer.lock().unwrap();
+        !self.failed() && buffer.stats.tail_callback_observed && buffer.drained(Instant::now())
     }
     pub fn stats(&self) -> PcmStats {
         let buffer = self.buffer.lock().unwrap();
@@ -320,7 +340,7 @@ where
                     && !closing.load(Ordering::SeqCst)
             };
             if let Ok(mut buffer) = buffer.try_lock() {
-                buffer.render(data, now, delay.unwrap_or_default(), valid);
+                buffer.render(data, now, delay, valid);
             } else {
                 data.fill(T::from_sample(0.0));
                 misses.fetch_add(1, Ordering::Relaxed);
@@ -352,11 +372,11 @@ mod tests {
         let now = Instant::now();
         assert!(buffer.push(&[1000; PACKET_SAMPLES]));
         let mut output = [1.0f32; PACKET_SAMPLES];
-        buffer.render(&mut output, now, Duration::from_millis(10), || true);
+        buffer.render(&mut output, now, Some(Duration::from_millis(10)), || true);
         assert!(output.iter().all(|v| *v == 0.0));
         assert_eq!(buffer.stats.callback_submitted_frames, 0);
         buffer.input_done = true;
-        buffer.render(&mut output, now, Duration::from_millis(10), || true);
+        buffer.render(&mut output, now, Some(Duration::from_millis(10)), || true);
         assert_eq!(buffer.stats.callback_submitted_frames, 480);
         assert!(!buffer.drained(now));
         assert!(buffer.drained(now + Duration::from_millis(31)));
@@ -371,7 +391,7 @@ mod tests {
         buffer.push(&[0, 16384]);
         buffer.input_done = true;
         let mut data = [0.0f32; 8];
-        buffer.render(&mut data, Instant::now(), Duration::ZERO, || true);
+        buffer.render(&mut data, Instant::now(), Some(Duration::ZERO), || true);
         assert_eq!(data, [0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.5, 0.5]);
         assert_eq!(buffer.stats.callback_submitted_frames, 4);
         assert!(buffer.samples.is_empty());
@@ -382,9 +402,9 @@ mod tests {
         buffer.push(&[0; PACKET_SAMPLES]);
         buffer.input_done = true;
         let mut data = [1.0f32; 80];
-        buffer.render(&mut data, Instant::now(), Duration::ZERO, || true);
+        buffer.render(&mut data, Instant::now(), Some(Duration::ZERO), || true);
         assert_eq!(buffer.stats.callback_submitted_frames, 80);
-        buffer.render(&mut data, Instant::now(), Duration::ZERO, || false);
+        buffer.render(&mut data, Instant::now(), Some(Duration::ZERO), || false);
         assert!(data.iter().all(|v| *v == 0.0));
         assert!(buffer.samples.is_empty());
         assert_eq!(buffer.stats.callback_submitted_frames, 80);
@@ -394,11 +414,37 @@ mod tests {
         );
     }
     #[test]
+    fn decoded_samples_wait_for_nonzero_native_frame_and_real_tail_callback() {
+        let mut buffer = Buffer::new(24000, 1);
+        let now = Instant::now();
+        let mut out = [1.0_f32; 2];
+        assert!(buffer.push(&[0, 0, 123, 0]));
+        assert!(buffer.stats.source_has_signal);
+        buffer.input_done = true;
+        buffer.render(&mut out, now, Some(Duration::ZERO), || true);
+        assert_eq!(buffer.stats.callback_submitted_frames, 2);
+        assert_eq!(buffer.stats.callback_signal_frames, 0);
+        buffer.render(&mut out, now, Some(Duration::from_millis(15)), || true);
+        assert_eq!(buffer.stats.callback_signal_frames, 1);
+        assert!(!buffer.stats.tail_callback_observed);
+        assert!(buffer.drained(now + Duration::from_secs(1)));
+        assert!(!buffer.stats.tail_callback_observed);
+        buffer.render(
+            &mut out,
+            now + Duration::from_secs(1),
+            Some(Duration::ZERO),
+            || true,
+        );
+        assert!(buffer.stats.tail_callback_observed);
+        assert!(!buffer.stats.speaker_output_measured);
+    }
+
+    #[test]
     fn starvation_inserts_silence_and_rebuffers_without_dropping_future_samples() {
         let mut buffer = Buffer::new(24000, 1);
         buffer.push(&vec![1000; PREBUFFER_SAMPLES]);
         let mut data = vec![0.0f32; PREBUFFER_SAMPLES + 480];
-        buffer.render(&mut data, Instant::now(), Duration::ZERO, || true);
+        buffer.render(&mut data, Instant::now(), Some(Duration::ZERO), || true);
         assert_eq!(buffer.stats.underruns, 1);
         assert_eq!(
             buffer.stats.callback_submitted_frames,
@@ -408,7 +454,7 @@ mod tests {
         buffer.push(&[2000; PACKET_SAMPLES]);
         buffer.input_done = true;
         let mut rest = [0.0f32; PACKET_SAMPLES];
-        buffer.render(&mut rest, Instant::now(), Duration::ZERO, || true);
+        buffer.render(&mut rest, Instant::now(), Some(Duration::ZERO), || true);
         assert!(rest.iter().all(|v| *v == 2000.0 / 32768.0));
     }
 }

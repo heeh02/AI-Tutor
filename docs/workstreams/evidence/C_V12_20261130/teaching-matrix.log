@@ -1,0 +1,64 @@
+
+running 3 tests
+test server::tutor_delivery::tests::teaching_matrix::segments_submitted_story_matrix ... ok
+test server::tutor_delivery::tests::teaching_matrix::segments_with_speech_submitted_story_matrix ... ok
+test server::tutor_delivery::tests::teaching_matrix::whole_reply_submitted_story_matrix ... ok
+
+successes:
+
+---- server::tutor_delivery::tests::teaching_matrix::segments_submitted_story_matrix stdout ----
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"Local","status":"PASS","validated_reply":true}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"UnavailableDenied","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments","scenario":"Fallback","status":"PASS","validated_reply":true}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"InvalidDenied","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"Oversized","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments","scenario":"HalfJson","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments","scenario":"DuplicateFinal","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments","scenario":"Deadline","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"PrefixFails","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"CancelBefore","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"RevokeBefore","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments","scenario":"RevokeAfter","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"ConsumerClosed","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments","scenario":"Direct","status":"PASS","validated_reply":true}
+
+---- server::tutor_delivery::tests::teaching_matrix::segments_with_speech_submitted_story_matrix stdout ----
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"Local","status":"PASS","validated_reply":true}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"UnavailableDenied","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments_speech","scenario":"Fallback","status":"PASS","validated_reply":true}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"InvalidDenied","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"Oversized","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments_speech","scenario":"HalfJson","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments_speech","scenario":"DuplicateFinal","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments_speech","scenario":"Deadline","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"PrefixFails","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"CancelBefore","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"RevokeBefore","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"segments_speech","scenario":"RevokeAfter","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"ConsumerClosed","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"segments_speech","scenario":"Direct","status":"PASS","validated_reply":true}
+
+---- server::tutor_delivery::tests::teaching_matrix::whole_reply_submitted_story_matrix stdout ----
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"Local","status":"PASS","validated_reply":true}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"UnavailableDenied","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"whole_reply","scenario":"Fallback","status":"PASS","validated_reply":true}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"InvalidDenied","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"Oversized","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"whole_reply","scenario":"HalfJson","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"whole_reply","scenario":"DuplicateFinal","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"whole_reply","scenario":"Deadline","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"PrefixFails","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"CancelBefore","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"RevokeBefore","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":1,"mode":"whole_reply","scenario":"RevokeAfter","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"ConsumerClosed","status":"PASS","validated_reply":false}
+C_TEACHING_FIXTURE {"fallback_dispatches":0,"mode":"whole_reply","scenario":"Direct","status":"PASS","validated_reply":true}
+
+
+successes:
+    server::tutor_delivery::tests::teaching_matrix::segments_submitted_story_matrix
+    server::tutor_delivery::tests::teaching_matrix::segments_with_speech_submitted_story_matrix
+    server::tutor_delivery::tests::teaching_matrix::whole_reply_submitted_story_matrix
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 853 filtered out; finished in 6.63s
+

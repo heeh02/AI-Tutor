@@ -1,0 +1,25 @@
+{
+  "recorded_at": "2026-11-30T21:15:40.032372+00:00",
+  "base": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "scope": "SQL extracted from production source; not Rust/HTTP execution",
+  "commands": [
+    {
+      "command": "python3 rust/ai-tutor/tests/e13_startup_sql.py --baseline-root <git-archive-of-c0080c3546347cd624f2402351d6fff5d70ee2f3> --output e13-startup-sql.json",
+      "exit_code": 0,
+      "result": "two source versions, eight cases, two startups each; original fixture unchanged"
+    },
+    {
+      "command": "python3 rust/ai-tutor/tests/e13_demonstration_sql.py",
+      "exit_code": 0,
+      "result": "100000 ordinary events + 100 technical events; 7 keyset pages; integrity ok"
+    },
+    {
+      "command": "rustfmt --edition 2024 --config skip_children=true --check <five changed Rust files>",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -m py_compile rust/ai-tutor/tests/e13_startup_sql.py rust/ai-tutor/tests/e13_demonstration_sql.py rust/ai-tutor/tests/run_activity_domain_tests.py rust/ai-tutor/tests/run_e13_module_tests.py",
+      "exit_code": 0
+    }
+  ]
+}

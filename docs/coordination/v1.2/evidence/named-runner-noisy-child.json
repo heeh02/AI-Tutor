@@ -1,0 +1,25 @@
+{
+  "layer": "real_rust_libtest_with_inherited_child_stdout_on_linux",
+  "runner_sha256": "8ac0830a3e92ae89251392b357c080c7960aa7b4b5a106311bc911724ddbe592",
+  "actual_argv_per_name": [
+    "<libtest>",
+    "--exact",
+    "--format",
+    "pretty",
+    "--ignored",
+    "--test-threads=2",
+    "--show-output",
+    "<one-exact-name>"
+  ],
+  "observed_events": [
+    "start a",
+    "end a",
+    "start b",
+    "end b"
+  ],
+  "named_outcomes": {
+    "fixture_browser_a": "ok",
+    "fixture_browser_b": "ok"
+  },
+  "stdout_sha256": "a1a55704562b9fb3d2bcbba0eb6150dcb7ff24dd21b2c2b3b2b3a9e1760f4587"
+}

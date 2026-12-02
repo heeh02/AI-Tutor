@@ -19,6 +19,7 @@ use tokio::sync::{mpsc, watch};
 
 pub(super) const ENDPOINT: &str = "https://api.deepseek.com/chat/completions";
 pub(super) const MODEL: &str = "deepseek-flash";
+pub(super) const SENIOR_MODEL: &str = "deepseek-v4-pro";
 pub(super) const MAX_TOKENS: u64 = 8192;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -517,14 +518,17 @@ fn finish_call(
 
 fn request_body(system: &str, user: &str, arm: &str) -> Result<Value> {
     ensure!(
-        ["non_thinking", "thinking_low"].contains(&arm),
+        ["non_thinking", "thinking_low", "senior_high"].contains(&arm),
         "unknown_arm"
     );
-    let mut body = json!({"model":MODEL,"messages":[{"role":"system","content":system},{"role":"user","content":user}],
+    let selected_model = if arm == "senior_high" {SENIOR_MODEL} else {MODEL};
+    let mut body = json!({"model":selected_model,"messages":[{"role":"system","content":system},{"role":"user","content":user}],
         "stream":true,"stream_options":{"include_usage":true},"max_tokens":MAX_TOKENS,
         "thinking":{"type":if arm=="non_thinking"{"disabled"}else{"enabled"}}});
     if arm == "thinking_low" {
         body["reasoning_effort"] = json!("low");
+    } else if arm == "senior_high" {
+        body["reasoning_effort"] = json!("high");
     }
     Ok(body)
 }
@@ -928,6 +932,11 @@ fn split_complete_omni_text(text: &str) -> Result<Vec<String>> {
 }
 
 fn complete_omni_records(content: &str, request: &Value) -> Result<String> {
+    complete_records(content, request, false)
+}
+
+fn complete_records(content: &str, request: &Value, sourced_recall:bool) -> Result<String> {
+    ensure!(content.len() <= MAX_OUTPUT_BYTES, "omni_teaching_output_limit");
     let reply: Value =
         serde_json::from_str(content).map_err(|_| anyhow!("omni_tutor_json_invalid"))?;
     validate_reply(&reply, request)?;
@@ -944,7 +953,7 @@ fn complete_omni_records(content: &str, request: &Value) -> Result<String> {
     for (sequence, text) in segments.iter().enumerate() {
         records.push_str(
             &json!({"schema_version":"1.0","type":"segment","request_id":request_id,
-            "sequence":sequence,"text":text,"used_evidence_ids":[]})
+            "sequence":sequence,"text":text,"used_evidence_ids":if sourced_recall {reply["used_evidence_ids"].clone()}else{json!([])}})
             .to_string(),
         );
         records.push('\n');
@@ -970,6 +979,18 @@ pub(super) async fn complete_omni_reply(
     complete_omni(&records, request, generation, sender, cancel, metrics).await
 }
 
+pub(super) async fn complete_recall_reply(
+    content: &str,
+    request: &Value,
+    generation: u64,
+    sender: &mpsc::Sender<TutorSegment>,
+    cancel: &mut watch::Receiver<bool>,
+    metrics: &mut Value,
+) -> Result<ValidatedTutorReply> {
+    let records = complete_records(content, request, true)?;
+    complete_omni(&records, request, generation, sender, cancel, metrics).await
+}
+
 pub(super) async fn complete_omni(
     content: &str,
     request: &Value,
@@ -978,6 +999,7 @@ pub(super) async fn complete_omni(
     cancel: &mut watch::Receiver<bool>,
     metrics: &mut Value,
 ) -> Result<ValidatedTutorReply> {
+    ensure!(content.len() <= MAX_OUTPUT_BYTES, "omni_teaching_output_limit");
     let frame = serde_json::to_vec(&json!({"id":"local_complete","model":OMNI_MODEL,
         "choices":[{"index":0,"delta":{"content":content},"finish_reason":"stop"}]}))?;
     let mut wire = b"data: ".to_vec();
@@ -1012,11 +1034,28 @@ pub(super) async fn stream(
     arm: &str,
     contract: StreamContract,
     sender: mpsc::Sender<TutorSegment>,
-    mut cancel: watch::Receiver<bool>,
+    cancel: watch::Receiver<bool>,
     metrics: &mut Value,
 ) -> Result<ValidatedTutorReply> {
+    stream_with_dispatch(client, request, generation, system, user, arm, contract, sender, cancel, metrics, None).await
+}
+
+pub(super) async fn stream_with_dispatch(
+    client: &Client,
+    request: &Value,
+    generation: u64,
+    system: &str,
+    user: &str,
+    arm: &str,
+    contract: StreamContract,
+    sender: mpsc::Sender<TutorSegment>,
+    mut cancel: watch::Receiver<bool>,
+    metrics: &mut Value,
+    route: Option<(&TeachingRoutePolicy, tokio::time::Instant)>,
+) -> Result<ValidatedTutorReply> {
     let started = Instant::now();
-    let deadline = tokio::time::Instant::from_std(started + Duration::from_secs(90));
+    let deadline = route.map(|(_, deadline)| deadline)
+        .unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(90));
     metrics["time_origin"] = json!("call_invocation_before_request_preparation");
     metrics["stream_contract"] = json!(contract.label());
     metrics["reply_text_origin"] = json!(contract.reply_text_origin());
@@ -1026,17 +1065,39 @@ pub(super) async fn stream(
     metrics["http_request_ids"] = json!({});
     let result = async {
         production_preflight(request, generation, &sender, &cancel)?;
-        ensure!(["non_thinking", "thinking_low"].contains(&arm), "unknown_arm");
+        let verified_model = if arm == "senior_high" {
+            ensure!(route.is_some(), "senior_requires_scoped_dispatch");
+            SENIOR_MODEL
+        } else {
+            ensure!(["non_thinking", "thinking_low"].contains(&arm), "unknown_arm");
+            MODEL
+        };
         contract.decoder(request, generation)?;
         metrics["phase"] = json!("prepare");
         let http = http_request(client, system, user, arm)?;
         metrics["request_prepared_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         let response = {
-            let send = async {
-                metrics["request_attempted"] = json!(true);
-                metrics["http_send_offset_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
-                client.execute(http).await.map_err(|_| anyhow!("http_transport_failed"))
-            };
+            let transport = async { client.execute(http).await.map_err(|_| anyhow!("http_transport_failed")) };
+            tokio::pin!(transport);
+            let mut attempted = false;
+            let at_send = cancel.clone();
+            let send = std::future::poll_fn(|cx| {
+                if attempted { return transport.as_mut().poll(cx); }
+                let cancelled = at_send.borrow();
+                if *cancelled { return std::task::Poll::Ready(Err(anyhow!("foreground_cancelled"))); }
+                if sender.is_closed() { return std::task::Poll::Ready(Err(anyhow!("consumer_closed"))); }
+                if tokio::time::Instant::now() >= deadline { return std::task::Poll::Ready(Err(anyhow!("request_deadline_exceeded"))); }
+                let mut dispatch = || {
+                    attempted = true;
+                    metrics["request_attempted"] = json!(true);
+                    metrics["http_send_offset_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
+                    transport.as_mut().poll(cx)
+                };
+                match route {
+                    Some((policy, _)) => policy.dispatch(dispatch).unwrap_or_else(|| std::task::Poll::Ready(Err(anyhow!("teaching_fallback_invalidated")))),
+                    None => dispatch(),
+                }
+            });
             tokio::select! {
                 biased;
                 _ = cancel.changed() => return Err(anyhow!("foreground_cancelled")),
@@ -1045,12 +1106,13 @@ pub(super) async fn stream(
                 response = send => response?,
             }
         };
+        if let Some((policy, _)) = route { policy.response_received(); }
         response_headers(&response, metrics)?;
         metrics["headers_received_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
         metrics["phase"] = json!("stream");
-        production_chunks_with_contract(
+        production_chunks_for_model(
             response.bytes_stream().map(|v| v.map_err(|_| anyhow!("http_body_failed"))),
-            request, generation, contract, &sender, &mut cancel, metrics, &started, deadline,
+            request, generation, contract, verified_model, &sender, &mut cancel, metrics, &started, deadline,
         ).await
     }.await;
     metrics["total_duration_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
@@ -1516,6 +1578,16 @@ fn structured_request_preserves_selected_thinking_without_stream_options() -> Re
         }
     }
     assert!(structured_request_body("system", "user", "other").is_err());
+    Ok(())
+}
+
+#[test]
+fn senior_teacher_uses_pro_high_and_an_explicit_flash_call_keeps_its_model() -> Result<()> {
+    let senior=request_body("system","question","senior_high")?;
+    assert_eq!(senior["model"],SENIOR_MODEL);
+    assert_eq!(senior["thinking"]["type"],"enabled");
+    assert_eq!(senior["reasoning_effort"],"high");
+    assert_eq!(request_body("system","question","thinking_low")?["model"],MODEL);
     Ok(())
 }
 

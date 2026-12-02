@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "candidates": [
+    {
+      "path": "/workspace/scratch/51378d175129/b-sim-dist-b63c3fd",
+      "source": "b63c3fd9919c26e5dd77887dc6ca30ba098ea23f",
+      "files": 32,
+      "manifest_sha256": "fbadb1a6bce6e1f8cbec103351bff0d6f1d764e973ebe9521f7ab834a634e074",
+      "wasm_sha256": "12e395e50e0e4f759e0c82184e145661f573494ff769c55d361d54b4926f1876"
+    },
+    {
+      "path": "/tmp/b-sim-dist-f-assets-064b1ee",
+      "source": "064b1ee11d9447dbdd0a209e8874a5a1d854754f",
+      "files": 36,
+      "manifest_sha256": "2f43e8ddf5e96dfce57466b2e3f3eee4bcd33ab891a66bfbd3e652334f1af2d6",
+      "wasm_sha256": "12e395e50e0e4f759e0c82184e145661f573494ff769c55d361d54b4926f1876"
+    }
+  ],
+  "common_asset_hashes_identical": true,
+  "extra_trial_assets": [
+    "assets/companion-scene-controller.js",
+    "assets/companion-scene-host.js",
+    "assets/companion-scene-pointing.js",
+    "assets/companion-scene-world.js"
+  ],
+  "trial_source": "f-assets-trial-source.json",
+  "normal_product_navigation_capability": false
+}

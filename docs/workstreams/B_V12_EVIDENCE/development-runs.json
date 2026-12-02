@@ -1,0 +1,559 @@
+{
+  "state": "working-tree diagnostics before fixed candidate; source_modules is not a product build",
+  "base": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "runs": [
+    {
+      "run": "core-happy",
+      "browser": "158.0.8127.0",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "asset_mode": "source_modules",
+      "cases": [
+        {
+          "instruction": "wave",
+          "version": "companion_motion_c1_v1",
+          "outcome": "completed",
+          "status": "PASS",
+          "receipt_sequences": [
+            1,
+            2
+          ],
+          "observation_seq": 1,
+          "measured_start": false
+        },
+        {
+          "instruction": "nod",
+          "version": "companion_motion_c1_v2",
+          "outcome": "completed",
+          "status": "PASS",
+          "receipt_sequences": [
+            1,
+            2
+          ],
+          "observation_seq": 1,
+          "measured_start": false
+        },
+        {
+          "instruction": "left",
+          "version": "companion_motion_c1_v2",
+          "outcome": "completed",
+          "status": "PASS",
+          "receipt_sequences": [
+            1,
+            2
+          ],
+          "observation_seq": 2,
+          "measured_start": true
+        },
+        {
+          "instruction": "right",
+          "version": "companion_motion_c1_v2",
+          "outcome": "interrupted",
+          "status": "PASS",
+          "receipt_sequences": [
+            1,
+            2
+          ],
+          "observation_seq": 3,
+          "measured_start": true
+        }
+      ],
+      "failed_case": null,
+      "failure": [],
+      "raw_report_sha256": "a7e4f3f91cb2a0bc8ae6b6d02e21dbc709f9347f7eb84496f995aae9f29813bc"
+    },
+    {
+      "run": "core-recovery",
+      "browser": "158.0.8127.0",
+      "status": "FAIL",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "asset_mode": "source_modules",
+      "cases": [
+        {
+          "name": "register-drop",
+          "status": "PASS",
+          "client": {
+            "status": "accepted"
+          },
+          "calls": [
+            [
+              "register",
+              "drop-reply",
+              200,
+              null
+            ],
+            [
+              "register",
+              null,
+              200,
+              null
+            ],
+            [
+              "plan",
+              null,
+              200,
+              null
+            ],
+            [
+              "observe",
+              null,
+              200,
+              null
+            ],
+            [
+              "claim",
+              null,
+              200,
+              "authorized"
+            ],
+            [
+              "receipt",
+              null,
+              200,
+              "started"
+            ],
+            [
+              "receipt",
+              null,
+              200,
+              "completed"
+            ]
+          ]
+        },
+        {
+          "name": "observe-drop",
+          "status": "PASS",
+          "client": {
+            "status": "accepted"
+          },
+          "calls": [
+            [
+              "register",
+              null,
+              200,
+              null
+            ],
+            [
+              "plan",
+              null,
+              200,
+              null
+            ],
+            [
+              "observe",
+              "drop-reply",
+              200,
+              null
+            ],
+            [
+              "observe",
+              null,
+              200,
+              null
+            ],
+            [
+              "claim",
+              null,
+              200,
+              "authorized"
+            ],
+            [
+              "receipt",
+              null,
+              200,
+              "started"
+            ],
+            [
+              "receipt",
+              null,
+              200,
+              "completed"
+            ]
+          ]
+        }
+      ],
+      "failed_case": "claim-drop",
+      "failure": [
+        "AssertionError [ERR_ASSERTION]: {\"ok\":false,\"status\":\"rejected\",\"reason\":\"binding_changed\",\"request_id\":\"motion-14b827a4-e645-4a82-9758-4f6684ac566b\"}"
+      ],
+      "raw_report_sha256": "be7477d7ab8cb2f55cc7647b64476af8845dda424062f58db597c726ea47e09e"
+    },
+    {
+      "run": "core-gaps-isolated",
+      "browser": "158.0.8127.0",
+      "status": "FAIL",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "asset_mode": "source_modules",
+      "cases": [
+        {
+          "name": "claim-drop",
+          "status": "PASS",
+          "client": {
+            "status": "accepted"
+          },
+          "calls": [
+            [
+              "register",
+              null,
+              200,
+              null
+            ],
+            [
+              "plan",
+              null,
+              200,
+              null
+            ],
+            [
+              "observe",
+              null,
+              200,
+              null
+            ],
+            [
+              "claim",
+              "drop-reply",
+              200,
+              "authorized"
+            ],
+            [
+              "status",
+              null,
+              200,
+              "authorized"
+            ],
+            [
+              "claim",
+              null,
+              200,
+              "authorized"
+            ],
+            [
+              "receipt",
+              null,
+              200,
+              "started"
+            ],
+            [
+              "receipt",
+              null,
+              200,
+              "completed"
+            ]
+          ]
+        }
+      ],
+      "failed_case": "terminal-drop",
+      "failure": [
+        "page.waitForFunction: Timeout 9000ms exceeded."
+      ],
+      "raw_report_sha256": "3195b13097ffb956f46eb2505e5a7b399d30636a2090e0956f24213d4a524cda"
+    },
+    {
+      "run": "core-negative",
+      "browser": "158.0.8127.0",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "asset_mode": "source_modules",
+      "cases": [
+        {
+          "name": "register-401",
+          "status": "PASS",
+          "client": {
+            "status": "rejected",
+            "reason": "authentication_required"
+          },
+          "calls": [
+            [
+              "register",
+              "no-cookie",
+              401,
+              null
+            ]
+          ]
+        },
+        {
+          "name": "claim-409",
+          "status": "PASS",
+          "client": {
+            "status": "rejected",
+            "reason": "request_rejected"
+          },
+          "calls": [
+            [
+              "register",
+              null,
+              200,
+              null
+            ],
+            [
+              "plan",
+              null,
+              200,
+              null
+            ],
+            [
+              "observe",
+              null,
+              200,
+              null
+            ],
+            [
+              "claim",
+              "status",
+              null,
+              null
+            ],
+            [
+              "cancel",
+              null,
+              200,
+              "retired"
+            ]
+          ]
+        },
+        {
+          "name": "claim-503",
+          "status": "PASS",
+          "client": {
+            "status": "unconfirmed",
+            "reason": "unconfirmed"
+          },
+          "calls": [
+            [
+              "register",
+              null,
+              200,
+              null
+            ],
+            [
+              "plan",
+              null,
+              200,
+              null
+            ],
+            [
+              "observe",
+              null,
+              200,
+              null
+            ],
+            [
+              "claim",
+              "status",
+              null,
+              null
+            ],
+            [
+              "status",
+              null,
+              200,
+              "candidate_ready"
+            ],
+            [
+              "cancel",
+              null,
+              200,
+              "retired"
+            ]
+          ]
+        },
+        {
+          "name": "offline",
+          "status": "PASS",
+          "client": {
+            "status": "unconfirmed",
+            "reason": "unconfirmed"
+          },
+          "calls": [
+            [
+              "register",
+              null,
+              null,
+              null
+            ],
+            [
+              "register",
+              null,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "name": "wrong-rig",
+          "status": "PASS",
+          "before": {
+            "execution_epoch": 4132653143791138,
+            "renderer_instance_id": "renderer-071eceb9-9945-429a-888a-756bd3655509",
+            "rig_version": "wave_stay_v1"
+          },
+          "after": {
+            "execution_epoch": 4132653143791138,
+            "renderer_instance_id": "renderer-071eceb9-9945-429a-888a-756bd3655509",
+            "rig_version": "wave_stay_v1"
+          }
+        }
+      ],
+      "failed_case": null,
+      "failure": [],
+      "raw_report_sha256": "bc226171754a791572a39a67baf0eee00f894985a2ea7884ef5c96f8998446f6"
+    },
+    {
+      "run": "core-guard-final",
+      "browser": "158.0.8127.0",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "asset_mode": "source_modules",
+      "cases": [
+        {
+          "name": "pose-delay",
+          "status": "PASS",
+          "client": {
+            "status": "unconfirmed",
+            "reason": "unconfirmed"
+          },
+          "calls": [
+            [
+              "register",
+              null,
+              200,
+              null
+            ],
+            [
+              "plan",
+              null,
+              200,
+              null
+            ],
+            [
+              "observe",
+              "delay-reply",
+              200,
+              null
+            ],
+            [
+              "cancel",
+              null,
+              200,
+              "retired"
+            ]
+          ]
+        },
+        {
+          "name": "pose-one-ulp",
+          "status": "PASS",
+          "before": 2.0053522829578814,
+          "after": 2.005352282957882,
+          "core_lease": {
+            "status": "revoked_unconfirmed",
+            "lease_remaining_ms": 3177,
+            "last_receipt": null
+          },
+          "client": {
+            "status": "rejected",
+            "reason": "transport_error"
+          },
+          "calls": [
+            [
+              "register",
+              null,
+              200,
+              null
+            ],
+            [
+              "plan",
+              null,
+              200,
+              null
+            ],
+            [
+              "observe",
+              null,
+              200,
+              null
+            ],
+            [
+              "claim",
+              "one-ulp",
+              200,
+              "authorized"
+            ],
+            [
+              "cancel",
+              null,
+              200,
+              "revoked_unconfirmed"
+            ]
+          ]
+        },
+        {
+          "name": "late-cancel",
+          "status": "PASS",
+          "old_receipts": [
+            [
+              1,
+              "started",
+              33.333333333333336
+            ],
+            [
+              2,
+              "interrupted",
+              33.333333333333336
+            ]
+          ],
+          "fresh_receipts": [
+            [
+              1,
+              "started",
+              33.333333333333336
+            ],
+            [
+              2,
+              "completed",
+              1200
+            ]
+          ]
+        }
+      ],
+      "failed_case": null,
+      "failure": [],
+      "raw_report_sha256": "cd168ca78deb303e286a8dffd344cef69773c5e4d7ca3b934de53829d7e8fe89"
+    },
+    {
+      "run": "dev-smoke",
+      "browser": "158.0.8127.0",
+      "status": "FAIL",
+      "scope": "Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter",
+      "asset_mode": null,
+      "cases": [
+        {
+          "name": "webgl-unavailable",
+          "status": "PASS",
+          "terminal": []
+        },
+        {
+          "name": "cold-ready",
+          "status": "FAIL",
+          "terminal": [
+            [
+              "interrupted",
+              "frame_gap",
+              0
+            ]
+          ],
+          "failure": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+        },
+        {
+          "name": "zero-area",
+          "status": "FAIL",
+          "terminal": [],
+          "failure": "AssertionError [ERR_ASSERTION]: {\"ok\":false,\"status\":\"rejected\",\"reason\":\"unsupported_action\"}"
+        }
+      ],
+      "failed_case": null,
+      "failure": [],
+      "raw_report_sha256": "3bb4d1bcb924ce7d7d192c4d7459be4e4e21028349568399aba2fec5567c79e5"
+    }
+  ]
+}

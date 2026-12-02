@@ -62,6 +62,9 @@ impl Store {
           WHERE turn_id IN(SELECT turn_id FROM tutor_streams WHERE phase='interrupted');
         ")?;
         self.migrate_tutor_speech()?;
+        if !self.rows("PRAGMA table_info(tutor_streams)", [])?.iter().any(|r| r["name"]=="teaching_route") {
+            self.db.execute("ALTER TABLE tutor_streams ADD COLUMN teaching_route TEXT", [])?;
+        }
         Ok(())
     }
     pub(super) fn tutor_stream_row(&self, sid: &str, rid: &str) -> Result<Value> {
@@ -178,6 +181,9 @@ impl Store {
             "generation":stream["generation"],"turn_id":stream["turn_id"],"revision":stream["revision"],"phase":stream["phase"],
             "final_validated":stream["final_validated"] == 1,"shown_through":if shown<0{Value::Null}else{json!(shown)},"error_code":stream["error_code"]});
         self.annotate_tutor_speech(stream, &mut head)?;
+        if let Some(route) = stream["teaching_route"].as_str() {
+            head["teaching_route"] = serde_json::from_str(route)?;
+        }
         if with_segments {
             let terminal = ["failed", "cancelled", "interrupted"].contains(&s(stream, "phase"));
             let rows=self.rows("SELECT sequence,text,shown FROM tutor_segments WHERE request_id=? ORDER BY sequence",[s(stream,"request_id")])?;
@@ -215,13 +221,18 @@ impl Store {
             state["last_delivered_hint"]=json!(prefix);
             state["last_delivered_turn_id"]=stream["turn_id"].clone();
             self.checkpoint(sid,&state)?;
+            self.link_displayed_scene_demonstrations(sid,s(&stream,"turn_id"),Some(sequence as i64))?;
             Ok(())
         })
     }
     pub(crate) fn mark_tutor_final(&self, sid: &str, rid: &str) -> Result<()> {
+        self.mark_routed_tutor_final(sid,rid,None)
+    }
+    pub(crate) fn mark_routed_tutor_final(&self, sid: &str, rid: &str, route: Option<&Value>) -> Result<()> {
         let stream = self.current_tutor_stream(sid, rid)?;
         ensure!(stream["phase"] == "generating", "教学流不能确认final");
-        self.db.execute("UPDATE tutor_streams SET phase='final_pending',final_validated=1,revision=revision+1 WHERE request_id=?",[rid])?;
+        self.db.execute("UPDATE tutor_streams SET phase='final_pending',final_validated=1,teaching_route=?,revision=revision+1 WHERE request_id=? AND session_id=?",
+            params![route.map(Value::to_string),rid,sid])?;
         Ok(())
     }
     pub(crate) fn tutor_stream_ready(&self, sid: &str, rid: &str) -> Result<bool> {
@@ -286,6 +297,9 @@ impl Store {
                 [s(turn, "turn_id")],
             )? {
                 turn["delivery_mode"] = json!("segments");
+                if let Some(route) = stream["teaching_route"].as_str() {
+                    turn["teaching_route"] = serde_json::from_str(route)?;
+                }
                 turn["stream_phase"] = stream["phase"].clone();
                 turn["stream_final_validated"] = json!(stream["final_validated"] == 1);
             }

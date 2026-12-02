@@ -1,0 +1,275 @@
+{
+  "candidate": "ceae791a61ac87eed9eb6ef779e4c8e6c378b85b",
+  "cargo_exit": 0,
+  "missing_targets": [],
+  "extra_targets": [],
+  "tested_targets": 25,
+  "totals": {
+    "passed": 174,
+    "failed": 0,
+    "ignored": 3,
+    "measured": 0,
+    "filtered": 0
+  },
+  "ignored": [
+    [
+      "e12_migration",
+      "test export_e12_sqlite_fixtures ... ignored, set AI_TUTOR_E12_FIXTURE_DIR to a new directory to export synthetic fixtures"
+    ],
+    [
+      "e12_scale",
+      "test measure_four_thousand_sources_across_two_independent_stories ... ignored, measured local Store baseline; run explicitly with --ignored --nocapture --test-threads=1"
+    ],
+    [
+      "learning_projection_v2",
+      "test export_parent_evidence_and_its_sqlite_sources_for_review ... ignored, set AI_TUTOR_E12_PARENT_FIXTURE_DIR to a new directory to export the simulator profile"
+    ]
+  ],
+  "elapsed_seconds": 58.712,
+  "source_changes": [],
+  "start": {
+    "git_head": "ceae791a61ac87eed9eb6ef779e4c8e6c378b85b",
+    "branch": "work/v1.2-e-learning-memory",
+    "repo_files": 392,
+    "aggregate": "dfa5a1eaf905bff9fc873939d33651c0994da57ddcfac5a67625c75f0d1c0806",
+    "product_files": 291,
+    "product_aggregate": "46f44201f4c03eb5c6877292c7876ccf3a8d869e0893b9c76456efb5b52c4876",
+    "status": []
+  },
+  "end": {
+    "git_head": "ceae791a61ac87eed9eb6ef779e4c8e6c378b85b",
+    "branch": "work/v1.2-e-learning-memory",
+    "repo_files": 392,
+    "aggregate": "dfa5a1eaf905bff9fc873939d33651c0994da57ddcfac5a67625c75f0d1c0806",
+    "product_files": 291,
+    "product_aggregate": "46f44201f4c03eb5c6877292c7876ccf3a8d869e0893b9c76456efb5b52c4876",
+    "status": []
+  },
+  "results": {
+    "activity_continuation": {
+      "outcome": "ok",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 1.13
+    },
+    "education_provenance": {
+      "outcome": "ok",
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.4
+    },
+    "product_workflow": {
+      "outcome": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.54
+    },
+    "context_retrieval": {
+      "outcome": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.25
+    },
+    "scoped_semantic_context": {
+      "outcome": "ok",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.63
+    },
+    "memory_activity": {
+      "outcome": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.41
+    },
+    "memory_embeddings": {
+      "outcome": "ok",
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 7.99
+    },
+    "semantic_preference_priority": {
+      "outcome": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.29
+    },
+    "education_memory": {
+      "outcome": "ok",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 10.09
+    },
+    "memory_pending_grounding": {
+      "outcome": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.67
+    },
+    "learner_answer": {
+      "outcome": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.47
+    },
+    "selective_forget": {
+      "outcome": "ok",
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.87
+    },
+    "memory_support_levels": {
+      "outcome": "ok",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.32
+    },
+    "memory_jobs": {
+      "outcome": "ok",
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.84
+    },
+    "memory_worker": {
+      "outcome": "ok",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.36
+    },
+    "request_context": {
+      "outcome": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.97
+    },
+    "submission_receipts": {
+      "outcome": "ok",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.35
+    },
+    "answer_sources_v2": {
+      "outcome": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.21
+    },
+    "question_lifecycle": {
+      "outcome": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.19
+    },
+    "forget_receipts": {
+      "outcome": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.21
+    },
+    "withdrawal_races": {
+      "outcome": "ok",
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 1.08
+    },
+    "e12_context_consistency": {
+      "outcome": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.19
+    },
+    "learning_projection_v2": {
+      "outcome": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 1,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.49
+    },
+    "e12_migration": {
+      "outcome": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 1,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.32
+    },
+    "e12_scale": {
+      "outcome": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 1,
+      "measured": 0,
+      "filtered": 0,
+      "seconds": 0.15
+    }
+  }
+}

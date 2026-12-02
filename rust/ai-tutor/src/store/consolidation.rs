@@ -55,7 +55,7 @@ impl Store {
                 job_id TEXT NOT NULL,attempt_no INTEGER NOT NULL,namespace TEXT NOT NULL,
                 learner_id TEXT NOT NULL,session_id TEXT NOT NULL,day_key TEXT NOT NULL,
                 lease_token TEXT NOT NULL,claimed_at_ms INTEGER NOT NULL,started_at_ms INTEGER,
-                status TEXT NOT NULL,PRIMARY KEY(job_id,attempt_no)
+                status TEXT NOT NULL,prompt_written_at_ms INTEGER,PRIMARY KEY(job_id,attempt_no)
             );
             CREATE INDEX IF NOT EXISTS memory_job_day ON memory_job_attempts(namespace,day_key);
             CREATE INDEX IF NOT EXISTS memory_job_session ON memory_job_attempts(namespace,session_id);
@@ -97,6 +97,16 @@ impl Store {
                 WHERE learner_id=NEW.learner_id AND epoch!=NEW.epoch AND status!='invalidated';
             END;
         ")?;
+        let has_prompt_receipt: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('memory_job_attempts') WHERE name='prompt_written_at_ms')",
+            [], |row| row.get(0),
+        )?;
+        if !has_prompt_receipt {
+            // Historical process starts give no evidence that the prompt write completed.
+            self.db.execute_batch(
+                "ALTER TABLE memory_job_attempts ADD COLUMN prompt_written_at_ms INTEGER",
+            )?;
+        }
         for table in [
             "memory_jobs",
             "memory_job_attempts",
@@ -129,12 +139,11 @@ impl Store {
     pub(super) fn memory_job_sources(&self, job: &Value) -> Result<Vec<Value>> {
         ensure!(job["namespace"] == self.namespace, "记忆任务空间不一致");
         let lid = s(job, "learner_id");
-        let session = self.session(s(job, "session_id"))?;
+        let context = self.memory_review_context(lid, s(job, "session_id"))?;
         ensure!(
-            s(&session, "learner_id") == lid
-                && session["generation"] == job["generation"]
-                && session["state_revision"] == job["state_revision"]
-                && self.learner(lid)?["epoch"] == job["epoch"],
+            context["generation"] == job["generation"]
+                && context["state_revision"] == job["state_revision"]
+                && context["epoch"] == job["epoch"],
             "记忆整理快照已过期"
         );
         let snapshot = job["source_snapshot"]
@@ -150,9 +159,17 @@ impl Store {
             .collect();
         let sources = self.source_events(lid, &ids)?;
         ensure!(
+            self.namespace == "simulator"
+                || sources
+                    .iter()
+                    .all(|source| source["content"]["synthetic_fixture"] != true),
+            "合成检验来源不能进入真实档案的后台整理"
+        );
+        ensure!(
             sources
                 .iter()
-                .all(|row| row["session_id"] == job["session_id"])
+                .all(|row| row["session_id"] == job["session_id"]
+                    && row["event_kind"] != "companion_demonstration")
                 && sources.len() == snapshot.len()
                 && snapshot.iter().all(|binding| sources
                     .iter()
@@ -183,16 +200,16 @@ impl Store {
             "记忆整理来源数量无效"
         );
         self.tx(|| {
-            let session=self.session(sid)?;
-            ensure!(s(&session,"learner_id")==lid,"记忆任务活动归属不一致");
+            let session=self.memory_review_context(lid,sid)?;
             let mut ids=source_ids.to_vec();ids.sort();ids.dedup();
             let sources=self.source_events(lid,&ids)?;
-            ensure!(sources.len()==ids.len() && sources.iter().all(|row|s(row,"session_id")==sid),"记忆任务包含无效来源或其他活动来源");
+            ensure!(self.namespace=="simulator" || sources.iter().all(|source|source["content"]["synthetic_fixture"]!=true),"合成检验来源不能进入真实档案的后台整理");
+            ensure!(sources.len()==ids.len() && sources.iter().all(|row|s(row,"session_id")==sid && row["event_kind"]!="companion_demonstration"),"记忆任务包含无效来源或其他活动来源");
             let snapshot:Vec<_>=ids.iter().map(|id| {
                 let row=sources.iter().find(|row|s(row,"event_id")==id).unwrap();
                 json!({"event_id":id,"event_version":row["event_version"]})
             }).collect();
-            let key_data=json!([self.namespace,lid,sid,session["generation"],session["state_revision"],self.learner(lid)?["epoch"],prompt_version,snapshot]);
+            let key_data=json!([self.namespace,lid,sid,session["generation"],session["state_revision"],session["epoch"],prompt_version,snapshot]);
             let key=format!("{:x}",Sha256::digest(key_data.to_string().as_bytes()));
             if let Some(existing)=self.one("SELECT job_id FROM memory_jobs WHERE idempotency_key=?",[&key])? {
                 return self.memory_job_status(lid,s(&existing,"job_id"));
@@ -201,7 +218,7 @@ impl Store {
             ensure!(queued<limits.max_pending as i64,"后台记忆队列已满");
             let id=uid("memory_job");
             self.db.execute("INSERT INTO memory_jobs(job_id,idempotency_key,namespace,learner_id,session_id,generation,epoch,state_revision,source_snapshot,prompt_version,limits_json,status,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)",
-                params![id,key,self.namespace,lid,sid,session["generation"].as_i64(),self.learner(lid)?["epoch"].as_i64(),session["state_revision"].as_i64(),json!(snapshot).to_string(),prompt_version,serde_json::to_string(limits)?,now_ms,now_ms])?;
+                params![id,key,self.namespace,lid,sid,session["generation"].as_i64(),session["epoch"].as_i64(),session["state_revision"].as_i64(),json!(snapshot).to_string(),prompt_version,serde_json::to_string(limits)?,now_ms,now_ms])?;
             self.memory_job_status(lid,&id)
         })
     }
@@ -267,9 +284,13 @@ impl Store {
                 let token=uid("memory_lease");
                 let until=now_ms+(limits.lease_seconds.min(original.lease_seconds)*1000) as i64;
                 self.db.execute("UPDATE memory_jobs SET status='leased',attempts=attempts+1,lease_owner=?,lease_token=?,lease_until_ms=?,updated_at_ms=? WHERE job_id=?",params![worker,token,until,now_ms,id])?;
-                self.db.execute("INSERT INTO memory_job_attempts VALUES(?,?,?,?,?,?,?,?,NULL,'reserved')",params![id,(attempts+1) as i64,self.namespace,s(&job,"learner_id"),s(&job,"session_id"),day,token,now_ms])?;
+                self.db.execute("INSERT INTO memory_job_attempts(job_id,attempt_no,namespace,learner_id,session_id,day_key,lease_token,claimed_at_ms,status)
+                    VALUES(?,?,?,?,?,?,?,?,'reserved')",params![id,(attempts+1) as i64,self.namespace,s(&job,"learner_id"),s(&job,"session_id"),day,token,now_ms])?;
                 let receipt=json!({"job_id":id,"lease_owner":worker,"lease_token":token,"attempt_no":attempts+1,"lease_until_ms":until});
-                return Ok(Some(json!({"job":self.memory_job_status(s(&job,"learner_id"),id)?,"receipt":receipt,"sources":sources})));
+                let sid=s(&job,"session_id");
+                let identity=self.one("SELECT activity_id FROM sessions WHERE session_id=?",[sid])?.ok_or_else(||anyhow!("记忆活动不存在"))?;
+                let activity=json!({"activity_id":identity["activity_id"],"activity_kind":self.session_activity_kind(sid)?});
+                return Ok(Some(json!({"job":self.memory_job_status(s(&job,"learner_id"),id)?,"receipt":receipt,"sources":sources,"activity":activity})));
             }
             Ok(None)
         })
@@ -300,6 +321,54 @@ impl Store {
             self.db.execute("UPDATE memory_job_attempts SET started_at_ms=COALESCE(started_at_ms,?),status='started' WHERE job_id=? AND attempt_no=? AND status IN('reserved','started')",params![now_ms,s(&job,"job_id"),job["attempts"].as_i64()])?;
             Ok(())
         })
+    }
+
+    /// Serialize one nonblocking transport poll with withdrawal on every SQLite
+    /// connection. Event-version, epoch, revision and generation triggers retire
+    /// this exact lease. No database transaction survives an async suspension.
+    pub(crate) fn with_current_memory_dispatch<T>(
+        &self,
+        receipt: &Value,
+        activity_id: &str,
+        now_ms: i64,
+        poll: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        self.tx(|| {
+            let current: bool = self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM memory_jobs j JOIN sessions s
+                    ON s.session_id=j.session_id AND s.learner_id=j.learner_id AND s.generation=j.generation
+                 JOIN session_state_versions v ON v.session_id=j.session_id AND v.learner_id=j.learner_id
+                    AND v.namespace=j.namespace AND v.revision=j.state_revision
+                 JOIN learners l ON l.learner_id=j.learner_id AND l.epoch=j.epoch
+                 WHERE j.job_id=? AND j.namespace=? AND s.activity_id=? AND j.status='leased' AND j.lease_owner=?
+                    AND j.lease_token=? AND j.attempts=? AND j.updated_at_ms<=? AND j.lease_until_ms>?)",
+                params![s(receipt,"job_id"),self.namespace,activity_id,s(receipt,"lease_owner"),s(receipt,"lease_token"),
+                    receipt["attempt_no"].as_i64(),now_ms,now_ms], |row|row.get(0),
+            )?;
+            ensure!(current, "后台记忆来源或租约已失效");
+            poll()
+        })
+    }
+
+    /// Called inside the transport poll's transaction. A process start and a
+    /// complete local prompt write survive a later withdrawal as separate facts.
+    pub(crate) fn record_memory_transport_observation(
+        &self,
+        receipt: &Value,
+        process_started: bool,
+        prompt_written: bool,
+        now_ms: i64,
+    ) -> Result<()> {
+        let changed = self.db.execute(
+            "UPDATE memory_job_attempts SET started_at_ms=COALESCE(started_at_ms,?),
+             prompt_written_at_ms=COALESCE(prompt_written_at_ms,?),
+             status=CASE WHEN ? THEN 'started' ELSE status END
+             WHERE job_id=? AND attempt_no=? AND namespace=? AND lease_token=? AND status IN('reserved','started')",
+            params![process_started.then_some(now_ms),prompt_written.then_some(now_ms),process_started,
+                s(receipt,"job_id"),receipt["attempt_no"].as_i64(),self.namespace,s(receipt,"lease_token")],
+        )?;
+        ensure!(changed == 1, "记忆传输回执已失效");
+        Ok(())
     }
 
     fn release_memory_job(&self, receipt: &Value, now_ms: i64, outcome: &str) -> Result<()> {
@@ -381,7 +450,7 @@ impl Store {
         let object = job.as_object_mut().unwrap();
         object.remove("lease_owner");
         object.remove("lease_token");
-        job["attempt_receipts"]=json!(self.rows("SELECT attempt_no,day_key,claimed_at_ms,started_at_ms,status FROM memory_job_attempts WHERE job_id=? ORDER BY attempt_no",[id])?);
+        job["attempt_receipts"]=json!(self.rows("SELECT attempt_no,day_key,claimed_at_ms,started_at_ms,prompt_written_at_ms,status FROM memory_job_attempts WHERE job_id=? ORDER BY attempt_no",[id])?);
         let mut candidates=self.rows("SELECT candidate_id,kind,payload,status,memory_id FROM education_memory_candidates WHERE job_id=? AND namespace=? AND learner_id=?",params![id,self.namespace,lid])?;
         for candidate in &mut candidates {
             if candidate["payload"].is_string() {

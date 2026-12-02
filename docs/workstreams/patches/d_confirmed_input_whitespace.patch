@@ -1,0 +1,13 @@
+--- a/rust/ai-tutor/src/server.rs
++++ b/rust/ai-tutor/src/server.rs
+@@ -1221,8 +1221,8 @@
+                 ),
+                 None => None,
+             };
+-            let value = text(data, "text", 1, 4000)?.trim();
+-            ensure!(!value.is_empty(), "请输入内容");
++            let value = text(data, "text", 1, 4000)?;
++            ensure!(!value.trim().is_empty(), "请输入内容");
+             let loop_tag = voice_loop::LoopTag::parse(data.get("voice_loop"))?;
+             let recording_generation = data
+                 .get("recording_generation")

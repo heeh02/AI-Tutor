@@ -1,6 +1,16 @@
-//! Explicit selection of one finished activity. Reading the catalog and retrying
-//! an already committed selection never cancel the current teaching/audio work.
+//! Start a selected activity or continue one finished activity. Reading the catalog
+//! and replaying a committed selection leave current teaching/audio work intact.
 use super::*;
+use crate::store::ActivityStartIntent;
+
+#[path = "activity_demonstration.rs"]
+mod demonstration;
+#[path = "activity_evidence.rs"]
+mod evidence;
+#[path = "activity_submission.rs"]
+mod submissions;
+#[cfg(test)]
+pub(super) use submissions::tests::LiveHttp;
 
 #[derive(serde::Deserialize)]
 pub(super) struct CatalogQuery {
@@ -84,6 +94,63 @@ impl Workstation {
         self.stores.lock().unwrap()[&namespace].session_catalog(lid, before, limit)
     }
 
+    // Both selectors hold camera_control and control, and complete their read-only
+    // identity/replay checks before calling this. Keep the returned guard through
+    // the Store transaction and publication of the new current session.
+    async fn cancel_for_activity_selection(&self) -> Result<ForegroundGuard> {
+        let foreground = self.memory_worker.foreground();
+        self.ptz.stop();
+        self.audio.reserve_speech_epoch();
+        self.audio.discard_recording();
+        self.ptz.stop_and_wait().await;
+        self.cancel().await?;
+        *self.recording.lock().unwrap() = None;
+        ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
+        Ok(foreground)
+    }
+
+    pub(crate) async fn start_activity(&self, data: &Value) -> Result<Value> {
+        let intent: ActivityStartIntent = serde_json::from_value(data.clone())?;
+        let _camera_guard = self.camera_control.lock().await;
+        let _control = self.control.lock().await;
+        ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
+        let (namespace, current_sid) = self
+            .current
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow!("请先选择学习者档案"))?;
+        ensure!(intent.namespace == namespace, "活动所属档案空间已变化");
+        // Store validates the learner/epoch in this selected namespace. A saved
+        // receipt may be replayed after more turns, but only in its result session.
+        if let Some(response) =
+            self.stores.lock().unwrap()[&namespace].activity_start_replay(&intent)?
+        {
+            ensure!(
+                response["session_id"] == current_sid,
+                "活动已切换，不能重选旧活动"
+            );
+            return Ok(response);
+        }
+        ensure!(
+            intent.expected_current_session_id == current_sid,
+            "当前活动已变化，请重新选择"
+        );
+
+        let _foreground = self.cancel_for_activity_selection().await?;
+        let response = {
+            let stores = self.stores.lock().unwrap();
+            let store = &stores[&namespace];
+            let generation = store.session(&current_sid)?["generation"]
+                .as_i64()
+                .ok_or_else(|| anyhow!("当前会话代次无效"))?;
+            store.start_activity(&intent, generation)?
+        };
+        *self.current.lock().unwrap() = Some((namespace, s(&response, "session_id").to_owned()));
+        self.notify("state.changed");
+        Ok(response)
+    }
+
     pub(super) async fn continue_activity(
         &self,
         lid: &str,
@@ -121,14 +188,7 @@ impl Workstation {
             "当前活动已变化，请重新选择要继续的旧活动"
         );
 
-        let _foreground = self.memory_worker.foreground();
-        self.ptz.stop();
-        self.audio.reserve_speech_epoch();
-        self.audio.discard_recording();
-        self.ptz.stop_and_wait().await;
-        self.cancel().await?;
-        *self.recording.lock().unwrap() = None;
-        ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
+        let _foreground = self.cancel_for_activity_selection().await?;
         let response = {
             let stores = self.stores.lock().unwrap();
             let store = &stores[&namespace];

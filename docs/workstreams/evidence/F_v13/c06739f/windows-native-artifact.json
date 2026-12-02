@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "downloaded_public_ci_evidence",
+  "run_id": 46514884639,
+  "artifact_id": 15425137832,
+  "artifact_zip_sha256": "34deedf21979d21a00de178525317fef1b9cd19356f40ddaace2e5ba4ce6be87",
+  "archived_file": "windows-native.json",
+  "bytes": 126629,
+  "sha256": "4bbeb2e216e1bc14a4fda65366cc45337b954ef78d9c881f68277bb195ad032e"
+}

@@ -1,0 +1,319 @@
+{
+  "schema": "c6.acceptance.v1",
+  "batch_run_id": "3050a76d-e8a5-485e-9566-15ba19795faa",
+  "started_utc": "2026-11-30T12:06:10.251873+00:00",
+  "finished_utc": "2026-11-30T12:06:10.385506+00:00",
+  "os": "Linux",
+  "architecture": "x86_64",
+  "python_version": "3.12.14",
+  "candidate_before": {
+    "expected_commit": "d3564aa04876f2581b979922819f0964d870d7d8",
+    "actual_commit": "d3564aa04876f2581b979922819f0964d870d7d8",
+    "dirty": false,
+    "status": "MATCH"
+  },
+  "release_before": {
+    "expected_sha256": null,
+    "observed_sha256": null,
+    "status": "UNAVAILABLE"
+  },
+  "rust_test_binary": {
+    "expected_sha256": null,
+    "observed_sha256": null,
+    "status": "UNAVAILABLE"
+  },
+  "cargo_preparation": {
+    "attempted": false,
+    "status": "NOT_RUN"
+  },
+  "release_to_commit_provenance": "operator_supplied_pair_without_build_signature",
+  "slot_label_sha256": null,
+  "operator_alias_sha256": null,
+  "slot_window": null,
+  "live_authorized": false,
+  "remote_authorized": false,
+  "status": "PARTIAL_WAIT_ENV",
+  "cases": [
+    {
+      "case": "protocol.c3",
+      "case_run_id": "b240f2b7-4563-4f8a-89a4-b8ed327d039e",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "protocol.voice_receipts",
+      "case_run_id": "c4e0315a-3026-45d4-981f-c339153bc880",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "protocol.omni",
+      "case_run_id": "ca3b1f49-cfbf-4c39-bc04-53e7561c8a84",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "protocol.v12_release",
+      "case_run_id": "c5199ad4-5402-43cc-9939-36106d38ef26",
+      "status": "PASS",
+      "reason": null,
+      "executed": true,
+      "elapsed_ms": 126.656,
+      "started_utc": "2026-11-30T12:06:10.252709+00:00",
+      "artifact_binding": "tests_in_observed_working_tree",
+      "timeout_seconds": 120,
+      "exit_code": 0,
+      "runner_cleanup": "owned_group_termination_requested",
+      "source_output_sha256": "1633d9e6575a392cbefc08c26c827e4474dd094e5bfe0de193baa50965be450b",
+      "counts": {
+        "ran": 10,
+        "passed": 10,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "case": "rust.voice_answer",
+      "case_run_id": "c61ff125-c14d-491c-a13a-63f97d73769a",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.wav_contract",
+      "case_run_id": "fbce9588-9f39-46e5-a8ff-ba0b7d8be7c8",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.pcm_output",
+      "case_run_id": "cc552863-4ab3-480d-ab39-68a314954703",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.gpu_queue",
+      "case_run_id": "ad67a45d-9b2f-48c8-86f6-a26307546e7b",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.workstation_gpu_queue",
+      "case_run_id": "d9e01a6c-a3c5-4217-952c-49a231816c10",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.motion_routing",
+      "case_run_id": "d42b056e-7e1c-4ba7-ae80-4125a44de33e",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.motion_api",
+      "case_run_id": "5d6a99d0-ffbd-4caa-9961-c40798116c32",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.capabilities",
+      "case_run_id": "d1e7d059-5a81-4c30-ac65-24c4f0d8e9cd",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.omni",
+      "case_run_id": "0a856a2b-32bd-4982-80f2-48e5fd05855e",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.teaching_routing",
+      "case_run_id": "3c16b38f-3f51-4402-8c21-01231c8752cb",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.audio_capabilities",
+      "case_run_id": "6cbb8844-c1e6-49d8-8cb8-3bc44073675b",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "rust.speech_runtime",
+      "case_run_id": "7221d687-7fd9-4ec6-9a34-2b9db60c9235",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "motion.omni",
+      "case_run_id": "68731493-e085-43ea-8d1f-ae92b4f91912",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "motion.cancel-recover",
+      "case_run_id": "dc129925-a72e-4244-b4ab-0c711426ab9a",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "motion.no-fallback",
+      "case_run_id": "4ac55c31-b24b-4920-87e2-9f97cdf19f01",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "motion.fallback",
+      "case_run_id": "ebc8259d-a726-4a2b-b4e1-b678aa4bc1b6",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "motion.cancel-fallback",
+      "case_run_id": "3e5155bb-d4ba-4c94-a3d1-6984157e3c74",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "motion.deepseek-direct",
+      "case_run_id": "c802c59e-05d1-40a6-b11e-60f5a52e5652",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "voice.asr.zh",
+      "case_run_id": "68a2f380-efd1-4cd8-8b8e-eaa4fd320994",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "voice.asr.en",
+      "case_run_id": "eb4de1ce-1386-4cbc-9e05-83a675b44cc7",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "voice.asr-cancel-recover.zh",
+      "case_run_id": "5529f2e7-47d2-41e6-b1f0-63d8ade65c68",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "voice.tts.zh",
+      "case_run_id": "aac61425-d7bf-4ac3-aa9c-fbf99fad892a",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "voice.tts.en",
+      "case_run_id": "eda3cd96-c614-489e-a69b-679a03c18ac6",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "voice.tts-cancel-recover.en",
+      "case_run_id": "3097a976-c7b2-4cff-b754-6f8f3cef0e78",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "playback.pcm",
+      "case_run_id": "34f592d8-df58-4ba3-b1e9-7d3b4a0a2ecb",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "playback.field",
+      "case_run_id": "1046244c-d994-4be3-bf40-64a74fe54f74",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    },
+    {
+      "case": "evidence.model",
+      "case_run_id": "12514f31-e8d7-48d4-81f4-e1ac33da621f",
+      "status": "NOT_RUN",
+      "reason": "outside_selected_cases",
+      "executed": false,
+      "elapsed_ms": null
+    }
+  ],
+  "candidate_after": {
+    "expected_commit": "d3564aa04876f2581b979922819f0964d870d7d8",
+    "actual_commit": "d3564aa04876f2581b979922819f0964d870d7d8",
+    "dirty": false,
+    "status": "MATCH"
+  },
+  "release_after": {
+    "expected_sha256": null,
+    "observed_sha256": null,
+    "status": "UNAVAILABLE"
+  },
+  "rust_test_binary_after": {
+    "expected_sha256": null,
+    "observed_sha256": null,
+    "status": "UNAVAILABLE"
+  },
+  "fixed_candidate_materials": "UNVERIFIED",
+  "counts": {
+    "NOT_RUN": 30,
+    "PASS": 1
+  }
+}

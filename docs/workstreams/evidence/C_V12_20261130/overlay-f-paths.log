@@ -1,0 +1,6 @@
+test_only_reviewed_omni_initializer_gets_a_nested_name_exception (test_release_artifacts.ManagedAssetPathTests.test_only_reviewed_omni_initializer_gets_a_nested_name_exception) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+OK

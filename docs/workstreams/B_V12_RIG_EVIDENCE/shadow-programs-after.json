@@ -1,0 +1,81 @@
+{
+  "scene": "production ai-tutor-robot; 700x400 CSS pixels at deviceScaleFactor 1, 1024x1000 viewport",
+  "browser": "Chrome Headless Shell 158.0.8127.0, ANGLE SwiftShader via Chromium --use-gl=angle --use-angle=swiftshader",
+  "source": "fixed renderer with tracked shadow depth material and resetState (after)",
+  "method": "Save every WebGLProgram handle and shader cache key before detaching the element. At the renderer disposal and context-loss edges, read info.programs, call gl.isProgram(originalHandle) on all eight handles and gl.isContextLost().",
+  "evidence": {
+    "before": {
+      "cache": [
+        "depth",
+        "physical",
+        "basic",
+        "basic",
+        "shadow",
+        "basic",
+        "basic",
+        "basic"
+      ],
+      "live": [
+        "depth",
+        "physical",
+        "basic",
+        "basic",
+        "shadow",
+        "basic",
+        "basic",
+        "basic"
+      ],
+      "lost": false
+    },
+    "edges": [
+      [
+        "dispose",
+        "before",
+        {
+          "cache": [],
+          "live": [],
+          "lost": false
+        }
+      ],
+      [
+        "dispose",
+        "after",
+        {
+          "cache": [],
+          "live": [],
+          "lost": false
+        }
+      ],
+      [
+        "forceContextLoss",
+        "before",
+        {
+          "cache": [],
+          "live": [],
+          "lost": false
+        }
+      ],
+      [
+        "forceContextLoss",
+        "after",
+        {
+          "cache": [],
+          "live": [],
+          "lost": true
+        }
+      ]
+    ],
+    "after": {
+      "cache": [],
+      "live": [],
+      "lost": true
+    },
+    "diagnostics": {
+      "geometries": 0,
+      "textures": 0,
+      "programs": 0,
+      "context_lost": true
+    }
+  },
+  "renderer_git_blob": "9bb8dd276bdd804335f23ef404ee3973f52eee08"
+}

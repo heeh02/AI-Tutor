@@ -1,0 +1,122 @@
+{
+  "fixture_status": "Synthetic wire examples from the A proposal and source. PM freeze pending.",
+  "producer_commit": "c1280654ff54930105dab51ba35b0c650a84c5ae",
+  "producer_source": "84c9fda406b7208a9508b681d28cd316fd022c7d",
+  "register": {
+    "contract_version": "companion_motion_c1_v2",
+    "expected_identity": {"namespace":"simulator","learner_id":"synthetic-a","learner_epoch":5,"session_id":"synthetic-session","generation":3},
+    "renderer_instance_id": "wire-upper-01",
+    "rig": {
+      "rig_id": "xiaoyu_lite",
+      "rig_version": "upper_limb_v1",
+      "named_actions": ["rest","wave","nod","listen","think"],
+      "keyframes": {"kind":"single_arm_v1","sides":["left","right"]}
+    }
+  },
+  "register_response": {
+    "contract_version": "companion_motion_c1_v2",
+    "identity": {"namespace":"simulator","learner_id":"synthetic-a","learner_epoch":5,"session_id":"synthetic-session","generation":3},
+    "renderer": {"renderer_instance_id":"wire-upper-01","execution_epoch":19,"rig_version":"upper_limb_v1"},
+    "rig": {
+      "rig_id": "xiaoyu_lite",
+      "rig_version": "upper_limb_v1",
+      "named_actions": ["rest","wave","nod","listen","think"],
+      "keyframes": {"kind":"single_arm_v1","sides":["left","right"]}
+    },
+    "replay":false
+  },
+  "named_plans": [
+    {"protocol_version":1,"plan_id":"named-rest","duration_ms":100,"action":"rest","root_motion":{"kind":"stay","target":null},"keyframes":[]},
+    {"protocol_version":1,"plan_id":"named-wave","duration_ms":1200,"action":"wave","root_motion":{"kind":"stay","target":null},"keyframes":[]},
+    {"protocol_version":1,"plan_id":"named-nod","duration_ms":850,"action":"nod","root_motion":{"kind":"stay","target":null},"keyframes":[]},
+    {"protocol_version":1,"plan_id":"named-listen","duration_ms":10000,"action":"listen","root_motion":{"kind":"stay","target":null},"keyframes":[]},
+    {"protocol_version":1,"plan_id":"named-think","duration_ms":1800,"action":"think","root_motion":{"kind":"stay","target":null},"keyframes":[]}
+  ],
+  "arms": {
+    "left": {
+      "plan": {
+        "protocol_version":1,"plan_id":"arm-left","duration_ms":800,"action":null,"root_motion":{"kind":"stay","target":null},
+        "keyframes":[
+          {"at_ms":100,"joints":{"shoulder_left":{"lift":10}}},
+          {"at_ms":200,"joints":{"elbow_left":{"bend":12},"wrist_left":{"pitch":8}}},
+          {"at_ms":400,"joints":{"shoulder_left":{"lift":20}}}
+        ]
+      },
+      "joint_pose": {
+        "ownership_epoch":7,
+        "joints":{
+          "shoulder_left":{"owner":"motion","axes":{"lift":4,"swing":2,"twist":-1}},
+          "elbow_left":{"owner":"motion","axes":{"bend":6}},
+          "wrist_left":{"owner":"motion","axes":{"pitch":-4,"yaw":3}}
+        }
+      },
+      "pose_binding": {
+        "source":"browser_renderer_report","side":"left","observation_seq":1,"ownership_epoch":7,"sample_age_ms":0,
+        "required_joints":["elbow_left","shoulder_left","wrist_left"],
+        "start_angles":{"elbow_left":{"bend":6},"shoulder_left":{"lift":4},"wrist_left":{"pitch":-4}},
+        "first_frame_ms":100,"start_window_remaining_ms":250
+      }
+    },
+    "right": {
+      "plan": {
+        "protocol_version":1,"plan_id":"arm-right","duration_ms":950,"action":null,"root_motion":{"kind":"stay","target":null},
+        "keyframes":[
+          {"at_ms":100,"joints":{"shoulder_right":{"lift":6}}},
+          {"at_ms":200,"joints":{"elbow_right":{"bend":14},"wrist_right":{"yaw":-6}}}
+        ]
+      },
+      "joint_pose": {
+        "ownership_epoch":9,
+        "joints":{
+          "shoulder_right":{"owner":"motion","axes":{"lift":-2,"twist":3,"swing":1}},
+          "elbow_right":{"owner":"motion","axes":{"bend":5}},
+          "wrist_right":{"owner":"motion","axes":{"pitch":4,"yaw":-3}}
+        }
+      },
+      "pose_binding": {
+        "source":"browser_renderer_report","side":"right","observation_seq":1,"ownership_epoch":9,"sample_age_ms":0,
+        "required_joints":["elbow_right","shoulder_right","wrist_right"],
+        "start_angles":{"elbow_right":{"bend":5},"shoulder_right":{"lift":-2},"wrist_right":{"yaw":-3}},
+        "first_frame_ms":100,"start_window_remaining_ms":250
+      }
+    }
+  },
+  "observe_left": {
+    "contract_version":"companion_motion_c1_v2",
+    "expected_identity":{"namespace":"simulator","learner_id":"synthetic-a","learner_epoch":5,"session_id":"synthetic-session","generation":3},
+    "renderer":{"renderer_instance_id":"wire-upper-01","execution_epoch":19,"rig_version":"upper_limb_v1"},
+    "observation_seq":1,"position":[0,0,0.5],"yaw_deg":0,
+    "joint_pose":{
+      "ownership_epoch":7,
+      "joints":{
+        "elbow_left":{"owner":"motion","axes":{"bend":6}},
+        "shoulder_left":{"owner":"motion","axes":{"lift":4,"swing":2,"twist":-1}},
+        "wrist_left":{"owner":"motion","axes":{"pitch":-4,"yaw":3}}
+      }
+    }
+  },
+  "claim_left_response": {
+    "contract_version":"companion_motion_c1_v2",
+    "identity":{"namespace":"simulator","learner_id":"synthetic-a","learner_epoch":5,"session_id":"synthetic-session","generation":3},
+    "renderer":{"renderer_instance_id":"wire-upper-01","execution_epoch":19,"rig_version":"upper_limb_v1"},
+    "virtual_only":true,"actuator_execution":false,
+    "request_id":"arm-left","execution_id":"motion-19-arm-left","status":"authorized",
+    "reason":null,"source":"server_authorization","action":null,"duration_ms":800,
+    "receipt_seq":0,"last_receipt":null,"lease_remaining_ms":2800,
+    "plan":{
+      "protocol_version":1,"plan_id":"arm-left","duration_ms":800,"action":null,"root_motion":{"kind":"stay","target":null},
+      "keyframes":[
+        {"at_ms":100,"joints":{"shoulder_left":{"lift":10}}},
+        {"at_ms":200,"joints":{"elbow_left":{"bend":12},"wrist_left":{"pitch":8}}},
+        {"at_ms":400,"joints":{"shoulder_left":{"lift":20}}}
+      ]
+    },
+    "pose_binding":{
+      "source":"browser_renderer_report","side":"left","observation_seq":1,"ownership_epoch":7,"sample_age_ms":0,
+      "required_joints":["elbow_left","shoulder_left","wrist_left"],
+      "start_angles":{"elbow_left":{"bend":6},"shoulder_left":{"lift":4},"wrist_left":{"pitch":-4}},
+      "first_frame_ms":100,"start_window_remaining_ms":250
+    },
+    "replay":false
+  }
+}

@@ -35,6 +35,13 @@ impl Sapi {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
             let com = ComGuard;
             let voice: ISpVoice = CoCreateInstance(&SpVoice, None, CLSCTX_ALL)?;
+            // SAPI's SPFEI macro includes both reserved flag bits. Only the two
+            // stream lifecycle notifications are queued; neither owns a pointer parameter.
+            let interest = (1u64 << SPEI_RESERVED1.0)
+                | (1u64 << SPEI_RESERVED2.0)
+                | (1u64 << SPEI_START_INPUT_STREAM.0)
+                | (1u64 << SPEI_END_INPUT_STREAM.0);
+            voice.SetInterest(interest, interest)?;
             let tokens = voice_tokens(None)?;
             let mut count = 0;
             tokens.GetCount(&mut count)?;
@@ -54,7 +61,7 @@ impl Sapi {
         request: &SpeechRequest,
         generation: &AtomicU64,
         closing: &AtomicBool,
-    ) -> Result<bool> {
+    ) -> Result<Option<u32>> {
         unsafe {
             let choices = voice_tokens(Some(if request.language.starts_with("zh") {
                 "Language=804"
@@ -75,21 +82,50 @@ impl Sapi {
             if request.expected != generation.load(Ordering::SeqCst)
                 || closing.load(Ordering::SeqCst)
             {
-                return Ok(false);
+                return Ok(None);
             }
+            let mut stream = 0;
             self.voice.Speak(
                 PCWSTR(wide.as_ptr()),
                 (SPF_ASYNC.0 | SPF_IS_NOT_XML.0 | SPF_PURGEBEFORESPEAK.0) as u32,
-                None,
+                Some(&mut stream),
             )?;
+            Ok(Some(stream))
         }
-        Ok(true)
     }
-    fn done(&self) -> Result<bool> {
+    fn progress(&self, stream: u32) -> Result<(Option<&'static str>, bool)> {
         unsafe {
             let mut status = SPVOICESTATUS::default();
             self.voice.GetStatus(&mut status, std::ptr::null_mut())?;
-            Ok(status.dwRunningState == SPRS_DONE.0 as u32)
+            if status.ulCurrentStream == stream {
+                status.hrLastResult.ok()?;
+            }
+            let speaking = status.ulCurrentStream == stream
+                && status.dwRunningState == SPRS_IS_SPEAKING.0 as u32;
+            let mut done =
+                status.ulLastStreamQueued == stream && status.dwRunningState == SPRS_DONE.0 as u32;
+            let mut start = speaking.then_some("sapi_stream_speaking");
+            // Short phrases can start and end between two owner polls. Events
+            // survive that interval and carry the stream number returned by Speak.
+            loop {
+                let mut event = SPEVENT::default();
+                let mut fetched = 0;
+                self.voice.GetEvents(1, &mut event, &mut fetched)?;
+                if fetched == 0 {
+                    break;
+                }
+                if event.ulStreamNum != stream {
+                    continue;
+                }
+                let id = event._bitfield & 0xffff;
+                if id == SPEI_START_INPUT_STREAM.0 {
+                    start = Some("sapi_start_input_stream");
+                }
+                if id == SPEI_END_INPUT_STREAM.0 {
+                    done = true;
+                }
+            }
+            Ok((start, done))
         }
     }
     fn stop(&self) -> Result<()> {
@@ -126,10 +162,10 @@ impl Sapi {
     fn new(_: &Arc<Mutex<Value>>) -> Result<Self> {
         bail!("Windows SAPI声音不可用")
     }
-    fn start(&self, _: &SpeechRequest, _: &AtomicU64, _: &AtomicBool) -> Result<bool> {
+    fn start(&self, _: &SpeechRequest, _: &AtomicU64, _: &AtomicBool) -> Result<Option<u32>> {
         match *self {}
     }
-    fn done(&self) -> Result<bool> {
+    fn progress(&self, _: u32) -> Result<(Option<&'static str>, bool)> {
         match *self {}
     }
     fn stop(&self) -> Result<()> {
@@ -152,6 +188,7 @@ struct PcmActive {
     pending: Option<Vec<i16>>,
     provider_metrics: Option<Value>,
     input_closed: bool,
+    last_packet: Instant,
 }
 impl PcmActive {
     fn pump(&mut self) -> Result<()> {
@@ -183,6 +220,7 @@ impl PcmActive {
             if !self.output.push(self.pending.as_ref().unwrap())? {
                 break;
             }
+            self.last_packet = Instant::now();
             self.pending = None;
         }
         if self.input_closed && self.provider_metrics.is_some() && self.pending.is_none() {
@@ -192,13 +230,63 @@ impl PcmActive {
     }
 }
 enum Engine {
-    Sapi,
+    Sapi { stream: u32, observed_start: bool },
     Pcm(PcmActive),
 }
 struct Active {
     request: SpeechRequest,
     engine: Engine,
     began: Instant,
+}
+
+// Only the speech-owner thread publishes these facts; the epoch and playback ID
+// also identify the final retired engine after an async observer is cancelled.
+fn update_playback(
+    info: &Arc<Mutex<Value>>,
+    request: &SpeechRequest,
+    update: impl FnOnce(&mut Value),
+) {
+    let mut info = info.lock().unwrap();
+    let facts = &mut info["playback_facts"];
+    if facts["playback_id"] == request.playback_id && facts["epoch"] == request.expected {
+        update(facts);
+    }
+}
+
+fn pcm_progress(
+    info: &Arc<Mutex<Value>>,
+    request: &mut SpeechRequest,
+    pcm: &PcmActive,
+    stats: &PcmStats,
+) {
+    update_playback(info, request, |facts| {
+        facts["synthesized"] = json!(pcm.provider_metrics.is_some());
+        facts["playable"] = json!(stats.source_has_signal);
+        if stats.callback_signal_frames > 0 {
+            facts["started"] = json!(true);
+            facts["start_observation"] = json!("nonzero_device_callback_frame");
+        }
+    });
+    if stats.callback_signal_frames > 0 {
+        start_receipt(request, pcm.engine_kind, "first_callback_submission");
+    }
+}
+
+fn retired(
+    info: &Arc<Mutex<Value>>,
+    request: &SpeechRequest,
+    completed: bool,
+    engine: &str,
+    stats: &PcmStats,
+) {
+    update_playback(info, request, |facts| {
+        facts["completed"] = json!(completed);
+        facts["interrupted"] = json!(!completed);
+        facts["engine_retired"] = json!(true);
+        facts["engine_kind"] = json!(engine);
+        facts["tail_callback_observed"] = json!(stats.tail_callback_observed);
+        facts["predicted_output_drained"] = json!(stats.predicted_output_drained);
+    });
 }
 
 fn start_receipt(request: &mut SpeechRequest, engine_kind: &'static str, milestone: &'static str) {
@@ -239,17 +327,11 @@ fn finish_active(
     let (engine, stats) = match active.engine {
         Engine::Pcm(mut pcm) => {
             let stats = pcm.output.stop();
-            if stats.callback_submitted_frames > 0 {
-                start_receipt(
-                    &mut active.request,
-                    pcm.engine_kind,
-                    "first_callback_submission",
-                )
-            }
+            pcm_progress(info, &mut active.request, &pcm, &stats);
             patch(info, "pcm_playback", json!(stats));
             (pcm.engine_kind, stats)
         }
-        Engine::Sapi => {
+        Engine::Sapi { .. } => {
             if !completed {
                 if let Some(sapi) = sapi {
                     sapi.stop()?;
@@ -258,6 +340,7 @@ fn finish_active(
             ("sapi", PcmStats::default())
         }
     };
+    retired(info, &active.request, completed, engine, &stats);
     patch(info, "speech_ms", json!(active.began.elapsed().as_millis()));
     patch(info, "state", json!("idle"));
     finish_request(
@@ -280,7 +363,7 @@ fn stop_targets_active(stop_epoch: u64, active_epoch: u64, current_epoch: u64) -
     stop_epoch == current_epoch && active_epoch != stop_epoch
 }
 pub(super) fn configure_tts_slot(
-    client: &mut Option<Arc<TtsClient>>,
+    client: &mut Option<PcmVoice>,
     request: TtsConfigurationRequest,
     current_epoch: u64,
     busy: bool,
@@ -331,27 +414,31 @@ pub(super) fn configure_tts_slot(
     Some(receipt)
 }
 fn start_sapi(
-    mut request: SpeechRequest,
+    request: SpeechRequest,
     sapi: Option<&Sapi>,
     info: &Arc<Mutex<Value>>,
     generation: &AtomicU64,
     closing: &AtomicBool,
 ) -> Option<Active> {
     let result = sapi
-        .ok_or_else(|| anyhow!("Windows SAPI声音不可用"))
+        .ok_or_else(|| anyhow!("当前没有可用的朗读声音，请查看本地语音状态。"))
         .and_then(|sapi| sapi.start(&request, generation, closing));
     match result {
-        Ok(true) => {
-            start_receipt(&mut request, "sapi", "sapi_speak_accepted");
+        Ok(Some(stream)) => {
             patch(info, "tts_provider", json!("Windows SAPI / Rust COM"));
-            patch(info, "state", json!("speaking"));
+            patch(info, "state", json!("synthesizing"));
+            update_playback(info, &request, |facts| facts["engine_kind"] = json!("sapi"));
             Some(Active {
                 request,
-                engine: Engine::Sapi,
+                engine: Engine::Sapi {
+                    stream,
+                    observed_start: false,
+                },
                 began: Instant::now(),
             })
         }
-        Ok(false) => {
+        Ok(None) => {
+            retired(info, &request, false, "none", &PcmStats::default());
             finish_request(
                 request,
                 SpeechEnd::Interrupted,
@@ -363,6 +450,7 @@ fn start_sapi(
             None
         }
         Err(error) => {
+            retired(info, &request, false, if sapi.is_some() { "sapi" } else { "none" }, &PcmStats::default());
             patch(info, "error", json!(error.to_string()));
             patch(info, "state", json!("idle"));
             let _ = request.response.send(Err(error.to_string()));
@@ -380,9 +468,13 @@ pub(super) fn run(
     closing: Arc<AtomicBool>,
     defer_initial_tts: bool,
     reference: Option<Arc<render_reference::RenderReference>>,
+    omni: Option<crate::audio::OmniReader>,
 ) -> Result<()> {
     // Missing SAPI/voices must not prevent an explicitly configured PCM backend.
-    let sapi = Sapi::new(&info).ok();
+    let allow_sapi = crate::local_speech::LocalSpeechPolicy::load(&root)
+        .is_ok_and(|policy| !policy.disable_sapi);
+    let sapi = if allow_sapi { Sapi::new(&info).ok() } else { None };
+    patch(&info, "sapi_allowed", json!(allow_sapi));
     patch(&info, "sapi_available", json!(sapi.is_some()));
     if sapi.is_none() {
         patch(&info, "tts_provider", json!("unavailable"));
@@ -390,14 +482,14 @@ pub(super) fn run(
     let descriptor = root.join("runtime/tts-service.json");
     let mut client = if !defer_initial_tts && descriptor.exists() {
         match TtsClient::from_descriptor(&descriptor) {
-            Ok(client) => Some(Arc::new(client)),
+            Ok(client) => Some(PcmVoice::Streaming(Arc::new(client))),
             Err(error) => {
                 patch(&info, "tts_fallback_reason", json!(error.to_string()));
                 None
             }
         }
     } else {
-        None
+        omni.map(PcmVoice::Omni)
     };
     patch(
         &info,
@@ -414,7 +506,10 @@ pub(super) fn run(
         }
         if active.as_ref().is_some_and(|a| {
             a.request.expected != generation.load(Ordering::SeqCst)
-                || a.began.elapsed() > Duration::from_secs(90)
+                || match &a.engine {
+                    Engine::Pcm(pcm) if pcm.engine_kind == "omni_pcm" => pcm.last_packet.elapsed(),
+                    _ => a.began.elapsed(),
+                } > Duration::from_secs(90)
         }) {
             finish_active(
                 active.take().unwrap(),
@@ -428,8 +523,30 @@ pub(super) fn run(
         let mut completed = false;
         if let Some(current) = active.as_mut() {
             match &mut current.engine {
-                Engine::Sapi => match sapi.as_ref().unwrap().done() {
-                    Ok(done) => completed = done,
+                Engine::Sapi {
+                    stream,
+                    observed_start,
+                } => match sapi.as_ref().unwrap().progress(*stream) {
+                    Ok((start, done)) => {
+                        if let Some(observation) = start.filter(|_| !*observed_start) {
+                            *observed_start = true;
+                            update_playback(&info, &current.request, |facts| {
+                                facts["playable"] = json!(true);
+                                facts["started"] = json!(true);
+                                facts["start_observation"] = json!(observation);
+                            });
+                            // Frozen v1 storage token; emit only on observation of this stream running.
+                            start_receipt(&mut current.request, "sapi", "sapi_speak_accepted");
+                            patch(&info, "state", json!("speaking"));
+                        }
+                        if done {
+                            if *observed_start {
+                                completed = true;
+                            } else {
+                                failed = Some("sapi_ended_without_observed_start".into());
+                            }
+                        }
+                    }
                     Err(error) => failed = Some(error.to_string()),
                 },
                 Engine::Pcm(pcm) => {
@@ -437,32 +554,35 @@ pub(super) fn run(
                         failed = Some(error.to_string())
                     }
                     let stats = pcm.output.stats();
-                    if stats.callback_submitted_frames > 0 {
-                        start_receipt(
-                            &mut current.request,
-                            pcm.engine_kind,
-                            "first_callback_submission",
-                        );
+                    pcm_progress(&info, &mut current.request, pcm, &stats);
+                    if stats.callback_signal_frames > 0 {
                         patch(&info, "state", json!("speaking"));
                     }
                     if let Some(metrics) = &pcm.provider_metrics {
                         patch(&info, "tts_transport", metrics.clone())
                     }
-                    completed = failed.is_none() && pcm.output.drained();
+                    if failed.is_none() && pcm.output.drained() {
+                        if stats.callback_signal_frames > 0 {
+                            completed = true;
+                        } else {
+                            failed = Some("pcm_no_nonzero_device_frame".into());
+                        }
+                    }
                 }
             }
         }
         if let Some(error) = failed {
-            let old = active.take().unwrap();
+            let mut old = active.take().unwrap();
             match old.engine {
                 Engine::Pcm(mut pcm) => {
                     // Stop/join first. Checking zero before quiescing would race
                     // the callback and could replay already submitted audio.
                     let stats = pcm.output.stop();
                     let engine_kind = pcm.engine_kind;
+                    pcm_progress(&info, &mut old.request, &pcm, &stats);
                     drop(pcm);
                     patch(&info, "pcm_playback", json!(stats));
-                    if fallback_allowed(
+                    if sapi.is_some() && fallback_allowed(
                         stats.callback_submitted_frames,
                         old.request.expected,
                         generation.load(Ordering::SeqCst),
@@ -475,10 +595,8 @@ pub(super) fn run(
                         active =
                             start_sapi(old.request, sapi.as_ref(), &info, &generation, &closing);
                     } else {
-                        let mut request = old.request;
-                        if stats.callback_submitted_frames > 0 {
-                            start_receipt(&mut request, engine_kind, "first_callback_submission")
-                        }
+                        let request = old.request;
+                        retired(&info, &request, false, engine_kind, &stats);
                         patch(&info, "state", json!("idle"));
                         patch(&info, "error", json!(error));
                         finish_request(
@@ -490,10 +608,10 @@ pub(super) fn run(
                         );
                     }
                 }
-                Engine::Sapi => finish_active(
+                engine @ Engine::Sapi { .. } => finish_active(
                     Active {
                         request: old.request,
-                        engine: Engine::Sapi,
+                        engine,
                         began: old.began,
                     },
                     false,
@@ -533,14 +651,19 @@ pub(super) fn run(
                 }
                 {
                     let mut status = info.lock().unwrap();
+                    status["playback_facts"] = json!({"contract_version":"speech_output_v1",
+                        "playback_id":request.playback_id,"epoch":request.expected,"queued":true,
+                        "synthesized":false,"playable":false,"started":false,"completed":false,
+                        "interrupted":false,"engine_retired":false,"tail_callback_observed":false,
+                        "predicted_output_drained":false,"speaker_output_measured":false});
                     status["playback_id"] = json!(request.playback_id);
                     status["playback_epoch"] = json!(request.expected);
                     status["tts_transport"] = Value::Null;
                     status["pcm_playback"] = Value::Null;
                     status["error"] = Value::Null;
                 }
-                if request.rate == 0 && request.text.chars().count() <= 320 {
-                    if let (Some(client), Some(runtime)) = (&client, &runtime) {
+                if client.as_ref().is_some_and(|voice| voice.supports(&request.text, request.rate)) {
+                    if let (Some(voice), Some(runtime)) = (client.clone(), &runtime) {
                         match PcmOutput::open(
                             generation.clone(),
                             request.expected,
@@ -550,17 +673,17 @@ pub(super) fn run(
                             Ok(output) => {
                                 let (send, packets) = tokio::sync::mpsc::channel(6);
                                 let (done, completion) = oneshot::channel();
-                                let client = client.clone();
-                                let engine_kind = client.engine_kind();
-                                let provider_name = client.provider_name();
+                                let engine_kind = voice.engine_kind();
+                                let provider_name = voice.provider_name();
                                 let epoch = generation.clone();
                                 let expected = request.expected;
                                 let text = request.text.clone();
                                 let language = request.language.clone();
+                                let rate = request.rate;
                                 let task = runtime.spawn(async move {
-                                    let result = client
+                                    let result = voice
                                         .synthesize(
-                                            &text, &language, "normal", epoch, expected, send,
+                                            &text, &language, rate, epoch, expected, send,
                                         )
                                         .await
                                         .map_err(|e| e.to_string());
@@ -584,6 +707,7 @@ pub(super) fn run(
                                         pending: None,
                                         provider_metrics: None,
                                         input_closed: false,
+                                        last_packet: Instant::now(),
                                     }),
                                     began: Instant::now(),
                                 });
@@ -614,6 +738,7 @@ pub(super) fn run(
                     }
                     active = start_sapi(request, sapi.as_ref(), &info, &generation, &closing)
                 } else {
+                    retired(&info, &request, false, "none", &PcmStats::default());
                     finish_request(
                         request,
                         SpeechEnd::Interrupted,
@@ -669,10 +794,12 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(not(windows))]
     #[test]
-    fn missing_platform_sapi_reports_failure_without_a_playback_receipt() {
+    fn disabled_system_voice_never_starts_while_neural_voice_is_unavailable() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("runtime")).unwrap();
+        std::fs::write(dir.path().join("runtime/local-speech-policy.json"),
+            br#"{"protocol_version":1,"mode":"managed","warmup":"synthetic_bilingual","managed":{"engine":"qwen","distribution":"Ubuntu"},"disable_sapi":true}"#).unwrap();
         let info = Arc::new(Mutex::new(json!({})));
         let (send, receiver) = mpsc::sync_channel(2);
         let (response, outcome) = oneshot::channel();
@@ -697,6 +824,7 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
             true,
             None,
+            None,
         )
         .unwrap();
         assert!(outcome.blocking_recv().unwrap().is_err());
@@ -704,6 +832,7 @@ mod tests {
         let status = info.lock().unwrap();
         assert_eq!(status["state"], "idle");
         assert_eq!(status["sapi_available"], false);
+        assert_eq!(status["sapi_allowed"], false);
         assert_eq!(status["tts_provider"], "unavailable");
     }
 

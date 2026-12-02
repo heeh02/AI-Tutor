@@ -19,6 +19,27 @@ const IMPORTANCE: &[&str] = &[
     "explicit_request",
 ];
 
+fn persisted_memory_form(payload: &Value) -> Result<(&str, String)> {
+    let kind = s(payload, "kind");
+    let memory_kind = match kind {
+        "trial_observation" => "reported_progress",
+        "accepted_pending_experiment" => "pending_experiment",
+        other => other,
+    };
+    let prefix = match kind {
+        "learning_goal" => "明确表达的学习目标",
+        "context_constraint" => "特定任务的条件与推断边界",
+        "trial_observation" => "据报告的尝试与观察",
+        "concept_evidence" => "本次回答证据，不代表已掌握",
+        "revisable_misconception" => "待确认、可修订的理解线索",
+        "help_preference" => "明确要求的持续帮助偏好",
+        "accepted_pending_experiment" => "已接受、尚待完成的实验",
+        "correction" => "明确更正",
+        _ => return Err(anyhow!("教育记忆类型无效")),
+    };
+    Ok((memory_kind, format!("{prefix}：{}", s(payload, "content"))))
+}
+
 impl Store {
     pub(super) fn validate_education_candidate(
         &self,
@@ -95,6 +116,7 @@ impl Store {
             input["source_event_versions"].is_object(),
             "教育记忆必须绑定来源版本"
         );
+        self.validate_structured_answer_candidate(input, &sources)?;
         ensure!(
             sources.iter().all(|row| s(row, "event_status") == "active"
                 && !["assistant_suggestion", "model_summary", "memory_summary"]
@@ -196,7 +218,9 @@ impl Store {
         let sources: Vec<_> = available
             .iter()
             .filter(|row| ids.iter().any(|id| id == s(row, "event_id")))
+            .cloned()
             .collect();
+        self.validate_structured_answer_candidate(payload, &sources)?;
         let kind = s(payload, "kind");
         let scope = s(payload, "scope");
         ensure!(
@@ -261,6 +285,11 @@ impl Store {
                 "这条持续讲解偏好已经明确保存，无需再次保留"
             );
         }
+        let (memory_kind, content) = persisted_memory_form(payload)?;
+        ensure!(
+            !self.summary_is_suppressed(lid, memory_kind, scope, &content, &ids)?,
+            "该来源与内容的摘要已被明确遗忘"
+        );
         Ok(())
     }
 
@@ -275,23 +304,7 @@ impl Store {
         let ids = strings(&payload["source_event_ids"]);
         let kind = s(payload, "kind");
         let scope = s(payload, "scope");
-        let memory_kind = match kind {
-            "trial_observation" => "reported_progress",
-            "accepted_pending_experiment" => "pending_experiment",
-            other => other,
-        };
-        let prefix = match kind {
-            "learning_goal" => "明确表达的学习目标",
-            "context_constraint" => "特定任务的条件与推断边界",
-            "trial_observation" => "据报告的尝试与观察",
-            "concept_evidence" => "本次回答证据，不代表已掌握",
-            "revisable_misconception" => "待确认、可修订的理解线索",
-            "help_preference" => "明确要求的持续帮助偏好",
-            "accepted_pending_experiment" => "已接受、尚待完成的实验",
-            "correction" => "明确更正",
-            _ => unreachable!(),
-        };
-        let content = format!("{prefix}：{}", s(payload, "content"));
+        let (memory_kind, content) = persisted_memory_form(payload)?;
         for previous in self.active_memories(lid)? {
             if s(&previous, "kind") == memory_kind
                 && s(&previous, "scope") == scope
@@ -318,12 +331,13 @@ impl Store {
         }
         let id = uid("memory");
         let timestamp = now();
+        let activity_scope = self.memory_scope_for_write(lid, memory_kind, &ids, &supersedes)?;
         self.db.execute(
             "INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![
                 id,
                 lid,
-                "modular_rover",
+                activity_scope,
                 memory_kind,
                 content,
                 json!(ids).to_string(),

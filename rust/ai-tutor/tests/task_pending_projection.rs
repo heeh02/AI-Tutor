@@ -112,11 +112,30 @@ fn preserved_counterexample_is_not_a_current_task_claim_but_original_and_advice_
     let before_source = f.store.source_events(&f.lid, &[source.clone()])?;
     let before_state = f.raw_state()?;
     f.assert_omitted()?;
+    let generation = f.store.session(&f.sid)?["generation"].as_i64().unwrap();
+    let hint = f.store.add_turn(
+        &f.sid,
+        "counterexample-hint",
+        generation,
+        "assistant",
+        EXPANDED,
+        "generated",
+        std::slice::from_ref(&source),
+    )?;
+    let unseen = f.context()?;
+    assert_eq!(unseen["task"]["last_delivered_hint"], "");
+    assert!(unseen["task"].get("last_delivered_turn_id").is_none());
+    assert_eq!(f.raw_state()?, before_state);
+
+    f.store.acknowledge(&f.sid, &hint, "shown")?;
+    let after_display = f.raw_state()?;
+    f.assert_omitted()?;
     let context = f.context()?;
     assert_eq!(context["task"]["last_delivered_hint"], EXPANDED);
+    assert_eq!(context["task"]["last_delivered_turn_id"], hint);
     assert_eq!(f.store.session(&f.sid)?["state"]["latest_input"], STOP);
     assert_eq!(f.store.source_events(&f.lid, &[source])?, before_source);
-    assert_eq!(f.raw_state()?, before_state);
+    assert_eq!(f.raw_state()?, after_display);
     // Ending the activity still does not promote the unsupported stored step.
     f.store.consolidate_and_finish(&f.sid)?;
     assert!(f.store.memories(&f.lid)?.is_empty());

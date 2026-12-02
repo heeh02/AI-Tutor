@@ -1,0 +1,22 @@
+{
+  "build_report_sha256": "2ca9b444a5b815239cb12d4e2f52a4c9dfac2f60ccf435a1366e56c7fd1eea81",
+  "candidate_manifest_sha256": "7734f6b91229f5810ab48d2e3c88fabfc98dffbbb0f2151f6fe37bf2ee4b4e68",
+  "case_count": 31,
+  "counts": {
+    "FAIL": 1,
+    "NOT_RUN": 12,
+    "PASS": 18
+  },
+  "decisions": {
+    "full-release": "BLOCKED_ASSERTION_FAILURE",
+    "internal-software-trial": "BLOCKED_ASSERTION_FAILURE"
+  },
+  "exit_code": 1,
+  "freeze_sha256": "418a9acc9639e12e90fdcdaa90e49010166b0f291469b0b98fa3a83d3faf1aa8",
+  "index_sha256": "8feeaa1765b2a480bd51d88ad281e2292473ba0784acd696c8fee3f85c9031e5",
+  "kind": "release_ci_batch",
+  "outcome": "PRODUCT_FAILED",
+  "run_sha256": "d26debafaf8011bbdc9bee059235f48b39559bc220ad025753950559f9206e95",
+  "schema_version": 1,
+  "source_sha": "2687ed9eb696cc1791ec3935230caa3cf8c3995d"
+}

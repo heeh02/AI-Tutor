@@ -1,0 +1,30 @@
+{
+  "case": "forget",
+  "browser": "151.0.7922.34",
+  "error": "Locator expected to be enabled\nActual value: disabled \nCall log:\n  - Expect \"to_be_enabled\" with timeout 20000ms\n  - waiting for locator(\"main.home-view .home-talk-button\")\n\nAria snapshot:\n- button \"开始对话\" [disabled]",
+  "posts": [
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_c4807f6e3ada4ad1b3b38d57f0f4a3bd",
+          "namespace": "simulator",
+          "session_id": "session_9104ad2801d14e7aa9ef5081617137f8"
+        },
+        "renderer_instance_id": "motion-dc482e53ea0ab4cd761c657b3e2e0580",
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ]
+  ],
+  "page_errors": [],
+  "observed": {}
+}

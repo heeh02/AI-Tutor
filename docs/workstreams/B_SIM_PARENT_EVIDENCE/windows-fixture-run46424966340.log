@@ -1,0 +1,980 @@
+﻿2026-11-30T13:06:01.2242736Z Current runner version: '2.338.2'
+2026-11-30T13:06:01.2264756Z ##[group]Runner Image Provisioner
+2026-11-30T13:06:01.2265664Z Hosted Compute Agent
+2026-11-30T13:06:01.2266201Z Version: 20261111.635
+2026-11-30T13:06:01.2266669Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-11-30T13:06:01.2267222Z Build Date: 2026-11-11T01:49:01Z
+2026-11-30T13:06:01.2267865Z Worker ID: {fea2c822-1f38-4743-be1b-aa7e16e8d937}
+2026-11-30T13:06:01.2268498Z Region: centralus
+2026-11-30T13:06:01.2268924Z Cloud: Azure
+2026-11-30T13:06:01.2269318Z ##[endgroup]
+2026-11-30T13:06:01.2271149Z ##[group]Operating System
+2026-11-30T13:06:01.2271688Z Microsoft Windows Server 2022
+2026-11-30T13:06:01.2272136Z 10.0.20348
+2026-11-30T13:06:01.2272563Z Datacenter
+2026-11-30T13:06:01.2272961Z ##[endgroup]
+2026-11-30T13:06:01.2273379Z ##[group]Runner Image
+2026-11-30T13:06:01.2273820Z Image: windows-2022
+2026-11-30T13:06:01.2274298Z Version: 20261123.376.1
+2026-11-30T13:06:01.2275707Z Included Software: https://github.com/actions/runner-images/blob/win22/20261123.376/images/windows/Windows2022-Readme.md
+2026-11-30T13:06:01.2276960Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261123.376
+2026-11-30T13:06:01.2277686Z ##[endgroup]
+2026-11-30T13:06:01.2278612Z ##[group]GITHUB_TOKEN Permissions
+2026-11-30T13:06:01.2280688Z Contents: read
+2026-11-30T13:06:01.2281386Z Metadata: read
+2026-11-30T13:06:01.2281887Z ##[endgroup]
+2026-11-30T13:06:01.2283898Z Secret source: Actions
+2026-11-30T13:06:01.2284753Z Cache mode: write
+2026-11-30T13:06:01.2285443Z Prepare workflow directory
+2026-11-30T13:06:01.2563282Z Prepare all required actions
+2026-11-30T13:06:01.2604160Z Getting action download info
+2026-11-30T13:06:01.5530795Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-11-30T13:06:01.6365823Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-11-30T13:06:01.7418787Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-11-30T13:06:01.8735620Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-11-30T13:06:02.1243214Z Complete job name: fixture-checks
+2026-11-30T13:06:02.2693463Z ##[group]Run actions/checkout@v4
+2026-11-30T13:06:02.2694798Z with:
+2026-11-30T13:06:02.2695201Z   repository: heeh02/AI-Tutor
+2026-11-30T13:06:02.2698497Z   token: ***
+2026-11-30T13:06:02.2698915Z   ssh-strict: true
+2026-11-30T13:06:02.2699315Z   ssh-user: git
+2026-11-30T13:06:02.2699698Z   persist-credentials: true
+2026-11-30T13:06:02.2700104Z   clean: true
+2026-11-30T13:06:02.2700522Z   sparse-checkout-cone-mode: true
+2026-11-30T13:06:02.2700947Z   fetch-depth: 1
+2026-11-30T13:06:02.2701309Z   fetch-tags: false
+2026-11-30T13:06:02.2701670Z   show-progress: true
+2026-11-30T13:06:02.2702032Z   lfs: false
+2026-11-30T13:06:02.2702395Z   submodules: false
+2026-11-30T13:06:02.2702794Z   set-safe-directory: true
+2026-11-30T13:06:02.2703254Z   allow-unsafe-pr-checkout: false
+2026-11-30T13:06:02.2703956Z ##[endgroup]
+2026-11-30T13:06:02.3963352Z Syncing repository: heeh02/AI-Tutor
+2026-11-30T13:06:02.3964914Z ##[group]Getting Git version info
+2026-11-30T13:06:02.3965600Z Working directory is 'D:\a\AI-Tutor\AI-Tutor'
+2026-11-30T13:06:02.4844342Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-11-30T13:06:02.7613946Z git version 2.56.1.windows.1
+2026-11-30T13:06:02.7654004Z ##[endgroup]
+2026-11-30T13:06:02.7673121Z Temporarily overriding HOME='D:\a\_temp\37d58ba5-3a98-4262-b500-33555bbc3230' before making global git config changes
+2026-11-30T13:06:02.7675741Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-30T13:06:02.7682688Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\AI-Tutor\AI-Tutor
+2026-11-30T13:06:02.8211586Z Deleting the contents of 'D:\a\AI-Tutor\AI-Tutor'
+2026-11-30T13:06:02.8215997Z ##[group]Initializing the repository
+2026-11-30T13:06:02.8224822Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\AI-Tutor\AI-Tutor
+2026-11-30T13:06:02.8790443Z Initialized empty Git repository in D:/a/AI-Tutor/AI-Tutor/.git/
+2026-11-30T13:06:02.8828796Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/heeh02/AI-Tutor
+2026-11-30T13:06:02.9343484Z ##[endgroup]
+2026-11-30T13:06:02.9345110Z ##[group]Disabling automatic garbage collection
+2026-11-30T13:06:02.9350889Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-11-30T13:06:02.9609214Z ##[endgroup]
+2026-11-30T13:06:02.9610901Z ##[group]Setting up auth
+2026-11-30T13:06:02.9619680Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-11-30T13:06:02.9878593Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-11-30T13:06:04.1626637Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-30T13:06:04.1882712Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-11-30T13:06:04.6117430Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-30T13:06:04.6383175Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-11-30T13:06:05.0830060Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-11-30T13:06:05.1103135Z ##[endgroup]
+2026-11-30T13:06:05.1103977Z ##[group]Fetching the repository
+2026-11-30T13:06:05.1114190Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b82c9cbcc009eb703430ff0cbd195b81f1305e56:refs/remotes/pull/6/merge
+2026-11-30T13:06:06.6593828Z From https://github.com/heeh02/AI-Tutor
+2026-11-30T13:06:06.6626096Z  * [new ref]         b82c9cbcc009eb703430ff0cbd195b81f1305e56 -> pull/6/merge
+2026-11-30T13:06:06.6628416Z ##[endgroup]
+2026-11-30T13:06:06.6629200Z ##[group]Determining the checkout info
+2026-11-30T13:06:06.6629811Z ##[endgroup]
+2026-11-30T13:06:06.6641358Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-11-30T13:06:06.7022210Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-11-30T13:06:06.7282983Z ##[group]Checking out the ref
+2026-11-30T13:06:06.7290563Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force refs/remotes/pull/6/merge
+2026-11-30T13:06:07.0324683Z Note: switching to 'refs/remotes/pull/6/merge'.
+2026-11-30T13:06:07.0325659Z 
+2026-11-30T13:06:07.0326032Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-11-30T13:06:07.0326742Z changes and commit them, and you can discard any commits you make in this
+2026-11-30T13:06:07.0329015Z state without impacting any branches by switching back to a branch.
+2026-11-30T13:06:07.0329411Z 
+2026-11-30T13:06:07.0329666Z If you want to create a new branch to retain commits you create, you may
+2026-11-30T13:06:07.0330256Z do so (now or later) by using -c with the switch command. Example:
+2026-11-30T13:06:07.0330559Z 
+2026-11-30T13:06:07.0330720Z   git switch -c <new-branch-name>
+2026-11-30T13:06:07.0330983Z 
+2026-11-30T13:06:07.0331091Z Or undo this operation with:
+2026-11-30T13:06:07.0331341Z 
+2026-11-30T13:06:07.0331462Z   git switch -
+2026-11-30T13:06:07.0331623Z 
+2026-11-30T13:06:07.0331927Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-11-30T13:06:07.0333119Z 
+2026-11-30T13:06:07.0333488Z HEAD is now at b82c9cb Merge a858240518b25d963fec1486bb9b49f0f6337a0f into 12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7
+2026-11-30T13:06:07.0434678Z ##[endgroup]
+2026-11-30T13:06:07.0862053Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-11-30T13:06:07.1196267Z b82c9cbcc009eb703430ff0cbd195b81f1305e56
+2026-11-30T13:06:07.1635272Z ##[group]Run actions/setup-python@v5
+2026-11-30T13:06:07.1635841Z with:
+2026-11-30T13:06:07.1636165Z   python-version: 3.12
+2026-11-30T13:06:07.1636446Z   check-latest: false
+2026-11-30T13:06:07.1638460Z   token: ***
+2026-11-30T13:06:07.1638841Z   update-environment: true
+2026-11-30T13:06:07.1639214Z   allow-prereleases: false
+2026-11-30T13:06:07.1639674Z   freethreaded: false
+2026-11-30T13:06:07.1639979Z ##[endgroup]
+2026-11-30T13:06:07.3064163Z ##[group]Installed versions
+2026-11-30T13:06:07.3196485Z (node:1104) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-30T13:06:07.3197404Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-30T13:06:07.3198602Z Successfully set up CPython (3.12.10)
+2026-11-30T13:06:07.3200048Z ##[endgroup]
+2026-11-30T13:06:07.3467885Z ##[group]Run actions/setup-node@v4
+2026-11-30T13:06:07.3468257Z with:
+2026-11-30T13:06:07.3468494Z   node-version: 22
+2026-11-30T13:06:07.3468772Z   always-auth: false
+2026-11-30T13:06:07.3469059Z   check-latest: false
+2026-11-30T13:06:07.3471077Z   token: ***
+2026-11-30T13:06:07.3471302Z env:
+2026-11-30T13:06:07.3471582Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:07.3472065Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:06:07.3472541Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:07.3472948Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:07.3473354Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:07.3473702Z ##[endgroup]
+2026-11-30T13:06:07.5104609Z Found in cache @ C:\hostedtoolcache\windows\node\22.23.5\x64
+2026-11-30T13:06:07.5110362Z (node:2716) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-30T13:06:07.5111043Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-30T13:06:07.5112968Z ##[group]Environment details
+2026-11-30T13:06:11.4715805Z node: v22.23.5
+2026-11-30T13:06:11.4716166Z npm: 10.9.9
+2026-11-30T13:06:11.4716503Z yarn: 1.22.22
+2026-11-30T13:06:11.4717649Z ##[endgroup]
+2026-11-30T13:06:11.4955663Z ##[group]Run powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-build-rust.ps1
+2026-11-30T13:06:11.4956401Z [36;1mpowershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-build-rust.ps1[0m
+2026-11-30T13:06:11.5062943Z shell: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command ". '{0}'"
+2026-11-30T13:06:11.5063434Z env:
+2026-11-30T13:06:11.5063798Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:11.5064287Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:06:11.5064746Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:11.5065147Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:11.5065538Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:11.5065835Z ##[endgroup]
+2026-11-30T13:06:15.0771304Z PASS Valid x64 developer environment skips all discovery processes
+2026-11-30T13:06:15.3846440Z PASS Default Installer location, MSVC/SDK paths and exact caller environment strings
+2026-11-30T13:06:15.5375407Z PASS x86 prompt switches to a custom VS location and different VC/SDK patches
+2026-11-30T13:06:15.6294402Z PASS x86 linker ahead of x64 is rejected even with x64 shell marker
+2026-11-30T13:06:15.6354853Z PASS x86 SDK import library ahead of x64 is rejected
+2026-11-30T13:06:15.6839509Z Windows x64 Cargo linker: C:\Users\runneradmin\AppData\Local\Temp\ai tutor toolchain 38774e0c70834b8c859164b404f3e232\Custom builds\VS Build Tools\VC\Tools\MSVC\14.40.33816\bin\Hostx64\x64\link.exe
+2026-11-30T13:06:15.6859296Z Windows SDK library: C:\Users\runneradmin\AppData\Local\Temp\ai tutor toolchain 38774e0c70834b8c859164b404f3e232\Custom kits\Desktop SDK\Lib\10.0.22621.9\um\x64\kernel32.lib
+2026-11-30T13:06:15.7285965Z PASS Cargo receives selected linker, all arguments and repository cwd; exit 37 and caller state survive
+2026-11-30T13:06:15.7365365Z Windows x64 Cargo linker: caller linker
+2026-11-30T13:06:15.7376015Z Windows SDK library: C:\Users\runneradmin\AppData\Local\Temp\ai tutor toolchain 38774e0c70834b8c859164b404f3e232\Custom kits\Desktop SDK\Lib\10.0.22621.9\um\x64\kernel32.lib
+2026-11-30T13:06:15.7555465Z PASS Explicit Cargo linker override is honored and preserved
+2026-11-30T13:06:16.0268250Z PASS Fresh PowerShell loads its built-ins and preserves the foreign module path for Cargo and its caller
+2026-11-30T13:06:16.1740264Z PASS VS instance without linker reports link.exe
+2026-11-30T13:06:16.4603103Z PASS Continues from incomplete VS installation to a working instance
+2026-11-30T13:06:16.6053560Z PASS Incomplete Windows SDK reports the missing x64 UCRT library
+2026-11-30T13:06:16.8959128Z PASS Incomplete Windows SDK reports the missing UM header
+2026-11-30T13:06:16.8976162Z 12 toolchain fixture checks passed.
+2026-11-30T13:06:17.0172088Z ##[group]Run powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 --version
+2026-11-30T13:06:17.0172790Z [36;1mpowershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 --version[0m
+2026-11-30T13:06:17.0200482Z shell: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command ". '{0}'"
+2026-11-30T13:06:17.0200931Z env:
+2026-11-30T13:06:17.0201248Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:17.0201707Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:06:17.0202191Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:17.0202571Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:17.0203088Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:17.0203421Z ##[endgroup]
+2026-11-30T13:06:19.9097396Z Windows x64 Cargo linker: C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\14.44.35207\bin\HostX64\x64\link.exe
+2026-11-30T13:06:19.9108623Z Windows SDK library: C:\Program Files (x86)\Windows Kits\10\\lib\10.0.26100.0\\um\x64\kernel32.lib
+2026-11-30T13:06:20.8134072Z cargo 1.100.0 (3acc79c0c 2026-11-05)
+2026-11-30T13:06:20.9407445Z ##[group]Run powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
+2026-11-30T13:06:20.9408173Z [36;1mpowershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1[0m
+2026-11-30T13:06:20.9436198Z shell: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command ". '{0}'"
+2026-11-30T13:06:20.9436598Z env:
+2026-11-30T13:06:20.9436881Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:20.9437336Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:06:20.9437748Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:20.9438116Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:20.9438496Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:20.9438805Z ##[endgroup]
+2026-11-30T13:06:23.6057914Z Build complete. Asking this project to stop normally before updating...
+2026-11-30T13:06:23.9562800Z Build complete. Asking this project to stop normally before updating...
+2026-11-30T13:06:26.9836116Z PASS 46 install receipts using synthetic SQLite, retained policy and credential digests, and recorded child commands.
+2026-11-30T13:06:28.8445333Z Build complete. Asking this project to stop normally before updating...
+2026-11-30T13:06:28.8984528Z Build complete. Asking this project to stop normally before updating...
+2026-11-30T13:06:28.9823625Z PASS project ownership, staged binary/UI/voice/ASR/retrieval assets, exact bundle paths, dependency retention, missing files before stop, shared bounded stop deadline and path guards.
+2026-11-30T13:06:29.1491582Z ##[group]Run python -m unittest discover -s scripts/validation -p "test_release*.py" -v
+2026-11-30T13:06:29.1492402Z [36;1mpython -m unittest discover -s scripts/validation -p "test_release*.py" -v[0m
+2026-11-30T13:06:29.1543212Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-30T13:06:29.1543617Z env:
+2026-11-30T13:06:29.1543966Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:29.1544402Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:06:29.1544866Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:29.1545268Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:29.1545669Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:06:29.1546016Z ##[endgroup]
+2026-11-30T13:06:33.8299294Z test_actual_browser_screenshots_required_and_hashed_on_reopen (test_release_acceptance.AcceptanceRunnerTests.test_actual_browser_screenshots_required_and_hashed_on_reopen) ... ok
+2026-11-30T13:06:38.4946338Z test_bound_build_report_and_previous_install_apply_only_to_their_cases (test_release_acceptance.AcceptanceRunnerTests.test_bound_build_report_and_previous_install_apply_only_to_their_cases) ... ok
+2026-11-30T13:06:41.0100658Z test_case_evidence_attachment_paths_and_reopen (test_release_acceptance.AcceptanceRunnerTests.test_case_evidence_attachment_paths_and_reopen) ... ok
+2026-11-30T13:06:41.0102439Z test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases (test_release_acceptance.AcceptanceRunnerTests.test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases) ... skipped 'SIGTERM and Linux subreaper'
+2026-11-30T13:06:42.9162981Z test_damaged_summary_and_log_cannot_be_reused_as_retest_anchor (test_release_acceptance.AcceptanceRunnerTests.test_damaged_summary_and_log_cannot_be_reused_as_retest_anchor) ... ok
+2026-11-30T13:06:43.8665055Z test_empty_or_repeated_case_ids_rejected (test_release_acceptance.AcceptanceRunnerTests.test_empty_or_repeated_case_ids_rejected) ... ok
+2026-11-30T13:06:46.1232520Z test_full_pass_preflight_and_reopen (test_release_acceptance.AcceptanceRunnerTests.test_full_pass_preflight_and_reopen) ... ok
+2026-11-30T13:06:48.4723648Z test_http_and_browser_receipt_binding_rejects_stale_http_and_adapter_fixture (test_release_acceptance.AcceptanceRunnerTests.test_http_and_browser_receipt_binding_rejects_stale_http_and_adapter_fixture) ... ok
+2026-11-30T13:06:51.1421177Z test_missing_damaged_wrong_exe_stale_run_and_old_commit_are_executor_errors (test_release_acceptance.AcceptanceRunnerTests.test_missing_damaged_wrong_exe_stale_run_and_old_commit_are_executor_errors) ... ok
+2026-11-30T13:06:52.9243320Z test_missing_environment_and_failed_product_are_independent (test_release_acceptance.AcceptanceRunnerTests.test_missing_environment_and_failed_product_are_independent) ... ok
+2026-11-30T13:06:55.4762846Z test_only_owned_process_is_timed_out_and_conflicting_work_is_quarantined (test_release_acceptance.AcceptanceRunnerTests.test_only_owned_process_is_timed_out_and_conflicting_work_is_quarantined) ... ok
+2026-11-30T13:06:57.3329632Z test_reject_altered_or_missing_case_or_probe_report_on_summarize (test_release_acceptance.AcceptanceRunnerTests.test_reject_altered_or_missing_case_or_probe_report_on_summarize) ... ok
+2026-11-30T13:06:58.3934848Z test_reject_changed_executable_checkout_and_probe_inputs (test_release_acceptance.AcceptanceRunnerTests.test_reject_changed_executable_checkout_and_probe_inputs) ... ok
+2026-11-30T13:07:00.1116591Z test_relocation_accepts_identical_files_and_rejects_different_binary (test_release_acceptance.AcceptanceRunnerTests.test_relocation_accepts_identical_files_and_rejects_different_binary) ... ok
+2026-11-30T13:07:03.1118804Z test_targeted_retest_keeps_prior_failure_and_never_borrows_old_passes (test_release_acceptance.AcceptanceRunnerTests.test_targeted_retest_keeps_prior_failure_and_never_borrows_old_passes) ... ok
+2026-11-30T13:07:05.0705436Z test_unconfirmed_probe_cleanup_blocks_another_run_using_same_resource (test_release_acceptance.AcceptanceRunnerTests.test_unconfirmed_probe_cleanup_blocks_another_run_using_same_resource) ... ok
+2026-11-30T13:07:09.7652360Z test_both_builds_reject_missing_glb_and_changed_source_texture (test_release_artifacts.ReleaseArtifactsTest.test_both_builds_reject_missing_glb_and_changed_source_texture) ... ok
+2026-11-30T13:07:10.5164628Z test_build_cannot_replace_source_even_if_it_resembles_old_ui (test_release_artifacts.ReleaseArtifactsTest.test_build_cannot_replace_source_even_if_it_resembles_old_ui) ... ok
+2026-11-30T13:07:11.2296696Z test_builds_reject_forged_asset_path_and_preserve_previous_ui (test_release_artifacts.ReleaseArtifactsTest.test_builds_reject_forged_asset_path_and_preserve_previous_ui) ... ok
+2026-11-30T13:07:11.5677628Z test_candidate_and_relocated_ui_match_exact_files_and_checkout (test_release_artifacts.ReleaseArtifactsTest.test_candidate_and_relocated_ui_match_exact_files_and_checkout) ... ok
+2026-11-30T13:07:11.8955147Z test_changed_wasm_keeps_expected_and_observed_hashes (test_release_artifacts.ReleaseArtifactsTest.test_changed_wasm_keeps_expected_and_observed_hashes) ... ok
+2026-11-30T13:07:12.6196012Z test_cli_freezes_and_verifies_against_the_retained_digest (test_release_artifacts.ReleaseArtifactsTest.test_cli_freezes_and_verifies_against_the_retained_digest) ... ok
+2026-11-30T13:07:14.6935033Z test_concurrent_python_and_powershell_do_not_read_each_others_wasm (test_release_artifacts.ReleaseArtifactsTest.test_concurrent_python_and_powershell_do_not_read_each_others_wasm) ... ok
+2026-11-30T13:07:16.6862442Z test_default_dist_does_not_mark_its_own_build_dirty (test_release_artifacts.ReleaseArtifactsTest.test_default_dist_does_not_mark_its_own_build_dirty) ... ok
+2026-11-30T13:07:18.3101051Z test_dirty_and_no_git_cannot_claim_clean (test_release_artifacts.ReleaseArtifactsTest.test_dirty_and_no_git_cannot_claim_clean) ... ok
+2026-11-30T13:07:19.2680823Z test_document_rejects_duplicate_and_unsafe_names (test_release_artifacts.ReleaseArtifactsTest.test_document_rejects_duplicate_and_unsafe_names) ... ok
+2026-11-30T13:07:20.0700591Z test_executable_from_other_candidate_fails (test_release_artifacts.ReleaseArtifactsTest.test_executable_from_other_candidate_fails) ... ok
+2026-11-30T13:07:20.5087287Z test_extra_files_and_missing_inventory_entries (test_release_artifacts.ReleaseArtifactsTest.test_extra_files_and_missing_inventory_entries) ... ok
+2026-11-30T13:07:20.8366014Z test_fixed_texture_pin_survives_rewritten_build_manifest (test_release_artifacts.ReleaseArtifactsTest.test_fixed_texture_pin_survives_rewritten_build_manifest) ... ok
+2026-11-30T13:07:21.1849079Z test_in_tree_manifests_and_old_format_rejected (test_release_artifacts.ReleaseArtifactsTest.test_in_tree_manifests_and_old_format_rejected) ... ok
+2026-11-30T13:07:21.5126498Z test_manifest_tampering_is_rejected (test_release_artifacts.ReleaseArtifactsTest.test_manifest_tampering_is_rejected) ... ok
+2026-11-30T13:07:21.8210859Z test_missing_glb (test_release_artifacts.ReleaseArtifactsTest.test_missing_glb) ... ok
+2026-11-30T13:07:23.1364369Z test_native_packager_works_with_foreign_module_path_and_no_get_filehash (test_release_artifacts.ReleaseArtifactsTest.test_native_packager_works_with_foreign_module_path_and_no_get_filehash) ... ok
+2026-11-30T13:07:23.3740912Z test_packaged_renderer_reference_is_checked_even_if_inventory_hashes_were_rewritten (test_release_artifacts.ReleaseArtifactsTest.test_packaged_renderer_reference_is_checked_even_if_inventory_hashes_were_rewritten) ... ok
+2026-11-30T13:07:25.3783147Z test_powershell_and_python_publish_identical_bytes_without_stale_files (test_release_artifacts.ReleaseArtifactsTest.test_powershell_and_python_publish_identical_bytes_without_stale_files) ... ok
+2026-11-30T13:07:25.9472976Z test_redirected_output_parent_cannot_create_external_directories (test_release_artifacts.ReleaseArtifactsTest.test_redirected_output_parent_cannot_create_external_directories) ... ok
+2026-11-30T13:07:28.5456648Z test_renderer_group_packs_v2_transport_and_pose_guard_with_identical_manifests (test_release_artifacts.ReleaseArtifactsTest.test_renderer_group_packs_v2_transport_and_pose_guard_with_identical_manifests) ... ok
+2026-11-30T13:07:29.2423641Z test_renderer_group_validation_also_applies_when_inactive (test_release_artifacts.ReleaseArtifactsTest.test_renderer_group_validation_also_applies_when_inactive) ... ok
+2026-11-30T13:07:30.4620810Z test_renderer_partial_or_referenced_but_absent_fails_before_replacing_ui (test_release_artifacts.ReleaseArtifactsTest.test_renderer_partial_or_referenced_but_absent_fails_before_replacing_ui) ... ok
+2026-11-30T13:07:34.9526026Z test_staging_rejects_unexpected_binding_tool_version_and_source_edits (test_release_artifacts.ReleaseArtifactsTest.test_staging_rejects_unexpected_binding_tool_version_and_source_edits) ... ok
+2026-11-30T13:07:35.2629232Z test_symlink_to_external_ui_file_is_rejected (test_release_artifacts.ReleaseArtifactsTest.test_symlink_to_external_ui_file_is_rejected) ... ok
+2026-11-30T13:07:35.9638229Z test_vendor_pin_rejected_before_build_by_both_entries (test_release_artifacts.ReleaseArtifactsTest.test_vendor_pin_rejected_before_build_by_both_entries) ... ok
+2026-11-30T13:07:36.7234176Z test_artifacts_swapped_during_the_session_fail_postflight (test_release_browser_smoke.BrowserEvidence.test_artifacts_swapped_during_the_session_fail_postflight) ... ok
+2026-11-30T13:07:37.4611732Z test_bound_handoff_preserves_every_receipt_without_calling_software_a_real_browser (test_release_browser_smoke.BrowserEvidence.test_bound_handoff_preserves_every_receipt_without_calling_software_a_real_browser) ... ok
+2026-11-30T13:07:37.8373007Z test_browser_request_finished_callback_hashes_actual_body_and_records_csp (test_release_browser_smoke.BrowserEvidence.test_browser_request_finished_callback_hashes_actual_body_and_records_csp) ... ok
+2026-11-30T13:07:38.4145839Z test_cli_emits_environment_receipt_for_the_bound_run_without_launching (test_release_browser_smoke.BrowserEvidence.test_cli_emits_environment_receipt_for_the_bound_run_without_launching) ... ok
+2026-11-30T13:07:38.7803936Z test_enumeration_and_external_network_policies_are_observable (test_release_browser_smoke.BrowserEvidence.test_enumeration_and_external_network_policies_are_observable) ... ok
+2026-11-30T13:07:39.8649046Z test_enumeration_modes_have_different_input_digests (test_release_browser_smoke.BrowserEvidence.test_enumeration_modes_have_different_input_digests) ... ok
+2026-11-30T13:07:40.5913766Z test_failed_owned_cleanup_takes_precedence_over_otherwise_good_receipts (test_release_browser_smoke.BrowserEvidence.test_failed_owned_cleanup_takes_precedence_over_otherwise_good_receipts) ... ok
+2026-11-30T13:07:40.9596578Z test_foot_evidence_rejects_frozen_shadow_and_same_side_steps (test_release_browser_smoke.BrowserEvidence.test_foot_evidence_rejects_frozen_shadow_and_same_side_steps) ... ok
+2026-11-30T13:07:43.7073009Z test_foreign_pid_cannot_supply_token_or_receive_shutdown (test_release_browser_smoke.BrowserEvidence.test_foreign_pid_cannot_supply_token_or_receive_shutdown) ... ok
+2026-11-30T13:07:44.4343804Z test_identical_support_screenshots_cannot_pass_as_visible_motion (test_release_browser_smoke.BrowserEvidence.test_identical_support_screenshots_cannot_pass_as_visible_motion) ... ok
+2026-11-30T13:07:45.1591123Z test_incomplete_visibility_is_environment_required_even_if_other_scenes_pass (test_release_browser_smoke.BrowserEvidence.test_incomplete_visibility_is_environment_required_even_if_other_scenes_pass) ... ok
+2026-11-30T13:07:45.6518987Z test_injected_observers_and_readers_parse_as_javascript (test_release_browser_smoke.BrowserEvidence.test_injected_observers_and_readers_parse_as_javascript) ... ok
+2026-11-30T13:07:46.1076106Z test_missing_browser_is_not_run_on_a_verified_candidate (test_release_browser_smoke.BrowserEvidence.test_missing_browser_is_not_run_on_a_verified_candidate) ... ok
+2026-11-30T13:07:46.4709517Z test_optional_distributed_bridge_uses_a_separately_labeled_browser_response (test_release_browser_smoke.BrowserEvidence.test_optional_distributed_bridge_uses_a_separately_labeled_browser_response) ... ok
+2026-11-30T13:07:46.8405348Z test_prior_http_binds_this_run_every_http_body_and_normal_shutdown (test_release_browser_smoke.BrowserEvidence.test_prior_http_binds_this_run_every_http_body_and_normal_shutdown) ... ok
+2026-11-30T13:07:47.5690350Z test_render_assertion_keeps_its_own_check_and_cleanup (test_release_browser_smoke.BrowserEvidence.test_render_assertion_keeps_its_own_check_and_cleanup) ... ok
+2026-11-30T13:07:48.2942872Z test_served_hash_mismatch_retains_both_hashes_and_revokes_attribution (test_release_browser_smoke.BrowserEvidence.test_served_hash_mismatch_retains_both_hashes_and_revokes_attribution) ... ok
+2026-11-30T13:07:48.7540567Z test_stale_http_receipt_prevents_launch (test_release_browser_smoke.BrowserEvidence.test_stale_http_receipt_prevents_launch) ... ok
+2026-11-30T13:07:49.2093140Z test_wrong_executable_prevents_browser_and_original_digests_are_recorded (test_release_browser_smoke.BrowserEvidence.test_wrong_executable_prevents_browser_and_original_digests_are_recorded) ... ok
+2026-11-30T13:07:49.9456142Z test_zero_real_observations_cannot_pass (test_release_browser_smoke.BrowserEvidence.test_zero_real_observations_cannot_pass) ... ok
+2026-11-30T13:07:50.6436310Z test_bad_real_candidate_pin_prevents_device_even_when_granted (test_release_camera_smoke.CameraDispatchTests.test_bad_real_candidate_pin_prevents_device_even_when_granted) ... ok
+2026-11-30T13:07:50.6580297Z test_changed_candidate_after_real_product_assertion_prevents_attribution (test_release_camera_smoke.CameraDispatchTests.test_changed_candidate_after_real_product_assertion_prevents_attribution) ... ok
+2026-11-30T13:07:50.6635510Z test_missing_pinned_package_prevents_launch (test_release_camera_smoke.CameraDispatchTests.test_missing_pinned_package_prevents_launch) ... ok
+2026-11-30T13:07:50.6724308Z test_no_grant_or_nonwindows_never_starts_probe (test_release_camera_smoke.CameraDispatchTests.test_no_grant_or_nonwindows_never_starts_probe) ... ok
+2026-11-30T13:07:50.6888589Z test_synthetic_child_keeps_bound_redacted_evidence_and_cleans_owned_fixture (test_release_camera_smoke.CameraDispatchTests.test_synthetic_child_keeps_bound_redacted_evidence_and_cleans_owned_fixture) ... ok
+2026-11-30T13:07:50.6890951Z test_absence_of_single_authorized_camera_and_owned_shutdown_are_distinct (test_release_camera_smoke.CameraReceiptTests.test_absence_of_single_authorized_camera_and_owned_shutdown_are_distinct) ... ok
+2026-11-30T13:07:50.6893305Z test_completed_requires_independent_reopen_and_returns_only_whitelisted_fields (test_release_camera_smoke.CameraReceiptTests.test_completed_requires_independent_reopen_and_returns_only_whitelisted_fields) ... ok
+2026-11-30T13:07:50.6895428Z test_known_assertions_unknown_diagnostic_and_partial_cleanup (test_release_camera_smoke.CameraReceiptTests.test_known_assertions_unknown_diagnostic_and_partial_cleanup) ... ok
+2026-11-30T13:07:50.6897907Z test_wrong_hash_stale_timestamp_short_run_and_false_phase_are_executor_errors (test_release_camera_smoke.CameraReceiptTests.test_wrong_hash_stale_timestamp_short_run_and_false_phase_are_executor_errors) ... ok
+2026-11-30T13:07:51.0765847Z test_bundled_shell_scripts_keep_lf_even_with_windows_autocrlf (test_release_candidate_builder.CandidateCheckoutBytes.test_bundled_shell_scripts_keep_lf_even_with_windows_autocrlf) ... ok
+2026-11-30T13:07:51.3306489Z test_existing_file_ancestor_is_rejected (test_release_candidate_builder.CandidatePathTests.test_existing_file_ancestor_is_rejected) ... ok
+2026-11-30T13:07:51.5332347Z test_new_directory_guard_does_not_create_output (test_release_candidate_builder.CandidatePathTests.test_new_directory_guard_does_not_create_output) ... ok
+2026-11-30T13:07:51.7906829Z test_redirected_ancestor_is_rejected_before_creation (test_release_candidate_builder.CandidatePathTests.test_redirected_ancestor_is_rejected_before_creation) ... ok
+2026-11-30T13:07:52.3851057Z test_windows_entry_rejects_junction_before_compiling_or_writing_reports (test_release_candidate_builder.CandidatePathTests.test_windows_entry_rejects_junction_before_compiling_or_writing_reports) ... ok
+2026-11-30T13:07:52.3861633Z test_browser_children_are_serial_and_their_stdout_keeps_named_receipts (test_release_contract_checks.NamedChecks.test_browser_children_are_serial_and_their_stdout_keeps_named_receipts) ... ok
+2026-11-30T13:07:52.3863096Z test_checks_exact_named_rows_including_real_failures (test_release_contract_checks.NamedChecks.test_checks_exact_named_rows_including_real_failures) ... ok
+2026-11-30T13:07:52.3864751Z test_zero_ignored_duplicate_and_wrong_exit_never_supply_a_pass (test_release_contract_checks.NamedChecks.test_zero_ignored_duplicate_and_wrong_exit_never_supply_a_pass) ... ok
+2026-11-30T13:07:54.9730719Z test_damaged_changed_and_unfilled_records_are_executor_errors (test_release_field_observation.CentralFieldImportTests.test_damaged_changed_and_unfilled_records_are_executor_errors) ... ok
+2026-11-30T13:07:57.1598603Z test_failed_observation_is_a_product_failure_and_unrestored_site_blocks_its_resource (test_release_field_observation.CentralFieldImportTests.test_failed_observation_is_a_product_failure_and_unrestored_site_blocks_its_resource) ... ok
+2026-11-30T13:08:02.5413962Z test_four_production_catalog_bindings_with_synthetic_records (test_release_field_observation.CentralFieldImportTests.test_four_production_catalog_bindings_with_synthetic_records) ... ok
+2026-11-30T13:08:05.3923890Z test_freeze_run_audit_retain_redacted_source_but_separate_real_observation (test_release_field_observation.CentralFieldImportTests.test_freeze_run_audit_retain_redacted_source_but_separate_real_observation) ... ok
+2026-11-30T13:08:08.2172038Z test_missing_receipt_or_authorization_is_specific_and_independent (test_release_field_observation.CentralFieldImportTests.test_missing_receipt_or_authorization_is_specific_and_independent) ... ok
+2026-11-30T13:08:08.2249809Z test_actual_installed_hashes_control_clean_install_assertion (test_release_field_observation.FieldProtocolTests.test_actual_installed_hashes_control_clean_install_assertion) ... ok
+2026-11-30T13:08:08.2275579Z test_boolean_authorization_time_and_cleanup_evidence_are_required (test_release_field_observation.FieldProtocolTests.test_boolean_authorization_time_and_cleanup_evidence_are_required) ... ok
+2026-11-30T13:08:08.2299798Z test_each_blank_form_and_nonphysical_observation_method_rejected (test_release_field_observation.FieldProtocolTests.test_each_blank_form_and_nonphysical_observation_method_rejected) ... ok
+2026-11-30T13:08:08.2325567Z test_four_case_protocols_and_independent_evidence_identity (test_release_field_observation.FieldProtocolTests.test_four_case_protocols_and_independent_evidence_identity) ... ok
+2026-11-30T13:08:08.2348067Z test_old_source_executable_ui_manifest_or_case_snapshot_rejected (test_release_field_observation.FieldProtocolTests.test_old_source_executable_ui_manifest_or_case_snapshot_rejected) ... ok
+2026-11-30T13:08:08.2392218Z test_spec_rejects_relative_network_or_device_locations (test_release_field_observation.FieldProtocolTests.test_spec_rejects_relative_network_or_device_locations) ... ok
+2026-11-30T13:08:08.7912579Z test_changed_http_bytes_keep_both_digests_and_fail (test_release_http_smoke.ReleaseHttpEvidenceTests.test_changed_http_bytes_keep_both_digests_and_fail) ... ok
+2026-11-30T13:08:08.7924932Z test_complete_foreign_descriptor_is_rejected_without_echoing_token (test_release_http_smoke.ReleaseHttpEvidenceTests.test_complete_foreign_descriptor_is_rejected_without_echoing_token) ... ok
+2026-11-30T13:08:08.7945561Z test_existing_run_is_not_overwritten (test_release_http_smoke.ReleaseHttpEvidenceTests.test_existing_run_is_not_overwritten) ... ok
+2026-11-30T13:08:09.3378922Z test_live_http_hashes_cover_index_wasm_and_texture (test_release_http_smoke.ReleaseHttpEvidenceTests.test_live_http_hashes_cover_index_wasm_and_texture) ... ok
+2026-11-30T13:08:09.3408398Z test_missing_frozen_manifest_never_starts_process_and_writes_failure (test_release_http_smoke.ReleaseHttpEvidenceTests.test_missing_frozen_manifest_never_starts_process_and_writes_failure) ... ok
+2026-11-30T13:08:09.8533890Z test_missing_http_file_records_status_and_fails (test_release_http_smoke.ReleaseHttpEvidenceTests.test_missing_http_file_records_status_and_fails) ... ok
+2026-11-30T13:08:09.8549718Z test_output_inside_ui_rejected_before_modifying_candidate (test_release_http_smoke.ReleaseHttpEvidenceTests.test_output_inside_ui_rejected_before_modifying_candidate) ... ok
+2026-11-30T13:08:09.9577910Z test_partial_descriptor_is_retried_until_owned_identity_is_complete (test_release_http_smoke.ReleaseHttpEvidenceTests.test_partial_descriptor_is_retried_until_owned_identity_is_complete) ... ok
+2026-11-30T13:08:10.4654053Z test_streamed_wasm_larger_than_api_cap_is_accepted (test_release_http_smoke.ReleaseHttpEvidenceTests.test_streamed_wasm_larger_than_api_cap_is_accepted) ... ok
+2026-11-30T13:08:12.0952931Z test_candidate_change_during_failed_install_is_an_executor_error (test_release_install_smoke.InstallSmokeTests.test_candidate_change_during_failed_install_is_an_executor_error) ... ok
+2026-11-30T13:08:12.1005374Z test_child_uses_the_same_system_temp_and_retains_redacted_bounded_errors (test_release_install_smoke.InstallSmokeTests.test_child_uses_the_same_system_temp_and_retains_redacted_bounded_errors) ... ok
+2026-11-30T13:08:12.6705755Z test_cold_teaching_assets_are_exact_complete_and_bound_to_source_and_staging (test_release_install_smoke.InstallSmokeTests.test_cold_teaching_assets_are_exact_complete_and_bound_to_source_and_staging) ... ok
+2026-11-30T13:08:12.9379520Z test_driver_and_installer_load_edition_local_modules (test_release_install_smoke.InstallSmokeTests.test_driver_and_installer_load_edition_local_modules) ... ok
+2026-11-30T13:08:13.1801686Z test_driver_refuses_an_unowned_path (test_release_install_smoke.InstallSmokeTests.test_driver_refuses_an_unowned_path) ... ok
+2026-11-30T13:08:13.3844218Z test_independent_build_pin_blocks_rewritten_auxiliary_manifest (test_release_install_smoke.InstallSmokeTests.test_independent_build_pin_blocks_rewritten_auxiliary_manifest) ... ok
+2026-11-30T13:08:13.8175269Z test_missing_or_identical_previous_is_not_real_upgrade_evidence (test_release_install_smoke.InstallSmokeTests.test_missing_or_identical_previous_is_not_real_upgrade_evidence) ... ok
+2026-11-30T13:08:14.0262986Z test_nonwindows_receipt_is_not_a_pass_and_starts_no_driver (test_release_install_smoke.InstallSmokeTests.test_nonwindows_receipt_is_not_a_pass_and_starts_no_driver) ... ok
+2026-11-30T13:08:14.1592772Z test_product_failure_and_unsupported_child_are_distinct (test_release_install_smoke.InstallSmokeTests.test_product_failure_and_unsupported_child_are_distinct) ... ok
+2026-11-30T13:08:17.5886846Z test_real_production_driver_fresh_and_distinct_upgrade (test_release_install_smoke.InstallSmokeTests.test_real_production_driver_fresh_and_distinct_upgrade) ... ok
+2026-11-30T13:08:18.6818026Z test_real_second_target_lock_restores_every_byte (test_release_install_smoke.InstallSmokeTests.test_real_second_target_lock_restores_every_byte) ... ok
+2026-11-30T13:08:18.6836833Z test_reject_reused_output_and_bundle_overlapping_evidence (test_release_install_smoke.InstallSmokeTests.test_reject_reused_output_and_bundle_overlapping_evidence) ... ok
+2026-11-30T13:08:19.1017933Z test_tampered_auxiliary_program_and_extra_native_file_rejected (test_release_install_smoke.InstallSmokeTests.test_tampered_auxiliary_program_and_extra_native_file_rejected) ... ok
+2026-11-30T13:08:19.1311699Z test_browser_launcher_without_real_binary_is_not_available (test_release_preflight.PreflightTests.test_browser_launcher_without_real_binary_is_not_available) ... ok
+2026-11-30T13:08:19.1336905Z test_byte_hash_mismatch_is_an_executor_error_even_when_other_prerequisites_are_missing (test_release_preflight.PreflightTests.test_byte_hash_mismatch_is_an_executor_error_even_when_other_prerequisites_are_missing) ... ok
+2026-11-30T13:08:19.1349841Z test_catalog_rejects_duplicate_unknown_paths_and_forward_dependencies (test_release_preflight.PreflightTests.test_catalog_rejects_duplicate_unknown_paths_and_forward_dependencies) ... ok
+2026-11-30T13:08:19.1361984Z test_context_validation_and_nonlocal_file_links (test_release_preflight.PreflightTests.test_context_validation_and_nonlocal_file_links) ... ok
+2026-11-30T13:08:19.1370125Z test_exact_camera_package_versions_are_an_environment_requirement (test_release_preflight.PreflightTests.test_exact_camera_package_versions_are_an_environment_requirement) ... ok
+2026-11-30T13:08:19.1447633Z test_explicit_cargo_and_browser_cache_do_not_need_a_user_profile (test_release_preflight.PreflightTests.test_explicit_cargo_and_browser_cache_do_not_need_a_user_profile) ... ok
+2026-11-30T13:08:19.1451921Z test_explicit_scope_and_dependency_cannot_activate_an_unbound_case (test_release_preflight.PreflightTests.test_explicit_scope_and_dependency_cannot_activate_an_unbound_case) ... ok
+2026-11-30T13:08:19.1487086Z test_fixed_catalog_includes_independent_evidence (test_release_preflight.PreflightTests.test_fixed_catalog_includes_independent_evidence) ... ok
+2026-11-30T13:08:19.1642562Z test_installed_toolsets_sdk_and_wasm_are_discovered_from_files (test_release_preflight.PreflightTests.test_installed_toolsets_sdk_and_wasm_are_discovered_from_files) ... ok
+2026-11-30T13:08:19.1649754Z test_missing_tools_files_platform_dependencies_and_permissions_stay_distinct (test_release_preflight.PreflightTests.test_missing_tools_files_platform_dependencies_and_permissions_stay_distinct) ... ok
+2026-11-30T13:08:19.2454092Z test_no_process_or_connection_and_no_private_descriptor_data_in_report (test_release_preflight.PreflightTests.test_no_process_or_connection_and_no_private_descriptor_data_in_report) ... ok
+2026-11-30T13:08:19.2460076Z test_permission_error_is_an_environment_gap_not_a_product_failure (test_release_preflight.PreflightTests.test_permission_error_is_an_environment_gap_not_a_product_failure) ... ok
+2026-11-30T13:08:19.2469538Z test_stat_only_weight_check_never_opens_content (test_release_preflight.PreflightTests.test_stat_only_weight_check_never_opens_content) ... ok
+2026-11-30T13:08:19.2476424Z test_undefined_or_busy_resources_do_not_start_owner_probes (test_release_preflight.PreflightTests.test_undefined_or_busy_resources_do_not_start_owner_probes) ... ok
+2026-11-30T13:08:19.2776670Z test_actual_synthetic_child_output_is_pinned_and_failed_assertion_is_retained (test_release_rust_checks.RustDispatchTests.test_actual_synthetic_child_output_is_pinned_and_failed_assertion_is_retained) ... ok
+2026-11-30T13:08:19.2850216Z test_empty_stdout_is_a_recorded_executor_error_even_with_zero_exit (test_release_rust_checks.RustDispatchTests.test_empty_stdout_is_a_recorded_executor_error_even_with_zero_exit) ... ok
+2026-11-30T13:08:19.2960070Z test_source_drift_after_positive_child_stays_executor_error (test_release_rust_checks.RustDispatchTests.test_source_drift_after_positive_child_stays_executor_error) ... ok
+2026-11-30T13:08:19.3021213Z test_windows_preflight_gate_does_not_launch (test_release_rust_checks.RustDispatchTests.test_windows_preflight_gate_does_not_launch) ... ok
+2026-11-30T13:08:19.3050408Z test_backend_needs_each_actual_integration_harness_and_records_partial_failures (test_release_rust_checks.RustEvidenceTests.test_backend_needs_each_actual_integration_harness_and_records_partial_failures) ... ok
+2026-11-30T13:08:19.3058560Z test_claimed_summary_without_assertions_is_not_a_product_result (test_release_rust_checks.RustEvidenceTests.test_claimed_summary_without_assertions_is_not_a_product_result) ... ok
+2026-11-30T13:08:19.3113971Z test_command_fixes_feature_filter_no_network_and_target (test_release_rust_checks.RustEvidenceTests.test_command_fixes_feature_filter_no_network_and_target) ... ok
+2026-11-30T13:08:19.3123239Z test_compiler_artifact_outside_requested_target_is_not_hashed (test_release_rust_checks.RustEvidenceTests.test_compiler_artifact_outside_requested_target_is_not_hashed) ... ok
+2026-11-30T13:08:19.3129298Z test_dependency_and_toolchain_gaps_are_different_from_build_errors (test_release_rust_checks.RustEvidenceTests.test_dependency_and_toolchain_gaps_are_different_from_build_errors) ... ok
+2026-11-30T13:08:19.3139261Z test_exact_named_onnx_empty_wrong_ignored_and_wrong_harness_are_distinct (test_release_rust_checks.RustEvidenceTests.test_exact_named_onnx_empty_wrong_ignored_and_wrong_harness_are_distinct) ... ok
+2026-11-30T13:08:19.3146135Z test_full_suites_reject_any_filtered_tests (test_release_rust_checks.RustEvidenceTests.test_full_suites_reject_any_filtered_tests) ... ok
+2026-11-30T13:08:19.3155143Z test_old_cache_artifact_cannot_supply_the_first_observed_build (test_release_rust_checks.RustEvidenceTests.test_old_cache_artifact_cannot_supply_the_first_observed_build) ... ok
+2026-11-30T13:08:19.3201415Z test_running_test_must_match_observed_compiler_executable_and_source (test_release_rust_checks.RustEvidenceTests.test_running_test_must_match_observed_compiler_executable_and_source) ... ok
+2026-11-30T13:08:19.3212189Z test_wasm_requires_current_package_and_target_compile_evidence_without_test_counts (test_release_rust_checks.RustEvidenceTests.test_wasm_requires_current_package_and_target_compile_evidence_without_test_counts) ... ok
+2026-11-30T13:08:19.3213159Z 
+2026-11-30T13:08:19.3213411Z ----------------------------------------------------------------------
+2026-11-30T13:08:19.3213835Z Ran 140 tests in 108.690s
+2026-11-30T13:08:19.3213972Z 
+2026-11-30T13:08:19.3214110Z OK (skipped=1)
+2026-11-30T13:08:19.4270970Z ##[group]Run node --test frontend/tests/robot-companion.test.mjs
+2026-11-30T13:08:19.4271595Z [36;1mnode --test frontend/tests/robot-companion.test.mjs[0m
+2026-11-30T13:08:19.4304148Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-30T13:08:19.4304517Z env:
+2026-11-30T13:08:19.4304808Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:19.4305251Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:08:19.4305695Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:19.4306130Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:19.4306523Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:19.4306833Z ##[endgroup]
+2026-11-30T13:08:19.7484610Z TAP version 13
+2026-11-30T13:08:21.0679426Z # (node:7992) MaxListenersExceededWarning: Possible EventTarget memory leak detected. 11 transitionend listeners added to TestNode. MaxListeners is 10. Use events.setMaxListeners() to increase limit
+2026-11-30T13:08:21.0681270Z # (Use `node --trace-warnings ...` to show where the warning was created)
+2026-11-30T13:08:21.0841841Z # Subtest: same-session live data, stale hold, reconnect and demo exit preserve real pose
+2026-11-30T13:08:21.0846496Z ok 1 - same-session live data, stale hold, reconnect and demo exit preserve real pose
+2026-11-30T13:08:21.0847843Z   ---
+2026-11-30T13:08:21.0848239Z   duration_ms: 16.8044
+2026-11-30T13:08:21.0848661Z   type: 'test'
+2026-11-30T13:08:21.0849028Z   ...
+2026-11-30T13:08:21.0849536Z # Subtest: A-live to B-unknown clears the old device pose
+2026-11-30T13:08:21.0850296Z ok 2 - A-live to B-unknown clears the old device pose
+2026-11-30T13:08:21.0851160Z   ---
+2026-11-30T13:08:21.0851489Z   duration_ms: 0.6441
+2026-11-30T13:08:21.0859934Z   type: 'test'
+2026-11-30T13:08:21.0860588Z   ...
+2026-11-30T13:08:21.0861124Z # Subtest: A-live to B-demo then exit never restores A
+2026-11-30T13:08:21.0861755Z ok 3 - A-live to B-demo then exit never restores A
+2026-11-30T13:08:21.0862237Z   ---
+2026-11-30T13:08:21.0862912Z   duration_ms: 0.6023
+2026-11-30T13:08:21.0863307Z   type: 'test'
+2026-11-30T13:08:21.0863608Z   ...
+2026-11-30T13:08:21.0864165Z # Subtest: hidden pages and offscreen elements stop RAF, then display the newest pose
+2026-11-30T13:08:21.0866933Z ok 4 - hidden pages and offscreen elements stop RAF, then display the newest pose
+2026-11-30T13:08:21.0895047Z   ---
+2026-11-30T13:08:21.0895445Z   duration_ms: 16.1178
+2026-11-30T13:08:21.0895783Z   type: 'test'
+2026-11-30T13:08:21.0896054Z   ...
+2026-11-30T13:08:21.0896666Z # Subtest: WebGL loss pauses rendering; restore rebuilds environment and keeps current pose
+2026-11-30T13:08:21.0927148Z ok 5 - WebGL loss pauses rendering; restore rebuilds environment and keeps current pose
+2026-11-30T13:08:21.0927846Z   ---
+2026-11-30T13:08:21.0928160Z   duration_ms: 4.8968
+2026-11-30T13:08:21.0928522Z   type: 'test'
+2026-11-30T13:08:21.0928830Z   ...
+2026-11-30T13:08:21.0929464Z # Subtest: unmount releases scene references, listeners and RAF; remount uses latest real pose
+2026-11-30T13:08:21.0932688Z ok 6 - unmount releases scene references, listeners and RAF; remount uses latest real pose
+2026-11-30T13:08:21.0933303Z   ---
+2026-11-30T13:08:21.0933518Z   duration_ms: 2.5998
+2026-11-30T13:08:21.0933780Z   type: 'test'
+2026-11-30T13:08:21.0933992Z   ...
+2026-11-30T13:08:21.0934480Z # Subtest: moods and greetings animate expression without altering the accepted head pose
+2026-11-30T13:08:21.0935046Z ok 7 - moods and greetings animate expression without altering the accepted head pose
+2026-11-30T13:08:21.0939806Z   ---
+2026-11-30T13:08:21.0940148Z   duration_ms: 1.9557
+2026-11-30T13:08:21.0940500Z   type: 'test'
+2026-11-30T13:08:21.0949483Z   ...
+2026-11-30T13:08:21.0950952Z # Subtest: shoulder, elbow, wrist and finger motion stays separate from hardware head pose
+2026-11-30T13:08:21.0954242Z ok 8 - shoulder, elbow, wrist and finger motion stays separate from hardware head pose
+2026-11-30T13:08:21.0959258Z   ---
+2026-11-30T13:08:21.0959659Z   duration_ms: 1.565
+2026-11-30T13:08:21.0959970Z   type: 'test'
+2026-11-30T13:08:21.0960358Z   ...
+2026-11-30T13:08:21.0960864Z # Subtest: reduced motion stops greeting and gaze movement without losing mood feedback
+2026-11-30T13:08:21.0963420Z ok 9 - reduced motion stops greeting and gaze movement without losing mood feedback
+2026-11-30T13:08:21.0963880Z   ---
+2026-11-30T13:08:21.0964111Z   duration_ms: 1.3073
+2026-11-30T13:08:21.0964335Z   type: 'test'
+2026-11-30T13:08:21.0964575Z   ...
+2026-11-30T13:08:21.0964947Z # Subtest: canvas taps and Enter greet while dragging changes only the viewer
+2026-11-30T13:08:21.0965582Z ok 10 - canvas taps and Enter greet while dragging changes only the viewer
+2026-11-30T13:08:21.0985205Z   ---
+2026-11-30T13:08:21.0985515Z   duration_ms: 2.5843
+2026-11-30T13:08:21.0985871Z   type: 'test'
+2026-11-30T13:08:21.0986183Z   ...
+2026-11-30T13:08:21.0986877Z # Subtest: the 1200 ms wave draws the same speed-bounded shoulder, elbow, wrist and fixed root at 12 and 60 Hz
+2026-11-30T13:08:21.0987927Z ok 11 - the 1200 ms wave draws the same speed-bounded shoulder, elbow, wrist and fixed root at 12 and 60 Hz
+2026-11-30T13:08:21.0988546Z   ---
+2026-11-30T13:08:21.0988907Z   duration_ms: 162.5389
+2026-11-30T13:08:21.0989273Z   type: 'test'
+2026-11-30T13:08:21.0989623Z   ...
+2026-11-30T13:08:21.0990177Z # Subtest: only the bound current Xiao Yu rig can admit a feasible authorized wave/stay
+2026-11-30T13:08:21.0990972Z ok 12 - only the bound current Xiao Yu rig can admit a feasible authorized wave/stay
+2026-11-30T13:08:21.0991529Z   ---
+2026-11-30T13:08:21.0991819Z   duration_ms: 343.0592
+2026-11-30T13:08:21.0992138Z   type: 'test'
+2026-11-30T13:08:21.0996083Z   ...
+2026-11-30T13:08:21.0996803Z # Subtest: on a strictly periodic 12 Hz display the terminal receipt waits for the first frame after 1200 ms
+2026-11-30T13:08:21.0997871Z ok 13 - on a strictly periodic 12 Hz display the terminal receipt waits for the first frame after 1200 ms
+2026-11-30T13:08:21.0998495Z   ---
+2026-11-30T13:08:21.0999047Z   duration_ms: 30.7793
+2026-11-30T13:08:21.1001100Z   type: 'test'
+2026-11-30T13:08:21.1001630Z   ...
+2026-11-30T13:08:21.1002308Z # Subtest: listening retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1004432Z ok 14 - listening retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1005610Z   ---
+2026-11-30T13:08:21.1005982Z   duration_ms: 36.7966
+2026-11-30T13:08:21.1006308Z   type: 'test'
+2026-11-30T13:08:21.1006633Z   ...
+2026-11-30T13:08:21.1010262Z # Subtest: speaking retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1013097Z ok 15 - speaking retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1014194Z   ---
+2026-11-30T13:08:21.1014757Z   duration_ms: 29.2738
+2026-11-30T13:08:21.1016856Z   type: 'test'
+2026-11-30T13:08:21.1017193Z   ...
+2026-11-30T13:08:21.1017699Z # Subtest: hidden page retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1020378Z ok 16 - hidden page retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1020929Z   ---
+2026-11-30T13:08:21.1021292Z   duration_ms: 31.3662
+2026-11-30T13:08:21.1021647Z   type: 'test'
+2026-11-30T13:08:21.1021941Z   ...
+2026-11-30T13:08:21.1023451Z # Subtest: offscreen element retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1024401Z ok 17 - offscreen element retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1024998Z   ---
+2026-11-30T13:08:21.1048163Z   duration_ms: 29.7442
+2026-11-30T13:08:21.1048829Z   type: 'test'
+2026-11-30T13:08:21.1049192Z   ...
+2026-11-30T13:08:21.1050915Z # Subtest: reduced motion retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1119435Z ok 18 - reduced motion retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1120406Z   ---
+2026-11-30T13:08:21.1120706Z   duration_ms: 28.0489
+2026-11-30T13:08:21.1120989Z   type: 'test'
+2026-11-30T13:08:21.1121238Z   ...
+2026-11-30T13:08:21.1121791Z # Subtest: character switch retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1214889Z ok 19 - character switch retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1215495Z   ---
+2026-11-30T13:08:21.1215821Z   duration_ms: 36.2621
+2026-11-30T13:08:21.1216186Z   type: 'test'
+2026-11-30T13:08:21.1216564Z   ...
+2026-11-30T13:08:21.1217263Z # Subtest: WebGL loss retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1255867Z ok 20 - WebGL loss retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1256486Z   ---
+2026-11-30T13:08:21.1256813Z   duration_ms: 26.7757
+2026-11-30T13:08:21.1257206Z   type: 'test'
+2026-11-30T13:08:21.1257541Z   ...
+2026-11-30T13:08:21.1259106Z # Subtest: unmount retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1260106Z ok 21 - unmount retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1260567Z   ---
+2026-11-30T13:08:21.1260890Z   duration_ms: 57.4441
+2026-11-30T13:08:21.1261188Z   type: 'test'
+2026-11-30T13:08:21.1261445Z   ...
+2026-11-30T13:08:21.1261999Z # Subtest: explicit cancel retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1262697Z ok 22 - explicit cancel retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1263164Z   ---
+2026-11-30T13:08:21.1263508Z   duration_ms: 27.1673
+2026-11-30T13:08:21.1263786Z   type: 'test'
+2026-11-30T13:08:21.1264057Z   ...
+2026-11-30T13:08:21.1264591Z # Subtest: profile change retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1265562Z ok 23 - profile change retires the old grant immediately and recovery uses the latest device pose
+2026-11-30T13:08:21.1266009Z   ---
+2026-11-30T13:08:21.1266248Z   duration_ms: 27.7031
+2026-11-30T13:08:21.1266538Z   type: 'test'
+2026-11-30T13:08:21.1266813Z   ...
+2026-11-30T13:08:21.1267264Z # Subtest: fresh synthetic attention owns only the expression pivot while the wave owns root and arm
+2026-11-30T13:08:21.1267870Z ok 24 - fresh synthetic attention owns only the expression pivot while the wave owns root and arm
+2026-11-30T13:08:21.1268276Z   ---
+2026-11-30T13:08:21.1278865Z   duration_ms: 21.0194
+2026-11-30T13:08:21.1279283Z   type: 'test'
+2026-11-30T13:08:21.1279630Z   ...
+2026-11-30T13:08:21.1280134Z # Subtest: a render failure on the final scene frame cannot report completion
+2026-11-30T13:08:21.1280702Z ok 25 - a render failure on the final scene frame cannot report completion
+2026-11-30T13:08:21.1281048Z   ---
+2026-11-30T13:08:21.1281341Z   duration_ms: 18.9837
+2026-11-30T13:08:21.1367940Z   type: 'test'
+2026-11-30T13:08:21.1368481Z   ...
+2026-11-30T13:08:21.1369284Z # Subtest: irregular render intervals bound actual angle changes at the edge of the reachable pose range
+2026-11-30T13:08:21.1370368Z ok 26 - irregular render intervals bound actual angle changes at the edge of the reachable pose range
+2026-11-30T13:08:21.1370992Z   ---
+2026-11-30T13:08:21.1371365Z   duration_ms: 25.1446
+2026-11-30T13:08:21.1371712Z   type: 'test'
+2026-11-30T13:08:21.1375144Z   ...
+2026-11-30T13:08:21.1379032Z # Subtest: sustained stop, privacy and profile barriers share joint ownership until explicitly released
+2026-11-30T13:08:21.1380193Z ok 27 - sustained stop, privacy and profile barriers share joint ownership until explicitly released
+2026-11-30T13:08:21.1380984Z   ---
+2026-11-30T13:08:21.1381340Z   duration_ms: 19.1489
+2026-11-30T13:08:21.1381983Z   type: 'test'
+2026-11-30T13:08:21.1382329Z   ...
+2026-11-30T13:08:21.1383005Z # Subtest: touching a viewport edge with zero visible area cannot register or revive an old mount
+2026-11-30T13:08:21.1383984Z ok 28 - touching a viewport edge with zero visible area cannot register or revive an old mount
+2026-11-30T13:08:21.1384630Z   ---
+2026-11-30T13:08:21.1384928Z   duration_ms: 35.2565
+2026-11-30T13:08:21.1385270Z   type: 'test'
+2026-11-30T13:08:21.1385578Z   ...
+2026-11-30T13:08:21.1386158Z # Subtest: room robot walks with alternating boot meshes and a following contact shadow
+2026-11-30T13:08:21.1387049Z ok 29 - room robot walks with alternating boot meshes and a following contact shadow
+2026-11-30T13:08:21.1387603Z   ---
+2026-11-30T13:08:21.1387910Z   duration_ms: 19.4348
+2026-11-30T13:08:21.1388266Z   type: 'test'
+2026-11-30T13:08:21.1388590Z   ...
+2026-11-30T13:08:21.1389182Z # Subtest: voice, greeting, viewer input and fresh head poses preempt the route in place
+2026-11-30T13:08:21.1390072Z ok 30 - voice, greeting, viewer input and fresh head poses preempt the route in place
+2026-11-30T13:08:21.1390640Z   ---
+2026-11-30T13:08:21.1390942Z   duration_ms: 25.573
+2026-11-30T13:08:21.1391277Z   type: 'test'
+2026-11-30T13:08:21.1391586Z   ...
+2026-11-30T13:08:21.1392615Z # Subtest: unsupported characters and standalone views keep their own stationary roots
+2026-11-30T13:08:21.1393563Z ok 31 - unsupported characters and standalone views keep their own stationary roots
+2026-11-30T13:08:21.1394156Z   ---
+2026-11-30T13:08:21.1394487Z   duration_ms: 44.0442
+2026-11-30T13:08:21.1394840Z   type: 'test'
+2026-11-30T13:08:21.1395183Z   ...
+2026-11-30T13:08:21.1395712Z # Subtest: roaming suspends without catch-up and remount starts a fresh route
+2026-11-30T13:08:21.1396506Z ok 32 - roaming suspends without catch-up and remount starts a fresh route
+2026-11-30T13:08:21.1397061Z   ---
+2026-11-30T13:08:21.1397385Z   duration_ms: 31.8056
+2026-11-30T13:08:21.1397730Z   type: 'test'
+2026-11-30T13:08:21.1398078Z   ...
+2026-11-30T13:08:21.1398642Z # Subtest: fixed-step circuit stays bounded and repeats across render rates and pauses
+2026-11-30T13:08:21.1399706Z ok 33 - fixed-step circuit stays bounded and repeats across render rates and pauses
+2026-11-30T13:08:21.1400269Z   ---
+2026-11-30T13:08:21.1400562Z   duration_ms: 16.0472
+2026-11-30T13:08:21.1400955Z   type: 'test'
+2026-11-30T13:08:21.1401269Z   ...
+2026-11-30T13:08:21.2403005Z # Subtest: late GLB success and failure after remount cannot replace the current character
+2026-11-30T13:08:21.2404092Z ok 34 - late GLB success and failure after remount cannot replace the current character
+2026-11-30T13:08:21.2404619Z   ---
+2026-11-30T13:08:21.2405078Z   duration_ms: 182.721
+2026-11-30T13:08:21.2405504Z   type: 'test'
+2026-11-30T13:08:21.2405995Z   ...
+2026-11-30T13:08:21.2962601Z # Subtest: late texture decode releases its texture and preserves the remounted fallback
+2026-11-30T13:08:21.2963455Z ok 35 - late texture decode releases its texture and preserves the remounted fallback
+2026-11-30T13:08:21.2963983Z   ---
+2026-11-30T13:08:21.2964261Z   duration_ms: 52.8462
+2026-11-30T13:08:21.2964630Z   type: 'test'
+2026-11-30T13:08:21.2964920Z   ...
+2026-11-30T13:08:23.2409405Z # Subtest: current binary glTF binds its local texture and redraws under reduced motion
+2026-11-30T13:08:23.2410689Z ok 36 - current binary glTF binds its local texture and redraws under reduced motion
+2026-11-30T13:08:23.2411675Z   ---
+2026-11-30T13:08:23.2412083Z   duration_ms: 32.0828
+2026-11-30T13:08:23.2453963Z   type: 'test'
+2026-11-30T13:08:23.2455425Z   ...
+2026-11-30T13:08:23.2456254Z # Subtest: the extended profile is opt-in and switching it retires the old permission before rebind
+2026-11-30T13:08:23.2457233Z ok 37 - the extended profile is opt-in and switching it retires the old permission before rebind
+2026-11-30T13:08:23.2457853Z   ---
+2026-11-30T13:08:23.2458230Z   duration_ms: 46.8981
+2026-11-30T13:08:23.2458996Z   type: 'test'
+2026-11-30T13:08:23.2459251Z   ...
+2026-11-30T13:08:23.2459711Z # Subtest: the rest fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2460681Z ok 38 - the rest fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2461319Z   ---
+2026-11-30T13:08:23.2461629Z   duration_ms: 52.4937
+2026-11-30T13:08:23.2461998Z   type: 'test'
+2026-11-30T13:08:23.2462324Z   ...
+2026-11-30T13:08:23.2463020Z # Subtest: the nod fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2464124Z ok 39 - the nod fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2464774Z   ---
+2026-11-30T13:08:23.2465119Z   duration_ms: 45.9898
+2026-11-30T13:08:23.2465485Z   type: 'test'
+2026-11-30T13:08:23.2466032Z   ...
+2026-11-30T13:08:23.2466769Z # Subtest: the listen fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2467877Z ok 40 - the listen fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2468565Z   ---
+2026-11-30T13:08:23.2468897Z   duration_ms: 52.1918
+2026-11-30T13:08:23.2469271Z   type: 'test'
+2026-11-30T13:08:23.2469606Z   ...
+2026-11-30T13:08:23.2470375Z # Subtest: the think fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2471419Z ok 41 - the think fixture drives the promised actual parts and keeps the hardware head and mood intact
+2026-11-30T13:08:23.2472070Z   ---
+2026-11-30T13:08:23.2472425Z   duration_ms: 75.3467
+2026-11-30T13:08:23.2472789Z   type: 'test'
+2026-11-30T13:08:23.2473111Z   ...
+2026-11-30T13:08:23.2473795Z # Subtest: the left sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+2026-11-30T13:08:23.2474662Z ok 42 - the left sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+2026-11-30T13:08:23.2475273Z   ---
+2026-11-30T13:08:23.2475603Z   duration_ms: 61.8483
+2026-11-30T13:08:23.2475951Z   type: 'test'
+2026-11-30T13:08:23.2476352Z   ...
+2026-11-30T13:08:23.2477186Z # Subtest: the right sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+2026-11-30T13:08:23.2478074Z ok 43 - the right sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+2026-11-30T13:08:23.2478679Z   ---
+2026-11-30T13:08:23.2478996Z   duration_ms: 53.3308
+2026-11-30T13:08:23.2479428Z   type: 'test'
+2026-11-30T13:08:23.2479748Z   ...
+2026-11-30T13:08:23.2480609Z # Subtest: upper-body admission rejects zero-time jumps, unreachable first targets, invalid sparse segments and joint sets
+2026-11-30T13:08:23.2481773Z ok 44 - upper-body admission rejects zero-time jumps, unreachable first targets, invalid sparse segments and joint sets
+2026-11-30T13:08:23.2482507Z   ---
+2026-11-30T13:08:23.2482858Z   duration_ms: 20.6328
+2026-11-30T13:08:23.2483270Z   type: 'test'
+2026-11-30T13:08:23.2483637Z   ...
+2026-11-30T13:08:23.2495846Z # Subtest: preempting a sparse trajectory checks the last displayed pose before replacing the old arm owner
+2026-11-30T13:08:23.2497520Z ok 45 - preempting a sparse trajectory checks the last displayed pose before replacing the old arm owner
+2026-11-30T13:08:23.2498188Z   ---
+2026-11-30T13:08:23.2498572Z   duration_ms: 20.6973
+2026-11-30T13:08:23.2498940Z   type: 'test'
+2026-11-30T13:08:23.2499254Z   ...
+2026-11-30T13:08:23.2499994Z # Subtest: camera cues preempt only AI expression owners; a sparse arm continues while its expression child follows the cue
+2026-11-30T13:08:23.2501138Z ok 46 - camera cues preempt only AI expression owners; a sparse arm continues while its expression child follows the cue
+2026-11-30T13:08:23.2501833Z   ---
+2026-11-30T13:08:23.2502177Z   duration_ms: 30.3884
+2026-11-30T13:08:23.2502538Z   type: 'test'
+2026-11-30T13:08:23.2502881Z   ...
+2026-11-30T13:08:23.2564779Z # Subtest: a failed final keyframe render restores the prior displayed Euler angles and interrupts its exact execution
+2026-11-30T13:08:23.2576385Z ok 47 - a failed final keyframe render restores the prior displayed Euler angles and interrupts its exact execution
+2026-11-30T13:08:23.2577252Z   ---
+2026-11-30T13:08:23.2577659Z   duration_ms: 21.9446
+2026-11-30T13:08:23.2578016Z   type: 'test'
+2026-11-30T13:08:23.2578331Z   ...
+2026-11-30T13:08:23.2578992Z # Subtest: a detached joint on an active upper-body mount retires it on the next scheduled frame
+2026-11-30T13:08:23.2579932Z ok 48 - a detached joint on an active upper-body mount retires it on the next scheduled frame
+2026-11-30T13:08:23.2580548Z   ---
+2026-11-30T13:08:23.2580927Z   duration_ms: 20.5586
+2026-11-30T13:08:23.2581175Z   type: 'test'
+2026-11-30T13:08:23.2581421Z   ...
+2026-11-30T13:08:23.2581851Z # Subtest: slow renders bound active motion and recovery from the prior successful render end
+2026-11-30T13:08:23.2582459Z ok 49 - slow renders bound active motion and recovery from the prior successful render end
+2026-11-30T13:08:23.2582869Z   ---
+2026-11-30T13:08:23.2583073Z   duration_ms: 35.8556
+2026-11-30T13:08:23.2583336Z   type: 'test'
+2026-11-30T13:08:23.2583570Z   ...
+2026-11-30T13:08:23.2584056Z # Subtest: admission inside an in-progress render charges its completion before moving the next frame
+2026-11-30T13:08:23.2584684Z ok 50 - admission inside an in-progress render charges its completion before moving the next frame
+2026-11-30T13:08:23.2585090Z   ---
+2026-11-30T13:08:23.2585333Z   duration_ms: 17.9857
+2026-11-30T13:08:23.2585577Z   type: 'test'
+2026-11-30T13:08:23.2585838Z   ...
+2026-11-30T13:08:23.2586232Z # Subtest: hidden required branches cannot register, complete, or resume a retired profile
+2026-11-30T13:08:23.2586898Z ok 51 - hidden required branches cannot register, complete, or resume a retired profile
+2026-11-30T13:08:23.2587284Z   ---
+2026-11-30T13:08:23.2587491Z   duration_ms: 24.1852
+2026-11-30T13:08:23.2587748Z   type: 'test'
+2026-11-30T13:08:23.2587976Z   ...
+2026-11-30T13:08:23.2588349Z # Subtest: losing visibility during the final render cannot confirm an invisible arm
+2026-11-30T13:08:23.2588944Z ok 52 - losing visibility during the final render cannot confirm an invisible arm
+2026-11-30T13:08:23.2590360Z   ---
+2026-11-30T13:08:23.2590625Z   duration_ms: 18.7375
+2026-11-30T13:08:23.2590878Z   type: 'test'
+2026-11-30T13:08:23.2591105Z   ...
+2026-11-30T13:08:23.2591537Z # Subtest: a partial rig write exception rolls back the last displayed pose and closes its execution
+2026-11-30T13:08:23.2592171Z ok 53 - a partial rig write exception rolls back the last displayed pose and closes its execution
+2026-11-30T13:08:23.2592601Z   ---
+2026-11-30T13:08:23.2592835Z   duration_ms: 16.7532
+2026-11-30T13:08:23.2593076Z   type: 'test'
+2026-11-30T13:08:23.2593317Z   ...
+2026-11-30T13:08:23.2593754Z # Subtest: a wholly missed out-and-back interrupts, while an actually rendered constant hold completes
+2026-11-30T13:08:23.2594386Z ok 54 - a wholly missed out-and-back interrupts, while an actually rendered constant hold completes
+2026-11-30T13:08:23.2594808Z   ---
+2026-11-30T13:08:23.2595018Z   duration_ms: 53.6616
+2026-11-30T13:08:23.2595278Z   type: 'test'
+2026-11-30T13:08:23.2595513Z   ...
+2026-11-30T13:08:23.2595977Z # Subtest: pose guard freezes the rendered left arm and root while the other arm and device readback stay live
+2026-11-30T13:08:23.2596636Z ok 55 - pose guard freezes the rendered left arm and root while the other arm and device readback stay live
+2026-11-30T13:08:23.2597053Z   ---
+2026-11-30T13:08:23.2597289Z   duration_ms: 29.4064
+2026-11-30T13:08:23.2597649Z   type: 'test'
+2026-11-30T13:08:23.2597884Z   ...
+2026-11-30T13:08:23.2598323Z # Subtest: pose guard freezes the rendered right arm and root while the other arm and device readback stay live
+2026-11-30T13:08:23.2598965Z ok 56 - pose guard freezes the rendered right arm and root while the other arm and device readback stay live
+2026-11-30T13:08:23.2599402Z   ---
+2026-11-30T13:08:23.2599716Z   duration_ms: 27.8677
+2026-11-30T13:08:23.2599997Z   type: 'test'
+2026-11-30T13:08:23.2600227Z   ...
+2026-11-30T13:08:23.2600704Z # Subtest: pose guard timer releases without a RAF, retains tombstones and ignores an old timer or release after recapture
+2026-11-30T13:08:23.2601450Z ok 57 - pose guard timer releases without a RAF, retains tombstones and ignores an old timer or release after recapture
+2026-11-30T13:08:23.2601908Z   ---
+2026-11-30T13:08:23.2602537Z   duration_ms: 33.9961
+2026-11-30T13:08:23.2602788Z   type: 'test'
+2026-11-30T13:08:23.2603064Z   ...
+2026-11-30T13:08:23.2603520Z # Subtest: pose guard invalidates pending captures immediately on all renderer lifecycle barriers
+2026-11-30T13:08:23.2604110Z ok 58 - pose guard invalidates pending captures immediately on all renderer lifecycle barriers
+2026-11-30T13:08:23.2604550Z   ---
+2026-11-30T13:08:23.2604774Z   duration_ms: 208.6936
+2026-11-30T13:08:23.2605034Z   type: 'test'
+2026-11-30T13:08:23.2605310Z   ...
+2026-11-30T13:08:23.2605747Z # Subtest: pose guard rejects unpresented, drifted or busy joints and cannot be bypassed by an ordinary grant
+2026-11-30T13:08:23.2606450Z ok 59 - pose guard rejects unpresented, drifted or busy joints and cannot be bypassed by an ordinary grant
+2026-11-30T13:08:23.2606895Z   ---
+2026-11-30T13:08:23.2607107Z   duration_ms: 21.5544
+2026-11-30T13:08:23.2607419Z   type: 'test'
+2026-11-30T13:08:23.2607626Z   ...
+2026-11-30T13:08:23.2608089Z # Subtest: pose guard checks time after confirming real joints and only retires the matching owner on reentry
+2026-11-30T13:08:23.2608736Z ok 60 - pose guard checks time after confirming real joints and only retires the matching owner on reentry
+2026-11-30T13:08:23.2609158Z   ---
+2026-11-30T13:08:23.2609440Z   duration_ms: 18.6323
+2026-11-30T13:08:23.2609683Z   type: 'test'
+2026-11-30T13:08:23.2609960Z   ...
+2026-11-30T13:08:23.2610432Z # Subtest: pose guard measures the positive render return and interrupts a late first draw without a started receipt
+2026-11-30T13:08:23.2611140Z ok 61 - pose guard measures the positive render return and interrupts a late first draw without a started receipt
+2026-11-30T13:08:23.2611752Z   ---
+2026-11-30T13:08:23.2611961Z   duration_ms: 71.3101
+2026-11-30T13:08:23.2612222Z   type: 'test'
+2026-11-30T13:08:23.2612446Z   ...
+2026-11-30T13:08:23.2612869Z # Subtest: short upper-body named actions admit only trajectories reachable at the advertised axis speed
+2026-11-30T13:08:23.2613523Z ok 62 - short upper-body named actions admit only trajectories reachable at the advertised axis speed
+2026-11-30T13:08:23.2613962Z   ---
+2026-11-30T13:08:23.2614194Z   duration_ms: 18.1792
+2026-11-30T13:08:23.2614424Z   type: 'test'
+2026-11-30T13:08:23.2614614Z   ...
+2026-11-30T13:08:23.2615020Z # Subtest: C1 v2 actual robot and coordinator deliver the arm-left trajectory and receipts
+2026-11-30T13:08:23.2615592Z ok 63 - C1 v2 actual robot and coordinator deliver the arm-left trajectory and receipts
+2026-11-30T13:08:23.2615991Z   ---
+2026-11-30T13:08:23.2616206Z   duration_ms: 32.0414
+2026-11-30T13:08:23.2616434Z   type: 'test'
+2026-11-30T13:08:23.2616670Z   ...
+2026-11-30T13:08:23.2617072Z # Subtest: C1 v2 actual robot and coordinator deliver the arm-right trajectory and receipts
+2026-11-30T13:08:23.2617681Z ok 64 - C1 v2 actual robot and coordinator deliver the arm-right trajectory and receipts
+2026-11-30T13:08:23.2618065Z   ---
+2026-11-30T13:08:23.2618285Z   duration_ms: 26.0142
+2026-11-30T13:08:23.2618538Z   type: 'test'
+2026-11-30T13:08:23.2618766Z   ...
+2026-11-30T13:08:23.2619181Z # Subtest: C1 v2 actual robot and coordinator deliver the named-rest trajectory and receipts
+2026-11-30T13:08:23.2619734Z ok 65 - C1 v2 actual robot and coordinator deliver the named-rest trajectory and receipts
+2026-11-30T13:08:23.2620102Z   ---
+2026-11-30T13:08:23.2620336Z   duration_ms: 35.0844
+2026-11-30T13:08:23.2620570Z   type: 'test'
+2026-11-30T13:08:23.2620910Z   ...
+2026-11-30T13:08:23.2621418Z # Subtest: C1 v2 actual robot and coordinator deliver the named-wave trajectory and receipts
+2026-11-30T13:08:23.2622066Z ok 66 - C1 v2 actual robot and coordinator deliver the named-wave trajectory and receipts
+2026-11-30T13:08:23.2622459Z   ---
+2026-11-30T13:08:23.2622700Z   duration_ms: 27.6763
+2026-11-30T13:08:23.2622950Z   type: 'test'
+2026-11-30T13:08:23.2623210Z   ...
+2026-11-30T13:08:23.2623586Z # Subtest: C1 v2 actual robot and coordinator deliver the named-nod trajectory and receipts
+2026-11-30T13:08:23.2624157Z ok 67 - C1 v2 actual robot and coordinator deliver the named-nod trajectory and receipts
+2026-11-30T13:08:23.2624548Z   ---
+2026-11-30T13:08:23.2624757Z   duration_ms: 25.9787
+2026-11-30T13:08:23.2625056Z   type: 'test'
+2026-11-30T13:08:23.2625262Z   ...
+2026-11-30T13:08:23.2625673Z # Subtest: C1 v2 actual robot and coordinator deliver the named-listen trajectory and receipts
+2026-11-30T13:08:23.2626258Z ok 68 - C1 v2 actual robot and coordinator deliver the named-listen trajectory and receipts
+2026-11-30T13:08:23.2626654Z   ---
+2026-11-30T13:08:23.2626895Z   duration_ms: 67.5004
+2026-11-30T13:08:23.2627163Z   type: 'test'
+2026-11-30T13:08:23.2627402Z   ...
+2026-11-30T13:08:23.2627816Z # Subtest: C1 v2 actual robot and coordinator deliver the named-think trajectory and receipts
+2026-11-30T13:08:23.2628405Z ok 69 - C1 v2 actual robot and coordinator deliver the named-think trajectory and receipts
+2026-11-30T13:08:23.2628783Z   ---
+2026-11-30T13:08:23.2629018Z   duration_ms: 30.629
+2026-11-30T13:08:23.2629292Z   type: 'test'
+2026-11-30T13:08:23.2629518Z   ...
+2026-11-30T13:08:23.2629985Z # Subtest: the published coordinate fixture reproduces both native Object3D chains and every binary64 wire angle
+2026-11-30T13:08:23.2630663Z ok 70 - the published coordinate fixture reproduces both native Object3D chains and every binary64 wire angle
+2026-11-30T13:08:23.2631154Z   ---
+2026-11-30T13:08:23.2631391Z   duration_ms: 43.2614
+2026-11-30T13:08:23.2631622Z   type: 'test'
+2026-11-30T13:08:23.2631941Z   ...
+2026-11-30T13:08:23.2632400Z # Subtest: a guarded arm compares the actual parent frames, Euler order and unadvertised axes before transfer
+2026-11-30T13:08:23.2633040Z ok 71 - a guarded arm compares the actual parent frames, Euler order and unadvertised axes before transfer
+2026-11-30T13:08:23.2633614Z   ---
+2026-11-30T13:08:23.2633821Z   duration_ms: 21.4728
+2026-11-30T13:08:23.2634069Z   type: 'test'
+2026-11-30T13:08:23.2634289Z   ...
+2026-11-30T13:08:23.2634699Z # Subtest: an external change to an executing pivot or path cannot become the reported terminal pose
+2026-11-30T13:08:23.2635368Z ok 72 - an external change to an executing pivot or path cannot become the reported terminal pose
+2026-11-30T13:08:23.2635772Z   ---
+2026-11-30T13:08:23.2636002Z   duration_ms: 39.8993
+2026-11-30T13:08:23.2636246Z   type: 'test'
+2026-11-30T13:08:23.2636453Z   ...
+2026-11-30T13:08:23.2636966Z # Subtest: one element-local owner survives rerenders, receives one interruption and rejects every stale writer after handoff
+2026-11-30T13:08:23.2637761Z ok 73 - one element-local owner survives rerenders, receives one interruption and rejects every stale writer after handoff
+2026-11-30T13:08:23.2638240Z   ---
+2026-11-30T13:08:23.2638453Z   duration_ms: 19.1503
+2026-11-30T13:08:23.2638677Z   type: 'test'
+2026-11-30T13:08:23.2638921Z   ...
+2026-11-30T13:08:23.2639391Z # Subtest: synchronous unmount in the registering notification invalidates an acquisition before it returns
+2026-11-30T13:08:23.2640037Z ok 74 - synchronous unmount in the registering notification invalidates an acquisition before it returns
+2026-11-30T13:08:23.2640467Z   ---
+2026-11-30T13:08:23.2640671Z   duration_ms: 17.658
+2026-11-30T13:08:23.2640930Z   type: 'test'
+2026-11-30T13:08:23.2641202Z   ...
+2026-11-30T13:08:23.2641653Z # Subtest: cold and expired rendering require a completed GPU fence and a new uninterrupted presentation window
+2026-11-30T13:08:23.2642329Z ok 75 - cold and expired rendering require a completed GPU fence and a new uninterrupted presentation window
+2026-11-30T13:08:23.2642810Z   ---
+2026-11-30T13:08:23.2643053Z   duration_ms: 36.1997
+2026-11-30T13:08:23.2643353Z   type: 'test'
+2026-11-30T13:08:23.2643589Z   ...
+2026-11-30T13:08:23.2644111Z # Subtest: measured GPU pressure reduces the real product buffer below native DPR and keeps the same articulated mesh
+2026-11-30T13:08:23.2644778Z ok 76 - measured GPU pressure reduces the real product buffer below native DPR and keeps the same articulated mesh
+2026-11-30T13:08:23.2645250Z   ---
+2026-11-30T13:08:23.2645513Z   duration_ms: 21.8379
+2026-11-30T13:08:23.2645755Z   type: 'test'
+2026-11-30T13:08:23.2645981Z   ...
+2026-11-30T13:08:23.2646417Z # Subtest: a persistently slow mount reports one unavailable state across budget changes until real GPU recovery
+2026-11-30T13:08:23.2647111Z ok 77 - a persistently slow mount reports one unavailable state across budget changes until real GPU recovery
+2026-11-30T13:08:23.2647546Z   ---
+2026-11-30T13:08:23.2647805Z   duration_ms: 18.5663
+2026-11-30T13:08:23.2648056Z   type: 'test'
+2026-11-30T13:08:23.2648268Z   ...
+2026-11-30T13:08:23.2648728Z # Subtest: a blocking render call can reduce quality when its fenced GPU work completes on the next short RAF
+2026-11-30T13:08:23.2649376Z ok 78 - a blocking render call can reduce quality when its fenced GPU work completes on the next short RAF
+2026-11-30T13:08:23.2649823Z   ---
+2026-11-30T13:08:23.2650041Z   duration_ms: 17.7353
+2026-11-30T13:08:23.2650285Z   type: 'test'
+2026-11-30T13:08:23.2650528Z   ...
+2026-11-30T13:08:23.2650966Z # Subtest: ResizeObserver revokes a zero-width mount once and only fresh warm frames permit a new execution
+2026-11-30T13:08:23.2651689Z ok 79 - ResizeObserver revokes a zero-width mount once and only fresh warm frames permit a new execution
+2026-11-30T13:08:23.2652125Z   ---
+2026-11-30T13:08:23.2652359Z   duration_ms: 20.5779
+2026-11-30T13:08:23.2652604Z   type: 'test'
+2026-11-30T13:08:23.2652826Z   ...
+2026-11-30T13:08:23.2653629Z # Subtest: all five named actions and both sparse arms respect actual axis speed across irregular 17–231 ms draws
+2026-11-30T13:08:23.2654404Z ok 80 - all five named actions and both sparse arms respect actual axis speed across irregular 17–231 ms draws
+2026-11-30T13:08:23.2654921Z   ---
+2026-11-30T13:08:23.2655189Z   duration_ms: 162.1057
+2026-11-30T13:08:23.2655437Z   type: 'test'
+2026-11-30T13:08:23.2655643Z   ...
+2026-11-30T13:08:23.2656228Z # Subtest: a visible wrist motion cannot certify a wholly missed excursion on the same arm’s shoulder
+2026-11-30T13:08:23.2656877Z ok 81 - a visible wrist motion cannot certify a wholly missed excursion on the same arm’s shoulder
+2026-11-30T13:08:23.2657307Z   ---
+2026-11-30T13:08:23.2657525Z   duration_ms: 19.4744
+2026-11-30T13:08:23.2657759Z   type: 'test'
+2026-11-30T13:08:23.2658033Z   ...
+2026-11-30T13:08:23.2658448Z # Subtest: a timeout on the visible GPU reports a soft fallback, then native recovery can warm and authorize
+2026-11-30T13:08:23.2659124Z ok 82 - a timeout on the visible GPU reports a soft fallback, then native recovery can warm and authorize
+2026-11-30T13:08:23.2659532Z   ---
+2026-11-30T13:08:23.2659745Z   duration_ms: 24.6192
+2026-11-30T13:08:23.2660036Z   type: 'test'
+2026-11-30T13:08:23.2660260Z   ...
+2026-11-30T13:08:23.2660767Z # Subtest: disposal inside a terminal listener can remount one scene without retaining any old render callback
+2026-11-30T13:08:23.2661427Z ok 83 - disposal inside a terminal listener can remount one scene without retaining any old render callback
+2026-11-30T13:08:23.2661846Z   ---
+2026-11-30T13:08:23.2662075Z   duration_ms: 38.9111
+2026-11-30T13:08:23.2662338Z   type: 'test'
+2026-11-30T13:08:23.2662561Z   ...
+2026-11-30T13:08:23.2662979Z # Subtest: a CSS-hidden canvas retires once and an ancestor mutation restarts its stopped loop with a fresh owner
+2026-11-30T13:08:23.2663615Z ok 84 - a CSS-hidden canvas retires once and an ancestor mutation restarts its stopped loop with a fresh owner
+2026-11-30T13:08:23.2664057Z   ---
+2026-11-30T13:08:23.2664840Z   duration_ms: 19.6124
+2026-11-30T13:08:23.2665116Z   type: 'test'
+2026-11-30T13:08:23.2665343Z   ...
+2026-11-30T13:08:23.2665811Z # Subtest: a terminal owner status can only confirm the matching actual endpoint and cannot roll back a new intention
+2026-11-30T13:08:23.2666526Z ok 85 - a terminal owner status can only confirm the matching actual endpoint and cannot roll back a new intention
+2026-11-30T13:08:23.2666987Z   ---
+2026-11-30T13:08:23.2667243Z   duration_ms: 18.8348
+2026-11-30T13:08:23.2667590Z   type: 'test'
+2026-11-30T13:08:23.2667797Z   ...
+2026-11-30T13:08:23.2668247Z # Subtest: a busy GPU receives no additional scene, pose step or receipt at either end of an admitted wave
+2026-11-30T13:08:23.2668880Z ok 86 - a busy GPU receives no additional scene, pose step or receipt at either end of an admitted wave
+2026-11-30T13:08:23.2669321Z   ---
+2026-11-30T13:08:23.2669541Z   duration_ms: 19.148
+2026-11-30T13:08:23.2669778Z   type: 'test'
+2026-11-30T13:08:23.2670012Z   ...
+2026-11-30T13:08:23.2670467Z # Subtest: a foreground media-rule change can wake a CSS-hidden element while background documents have no probe
+2026-11-30T13:08:23.2671186Z ok 87 - a foreground media-rule change can wake a CSS-hidden element while background documents have no probe
+2026-11-30T13:08:23.2671616Z   ---
+2026-11-30T13:08:23.2671825Z   duration_ms: 22.2023
+2026-11-30T13:08:23.2672073Z   type: 'test'
+2026-11-30T13:08:23.2672292Z   ...
+2026-11-30T13:08:23.2672725Z # Subtest: the actual shared shadow depth material is disposed once, preserving custom mesh shadow hooks
+2026-11-30T13:08:23.2673386Z ok 88 - the actual shared shadow depth material is disposed once, preserving custom mesh shadow hooks
+2026-11-30T13:08:23.2673794Z   ---
+2026-11-30T13:08:23.2674031Z   duration_ms: 16.0853
+2026-11-30T13:08:23.2674268Z   type: 'test'
+2026-11-30T13:08:23.2674514Z   ...
+2026-11-30T13:08:23.3067051Z 1..88
+2026-11-30T13:08:23.3067450Z # tests 88
+2026-11-30T13:08:23.3068211Z # suites 0
+2026-11-30T13:08:23.3068932Z # pass 88
+2026-11-30T13:08:23.3069313Z # fail 0
+2026-11-30T13:08:23.3069722Z # cancelled 0
+2026-11-30T13:08:23.3070123Z # skipped 0
+2026-11-30T13:08:23.3070763Z # todo 0
+2026-11-30T13:08:23.3071183Z # duration_ms 3594.8845
+2026-11-30T13:08:23.4309189Z ##[group]Run New-Item -ItemType Directory -Force target | Out-Null
+2026-11-30T13:08:23.4309603Z [36;1mNew-Item -ItemType Directory -Force target | Out-Null[0m
+2026-11-30T13:08:23.4310354Z [36;1mpython -B scripts/validation/release_acceptance.py preflight --root . --catalog scripts/validation/release_cases_v1.json --output target/windows-acceptance-preflight.json > target/windows-preflight-console.json[0m
+2026-11-30T13:08:23.4311038Z [36;1m$preflightCode = $LASTEXITCODE[0m
+2026-11-30T13:08:23.4311257Z [36;1mif ($preflightCode -notin @(0, 2)) {[0m
+2026-11-30T13:08:23.4311519Z [36;1m  Get-Content target/windows-preflight-console.json[0m
+2026-11-30T13:08:23.4311764Z [36;1m  exit $preflightCode[0m
+2026-11-30T13:08:23.4311923Z [36;1m}[0m
+2026-11-30T13:08:23.4312243Z [36;1m$preflight = Get-Content target/windows-acceptance-preflight.json -Raw | ConvertFrom-Json[0m
+2026-11-30T13:08:23.4312734Z [36;1m$eligible = @($preflight.cases | Where-Object { $_.available }).Count[0m
+2026-11-30T13:08:23.4313261Z [36;1mWrite-Host ("Read-only preflight: " + $eligible + " eligible of " + $preflight.cases.Count + "; no acceptance cases were executed.")[0m
+2026-11-30T13:08:23.4314275Z [36;1mexit 0[0m
+2026-11-30T13:08:23.4346209Z shell: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command ". '{0}'"
+2026-11-30T13:08:23.4346633Z env:
+2026-11-30T13:08:23.4346858Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:23.4347256Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:08:23.4347606Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:23.4347958Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:23.4348309Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:23.4348609Z ##[endgroup]
+2026-11-30T13:08:24.6428307Z Read-only preflight: 12 eligible of 31; no acceptance cases were executed.
+2026-11-30T13:08:24.6767560Z ##[group]Run actions/upload-artifact@v4
+2026-11-30T13:08:24.6767982Z with:
+2026-11-30T13:08:24.6768245Z   name: windows-acceptance-preflight
+2026-11-30T13:08:24.6768626Z   path: target/windows-acceptance-preflight.json
+2026-11-30T13:08:24.6769002Z   if-no-files-found: error
+2026-11-30T13:08:24.6769276Z   retention-days: 14
+2026-11-30T13:08:24.6769526Z   compression-level: 6
+2026-11-30T13:08:24.6769776Z   overwrite: false
+2026-11-30T13:08:24.6770416Z   include-hidden-files: false
+2026-11-30T13:08:24.6770696Z env:
+2026-11-30T13:08:24.6771060Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:24.6771662Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-30T13:08:24.6772212Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:24.6772711Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:24.6773239Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-30T13:08:24.6773631Z ##[endgroup]
+2026-11-30T13:08:24.8662477Z (node:5684) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-30T13:08:24.8664000Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-30T13:08:24.8693530Z With the provided path, there will be 1 file uploaded
+2026-11-30T13:08:24.8698064Z Artifact name is valid!
+2026-11-30T13:08:24.8700469Z Root directory input is valid!
+2026-11-30T13:08:25.1466129Z Beginning upload of artifact content to blob storage
+2026-11-30T13:08:25.1641803Z (node:5684) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T13:08:25.3330421Z Uploaded bytes 1798
+2026-11-30T13:08:25.3802466Z Finished uploading artifact content to blob storage!
+2026-11-30T13:08:25.3803424Z SHA256 digest of uploaded artifact zip is 4792739d58eac7aaf9ba0b008baa31b877340799276c9a9a73f1c63791d16564
+2026-11-30T13:08:25.3805260Z Finalizing artifact upload
+2026-11-30T13:08:25.7612511Z Artifact windows-acceptance-preflight.zip successfully finalized. Artifact ID 15381036262
+2026-11-30T13:08:25.7613510Z Artifact windows-acceptance-preflight has been successfully uploaded! Final size is 1798 bytes. Artifact ID is 15381036262
+2026-11-30T13:08:25.7620705Z Artifact download URL: https://github.com/heeh02/AI-Tutor/actions/runs/46424966340/artifacts/15381036262
+2026-11-30T13:08:25.7888699Z Post job cleanup.
+2026-11-30T13:08:25.9119654Z (node:5520) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-30T13:08:25.9120288Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-30T13:08:25.9349876Z Post job cleanup.
+2026-11-30T13:08:26.0678784Z (node:1520) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-30T13:08:26.0679508Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-30T13:08:26.0923693Z Post job cleanup.
+2026-11-30T13:08:26.2538473Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-11-30T13:08:26.2777067Z git version 2.56.1.windows.1
+2026-11-30T13:08:26.2829468Z Temporarily overriding HOME='D:\a\_temp\d81ffe06-fe9c-4cf4-a8c7-cafee7d404c7' before making global git config changes
+2026-11-30T13:08:26.2830422Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-30T13:08:26.2839103Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\AI-Tutor\AI-Tutor
+2026-11-30T13:08:26.3112485Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-11-30T13:08:26.3379253Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-11-30T13:08:26.8503588Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-30T13:08:26.8743056Z http.https://github.com/.extraheader
+2026-11-30T13:08:26.8778851Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-11-30T13:08:26.9038776Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-11-30T13:08:27.3518210Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-30T13:08:27.3780302Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-11-30T13:08:27.8731652Z Cleaning up orphan processes
+2026-11-30T13:08:27.9343447Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/setup-python@v5, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

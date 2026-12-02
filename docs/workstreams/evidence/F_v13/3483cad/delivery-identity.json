@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "base_sha": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "source_sha": "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
+  "git_tree_sha": "44bfc47fd8715044be3f1bbd9997c3b0ed2ac2b9",
+  "preceding_candidate": "c06739fefadf56ef9084e53a24d9489eec732f43",
+  "correction_paths": [
+    "scripts/validation/test_release_browser_smoke.py",
+    "scripts/validation/test_release_portable.py"
+  ],
+  "product_code_changed_by_correction": false,
+  "source_commits": [
+    "2ecb7a4ab0d493fce0895a89246a2b34c4b14bf8",
+    "39f947601cccb9a091678e47b62788beb6fe226a",
+    "0fa74dfa8817a34eb8c0ca4579ec2c710db414b8",
+    "9319cbfd4f7dc327b5a7ae851e3245af70226e00",
+    "c06739fefadf56ef9084e53a24d9489eec732f43",
+    "3483cad89a921eabe0cd14d3ba0fa03877bab1a1"
+  ]
+}

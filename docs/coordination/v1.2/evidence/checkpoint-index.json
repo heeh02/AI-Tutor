@@ -1,0 +1,86 @@
+[
+  {
+    "file": "backend-all-targets-checkpoint.txt",
+    "sha256": "be0dda4667d1126c1aeab8d62531f4182105dd05d8e4b17284ad7a852a5746f9",
+    "bytes": 142224,
+    "original_log": "/tmp/ai-tutor-final-backend.log"
+  },
+  {
+    "file": "ui-native-285.txt",
+    "sha256": "5b9f1223e586a4276731cf9639d6e69e0f49988d3ac206d39ce7b37a61e4d8ee",
+    "bytes": 29192,
+    "original_log": "/tmp/pm_ab_rebind_ui.log"
+  },
+  {
+    "file": "node-191.txt",
+    "sha256": "1901b9a8169c2b2010d2e6510f37fe0e4863439e0f872a4b2ea776cfe8895fcd",
+    "bytes": 45685,
+    "original_log": "/tmp/pm_ab_node.log"
+  },
+  {
+    "file": "core-webgl-four-scenes.txt",
+    "sha256": "98bd134e636f1f7beec1eb19a6e545eabc03e0acb5774b5f8acce1b693fbfb8c",
+    "bytes": 3461,
+    "original_log": "/tmp/pm_ab_rebind_core_diagnose.log"
+  },
+  {
+    "file": "release-python-128.txt",
+    "sha256": "a37e928e1d886d1b78383d7ac3828da435ccfb023c2186a36a09b8ba1735e125",
+    "bytes": 25327,
+    "original_log": "/tmp/ai-tutor-cf-cold-all-python.log"
+  },
+  {
+    "file": "c-runtime-python-32.txt",
+    "sha256": "b7374c46b4e8b3880dea1849637ae37fb0b7a1b426255648e3d74652ee2d36ba",
+    "bytes": 5588,
+    "original_log": "/tmp/ai-tutor-cf-c-python.log"
+  },
+  {
+    "file": "omni-python-33.txt",
+    "sha256": "d58726b3bc7f9b8170071cd86a2bf2df3d1acfbdce96b74a60a22513d0fe367c",
+    "bytes": 5080,
+    "original_log": "/tmp/ai-tutor-cf-omni-python.log"
+  },
+  {
+    "file": "teaching-rust-six.txt",
+    "sha256": "926704b3edad3b5054a5d63e5b4c781e2a949659ce807f141d00e9065564093f",
+    "bytes": 995,
+    "original_log": "/tmp/ai-tutor-cf-teaching-final-named.log"
+  },
+  {
+    "file": "teaching-rust-six.json",
+    "sha256": "c83ee1ffd1b2797a523f2999fed59bf2077104501e1f79876ff0c82ebb059a7e",
+    "bytes": 1465,
+    "original_log": "/tmp/ai-tutor-cf-teaching-final-named.json"
+  },
+  {
+    "file": "teaching-cold-root.txt",
+    "sha256": "84192e5bcb34e722f9c7166bc7947191a22cc8fcc38352ff669b5fc79b112a69",
+    "bytes": 3000,
+    "original_log": "/tmp/ai-tutor-cf-teaching-cold.log"
+  },
+  {
+    "file": "story-browser-96546be.txt",
+    "sha256": "9ada8165c5b8a23ddf28f65fc074887634f625371c4c6e763ffb17d78f0d6cf1",
+    "bytes": 4875,
+    "original_log": "/tmp/ai-tutor-de-real-browser-final-96546be.log"
+  },
+  {
+    "file": "voice-keyboard-96546be.txt",
+    "sha256": "323ccdd5683878eaa3307c247925f2a9ace7d00e2d21a3b0e1290a2b897f2d11",
+    "bytes": 4824,
+    "original_log": "/tmp/pm_ab_product_keyboard.log"
+  },
+  {
+    "file": "voice-pointer-obstruction-96546be.txt",
+    "sha256": "3c5cb2d3ecb4f008eebaffe30a2abce5283bd090d1ef65f3268c34eb438dd6c2",
+    "bytes": 13364,
+    "original_log": "/tmp/pm_ab_product_final_voice.log"
+  },
+  {
+    "file": "webgl-matrix-projection.json",
+    "sha256": "95f1320ad09f1615cfa7806c6da9855cbf3e120963a5ac0ed47c2fb100d658e8",
+    "bytes": 174901,
+    "original_report_sha256": "837286abc0baddf5105452ad14578f5e5a1cfb6d1f647f236dff5e7ccc540a8f"
+  }
+]

@@ -6,6 +6,9 @@ use std::sync::Arc;
 mod motion_routing;
 #[path = "omni.rs"]
 mod omni;
+#[path = "teaching_routing.rs"]
+mod teaching_routing;
+use teaching_routing::TeachingPrompts;
 
 const POLICY_PATH: &str = "runtime/teaching-provider-policy.json";
 const UNAVAILABLE: &str =
@@ -16,6 +19,7 @@ enum Selection {
     Kimi,
     FlashOff,
     FlashLow,
+    Senior,
     Omni,
     Invalid,
 }
@@ -24,6 +28,7 @@ impl Selection {
         match self {
             Self::FlashOff => Ok("non_thinking"),
             Self::FlashLow => Ok("thinking_low"),
+            Self::Senior => Ok("senior_high"),
             _ => bail!("foreground_selection_unavailable"),
         }
     }
@@ -77,6 +82,8 @@ pub(crate) struct ForegroundRuntime {
     omni: Option<Arc<omni::OmniRuntime>>,
     #[cfg(test)]
     motion_transport: Option<mpsc::Sender<motion_routing::ScriptedMotionRequest>>,
+    #[cfg(test)]
+    teaching_transport: Option<teaching_routing::ScriptedTeachingTransport>,
 }
 impl ForegroundRuntime {
     pub(crate) fn kimi() -> Self {
@@ -90,6 +97,8 @@ impl ForegroundRuntime {
             omni: None,
             #[cfg(test)]
             motion_transport: None,
+            #[cfg(test)]
+            teaching_transport: None,
         }
     }
     fn load(root: &Path) -> Self {
@@ -156,6 +165,15 @@ impl ForegroundRuntime {
         );
         Ok(())
     }
+    pub(super) fn ensure_ready_for_route(
+        &self,
+        policy: Option<&TeachingRoutePolicy>,
+    ) -> Result<()> {
+        if policy.is_some() && self.selected == Selection::Omni {
+            return Ok(());
+        }
+        self.ensure_ready()
+    }
     pub(crate) async fn stop(&self) {
         if let Some(service) = &self.omni {
             service.stop().await;
@@ -174,11 +192,18 @@ impl ForegroundRuntime {
 }
 
 impl KimiProvider {
+    pub(crate) fn omni_reader(&self, voice: String) -> Option<crate::audio::OmniReader> {
+        let service = self.foreground.omni.as_ref()?.clone();
+        Some(Arc::new(move |text, speed| {
+            let service = service.clone();
+            let voice = voice.clone();
+            Box::pin(async move { service.read_verbatim(&text, &voice, speed).await })
+        }))
+    }
     /// Only Workstation selects this policy. Explicit Kimi diagnostics keep new().
     pub(crate) fn new_for_workstation(root: PathBuf) -> Result<Self> {
-        let foreground = ForegroundRuntime::load(&root);
-        let mut provider = Self::new(root)?;
-        provider.foreground = foreground;
+        let mut provider = Self::new(&root)?;
+        provider.foreground = ForegroundRuntime::load(&root);
         Ok(provider)
     }
     pub fn foreground_status(&self) -> Value {
@@ -250,12 +275,27 @@ impl KimiProvider {
             result = service.infer(payload) => result,
         }
     }
-    pub(crate) async fn generate_flash_whole(&self, request: &Value) -> Result<Value> {
+    pub(crate) fn uses_local_teaching_primary(&self) -> bool {
+        self.foreground.selected == Selection::Omni
+    }
+    pub(crate) async fn generate_flash_whole(
+        &self,
+        request: &Value,
+        policy: Option<TeachingRoutePolicy>,
+    ) -> Result<Value> {
         let generation = request["generation"]
             .as_u64()
             .ok_or_else(|| anyhow!("教学请求缺少代次"))?;
         let (sender, mut receiver) = mpsc::channel(SEGMENT_CHANNEL_CAPACITY);
-        let operation = self.generate_segments(request, generation, sender);
+        let operation = async {
+            match policy {
+                Some(policy) => {
+                    self.generate_segments_with_route_policy(request, generation, sender, policy)
+                        .await
+                }
+                None => self.generate_segments(request, generation, sender).await,
+            }
+        };
         let drain = async { while receiver.recv().await.is_some() {} };
         let (result, ()) = tokio::join!(operation, drain);
         Ok(result?.into_reply())
@@ -267,30 +307,26 @@ impl KimiProvider {
         sender: mpsc::Sender<TutorSegment>,
         mut cancellation: watch::Receiver<bool>,
         metrics: &mut Value,
+        route_policy: Option<&TeachingRoutePolicy>,
+        deadline: Option<tokio::time::Instant>,
     ) -> Result<ValidatedTutorReply> {
+        if let Some(route_policy) = route_policy {
+            return self
+                .run_teaching_route(
+                    request,
+                    generation,
+                    sender,
+                    cancellation,
+                    metrics,
+                    route_policy,
+                    deadline.ok_or_else(|| anyhow!("teaching_route_deadline_missing"))?,
+                )
+                .await;
+        }
         if self.foreground.selected == Selection::Omni {
-            let policy = String::from_utf8(read_bounded_file(
-                &self.root.join("prompts/tutor_core.md"),
-                32 * 1024,
-            )?)
-            .map_err(|_| anyhow!("teaching_policy_utf8_invalid"))?;
-            let schema = serde_json::from_slice(&read_bounded_file(
-                &self.root.join("implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"),
-                128 * 1024,
-            )?)?;
-            let prompt = complete_prompt(&policy, schema, request)?;
-            let agent = String::from_utf8(read_bounded_file(
-                &self.root.join("prompts/tutor-agent.md"),
-                32 * 1024,
-            )?)
-            .map_err(|_| anyhow!("teaching_agent_utf8_invalid"))?
-            .replace("\r\n", "\n");
-            ensure!(agent.starts_with("---\n"), "teaching_agent_header_invalid");
-            let system = agent[4..]
-                .split_once("\n---\n")
-                .ok_or_else(|| anyhow!("teaching_agent_body_missing"))?
-                .1
-                .trim();
+            let prompts = TeachingPrompts::load(&self.root)?;
+            let prompt = prompts.complete(request)?;
+            let system = &prompts.system;
             self.foreground.ensure_ready()?;
             ensure!(!*cancellation.borrow(), "foreground_cancelled");
             let service = self
@@ -344,29 +380,9 @@ impl KimiProvider {
                 .client
                 .as_ref()
                 .ok_or_else(|| anyhow!("foreground_http_client_unavailable"))?;
-            let policy = String::from_utf8(read_bounded_file(
-                &self.root.join("prompts/tutor_core.md"),
-                32 * 1024,
-            )?)
-            .map_err(|_| anyhow!("teaching_policy_utf8_invalid"))?;
-            let schema = serde_json::from_slice(&read_bounded_file(
-                &self.root.join("implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"),
-                128 * 1024,
-            )?)?;
-            let prompt = stream_prompt_metadata(&policy, schema, request)?;
-            let agent = String::from_utf8(read_bounded_file(
-                &self.root.join("prompts/tutor-agent.md"),
-                32 * 1024,
-            )?)
-            .map_err(|_| anyhow!("teaching_agent_utf8_invalid"))?
-            .replace("\r\n", "\n");
-            ensure!(agent.starts_with("---\n"), "teaching_agent_header_invalid");
-            let system = agent[4..]
-                .split_once("\n---\n")
-                .ok_or_else(|| anyhow!("teaching_agent_body_missing"))?
-                .1
-                .trim();
-            ensure!(!system.is_empty(), "teaching_agent_body_empty");
+            let prompts = TeachingPrompts::load(&self.root)?;
+            let prompt = prompts.metadata(request)?;
+            let system = &prompts.system;
             ensure!(!*cancellation.borrow(), "请求已取消");
             self.increment("requests");
             self.increment("deepseek_segment_requests");

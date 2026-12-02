@@ -1,0 +1,43 @@
+{
+  "candidate_manifest_sha256": "604ac82904a2967b3816aa6f5b458f1becf2d070f3a0b56ad1c6d495f142778c",
+  "canonical_catalog_git_blob_sha256": "b4e3b69e84e4a40a5bc1455d3b5a15d92c735d446ac3822c42ac9e0665dd2e37",
+  "counts": {
+    "FAIL": 0,
+    "NOT_RUN": 13,
+    "PASS": 18
+  },
+  "decision": "BLOCKED_INCOMPLETE",
+  "decision_program_sha256": "53ccafcb17499d91998928ad0ba38111f96b97b101a4068cf87bb788526cc08c",
+  "error_count": 0,
+  "exit_code": 2,
+  "failed_cases": [],
+  "freeze_sha256": "2d5db68e7670ee40d1ded6e21afd286dab35ef444a77a2ff2904a7443dffb2e0",
+  "kind": "public_candidate_admission",
+  "pending_cases": [
+    "f.release.webgl"
+  ],
+  "policy": "internal-software-trial",
+  "private_decision_sha256": "17865075c98256c3cb3c4c0c12d9d3d71acd9043d1435eed3d9f35eaab7c083a",
+  "required_cases": [
+    "a.motion_lifecycle",
+    "ab.m1.wave_stay",
+    "b.rig_interruption",
+    "c.capability_evidence",
+    "c.teaching_fallback",
+    "d.visible_delivery",
+    "d.windows.ui_tests",
+    "de.m1.story",
+    "e.learning_memory",
+    "f.install.portable",
+    "f.release.http",
+    "f.release.python_fixtures",
+    "f.release.webgl",
+    "f.toolchain.fixtures",
+    "f.windows.frozen_install",
+    "f.windows.wasm_check"
+  ],
+  "run_id": "0e8388fa60594fa2a5520db2cd2bf7bd",
+  "run_sha256": "6e853f307ebbd8760a94345eeceb588906c4beef520e42e8f81d9c2b0e042483",
+  "schema_version": 1,
+  "source_sha": "c02b6e218a6512da76e15bf4f81482dbccf758fd"
+}

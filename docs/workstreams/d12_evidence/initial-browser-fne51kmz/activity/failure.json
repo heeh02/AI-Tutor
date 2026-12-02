@@ -1,0 +1,90 @@
+{
+  "case": "activity",
+  "browser": "151.0.7922.34",
+  "error": "Locator expected to have attribute 'story'\nActual value: None\nError: element(s) not found \nCall log:\n  - Expect \"to_have_attribute\" with timeout 5000ms\n  - waiting for locator(\".voice-activity-label\")\n\nAria snapshot:\n- link \"Skip to voice companion\":\n  - /url: \"#/voice\"\n- banner:\n  - link \"AI Tutor home\":\n    - /url: \"#/home\"\n    - strong: AI Tutor\n    - text: LEARNING AND EVERYDAY COMPANIONSHIP\n  - text: Connected locally 界面 / Interface\n  - combobox \"Interface language / 界面语言\":\n    - option \"中文\"\n    - option \"English\" [selected]\n  - button \"Parent center\": Parents\n- navigation \"Main navigation\":\n  - link \"Home\":\n    - /url: \"#/home\"\n  - link \"Activities\":\n    - /url: \"#/activities\"\n  - link \"Growth\":\n    - /url: \"#/records\"\n- main:\n  - region \"Activity selection\":\n    - status: Checking the new activity. Both drafts are kept here until it is confirmed.\n    - text: Original text draft\n    - textbox \"Original text draft\"\n  - region \"Activities\":\n    - heading \"Activities\" [level=1]\n    - group \"Choose an activity to preview\":\n      - button \"Interactive stories Original stories with choices Previewing\" [pressed]:\n        - strong: Interactive stories\n        - text: Original stories with choices Previewing\n      - button \"Ask why Learning, nature, space and everyday life Preview\":\n        - strong: Ask why\n        - text: Learning, nature, space and everyday life Preview\n      - button \"Play together Drawing, crafts and word games Preview\":\n        - strong: Play together\n        - text: Drawing, crafts and word games Preview\n      - button \"Feelings and experiences Talk about experiences and feelings Preview\":\n        - strong: Feelings and experiences\n        - text: Talk about experiences and feelings Preview\n    - region \"Interactive stories\":\n      - text: Activity preview\n      - heading \"Interactive stories\" [level=2]\n      - paragraph: Original stories with choices\n      - group: How the tutor will guide you\n      - button \"Start activity\" [disabled]\n  - text: AI Tutor ✦ Learning and everyday companion for children Local camera & voice · You control your learning records",
+  "posts": [
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_49b5949e21254255a478a6d22e30773b",
+          "namespace": "simulator",
+          "session_id": "session_c78738823f4248acadfecda406f3332c"
+        },
+        "renderer_instance_id": "motion-8dac5ce60b18d8d3154e7b9770a8fa08",
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ],
+    [
+      "/api/companion/motion/execution/cancel",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_49b5949e21254255a478a6d22e30773b",
+          "namespace": "simulator",
+          "session_id": "session_c78738823f4248acadfecda406f3332c"
+        },
+        "reason": "unmounted",
+        "renderer": {
+          "execution_epoch": 2122739065937042,
+          "renderer_instance_id": "motion-8dac5ce60b18d8d3154e7b9770a8fa08",
+          "rig_version": "wave_stay_v1"
+        },
+        "request_id": "motion-b0a7ee7e3c6e68edf1940fcda47b85ae"
+      }
+    ],
+    [
+      "/api/audio/playback/stop",
+      {}
+    ],
+    [
+      "/api/activities/start",
+      {
+        "activity_kind": "story",
+        "client_submission_id": "activity-51eb3152834a8ea29c59d6f1a9aaf5c2",
+        "expected_current_session_id": "session_c78738823f4248acadfecda406f3332c",
+        "expected_generation": 0,
+        "learner_epoch": 0,
+        "learner_id": "sim_49b5949e21254255a478a6d22e30773b",
+        "namespace": "simulator"
+      }
+    ],
+    [
+      "/api/audio/playback/stop",
+      {}
+    ],
+    [
+      "/api/companion/renderer/register",
+      {
+        "contract_version": "companion_motion_c1_v1",
+        "expected_identity": {
+          "generation": 0,
+          "learner_epoch": 0,
+          "learner_id": "sim_49b5949e21254255a478a6d22e30773b",
+          "namespace": "simulator",
+          "session_id": "session_797e7174805c4aff8a667d41b28c7c9d"
+        },
+        "renderer_instance_id": "motion-f129354a819aa4e12f67c6d5c135a453",
+        "rig": {
+          "named_actions": [
+            "wave"
+          ],
+          "rig_id": "xiaoyu_lite",
+          "rig_version": "wave_stay_v1"
+        }
+      }
+    ]
+  ],
+  "page_errors": []
+}

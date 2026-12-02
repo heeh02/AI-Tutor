@@ -1,0 +1,18 @@
+{
+  "sqlite_version": "3.53.1",
+  "database": "in-memory synthetic keyset fixture",
+  "other_events": 100000,
+  "technical_events": 100,
+  "page_size": 16,
+  "pages": 7,
+  "all_unique_in_descending_order": true,
+  "elapsed_ms": 1.142,
+  "integrity_check": "ok",
+  "query_plan": [
+    "SEARCH e USING INDEX scene_demonstration_event_cursor (learner_id=? AND rowid<?)",
+    "SEARCH m USING INDEX sqlite_autoindex_education_event_meta_1 (event_id=?)",
+    "SEARCH s USING INDEX sqlite_autoindex_sessions_1 (session_id=?)"
+  ],
+  "query_sha256": "3c505c1ff277453d0696020141e818b36603bd620ac84d156a7f6d32aa61bc18",
+  "partial_index_ddl_sha256": "fd5a70c3b1fc2506a46b9a70a67954c57d019a301f7d6a5e1478b68f27517d60"
+}

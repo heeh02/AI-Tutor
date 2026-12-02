@@ -1,0 +1,4522 @@
+{
+  "assets": {
+    "git": {
+      "sha": "d36e3039f3f2feb1aa0aaac6769d726bb0bf938f",
+      "dirty": false
+    },
+    "manifest_sha256": "bdcbf253baefa2ac0e96584951d1d194fa93ce6f7ea03483944c74c6faf96b74",
+    "wasm_sha256": "415f00483c801a03243c314771f45313a932d941ccf834178410cb3481ec4471",
+    "files": 32,
+    "mode": "pinned_dist"
+  },
+  "product_plan_at_default_viewport_and_dpr": [
+    {
+      "surface": "voice",
+      "input": "pointer",
+      "scenario": "complete",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-complete-2026-11-30T11-48-55.262Z-13",
+          "FAIL"
+        ]
+      ],
+      "status": "FAIL"
+    },
+    {
+      "surface": "home",
+      "input": "keyboard",
+      "scenario": "complete",
+      "stale_state": false,
+      "runs": [],
+      "status": "NOT_RUN"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "complete",
+      "stale_state": true,
+      "runs": [],
+      "status": "NOT_RUN"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reduced-motion",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-reduced-motion-2026-11-30T12-02-56.134Z-11",
+          "FAIL"
+        ]
+      ],
+      "status": "FAIL"
+    },
+    {
+      "surface": "home",
+      "input": "pointer",
+      "scenario": "activity-change",
+      "stale_state": false,
+      "runs": [],
+      "status": "NOT_RUN"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "record-start",
+      "stale_state": false,
+      "runs": [],
+      "status": "NOT_RUN"
+    },
+    {
+      "surface": "home",
+      "input": "keyboard",
+      "scenario": "reenter-planning",
+      "stale_state": false,
+      "runs": [
+        [
+          "product-reenter-planning-2026-11-30T11-49-55.063Z-11",
+          "FAIL"
+        ]
+      ],
+      "status": "FAIL"
+    },
+    {
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reenter-claimed",
+      "stale_state": false,
+      "runs": [],
+      "status": "NOT_RUN"
+    }
+  ],
+  "runs": [
+    {
+      "raw_sha256": "bb0115de153cca7500934e2799f0e4d3d2e8d8c10cb4c87bc1ded0a9c364c7cc",
+      "run": "c1-http-2026-11-30T11-50-42.255Z-13",
+      "status": "FAIL",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "browser": "158.0.8127.0",
+      "model": "scripted",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          240,
+          224
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-c1-http.browser.mjs": "195d1b2811016f9fd4bcaf9a8ebd765c57d2ac04d004c39db7b26873a25a8335",
+          "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+          "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d",
+          "companion-v12-c1-faults.mjs": "c99a2863b6a06d2d1201bd249122239031549ff6d99e45b8a4bb6823b6f8ad2d"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "AssertionError [ERR_ASSERTION]: {\"instruction\":\"wave\",\"outcome\":\"interrupted\",\"reason\":\"preempted\",\"reports\":[[1,\"started\",25],[2,\"interrupted\",108.33333333333333]]}\n+ actual - expected\n+ 'interrupted'\n- 'completed'",
+      "asset_responses": {
+        "assets": {
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/companion-c1-transport.js": 200,
+          "/assets/companion-execution-bridge.js": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 21,
+        "first_draw_ms": 365.3000000002794,
+        "first_ready_ms": 2599.5,
+        "max_gap_ms": 878.7999999998137,
+        "stable_draws": 19,
+        "stable_ms": 1216.6000000000931,
+        "graphics_quality": "low",
+        "motion_target_hz": 24,
+        "pixel_ratio": 0.8,
+        "shadow_map_size": 512,
+        "long_draw_gaps": 1,
+        "gpu_completed_draws": 21,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 4,
+          "programs": 8,
+          "draw_calls": 85,
+          "gpu_fences": 0
+        }
+      },
+      "cases": [
+        {
+          "name": "wave",
+          "status": "FAIL",
+          "error": "AssertionError [ERR_ASSERTION]: {\"instruction\":\"wave\",\"outcome\":\"interrupted\",\"reason\":\"preempted\",\"reports\":[[1,\"started\",25],[2,\"interrupted\",108.33333333333333]]}"
+        },
+        {
+          "name": "nod",
+          "status": "NOT_RUN",
+          "reason": "PREVIOUS_CASE_FAILED"
+        },
+        {
+          "name": "left",
+          "status": "NOT_RUN",
+          "reason": "PREVIOUS_CASE_FAILED"
+        },
+        {
+          "name": "right",
+          "status": "NOT_RUN",
+          "reason": "PREVIOUS_CASE_FAILED"
+        }
+      ],
+      "observed": {
+        "calls": [
+          [
+            "register",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "plan",
+            200,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28",
+            null,
+            null
+          ],
+          [
+            "observe",
+            200,
+            null,
+            null,
+            null
+          ],
+          [
+            "claim",
+            200,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28",
+            "authorized",
+            null
+          ],
+          [
+            "receipt",
+            200,
+            null,
+            "started",
+            null
+          ],
+          [
+            "receipt",
+            200,
+            null,
+            "interrupted",
+            null
+          ],
+          [
+            "cancel",
+            200,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28",
+            "interrupted",
+            null
+          ],
+          [
+            "status",
+            200,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28",
+            "interrupted",
+            null
+          ]
+        ],
+        "events": [
+          [
+            "owner_state",
+            null,
+            null,
+            null
+          ],
+          [
+            "binding",
+            null,
+            null,
+            null
+          ],
+          [
+            "owner_state",
+            null,
+            null,
+            null
+          ],
+          [
+            "owner_state",
+            null,
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "planning",
+            null,
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "planned_only",
+            null,
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "owner_state",
+            null,
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "authorized",
+            null,
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "owner_state",
+            null,
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "receipt",
+            null,
+            null,
+            null
+          ],
+          [
+            "receipt_delivery",
+            "acknowledged",
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "receipt",
+            null,
+            null,
+            null
+          ],
+          [
+            "owner_state",
+            null,
+            "frame_gap",
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "binding",
+            null,
+            null,
+            null
+          ],
+          [
+            "receipt_delivery",
+            "acknowledged",
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ],
+          [
+            "cancel_delivery",
+            "sent",
+            null,
+            "motion-49c896c2-1ec1-43d0-9ae3-73eeadac2a28"
+          ]
+        ],
+        "at_failure": {
+          "state": "warming",
+          "reason": "gpu_pending",
+          "frame_count": 25,
+          "first_draw_ms": 365.3000000002794,
+          "first_ready_ms": 2599.5,
+          "max_gap_ms": 878.7999999998137,
+          "stable_draws": 0,
+          "stable_ms": 0,
+          "graphics_quality": "low",
+          "motion_target_hz": 24,
+          "pixel_ratio": 0.8,
+          "shadow_map_size": 512,
+          "long_draw_gaps": 2,
+          "gpu_completed_draws": 24,
+          "last_release": null,
+          "resources": {
+            "listeners": 15,
+            "observers": 3,
+            "timers": 0,
+            "raf_pending": 1,
+            "geometries": 85,
+            "textures": 4,
+            "programs": 8,
+            "draw_calls": 85,
+            "gpu_fences": 1
+          }
+        }
+      }
+    },
+    {
+      "raw_sha256": "22b931889be05071a119119b5e058928405c4f6d0672d2c86429b17f78bf906a",
+      "run": "c1-http-2026-11-30T11-50-51.763Z-112",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "browser": "158.0.8127.0",
+      "model": "scripted",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          240,
+          224
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-c1-http.browser.mjs": "195d1b2811016f9fd4bcaf9a8ebd765c57d2ac04d004c39db7b26873a25a8335",
+          "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+          "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d",
+          "companion-v12-c1-faults.mjs": "c99a2863b6a06d2d1201bd249122239031549ff6d99e45b8a4bb6823b6f8ad2d"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/robot-companion.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/companion-c1-transport.js": 200,
+          "/assets/companion-execution-bridge.js": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 22,
+        "first_draw_ms": 515.2000000001863,
+        "first_ready_ms": 2663,
+        "max_gap_ms": 433.6999999997206,
+        "stable_draws": 20,
+        "stable_ms": 1266.1000000000931,
+        "graphics_quality": "low",
+        "motion_target_hz": 24,
+        "pixel_ratio": 0.8,
+        "shadow_map_size": 512,
+        "long_draw_gaps": 1,
+        "gpu_completed_draws": 22,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 4,
+          "programs": 8,
+          "draw_calls": 85,
+          "gpu_fences": 0
+        }
+      },
+      "cases": [
+        {
+          "name": "register-drop",
+          "status": "PASS",
+          "receipts": [
+            [
+              1,
+              "started",
+              66.66666666666667
+            ],
+            [
+              2,
+              "completed",
+              1200
+            ]
+          ],
+          "client_result": {
+            "status": "accepted"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "injected": "drop-reply",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "register",
+              "status": 200,
+              "replay": true
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": false
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "started",
+              "replay": false,
+              "seq": 1
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "completed",
+              "replay": false,
+              "seq": 2
+            }
+          ],
+          "delivery": {
+            "outbox_depth": 0,
+            "owner": {
+              "phase": "terminal",
+              "outcome": "completed"
+            },
+            "terminal": {
+              "status": "acknowledged",
+              "receipt_seq": 2,
+              "request_id": "motion-1ce63188-b4ec-4ee2-ad3e-e4c3c217113d",
+              "execution_id": "wave-231025400101384-motion-1ce63188-b4ec-4ee2-ad3e-e4c3c217113d"
+            },
+            "cancel": {}
+          }
+        },
+        {
+          "name": "observe-drop",
+          "status": "PASS",
+          "receipts": [
+            [
+              1,
+              "started",
+              41.666666666666664
+            ],
+            [
+              2,
+              "completed",
+              1200
+            ]
+          ],
+          "client_result": {
+            "status": "accepted"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "injected": "drop-reply",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": true
+            },
+            {
+              "op": "claim",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": false
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "started",
+              "replay": false,
+              "seq": 1
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "completed",
+              "replay": false,
+              "seq": 2
+            }
+          ],
+          "delivery": {
+            "outbox_depth": 0,
+            "owner": {
+              "phase": "terminal",
+              "outcome": "completed"
+            },
+            "terminal": {
+              "status": "acknowledged",
+              "receipt_seq": 2,
+              "request_id": "motion-0fdda8c0-e266-46fa-a13a-e69875d3ecf9",
+              "execution_id": "wave-231025400101385-motion-0fdda8c0-e266-46fa-a13a-e69875d3ecf9"
+            },
+            "cancel": {}
+          }
+        },
+        {
+          "name": "claim-drop",
+          "status": "PASS",
+          "receipts": [
+            [
+              1,
+              "started",
+              16.666666666666668
+            ],
+            [
+              2,
+              "completed",
+              1200
+            ]
+          ],
+          "client_result": {
+            "status": "accepted"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "injected": "drop-reply",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": false
+            },
+            {
+              "op": "status",
+              "status": 200,
+              "core_phase": "authorized"
+            },
+            {
+              "op": "claim",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": true
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "started",
+              "replay": false,
+              "seq": 1
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "completed",
+              "replay": false,
+              "seq": 2
+            }
+          ],
+          "delivery": {
+            "outbox_depth": 0,
+            "owner": {
+              "phase": "terminal",
+              "outcome": "completed"
+            },
+            "terminal": {
+              "status": "acknowledged",
+              "receipt_seq": 2,
+              "request_id": "motion-3b51192d-afda-4be9-b96e-9cf8c03f2a09",
+              "execution_id": "wave-231025400101386-motion-3b51192d-afda-4be9-b96e-9cf8c03f2a09"
+            },
+            "cancel": {}
+          }
+        },
+        {
+          "name": "terminal-drop",
+          "status": "PASS",
+          "receipts": [
+            [
+              1,
+              "started",
+              75
+            ],
+            [
+              2,
+              "completed",
+              1200
+            ]
+          ],
+          "client_result": {
+            "status": "accepted"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": false
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "started",
+              "replay": false,
+              "seq": 1
+            },
+            {
+              "op": "receipt",
+              "injected": "drop-reply",
+              "status": 200,
+              "core_phase": "completed",
+              "replay": false,
+              "seq": 2
+            },
+            {
+              "op": "status",
+              "status": 200,
+              "core_phase": "completed"
+            }
+          ],
+          "delivery": {
+            "outbox_depth": 0,
+            "owner": {
+              "phase": "terminal",
+              "outcome": "completed"
+            },
+            "terminal": {
+              "status": "acknowledged",
+              "receipt_seq": 2,
+              "request_id": "motion-384886ca-a9ac-471e-aeea-74bd6d279721",
+              "execution_id": "wave-231025400101387-motion-384886ca-a9ac-471e-aeea-74bd6d279721"
+            },
+            "cancel": {}
+          }
+        }
+      ]
+    },
+    {
+      "raw_sha256": "da816e3cfdbaad8adc7c0b5687eb1d80eeb68b3bb00f4f7a84145c1551e5c910",
+      "run": "c1-http-2026-11-30T11-50-55.647Z-212",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "browser": "158.0.8127.0",
+      "model": "scripted",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          240,
+          224
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-c1-http.browser.mjs": "195d1b2811016f9fd4bcaf9a8ebd765c57d2ac04d004c39db7b26873a25a8335",
+          "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+          "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d",
+          "companion-v12-c1-faults.mjs": "c99a2863b6a06d2d1201bd249122239031549ff6d99e45b8a4bb6823b6f8ad2d"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/companion-c1-transport.js": 200,
+          "/assets/companion-execution-bridge.js": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 21,
+        "first_draw_ms": 354.89999999990687,
+        "first_ready_ms": 2602.7999999998137,
+        "max_gap_ms": 418,
+        "stable_draws": 19,
+        "stable_ms": 1249.8000000002794,
+        "graphics_quality": "low",
+        "motion_target_hz": 24,
+        "pixel_ratio": 0.8,
+        "shadow_map_size": 512,
+        "long_draw_gaps": 1,
+        "gpu_completed_draws": 21,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 4,
+          "programs": 8,
+          "draw_calls": 85,
+          "gpu_fences": 0
+        }
+      },
+      "cases": [
+        {
+          "name": "cancel-drop",
+          "status": "PASS",
+          "receipts": [
+            [
+              1,
+              "started",
+              50
+            ],
+            [
+              2,
+              "interrupted",
+              50
+            ]
+          ],
+          "client_result": {
+            "status": "accepted"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": false
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "started",
+              "replay": false,
+              "seq": 1
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "interrupted",
+              "replay": false,
+              "seq": 2
+            },
+            {
+              "op": "cancel",
+              "injected": "drop-reply",
+              "status": 200,
+              "core_phase": "interrupted"
+            },
+            {
+              "op": "status",
+              "status": 200,
+              "core_phase": "interrupted"
+            },
+            {
+              "op": "cancel",
+              "status": 200,
+              "core_phase": "interrupted"
+            }
+          ],
+          "delivery": {
+            "outbox_depth": 0,
+            "owner": {
+              "phase": "retired",
+              "outcome": "unknown"
+            },
+            "terminal": {
+              "status": "acknowledged",
+              "receipt_seq": 2,
+              "request_id": "motion-a31bfac7-5dad-4554-a482-4a98a5bc1315",
+              "execution_id": "wave-2093596165763501-motion-a31bfac7-5dad-4554-a482-4a98a5bc1315"
+            },
+            "cancel": {
+              "status": "sent",
+              "request_id": "motion-a31bfac7-5dad-4554-a482-4a98a5bc1315"
+            }
+          }
+        },
+        {
+          "name": "started-revoked",
+          "status": "PASS",
+          "receipts": [
+            [
+              1,
+              "started",
+              58.333333333333336
+            ],
+            [
+              2,
+              "interrupted",
+              58.333333333333336
+            ]
+          ],
+          "client_result": {
+            "status": "accepted"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": false
+            },
+            {
+              "op": "receipt",
+              "injected": "revoke-after-start",
+              "status": 200,
+              "core_phase": "started",
+              "core_revocation": "revoked_unconfirmed",
+              "replay": false,
+              "seq": 1
+            },
+            {
+              "op": "status",
+              "status": 200,
+              "core_phase": "revoked_unconfirmed"
+            },
+            {
+              "op": "receipt",
+              "status": 200,
+              "core_phase": "interrupted",
+              "replay": false,
+              "seq": 2
+            },
+            {
+              "op": "cancel",
+              "status": 200,
+              "core_phase": "interrupted"
+            }
+          ],
+          "delivery": {
+            "outbox_depth": 0,
+            "owner": {
+              "phase": "retired",
+              "outcome": "unknown"
+            },
+            "terminal": {
+              "status": "acknowledged",
+              "receipt_seq": 2,
+              "request_id": "motion-7b2829f9-b5b7-48ad-8666-916670aef315",
+              "execution_id": "wave-2093596165763502-motion-7b2829f9-b5b7-48ad-8666-916670aef315"
+            },
+            "cancel": {
+              "status": "sent",
+              "request_id": "motion-7b2829f9-b5b7-48ad-8666-916670aef315"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "raw_sha256": "6dff8e354d74cd261b549c6fe7bc8d8a77dab03da06927ac0134577491ab8097",
+      "run": "c1-http-2026-11-30T11-51-04.853Z-313",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "browser": "158.0.8127.0",
+      "model": "scripted",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          240,
+          224
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-c1-http.browser.mjs": "195d1b2811016f9fd4bcaf9a8ebd765c57d2ac04d004c39db7b26873a25a8335",
+          "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+          "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d",
+          "companion-v12-c1-faults.mjs": "c99a2863b6a06d2d1201bd249122239031549ff6d99e45b8a4bb6823b6f8ad2d"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/companion-c1-transport.js": 200,
+          "/assets/companion-execution-bridge.js": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 21,
+        "first_draw_ms": 436.39999999990687,
+        "first_ready_ms": 2475.2999999998137,
+        "max_gap_ms": 394.29999999981374,
+        "stable_draws": 19,
+        "stable_ms": 1216.5,
+        "graphics_quality": "low",
+        "motion_target_hz": 24,
+        "pixel_ratio": 0.8,
+        "shadow_map_size": 512,
+        "long_draw_gaps": 1,
+        "gpu_completed_draws": 21,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 4,
+          "programs": 8,
+          "draw_calls": 85,
+          "gpu_fences": 0
+        }
+      },
+      "cases": [
+        {
+          "name": "pose-delay",
+          "status": "PASS",
+          "receipts": [],
+          "client_result": {
+            "status": "unconfirmed",
+            "reason": "unconfirmed"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "injected": "delay-reply",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "cancel",
+              "status": 200,
+              "core_phase": "retired"
+            }
+          ]
+        },
+        {
+          "name": "pose-one-ulp",
+          "status": "PASS",
+          "receipts": [],
+          "before": 2.0053522829578814,
+          "after": 2.005352282957882,
+          "core_lease": {
+            "status": "revoked_unconfirmed",
+            "lease_remaining_ms": 3158,
+            "last_receipt": null
+          },
+          "client_result": {
+            "status": "rejected",
+            "reason": "transport_error"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "injected": "one-ulp",
+              "status": 200,
+              "core_phase": "authorized",
+              "replay": false
+            },
+            {
+              "op": "cancel",
+              "status": 200,
+              "core_phase": "revoked_unconfirmed"
+            }
+          ]
+        },
+        {
+          "name": "late-cancel",
+          "status": "PASS",
+          "old_receipts": [
+            [
+              1,
+              "started",
+              8.333333333333334
+            ],
+            [
+              2,
+              "interrupted",
+              8.333333333333334
+            ]
+          ],
+          "fresh_receipts": [
+            [
+              1,
+              "started",
+              58.333333333333336
+            ],
+            [
+              2,
+              "completed",
+              1200
+            ]
+          ],
+          "audit": {
+            "old_cancel_http": 400,
+            "old_renderer": {
+              "renderer_instance_id": "renderer-cbdcb164-690e-4cf6-afc6-9d1d35ddaa9c",
+              "execution_epoch": 2832139390908199,
+              "rig_version": "wave_stay_v1"
+            },
+            "fresh_renderer": {
+              "renderer_instance_id": "renderer-6254822f-dd1b-473b-a52f-a125467d4051",
+              "execution_epoch": 2832139390908200,
+              "rig_version": "wave_stay_v1"
+            },
+            "fresh_status": "completed",
+            "execution": "wave-2832139390908200-motion-857818d8-282e-4506-8ebf-2d41c5a1d09f",
+            "fresh_grant": "wave-2832139390908200-motion-857818d8-282e-4506-8ebf-2d41c5a1d09f"
+          },
+          "old": "motion-8f0243d9-ffdb-4a01-a350-ec4ca3ec5c7e",
+          "fresh": "motion-857818d8-282e-4506-8ebf-2d41c5a1d09f"
+        }
+      ]
+    },
+    {
+      "raw_sha256": "e741f7483fab86cf73060acb993cb0b66cd2044598c53955c72645b514477d60",
+      "run": "c1-http-2026-11-30T11-51-08.573Z-411",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "browser": "158.0.8127.0",
+      "model": "scripted",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          240,
+          224
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-c1-http.browser.mjs": "195d1b2811016f9fd4bcaf9a8ebd765c57d2ac04d004c39db7b26873a25a8335",
+          "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+          "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d",
+          "companion-v12-c1-faults.mjs": "c99a2863b6a06d2d1201bd249122239031549ff6d99e45b8a4bb6823b6f8ad2d"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/companion-c1-transport.js": 200,
+          "/assets/companion-execution-bridge.js": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 20,
+        "first_draw_ms": 368.60000000009313,
+        "first_ready_ms": 2157.399999999907,
+        "max_gap_ms": 391.39999999990687,
+        "stable_draws": 18,
+        "stable_ms": 1249.8999999999069,
+        "graphics_quality": "low",
+        "motion_target_hz": 24,
+        "pixel_ratio": 0.8,
+        "shadow_map_size": 512,
+        "long_draw_gaps": 1,
+        "gpu_completed_draws": 20,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 4,
+          "programs": 8,
+          "draw_calls": 85,
+          "gpu_fences": 0
+        }
+      },
+      "cases": [
+        {
+          "name": "register-401",
+          "status": "PASS",
+          "receipts": [],
+          "client_result": {
+            "status": "rejected",
+            "reason": "authentication_required"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "injected": "no-cookie",
+              "status": 401
+            }
+          ]
+        },
+        {
+          "name": "claim-409",
+          "status": "PASS",
+          "receipts": [],
+          "client_result": {
+            "status": "rejected",
+            "reason": "request_rejected"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "injected": "status",
+              "injected_http_status": 409
+            },
+            {
+              "op": "cancel",
+              "status": 200,
+              "core_phase": "retired"
+            }
+          ]
+        },
+        {
+          "name": "claim-503",
+          "status": "PASS",
+          "receipts": [],
+          "client_result": {
+            "status": "unconfirmed",
+            "reason": "unconfirmed"
+          },
+          "attempts": [
+            {
+              "op": "register",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "plan",
+              "status": 200
+            },
+            {
+              "op": "observe",
+              "status": 200,
+              "replay": false
+            },
+            {
+              "op": "claim",
+              "injected": "status",
+              "injected_http_status": 503
+            },
+            {
+              "op": "status",
+              "status": 200,
+              "core_phase": "candidate_ready"
+            },
+            {
+              "op": "cancel",
+              "status": 200,
+              "core_phase": "retired"
+            }
+          ]
+        },
+        {
+          "name": "offline",
+          "status": "PASS",
+          "receipts": [],
+          "client_result": {
+            "status": "unconfirmed",
+            "reason": "unconfirmed"
+          },
+          "attempts": [
+            {
+              "op": "register"
+            },
+            {
+              "op": "register"
+            }
+          ]
+        },
+        {
+          "name": "wrong-rig",
+          "status": "PASS",
+          "reason": "motion_renderer_rig",
+          "before": {
+            "execution_epoch": 4135236192568149,
+            "renderer_instance_id": "renderer-0dd5c7a5-b303-4a42-b01a-479c70594c94",
+            "rig_version": "wave_stay_v1"
+          },
+          "after": {
+            "execution_epoch": 4135236192568149,
+            "renderer_instance_id": "renderer-0dd5c7a5-b303-4a42-b01a-479c70594c94",
+            "rig_version": "wave_stay_v1"
+          },
+          "http_status": 400
+        }
+      ]
+    },
+    {
+      "raw_sha256": "c012967cdbfd00acdc9927f486a8270395fd14a936ba5c59bbbbf8dfd1092e35",
+      "run": "c1-http-2026-11-30T12-01-42.032Z-11",
+      "status": "PASS",
+      "scope": "Production Core HTTP and real renderer on a test page",
+      "browser": "158.0.8127.0",
+      "model": "scripted",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          240,
+          224
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-c1-http.browser.mjs": "c565d0476f33af377e85733bef60dcb645a292d8638bbff292045d960a493544",
+          "companion-v12-browser-evidence.mjs": "e794c17ffb2d6b127a34fef7fefa6208bca658ff3ac29a59ce29ba6a7cce885b",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-c1-faults.mjs": "c99a2863b6a06d2d1201bd249122239031549ff6d99e45b8a4bb6823b6f8ad2d"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "asset_responses": {
+        "assets": {
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/companion-c1-transport.js": 200,
+          "/assets/companion-execution-bridge.js": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "at_ready": {
+        "state": "ready",
+        "reason": null,
+        "frame_count": 20,
+        "first_draw_ms": 749.7000000001863,
+        "first_ready_ms": 2677.7000000001863,
+        "max_gap_ms": 494.20000000018626,
+        "stable_draws": 17,
+        "stable_ms": 1233.2999999998137,
+        "graphics_quality": "low",
+        "motion_target_hz": 24,
+        "pixel_ratio": 0.8,
+        "shadow_map_size": 512,
+        "long_draw_gaps": 1,
+        "gpu_completed_draws": 19,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 4,
+          "programs": 8,
+          "draw_calls": 85,
+          "gpu_fences": 1
+        }
+      },
+      "cases": [
+        {
+          "name": "nod",
+          "status": "PASS",
+          "instruction": "nod",
+          "version": "companion_motion_c1_v2",
+          "outcome": "completed",
+          "receipt_sequences": [
+            1,
+            2
+          ],
+          "observation_seq": 1,
+          "measured_start": false
+        },
+        {
+          "name": "left",
+          "status": "PASS",
+          "instruction": "left",
+          "version": "companion_motion_c1_v2",
+          "outcome": "completed",
+          "receipt_sequences": [
+            1,
+            2
+          ],
+          "observation_seq": 2,
+          "measured_start": true
+        },
+        {
+          "name": "right",
+          "status": "PASS",
+          "instruction": "right",
+          "version": "companion_motion_c1_v2",
+          "outcome": "interrupted",
+          "receipt_sequences": [
+            1,
+            2
+          ],
+          "observation_seq": 3,
+          "measured_start": true
+        }
+      ]
+    },
+    {
+      "raw_sha256": "a4e73f1f273044df964f7d61d7c02c887040cf0c9d2553ebfda37877d2e220c8",
+      "run": "2026-11-30T11-54-32.016Z-7",
+      "status": "FAIL",
+      "scope": "Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter",
+      "node": "v24.22.3",
+      "browser": "158.0.8127.0",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          560,
+          320
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)"
+      },
+      "asset_mode": "pinned_dist",
+      "cases": [
+        {
+          "name": "cold-ready",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            12
+          ],
+          "cold": {
+            "attempt": {
+              "result": {
+                "ok": false,
+                "status": "rejected",
+                "reason": "renderer_unavailable"
+              },
+              "descriptor": null,
+              "frames": 1
+            },
+            "first_ready_ms": 2296.100000000093
+          },
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 31,
+            "first_draw_ms": 405.5,
+            "first_ready_ms": 2296.100000000093,
+            "max_gap_ms": 459.3000000002794,
+            "stable_draws": 28,
+            "stable_ms": 2499.899999999907,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 30,
+            "last_release": {
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "context_lost": true
+            },
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2505.6999999997206
+        },
+        {
+          "name": "cold-disposal",
+          "status": "PASS",
+          "local_receipts_by_execution": [],
+          "samples_per_execution": [],
+          "cycles": [
+            {
+              "mount": 1,
+              "state_at_disposal": "warming",
+              "allocated": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "released": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              }
+            },
+            {
+              "mount": 2,
+              "state_at_disposal": "warming",
+              "allocated": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "released": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              }
+            },
+            {
+              "mount": 3,
+              "state_at_disposal": "warming",
+              "allocated": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "released": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              }
+            },
+            {
+              "mount": 4,
+              "state_at_disposal": "warming",
+              "allocated": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "released": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              }
+            },
+            {
+              "mount": 5,
+              "state_at_disposal": "warming",
+              "allocated": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "released": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              }
+            },
+            {
+              "mount": 6,
+              "state_at_disposal": "warming",
+              "allocated": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "released": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              }
+            }
+          ],
+          "last_renderer": {
+            "state": "unavailable",
+            "reason": "unmounted",
+            "frame_count": 1,
+            "first_draw_ms": 281,
+            "first_ready_ms": null,
+            "max_gap_ms": 0,
+            "stable_draws": 0,
+            "stable_ms": 0,
+            "graphics_quality": "standard",
+            "motion_target_hz": 60,
+            "pixel_ratio": null,
+            "shadow_map_size": 0,
+            "long_draw_gaps": 0,
+            "gpu_completed_draws": 0,
+            "last_release": {
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "context_lost": true
+            },
+            "resources": {
+              "listeners": 0,
+              "observers": 0,
+              "timers": 0,
+              "raf_pending": 0,
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "draw_calls": 0,
+              "gpu_fences": 0
+            }
+          },
+          "initial_ready_ms": null
+        },
+        {
+          "name": "css-visibility",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                83.33333333333333
+              ],
+              [
+                2,
+                "interrupted",
+                "offscreen",
+                300
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            3,
+            10
+          ],
+          "blocked": {
+            "reason": "element_hidden",
+            "state": "unavailable",
+            "frames": 19
+          },
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 44,
+            "first_draw_ms": 469.59999999962747,
+            "first_ready_ms": 2445.5,
+            "max_gap_ms": 591.1000000000931,
+            "stable_draws": 24,
+            "stable_ms": 2527.399999999907,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 42,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2445.5
+        },
+        {
+          "name": "css-opacity",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                75
+              ],
+              [
+                2,
+                "interrupted",
+                "offscreen",
+                325
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                91.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            3,
+            9
+          ],
+          "blocked": {
+            "reason": "element_hidden",
+            "state": "unavailable",
+            "frames": 15
+          },
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 36,
+            "first_draw_ms": 427.8000000002794,
+            "first_ready_ms": 2615.5,
+            "max_gap_ms": 611.6999999997206,
+            "stable_draws": 20,
+            "stable_ms": 2531.7000000001863,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 34,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2615.5
+        },
+        {
+          "name": "zero-area",
+          "status": "FAIL",
+          "reason": "ASSERTION_OR_RUNTIME_FAILURE",
+          "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n  [\n    [\n      'started',\n      1\n    ],\n    [\n+     'interrupted',\n-     'completed',\n      2\n    ]\n  ]",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                16.666666666666668
+              ],
+              [
+                2,
+                "interrupted",
+                "offscreen",
+                283.3333333333333
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "interrupted",
+                "frame_gap",
+                241.66666666666666
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            4,
+            3
+          ],
+          "blocked": {
+            "reason": "zero_area",
+            "state": "unavailable",
+            "frames": 22
+          },
+          "last_renderer": {
+            "state": "warming",
+            "reason": "stabilizing",
+            "frame_count": 47,
+            "first_draw_ms": 495.10000000009313,
+            "first_ready_ms": 2570.5,
+            "max_gap_ms": 415.6999999997206,
+            "stable_draws": 1,
+            "stable_ms": 0,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 2,
+            "gpu_completed_draws": 45,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2570.5
+        },
+        {
+          "name": "owner-reentry",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [],
+            [
+              [
+                1,
+                "started",
+                null,
+                58.333333333333336
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            0,
+            16
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 36,
+            "first_draw_ms": 377.1999999997206,
+            "first_ready_ms": 2114.7999999998137,
+            "max_gap_ms": 307.5,
+            "stable_draws": 33,
+            "stable_ms": 2533,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 35,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2114.7999999998137
+        },
+        {
+          "name": "resource-cycles",
+          "status": "FAIL",
+          "reason": "ASSERTION_OR_RUNTIME_FAILURE",
+          "error": "AssertionError [ERR_ASSERTION]: mounted counts drifted at the same quality\n+ actual - expected\n  [\n+   90,\n-   85,\n    4,\n    8,\n    15,\n    3\n  ]",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                8.333333333333334
+              ],
+              [
+                2,
+                "interrupted",
+                "preempted_voice",
+                8.333333333333334
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            12,
+            1
+          ],
+          "cycles": [
+            {
+              "index": 1,
+              "outcome": "completed",
+              "first_ready_ms": 2425.7000000001863,
+              "frames": 34,
+              "samples": 32,
+              "p50_ms": 67.20000000018626,
+              "p95_ms": 172.20000000018626,
+              "max_ms": 605.1000000000931,
+              "quality": "low",
+              "pixel_ratio": 0.8,
+              "target_hz": 24,
+              "mounted": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              },
+              "disposed_renderer": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              }
+            }
+          ],
+          "last_renderer": {
+            "state": "unavailable",
+            "reason": "voice",
+            "frame_count": 21,
+            "first_draw_ms": 375.10000000009313,
+            "first_ready_ms": 2112.7999999998137,
+            "max_gap_ms": 323,
+            "stable_draws": 18,
+            "stable_ms": 1433.7000000001863,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 20,
+            "last_release": {
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "context_lost": true
+            },
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 90,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 89,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2425.7000000001863
+        },
+        {
+          "name": "resize",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            19
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 39,
+            "first_draw_ms": 281.60000000009313,
+            "first_ready_ms": 2072.399999999907,
+            "max_gap_ms": 427,
+            "stable_draws": 36,
+            "stable_ms": 2466.1999999997206,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 38,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2072.399999999907
+        },
+        {
+          "name": "webgl-context-loss",
+          "status": "FAIL",
+          "reason": "ASSERTION_OR_RUNTIME_FAILURE",
+          "error": "AssertionError [ERR_ASSERTION]: {\"ok\":false,\"status\":\"rejected\",\"reason\":\"renderer_unavailable\"}\n+ actual - expected\n+ 'rejected'\n- 'accepted'",
+          "local_receipts_by_execution": [],
+          "samples_per_execution": [],
+          "last_renderer": {
+            "state": "warming",
+            "reason": "stabilizing",
+            "frame_count": 23,
+            "first_draw_ms": 326.60000000009313,
+            "first_ready_ms": 2155.7000000001863,
+            "max_gap_ms": 362.6999999997206,
+            "stable_draws": 1,
+            "stable_ms": 0,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 2,
+            "gpu_completed_draws": 22,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2155.7000000001863
+        },
+        {
+          "name": "remount",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                16.666666666666668
+              ],
+              [
+                2,
+                "interrupted",
+                "unmounted",
+                216.66666666666666
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                8.333333333333334
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            4,
+            19
+          ],
+          "blocked": {
+            "reason": "unmounted",
+            "state": "unavailable",
+            "frames": 24
+          },
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 41,
+            "first_draw_ms": 211.5,
+            "first_ready_ms": 2089.2999999998137,
+            "max_gap_ms": 479.89999999990687,
+            "stable_draws": 38,
+            "stable_ms": 2549.8000000002794,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 40,
+            "last_release": {
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "context_lost": true
+            },
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2048.5999999996275
+        },
+        {
+          "name": "hidden-tab",
+          "status": "NOT_RUN",
+          "reason": "ENV_REQUIRED",
+          "error": "Error: This browser did not mark a background tab hidden. Rerun with B_RENDERER_HEADFUL=1 on a desktop.",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                100
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1800
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            24
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 49,
+            "first_draw_ms": 431.6999999997206,
+            "first_ready_ms": 2071,
+            "max_gap_ms": 292.3000000002794,
+            "stable_draws": 47,
+            "stable_ms": 3188.7000000001863,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 49,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 0
+            }
+          },
+          "initial_ready_ms": 2071
+        },
+        {
+          "name": "reduced-motion",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                50
+              ],
+              [
+                2,
+                "interrupted",
+                "reduced_motion",
+                291.6666666666667
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                25
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            4,
+            18
+          ],
+          "blocked": {
+            "reason": "reduced_motion",
+            "state": "unavailable",
+            "frames": 26
+          },
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 67,
+            "first_draw_ms": 466.29999999981374,
+            "first_ready_ms": 2144.1999999997206,
+            "max_gap_ms": 297,
+            "stable_draws": 40,
+            "stable_ms": 2567.8000000002794,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 64,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2144.1999999997206
+        },
+        {
+          "name": "webgl-unavailable",
+          "status": "PASS",
+          "local_receipts_by_execution": [],
+          "samples_per_execution": [],
+          "last_renderer": {
+            "state": "unavailable",
+            "reason": "renderer_error",
+            "frame_count": 0,
+            "first_draw_ms": null,
+            "first_ready_ms": null,
+            "max_gap_ms": 0,
+            "stable_draws": 0,
+            "stable_ms": 0,
+            "graphics_quality": "standard",
+            "motion_target_hz": 60,
+            "pixel_ratio": null,
+            "shadow_map_size": 0,
+            "long_draw_gaps": 0,
+            "gpu_completed_draws": 0,
+            "last_release": null,
+            "resources": {
+              "listeners": 0,
+              "observers": 0,
+              "timers": 0,
+              "raf_pending": 0,
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "draw_calls": 0,
+              "gpu_fences": 0
+            }
+          }
+        },
+        {
+          "name": "wave",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                33.333333333333336
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            19
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 89,
+            "first_draw_ms": 284.70000000018626,
+            "first_ready_ms": 2049,
+            "max_gap_ms": 350.39999999990687,
+            "stable_draws": 86,
+            "stable_ms": 6833,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 88,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2049
+        },
+        {
+          "name": "v2-wave",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                33.333333333333336
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            18
+          ],
+          "last_renderer": {
+            "state": "warming",
+            "reason": "stabilizing",
+            "frame_count": 41,
+            "first_draw_ms": 336.70000000018626,
+            "first_ready_ms": 2068.7000000001863,
+            "max_gap_ms": 339.5,
+            "stable_draws": 1,
+            "stable_ms": 0,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 40,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2068.7000000001863
+        },
+        {
+          "name": "rest",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                41.666666666666664
+              ],
+              [
+                2,
+                "completed",
+                null,
+                800
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                58.333333333333336
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            11,
+            17
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 52,
+            "first_draw_ms": 304,
+            "first_ready_ms": 1995.1999999997206,
+            "max_gap_ms": 331.60000000009313,
+            "stable_draws": 49,
+            "stable_ms": 3366.7000000001863,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 51,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 1995.1999999997206
+        },
+        {
+          "name": "nod",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                41.666666666666664
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            18
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 41,
+            "first_draw_ms": 336.79999999981374,
+            "first_ready_ms": 2059,
+            "max_gap_ms": 358,
+            "stable_draws": 38,
+            "stable_ms": 2633.2999999998137,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 40,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2059
+        },
+        {
+          "name": "listen",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                25
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1800
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            23
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 47,
+            "first_draw_ms": 503.6999999997206,
+            "first_ready_ms": 2409,
+            "max_gap_ms": 462.3000000002794,
+            "stable_draws": 44,
+            "stable_ms": 3366.5,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 46,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2409
+        },
+        {
+          "name": "think",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                50
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1800
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            22
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 61,
+            "first_draw_ms": 360,
+            "first_ready_ms": 3482.7000000001863,
+            "max_gap_ms": 357.60000000009313,
+            "stable_draws": 42,
+            "stable_ms": 3200,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 2,
+            "gpu_completed_draws": 60,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 3482.7000000001863
+        },
+        {
+          "name": "left-keyframes",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                41.666666666666664
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1500
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            19
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 41,
+            "first_draw_ms": 390.8000000002794,
+            "first_ready_ms": 2165.600000000093,
+            "max_gap_ms": 413.89999999990687,
+            "stable_draws": 38,
+            "stable_ms": 2906.2000000001863,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 40,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2165.600000000093
+        },
+        {
+          "name": "right-keyframes",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                41.666666666666664
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1500
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            16
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 37,
+            "first_draw_ms": 378.70000000018626,
+            "first_ready_ms": 2279.7000000001863,
+            "max_gap_ms": 436.79999999981374,
+            "stable_draws": 34,
+            "stable_ms": 2900,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 36,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2279.7000000001863
+        },
+        {
+          "name": "guarded-left-keyframes",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1500
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            18
+          ],
+          "pose": [
+            {
+              "side": "left",
+              "held_draws": [],
+              "confirmed": {
+                "ok": true,
+                "status": "confirmed"
+              }
+            }
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 38,
+            "first_draw_ms": 474.20000000018626,
+            "first_ready_ms": 2336.600000000093,
+            "max_gap_ms": 433.79999999981374,
+            "stable_draws": 35,
+            "stable_ms": 2933.100000000093,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 37,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2336.600000000093
+        },
+        {
+          "name": "guarded-right-keyframes",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                50
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1500
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            17
+          ],
+          "pose": [
+            {
+              "side": "right",
+              "held_draws": [],
+              "confirmed": {
+                "ok": true,
+                "status": "confirmed"
+              }
+            }
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 40,
+            "first_draw_ms": 404.39999999990687,
+            "first_ready_ms": 2390.5,
+            "max_gap_ms": 538.6000000000931,
+            "stable_draws": 37,
+            "stable_ms": 2902.3000000002794,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 39,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2390.5
+        },
+        {
+          "name": "voice",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                100
+              ],
+              [
+                2,
+                "interrupted",
+                "preempted_voice",
+                250
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                75
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            3,
+            14
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 41,
+            "first_draw_ms": 379.70000000018626,
+            "first_ready_ms": 2397.100000000093,
+            "max_gap_ms": 569.7999999998137,
+            "stable_draws": 38,
+            "stable_ms": 3049.6999999997206,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 40,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 90,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2397.100000000093
+        },
+        {
+          "name": "offscreen",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                33.333333333333336
+              ],
+              [
+                2,
+                "interrupted",
+                "offscreen",
+                266.6666666666667
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                58.333333333333336
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            4,
+            14
+          ],
+          "blocked": {
+            "reason": "offscreen",
+            "state": "unavailable",
+            "frames": 24
+          },
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 58,
+            "first_draw_ms": 466.5,
+            "first_ready_ms": 2168.600000000093,
+            "max_gap_ms": 322,
+            "stable_draws": 33,
+            "stable_ms": 2599.7999999998137,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 56,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2168.600000000093
+        },
+        {
+          "name": "character",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                41.666666666666664
+              ],
+              [
+                2,
+                "interrupted",
+                "character_changed",
+                225
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                75
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            3,
+            15
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 62,
+            "first_draw_ms": 476.10000000009313,
+            "first_ready_ms": 2242.3000000002794,
+            "max_gap_ms": 1279.5,
+            "stable_draws": 32,
+            "stable_ms": 2533.2999999998137,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 2,
+            "gpu_completed_draws": 53,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 88,
+              "textures": 9,
+              "programs": 14,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2242.3000000002794
+        },
+        {
+          "name": "profile",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                41.666666666666664
+              ],
+              [
+                2,
+                "interrupted",
+                "profile_changed",
+                208.33333333333334
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                25
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            3,
+            14
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 39,
+            "first_draw_ms": 487.79999999981374,
+            "first_ready_ms": 2306.100000000559,
+            "max_gap_ms": 394.40000000037253,
+            "stable_draws": 36,
+            "stable_ms": 2983.2999999998137,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 38,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2306.100000000559
+        },
+        {
+          "name": "late-claim",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            []
+          ],
+          "samples_per_execution": [
+            0
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 17,
+            "first_draw_ms": 383.5,
+            "first_ready_ms": 2449.7999999998137,
+            "max_gap_ms": 486.90000000037253,
+            "stable_draws": 14,
+            "stable_ms": 1430.5,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 16,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2449.7999999998137
+        },
+        {
+          "name": "pending-pose-expiry",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [],
+            [
+              [
+                1,
+                "started",
+                null,
+                58.333333333333336
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1500
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            0,
+            15
+          ],
+          "pose": [
+            {
+              "side": "left",
+              "held_draws": [
+                {
+                  "at_ms": 2593.0999999996275,
+                  "rendered_at_ms": 2592.7999999998137,
+                  "active": null,
+                  "owners": {
+                    "root": "explicit_user",
+                    "left_arm": "explicit_user",
+                    "right_arm": "idle",
+                    "expression_head": "idle"
+                  },
+                  "scene": {
+                    "root": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "yaw_deg": 0
+                    },
+                    "left": {
+                      "shoulder_z": -4.883365228167541,
+                      "shoulder_x": 0.30321937292736045,
+                      "shoulder_y": 0,
+                      "elbow_x": -2.0053522829578814,
+                      "wrist_x": 0,
+                      "wrist_z": 0
+                    },
+                    "right": {
+                      "shoulder_z": 5.338477947003989,
+                      "shoulder_x": 0.16197410517344707,
+                      "shoulder_y": 0,
+                      "elbow_x": -2.0053522829578814,
+                      "wrist_x": 0,
+                      "wrist_z": 0
+                    },
+                    "expression": {
+                      "pitch": 0,
+                      "yaw": 0,
+                      "roll": 0.21132750694098756
+                    },
+                    "device": {
+                      "yaw": 17,
+                      "local_pitch": 8
+                    },
+                    "mood": "idle",
+                    "character": "robot"
+                  }
+                },
+                {
+                  "at_ms": 2677.5,
+                  "rendered_at_ms": 2677.2000000001863,
+                  "active": null,
+                  "owners": {
+                    "root": "explicit_user",
+                    "left_arm": "explicit_user",
+                    "right_arm": "idle",
+                    "expression_head": "idle"
+                  },
+                  "scene": {
+                    "root": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "yaw_deg": 0
+                    },
+                    "left": {
+                      "shoulder_z": -4.883365228167541,
+                      "shoulder_x": 0.30321937292736045,
+                      "shoulder_y": 0,
+                      "elbow_x": -2.0053522829578814,
+                      "wrist_x": 0,
+                      "wrist_z": 0
+                    },
+                    "right": {
+                      "shoulder_z": 5.3119662887571915,
+                      "shoulder_x": 0.1260794558560504,
+                      "shoulder_y": 0,
+                      "elbow_x": -2.0053522829578814,
+                      "wrist_x": 0,
+                      "wrist_z": 0
+                    },
+                    "expression": {
+                      "pitch": 0,
+                      "yaw": 0,
+                      "roll": 0.2206868039353857
+                    },
+                    "device": {
+                      "yaw": 17,
+                      "local_pitch": 8
+                    },
+                    "mood": "idle",
+                    "character": "robot"
+                  }
+                },
+                {
+                  "at_ms": 2776.4000000003725,
+                  "rendered_at_ms": 2776.2000000001863,
+                  "active": null,
+                  "owners": {
+                    "root": "explicit_user",
+                    "left_arm": "explicit_user",
+                    "right_arm": "idle",
+                    "expression_head": "idle"
+                  },
+                  "scene": {
+                    "root": {
+                      "x": 0,
+                      "y": 0,
+                      "z": 0,
+                      "yaw_deg": 0
+                    },
+                    "left": {
+                      "shoulder_z": -4.883365228167541,
+                      "shoulder_x": 0.30321937292736045,
+                      "shoulder_y": 0,
+                      "elbow_x": -2.0053522829578814,
+                      "wrist_x": 0,
+                      "wrist_z": 0
+                    },
+                    "right": {
+                      "shoulder_z": 5.275171626656604,
+                      "shoulder_x": 0.07798294022264773,
+                      "shoulder_y": 0,
+                      "elbow_x": -2.0053522829578814,
+                      "wrist_x": 0,
+                      "wrist_z": 0
+                    },
+                    "expression": {
+                      "pitch": 0,
+                      "yaw": 0,
+                      "roll": 0.231739633232872
+                    },
+                    "device": {
+                      "yaw": 17,
+                      "local_pitch": 8
+                    },
+                    "mood": "idle",
+                    "character": "robot"
+                  }
+                }
+              ]
+            },
+            {
+              "side": "left",
+              "held_draws": [],
+              "confirmed": {
+                "ok": true,
+                "status": "confirmed"
+              }
+            }
+          ],
+          "last_renderer": {
+            "state": "ready",
+            "reason": null,
+            "frame_count": 36,
+            "first_draw_ms": 482.90000000037253,
+            "first_ready_ms": 2400,
+            "max_gap_ms": 422.90000000037253,
+            "stable_draws": 33,
+            "stable_ms": 3283.0999999996275,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": 0.8,
+            "shadow_map_size": 512,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 35,
+            "last_release": null,
+            "resources": {
+              "listeners": 15,
+              "observers": 3,
+              "timers": 0,
+              "raf_pending": 1,
+              "geometries": 85,
+              "textures": 4,
+              "programs": 8,
+              "draw_calls": 85,
+              "gpu_fences": 1
+            }
+          },
+          "initial_ready_ms": 2400
+        }
+      ],
+      "served_fixture_sha256": {
+        "/tests/companion-motion-browser.html": "b9a41d01e48661e63c93ef35ff2e6579d2279d96b5364e5a6b28139f73c7eefe",
+        "/tests/companion-motion-browser-fixture.js": "b59a938bbe674056803b3186ec471c4a666749495e593f87fe21eda75fd06d28",
+        "/tests/fixtures/b-renderer-wave-v1.json": "312b2f2e19982c784c5e9f8b6443933b2d2b796b9a54760cd5fb78ef4d19794c",
+        "/tests/fixtures/b-renderer-upper-body-v2.json": "a42039c6b61143762bf1d9d11ec848b06f5e0204a17cbd3478b1abe387c250c6"
+      },
+      "element_driver_file_sha256": {
+        "companion-motion.browser.mjs": "2a5a2ca904c5806a2c87900d73bd206a055ba9bc3f1aeb6ac1c34fd4a5d9ada5",
+        "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+        "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d"
+      },
+      "served_robot_sha256": "16077a6ab8dcce7976d43cfed869ef0675318ab03e1413857292bea769b0a420",
+      "served_change_count": 0
+    },
+    {
+      "raw_sha256": "90124485964cf7604fc9083e54979c078c26dac2e8b922e970f7d6207f7d57f9",
+      "run": "2026-11-30T12-06-11.185Z-2",
+      "status": "NOT_RUN",
+      "scope": "Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter",
+      "node": "v24.22.3",
+      "browser": "158.0.8127.0",
+      "webgl": null,
+      "requested_backend": "native",
+      "native_probe": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          300,
+          150
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "Error: Native hardware WebGL2 unavailable: ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "cases": [
+        {
+          "name": "wave",
+          "status": "NOT_RUN",
+          "reason": "ENV_REQUIRED"
+        }
+      ],
+      "served_fixture_sha256": {},
+      "element_driver_file_sha256": {
+        "companion-motion.browser.mjs": "6a394b8f9d256d7632dba4761557b46ecd725a3b740625c9b0bb6364c6cb2885",
+        "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+        "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36"
+      },
+      "served_robot_sha256": null,
+      "served_change_count": 0
+    },
+    {
+      "raw_sha256": "08e681745aa477a4e4b20f8b81438134f699cec0d5eb6fac1479792aee7ed12f",
+      "run": "2026-11-30T12-03-42.664Z-2",
+      "status": "PASS",
+      "scope": "Actual Chromium and WebGL renderer, B-local synthetic in-page authorization and receipt adapter",
+      "node": "v24.22.3",
+      "browser": "158.0.8127.0",
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 1,
+        "buffer": [
+          560,
+          320
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      },
+      "requested_backend": "software",
+      "asset_mode": "pinned_dist",
+      "cases": [
+        {
+          "name": "resource-cycles",
+          "status": "PASS",
+          "local_receipts_by_execution": [
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "interrupted",
+                "preempted_voice",
+                133.33333333333334
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                58.333333333333336
+              ],
+              [
+                2,
+                "interrupted",
+                "preempted_voice",
+                58.333333333333336
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                8.333333333333334
+              ],
+              [
+                2,
+                "completed",
+                null,
+                1200
+              ]
+            ],
+            [
+              [
+                1,
+                "started",
+                null,
+                66.66666666666667
+              ],
+              [
+                2,
+                "interrupted",
+                "preempted_voice",
+                66.66666666666667
+              ]
+            ]
+          ],
+          "samples_per_execution": [
+            15,
+            2,
+            18,
+            1,
+            20,
+            1
+          ],
+          "cycles": [
+            {
+              "index": 1,
+              "outcome": "completed",
+              "first_ready_ms": 2646.100000000559,
+              "frames": 39,
+              "samples": 37,
+              "p50_ms": 66.59999999962747,
+              "p95_ms": 146.69999999925494,
+              "max_ms": 443.79999999981374,
+              "quality": "low",
+              "mood": "idle",
+              "pixel_ratio": 0.8,
+              "target_hz": 24,
+              "ready_idle": {
+                "quality": "low",
+                "resources": {
+                  "listeners": 15,
+                  "observers": 3,
+                  "timers": 0,
+                  "raf_pending": 1,
+                  "geometries": 85,
+                  "textures": 4,
+                  "programs": 8,
+                  "draw_calls": 85,
+                  "gpu_fences": 0
+                }
+              },
+              "mounted": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              },
+              "disposed_renderer": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              }
+            },
+            {
+              "index": 2,
+              "outcome": "interrupted",
+              "first_ready_ms": 1963.7000000001863,
+              "frames": 22,
+              "samples": 20,
+              "p50_ms": 66.5,
+              "p95_ms": 157.90000000037253,
+              "max_ms": 337.70000000018626,
+              "quality": "low",
+              "mood": "speaking",
+              "pixel_ratio": 0.8,
+              "target_hz": 24,
+              "ready_idle": {
+                "quality": "low",
+                "resources": {
+                  "listeners": 15,
+                  "observers": 3,
+                  "timers": 0,
+                  "raf_pending": 1,
+                  "geometries": 85,
+                  "textures": 4,
+                  "programs": 8,
+                  "draw_calls": 85,
+                  "gpu_fences": 0
+                }
+              },
+              "mounted": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              },
+              "disposed_renderer": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              }
+            },
+            {
+              "index": 3,
+              "outcome": "completed",
+              "first_ready_ms": 1978.7000000001863,
+              "frames": 41,
+              "samples": 39,
+              "p50_ms": 66.6000000005588,
+              "p95_ms": 83.20000000018626,
+              "max_ms": 344.20000000018626,
+              "quality": "low",
+              "mood": "idle",
+              "pixel_ratio": 0.8,
+              "target_hz": 24,
+              "ready_idle": {
+                "quality": "low",
+                "resources": {
+                  "listeners": 15,
+                  "observers": 3,
+                  "timers": 0,
+                  "raf_pending": 1,
+                  "geometries": 85,
+                  "textures": 4,
+                  "programs": 8,
+                  "draw_calls": 85,
+                  "gpu_fences": 0
+                }
+              },
+              "mounted": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              },
+              "disposed_renderer": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              }
+            },
+            {
+              "index": 4,
+              "outcome": "interrupted",
+              "first_ready_ms": 1999,
+              "frames": 24,
+              "samples": 22,
+              "p50_ms": 66.5,
+              "p95_ms": 75.70000000018626,
+              "max_ms": 405.79999999981374,
+              "quality": "low",
+              "mood": "speaking",
+              "pixel_ratio": 0.8,
+              "target_hz": 24,
+              "ready_idle": {
+                "quality": "low",
+                "resources": {
+                  "listeners": 15,
+                  "observers": 3,
+                  "timers": 0,
+                  "raf_pending": 1,
+                  "geometries": 85,
+                  "textures": 4,
+                  "programs": 8,
+                  "draw_calls": 85,
+                  "gpu_fences": 0
+                }
+              },
+              "mounted": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              },
+              "disposed_renderer": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              }
+            },
+            {
+              "index": 5,
+              "outcome": "completed",
+              "first_ready_ms": 1995.9000000003725,
+              "frames": 43,
+              "samples": 41,
+              "p50_ms": 66.40000000037253,
+              "p95_ms": 83.70000000018626,
+              "max_ms": 412.69999999925494,
+              "quality": "low",
+              "mood": "idle",
+              "pixel_ratio": 0.8,
+              "target_hz": 24,
+              "ready_idle": {
+                "quality": "low",
+                "resources": {
+                  "listeners": 15,
+                  "observers": 3,
+                  "timers": 0,
+                  "raf_pending": 1,
+                  "geometries": 85,
+                  "textures": 4,
+                  "programs": 8,
+                  "draw_calls": 85,
+                  "gpu_fences": 0
+                }
+              },
+              "mounted": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              },
+              "disposed_renderer": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              }
+            },
+            {
+              "index": 6,
+              "outcome": "interrupted",
+              "first_ready_ms": 2113,
+              "frames": 24,
+              "samples": 22,
+              "p50_ms": 66.6000000005588,
+              "p95_ms": 67.5,
+              "max_ms": 470.40000000037253,
+              "quality": "low",
+              "mood": "speaking",
+              "pixel_ratio": 0.8,
+              "target_hz": 24,
+              "ready_idle": {
+                "quality": "low",
+                "resources": {
+                  "listeners": 15,
+                  "observers": 3,
+                  "timers": 0,
+                  "raf_pending": 1,
+                  "geometries": 85,
+                  "textures": 4,
+                  "programs": 8,
+                  "draw_calls": 85,
+                  "gpu_fences": 0
+                }
+              },
+              "mounted": {
+                "listeners": 15,
+                "observers": 3,
+                "timers": 0,
+                "raf_pending": 1,
+                "geometries": 85,
+                "textures": 4,
+                "programs": 8,
+                "draw_calls": 85,
+                "gpu_fences": 1
+              },
+              "detached": {
+                "listeners": 0,
+                "observers": 0,
+                "timers": 0,
+                "raf_pending": 0,
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "draw_calls": 0,
+                "gpu_fences": 0
+              },
+              "disposed_renderer": {
+                "geometries": 0,
+                "textures": 0,
+                "programs": 0,
+                "context_lost": true
+              }
+            }
+          ],
+          "last_renderer": {
+            "state": "unavailable",
+            "reason": "unmounted",
+            "frame_count": 25,
+            "first_draw_ms": 226.70000000018626,
+            "first_ready_ms": 2113,
+            "max_gap_ms": 470.40000000037253,
+            "stable_draws": 0,
+            "stable_ms": 0,
+            "graphics_quality": "low",
+            "motion_target_hz": 24,
+            "pixel_ratio": null,
+            "shadow_map_size": 0,
+            "long_draw_gaps": 1,
+            "gpu_completed_draws": 24,
+            "last_release": {
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "context_lost": true
+            },
+            "resources": {
+              "listeners": 0,
+              "observers": 0,
+              "timers": 0,
+              "raf_pending": 0,
+              "geometries": 0,
+              "textures": 0,
+              "programs": 0,
+              "draw_calls": 0,
+              "gpu_fences": 0
+            }
+          },
+          "initial_ready_ms": 2646.100000000559
+        }
+      ],
+      "served_fixture_sha256": {
+        "/tests/companion-motion-browser.html": "b9a41d01e48661e63c93ef35ff2e6579d2279d96b5364e5a6b28139f73c7eefe",
+        "/tests/companion-motion-browser-fixture.js": "b59a938bbe674056803b3186ec471c4a666749495e593f87fe21eda75fd06d28",
+        "/tests/fixtures/b-renderer-wave-v1.json": "312b2f2e19982c784c5e9f8b6443933b2d2b796b9a54760cd5fb78ef4d19794c",
+        "/tests/fixtures/b-renderer-upper-body-v2.json": "a42039c6b61143762bf1d9d11ec848b06f5e0204a17cbd3478b1abe387c250c6"
+      },
+      "element_driver_file_sha256": {
+        "companion-motion.browser.mjs": "6a394b8f9d256d7632dba4761557b46ecd725a3b740625c9b0bb6364c6cb2885",
+        "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+        "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36"
+      },
+      "served_robot_sha256": "16077a6ab8dcce7976d43cfed869ef0675318ab03e1413857292bea769b0a420",
+      "served_change_count": 0
+    },
+    {
+      "raw_sha256": "d03b794ccdd316a7ff3fb90cf1a8d493e692699ac75e229bc90db167db891152",
+      "run": "product-complete-2026-11-30T11-48-55.262Z-13",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "pointer",
+      "scenario": "complete",
+      "stale_state": false,
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "6f7aae7ed8438f29af0499c409fbd755d3b68ef80c21095974cfe07e3ab0ae07",
+          "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+          "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "page.waitForFunction: Timeout 14000ms exceeded.",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "observed": {
+        "post_count_by_route": {},
+        "replies": [],
+        "phase": "idle",
+        "disabled": true,
+        "detail": "让小宇挥手",
+        "page_errors": [],
+        "at_failure": {
+          "state": "warming",
+          "reason": "gpu_pending",
+          "frame_count": 6,
+          "first_draw_ms": 6113.4000000003725,
+          "first_ready_ms": null,
+          "max_gap_ms": 3166.6999999997206,
+          "stable_draws": 0,
+          "stable_ms": 0,
+          "graphics_quality": "low",
+          "motion_target_hz": 24,
+          "pixel_ratio": 0.6499999761581421,
+          "shadow_map_size": 512,
+          "long_draw_gaps": 4,
+          "gpu_completed_draws": 5,
+          "last_release": null,
+          "resources": {
+            "listeners": 15,
+            "observers": 3,
+            "timers": 0,
+            "raf_pending": 1,
+            "geometries": 85,
+            "textures": 4,
+            "programs": 8,
+            "draw_calls": 85,
+            "gpu_fences": 1
+          }
+        },
+        "recent_gaps_ms": [
+          3166.6999999997206,
+          2323.0999999996275,
+          2795.7000000001863,
+          2282
+        ]
+      }
+    },
+    {
+      "raw_sha256": "41f5a944e416fe1980d3bf35cfa5391fbc15a809fe4a163c0b0e1244bd69fa34",
+      "run": "product-reduced-motion-2026-11-30T12-02-56.134Z-11",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "voice",
+      "input": "keyboard",
+      "scenario": "reduced-motion",
+      "stale_state": false,
+      "requested_backend": "software",
+      "screenshot_sha256": {
+        "reduced-feedback.png": "5fc67a6a5e701b30fd7f8232ce007f1cd1136349c72ff4495be81d883dfa122d",
+        "failure.png": "fb9f578873cc84bcd7e79fb035ba615d670f9518465a55cbf54d6683a2c3bf18"
+      },
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "e855d00b08b7f4b0f3c918aaaeddf1d1944fca524483d0e24508e3ff3f97b4d6",
+          "companion-v12-browser-evidence.mjs": "2b8dac25659efedb99831aae643accde4456a46d0e595bbe7202e450a4277c57",
+          "companion-webgl-fixture.mjs": "bdf6f1cd1defe3f4e320fefdb3066f2d0e88f4ed7b430bb19f677afb69276d36",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "page.waitForFunction: Timeout 14000ms exceeded.",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "observed": {
+        "post_count_by_route": {},
+        "replies": [],
+        "phase": "idle",
+        "disabled": true,
+        "detail": "让小宇挥手",
+        "page_errors": [],
+        "at_failure": {
+          "state": "unavailable",
+          "reason": "slow_renderer",
+          "frame_count": 11,
+          "first_draw_ms": 277.90000000037253,
+          "first_ready_ms": null,
+          "max_gap_ms": 3154.2999999998137,
+          "stable_draws": 0,
+          "stable_ms": 0,
+          "graphics_quality": "low",
+          "motion_target_hz": 24,
+          "pixel_ratio": 0.6499999761581421,
+          "shadow_map_size": 512,
+          "long_draw_gaps": 6,
+          "gpu_completed_draws": 6,
+          "last_release": null,
+          "resources": {
+            "listeners": 15,
+            "observers": 3,
+            "timers": 0,
+            "raf_pending": 1,
+            "geometries": 85,
+            "textures": 4,
+            "programs": 8,
+            "draw_calls": 85,
+            "gpu_fences": 1
+          }
+        },
+        "recent_gaps_ms": [
+          9.5,
+          18.299999999813735,
+          49.700000000186265,
+          3154.2999999998137,
+          1713.6000000005588,
+          2550.5,
+          2836.7000000001863,
+          2596.7999999998137,
+          2646
+        ]
+      },
+      "reduced_feedback": "已根据减少动态效果的偏好暂停动作",
+      "reduced_start": {
+        "reason": "reduced_motion",
+        "raf_pending": 0,
+        "active": null,
+        "binding": null,
+        "preference": true,
+        "disabled": true,
+        "visible": true,
+        "text": "已根据减少动态效果的偏好暂停动作",
+        "motion_posts": []
+      }
+    },
+    {
+      "raw_sha256": "d332cb78c5ed50ae5143bb3d16808b51d88af18e9d3c34ca41334b1091d3e6e9",
+      "run": "product-reenter-planning-2026-11-30T11-49-55.063Z-11",
+      "status": "FAIL",
+      "scope": "Yew/WASM App, authenticated simulator Core, real renderer; one scripted model reply",
+      "browser": "158.0.8127.0",
+      "surface": "home",
+      "input": "keyboard",
+      "scenario": "reenter-planning",
+      "stale_state": false,
+      "inputs": {
+        "node": "v24.22.3",
+        "driver_sha256": {
+          "companion-product-wave.browser.mjs": "6f7aae7ed8438f29af0499c409fbd755d3b68ef80c21095974cfe07e3ab0ae07",
+          "companion-v12-browser-evidence.mjs": "3cbb08306a7c813ee65d841d7fa796fe80a7652fad28d6a9a328ae4f59cb1bd8",
+          "companion-webgl-fixture.mjs": "98cfd23e21a1f9d0ce96888bec41f2124a23c6f5f4890322ef21b4dceff6a07d",
+          "companion-v12-product-reentry.mjs": "2ac644f9fbdead46618f9ffc8d867d87b7a245c6dff495d76174c248c962a6a4"
+        },
+        "parent_executable_sha256": "abe1fc3afc4df241ea8427c536f0ae32182cf135dd294d2441392664055a3ce3"
+      },
+      "asset_mode": "pinned_dist",
+      "error": "page.waitForFunction: Timeout 14000ms exceeded.",
+      "asset_responses": {
+        "assets": {
+          "/assets/style.css": 200,
+          "/assets/home.css": 200,
+          "/assets/activity-gallery.css": 200,
+          "/assets/parent-center.css": 200,
+          "/assets/home-environment.css": 200,
+          "/assets/layout.css": 200,
+          "/assets/bootstrap.js": 200,
+          "/assets/tutor_ui.js": 200,
+          "/assets/home-environment.js": 200,
+          "/assets/robot-companion.js": 200,
+          "/assets/scene-camera.js": 200,
+          "/assets/companion-roaming.js": 200,
+          "/assets/companion-motion-plan.js": 200,
+          "/assets/companion-upper-body-rig.js": 200,
+          "/assets/companion-pose-guard.js": 200,
+          "/assets/companion-motion-controller.js": 200,
+          "/assets/vendor/three/GLTFLoader.js": 200,
+          "/assets/vendor/three/three.module.min.js": 200,
+          "/assets/companion-wave-rig.js": 200,
+          "/assets/vendor/three/BufferGeometryUtils.js": 200,
+          "/assets/vendor/three/three.core.min.js": 200,
+          "/assets/tutor_ui_bg.wasm": 200
+        },
+        "page_errors": [],
+        "failed_assets": []
+      },
+      "observed": {
+        "post_count_by_route": {},
+        "replies": [],
+        "phase": "idle",
+        "disabled": true,
+        "detail": "让小宇挥手",
+        "page_errors": [],
+        "at_failure": {
+          "state": "unavailable",
+          "reason": "slow_renderer",
+          "frame_count": 8,
+          "first_draw_ms": 405,
+          "first_ready_ms": null,
+          "max_gap_ms": 2632.5,
+          "stable_draws": 0,
+          "stable_ms": 0,
+          "graphics_quality": "low",
+          "motion_target_hz": 24,
+          "pixel_ratio": 0.6499999761581421,
+          "shadow_map_size": 512,
+          "long_draw_gaps": 6,
+          "gpu_completed_draws": 7,
+          "last_release": null,
+          "resources": {
+            "listeners": 15,
+            "observers": 3,
+            "timers": 0,
+            "raf_pending": 1,
+            "geometries": 85,
+            "textures": 4,
+            "programs": 8,
+            "draw_calls": 85,
+            "gpu_fences": 1
+          }
+        },
+        "recent_gaps_ms": [
+          2362.899999999907,
+          1933.5,
+          2096.8000000002794,
+          2632.5,
+          2473.2999999998137,
+          2202.3000000002794
+        ]
+      }
+    }
+  ]
+}

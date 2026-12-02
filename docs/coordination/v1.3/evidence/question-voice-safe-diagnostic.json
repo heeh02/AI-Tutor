@@ -1,0 +1,28 @@
+{
+  "case_id": "de.question_voice",
+  "source": "synthetic local negative with genuine Core and release UI",
+  "diagnostic": {
+    "stage": "browser_client",
+    "error_type": "AssertionError",
+    "frames": [
+      {
+        "file": "scripts/workstreams/d12-browser-cases.py",
+        "line": 1299
+      },
+      {
+        "file": "scripts/workstreams/d12-browser-cases.py",
+        "line": 1273
+      },
+      {
+        "file": "scripts/workstreams/d12-browser-cases.py",
+        "line": 650
+      }
+    ],
+    "http_status_counts": {
+      "200": 30,
+      "400": 2
+    }
+  },
+  "failure_json_sha256": "cf575142f470017cf18e20e0c6d1b3be5f3e316322fdf72bf2d665c8b700cfed",
+  "test_log_sha256": "3f98a04796169a055a46a11cb66a0f0d0b4d237f997aba06ba6a62a7c2387b4e"
+}

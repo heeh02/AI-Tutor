@@ -1,0 +1,18 @@
+{
+  "schema_version": "a13_native_cpu_scene_peer_v1",
+  "candidate": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
+  "mode": "activity",
+  "expected_core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "clean_shutdowns": 1,
+  "verified_cases": [],
+  "driver_sha256": "6fcf1eb589ce1844bb51f963c050f23631f21e3465c94d29e7bfcf156724869c",
+  "fixture_sha256": "84919cdaf818083ab905c37b7e56d7aef0ebfee85f43730f01c5cb3fc6fe0fb3",
+  "node_peer_sha256": "69ee8c5e1364be7c54f52e10186b73936a6c5f1034e4027c5a622b574e611e95",
+  "core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "stage": "cpu_peer",
+  "live_core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "teaching_transport_calls_before_motion": 1,
+  "node_exit": 1,
+  "result": "FAIL",
+  "reason": "renderer_peer_failed"
+}

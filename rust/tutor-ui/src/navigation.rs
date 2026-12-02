@@ -36,6 +36,7 @@ pub enum AppView {
     Home,
     Voice,
     Activities,
+    Scene,
     Conversation,
     Records,
 }
@@ -46,6 +47,7 @@ impl AppView {
             Self::Home => "#/home",
             Self::Voice => "#/voice",
             Self::Activities => "#/activities",
+            Self::Scene => "#/scene",
             Self::Conversation => "#/conversation",
             Self::Records => "#/records",
         }
@@ -55,6 +57,7 @@ impl AppView {
         match hash {
             "#/voice" => Self::Voice,
             "#/activities" => Self::Activities,
+            "#/scene" => Self::Scene,
             "#/conversation" | "#learning-conversation" => Self::Conversation,
             "#/records" | "#learning-records" => Self::Records,
             _ => Self::Home,
@@ -100,6 +103,7 @@ mod tests {
             AppView::Home,
             AppView::Voice,
             AppView::Activities,
+            AppView::Scene,
             AppView::Conversation,
             AppView::Records,
         ] {

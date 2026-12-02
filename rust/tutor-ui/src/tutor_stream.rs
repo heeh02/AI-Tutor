@@ -1,7 +1,8 @@
 //! Tutor text delivery. Speech ownership and controls remain outside this component.
 use crate::{
     api::{api, ApiResult},
-    preview_browser::{hidden, PaintOpportunity, VisibilityListener},
+    preview_browser::hidden,
+    tutor_display::{AckGate, DisplayEvents, DisplayGate, DisplaySurface, VisiblePaint},
     tutor_stream_state::{incomplete, terminal, StreamKey, StreamState},
 };
 use gloo_timers::callback::Timeout;
@@ -24,107 +25,13 @@ pub struct StreamProps {
     pub on_sync: Callback<()>,
 }
 
-#[derive(Clone, Copy)]
-struct DisplayRect {
-    left: f64,
-    top: f64,
-    right: f64,
-    bottom: f64,
-}
-impl DisplayRect {
-    fn from_dom(rect: web_sys::DomRect) -> Self {
-        Self {
-            left: rect.left(),
-            top: rect.top(),
-            right: rect.right(),
-            bottom: rect.bottom(),
-        }
-    }
-    fn nonempty(self) -> bool {
-        self.left < self.right && self.top < self.bottom
-    }
-}
-fn intersects_display(
-    segment: DisplayRect,
-    conversation: DisplayRect,
-    screen: DisplayRect,
-) -> bool {
-    [segment, conversation, screen].iter().all(|r| r.nonempty())
-        && segment.left.max(conversation.left).max(screen.left)
-            < segment.right.min(conversation.right).min(screen.right)
-        && segment.top.max(conversation.top).max(screen.top)
-            < segment.bottom.min(conversation.bottom).min(screen.bottom)
-}
-fn display_opportunity(viewport: &NodeRef, segment: &NodeRef) -> bool {
-    let Some(window) = web_sys::window() else {
-        return false;
-    };
-    let (Some(viewport), Some(segment)) = (
-        viewport.cast::<web_sys::Element>(),
-        segment.cast::<web_sys::Element>(),
-    ) else {
-        return false;
-    };
-    let (Some(width), Some(height)) = (
-        window.inner_width().ok().and_then(|value| value.as_f64()),
-        window.inner_height().ok().and_then(|value| value.as_f64()),
-    ) else {
-        return false;
-    };
-    intersects_display(
-        DisplayRect::from_dom(segment.get_bounding_client_rect()),
-        DisplayRect::from_dom(viewport.get_bounding_client_rect()),
-        DisplayRect {
-            left: 0.0,
-            top: 0.0,
-            right: width,
-            bottom: height,
-        },
-    )
-}
-
-/// Visibility/ownership changes invalidate both queued frames and late replies.
-#[derive(Default)]
-struct DisplayGate {
-    epoch: u64,
-    active: bool,
-}
-#[derive(Clone, Copy, Default)]
-struct AckGate {
-    revision: u64,
-    allowed: bool,
-}
-impl AckGate {
-    fn bind(&mut self, allowed: bool) {
-        if self.allowed != allowed {
-            self.revision = self.revision.wrapping_add(1);
-            self.allowed = allowed;
-        }
-    }
-    fn accepts(self, revision: u64) -> bool {
-        self.allowed && self.revision == revision
-    }
-}
-impl DisplayGate {
-    fn bind(&mut self, active: bool, owner_changed: bool) -> bool {
-        if active == self.active && !owner_changed {
-            return false;
-        }
-        self.epoch = self.epoch.wrapping_add(1);
-        self.active = active;
-        true
-    }
-    fn accepts(&self, epoch: u64) -> bool {
-        self.active && self.epoch == epoch
-    }
-}
-
 pub enum StreamMsg {
     Fetch,
     Snapshot(u64, u64, StreamKey, ApiResult),
-    Frame(u64, u64, usize),
+    Frame(u64, u64, usize, Option<DisplaySurface>),
     Receipt(u64, u64, StreamKey, usize, Option<ApiResult>),
     Visibility,
+    Layout,
 }
 pub struct TutorStream {
     state: StreamState,
@@ -134,9 +41,9 @@ pub struct TutorStream {
     sequence: u64,
     fetch_pending: Option<u64>,
     receipt_pending: Option<(u64, usize)>,
-    frame: Option<(u64, u64, usize, PaintOpportunity)>,
+    frame: Option<(u64, u64, usize, VisiblePaint)>,
     timer: Option<Timeout>,
-    _visibility: Option<VisibilityListener>,
+    _events: Option<DisplayEvents>,
     unavailable: bool,
     receipt_retry_blocked: bool,
     loaded: bool,
@@ -163,6 +70,35 @@ impl TutorStream {
             self.epoch.set(self.gate.epoch);
             self.frame = None;
             self.timer = None;
+        }
+    }
+    fn check_paint(&mut self, ctx: &Context<Self>) {
+        if !self.gate.active
+            || !self.ack_gate.get().allowed
+            || self.frame.is_some()
+            || self.receipt_pending.is_some()
+            || self.receipt_retry_blocked
+        {
+            return;
+        }
+        let Some(sequence) = self.state.next_receipt() else {
+            return;
+        };
+        let Some(surface) =
+            DisplaySurface::mounted(&ctx.props().viewport, &self.segment_nodes[sequence])
+        else {
+            return;
+        };
+        if surface.visible() {
+            let epoch = self.gate.epoch;
+            let ack_revision = self.ack_gate.get().revision;
+            self.frame = VisiblePaint::new(
+                surface,
+                ctx.link().callback(move |surface| {
+                    StreamMsg::Frame(epoch, ack_revision, sequence, surface)
+                }),
+            )
+            .map(|frame| (epoch, ack_revision, sequence, frame));
         }
     }
     fn schedule(&mut self, ctx: &Context<Self>) {
@@ -215,7 +151,13 @@ impl Component for TutorStream {
             receipt_pending: None,
             frame: None,
             timer: None,
-            _visibility: VisibilityListener::new(ctx.link().callback(|_| StreamMsg::Visibility)),
+            _events: DisplayEvents::new(ctx.link().callback(|visibility| {
+                if visibility {
+                    StreamMsg::Visibility
+                } else {
+                    StreamMsg::Layout
+                }
+            })),
             unavailable: false,
             receipt_retry_blocked: false,
             loaded: false,
@@ -245,6 +187,10 @@ impl Component for TutorStream {
                     ctx.link().send_message(StreamMsg::Fetch);
                 }
             }
+            StreamMsg::Layout => {
+                self.check_paint(ctx);
+                return false;
+            }
             StreamMsg::Fetch => {
                 if !self.gate.active || self.fetch_pending.is_some() {
                     return false;
@@ -271,19 +217,22 @@ impl Component for TutorStream {
                 }
                 self.schedule(ctx);
             }
-            StreamMsg::Frame(epoch, ack_revision, sequence) => {
+            StreamMsg::Frame(epoch, ack_revision, sequence, surface) => {
                 if self.frame.as_ref().map(|(e, a, s, _)| (*e, *a, *s))
                     != Some((epoch, ack_revision, sequence))
                 {
                     return false;
                 }
                 self.frame = None;
+                let Some(surface) = surface else {
+                    self.check_paint(ctx);
+                    return false;
+                };
                 if !self.gate.accepts(epoch)
                     || !self.ack_gate.get().accepts(ack_revision)
-                    || hidden()
                     || self.receipt_pending.is_some()
                     || self.receipt_retry_blocked
-                    || !display_opportunity(&ctx.props().viewport, &self.segment_nodes[sequence])
+                    || !surface.visible()
                     || !self.state.commit(sequence)
                 {
                     return false;
@@ -293,14 +242,11 @@ impl Component for TutorStream {
                 let key = self.state.key.clone();
                 let current_epoch = self.epoch.clone();
                 let ack_gate = self.ack_gate.clone();
-                let viewport = ctx.props().viewport.clone();
-                let segment = self.segment_nodes[sequence].clone();
                 self.receipt_pending = Some((request, sequence));
                 ctx.link().send_future(async move {
                     let result = if current_epoch.get() != epoch
                         || !ack_gate.get().accepts(ack_revision)
-                        || hidden()
-                        || !display_opportunity(&viewport, &segment)
+                        || !surface.visible()
                     {
                         None
                     } else {
@@ -351,22 +297,7 @@ impl Component for TutorStream {
             self.rendered_count = count;
             ctx.props().on_progress.emit(self.state.key.turn.clone());
         }
-        if self.gate.active
-            && self.ack_gate.get().allowed
-            && self.frame.is_none()
-            && self.receipt_pending.is_none()
-            && !self.receipt_retry_blocked
-        {
-            if let Some(sequence) = self.state.next_receipt() {
-                let epoch = self.gate.epoch;
-                let ack_revision = self.ack_gate.get().revision;
-                self.frame = PaintOpportunity::new(
-                    ctx.link()
-                        .callback(move |_| StreamMsg::Frame(epoch, ack_revision, sequence)),
-                )
-                .map(|frame| (epoch, ack_revision, sequence, frame));
-            }
-        }
+        self.check_paint(ctx);
     }
     fn destroy(&mut self, _: &Context<Self>) {
         self.epoch.set(self.epoch.get().wrapping_add(1));
@@ -378,6 +309,7 @@ impl Component for TutorStream {
     }
     fn view(&self, ctx: &Context<Self>) -> Html {
         let en = ctx.props().ui_language == "en";
+        let segments = self.state.visible_segments();
         let phase = if self.loaded {
             self.state.phase()
         } else {
@@ -404,7 +336,10 @@ impl Component for TutorStream {
         };
         html! {<>
             <div class="message-bubble">
-                {if self.loaded {html!{for self.state.visible_segments().iter().enumerate().map(|(sequence,text)|html!{<span key={sequence.to_string()} ref={self.segment_nodes[sequence].clone()}>{text}</span>})}}
+                {if self.loaded {html!{for segments.iter().enumerate().map(|(sequence,text)| {
+                    let gap = sequence > 0 && sentence_gap(&segments[sequence-1], text);
+                    html!{<>{if gap {" "} else {""}}<span key={sequence.to_string()} ref={self.segment_nodes[sequence].clone()}>{text}</span></>}
+                })}}
                  else {html!{&ctx.props().persisted_text}}}
             </div>
             <small class={classes!("stream-status", incomplete(phase).then_some("stream-incomplete"))} role="status">{status}</small>
@@ -413,9 +348,25 @@ impl Component for TutorStream {
     }
 }
 
+// Add presentation whitespace outside the receipt-bearing text node. The
+// stored words, segment sequence, and exact model output remain attributable.
+fn sentence_gap(previous: &str, next: &str) -> bool {
+    let mut end = previous.chars().rev();
+    matches!(end.next(), Some('.' | '!' | '?'))
+        && end.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && next.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_sentence_space_is_presented_only_between_english_sentences() {
+        assert!(sentence_gap("one more.", "How many?"));
+        assert!(!sentence_gap("one more.", " How many?"));
+        assert!(!sentence_gap("U.", "S."));
+        assert!(!sentence_gap("好。", "我们继续。"));
+    }
     #[test]
     fn closing_audio_revokes_queued_ack_but_can_resume_text_with_a_new_receipt() {
         let mut gate = AckGate::default();
@@ -427,54 +378,6 @@ mod tests {
         gate.bind(true);
         assert!(!gate.accepts(old));
         assert!(gate.accepts(gate.revision));
-    }
-    #[test]
-    fn display_requires_the_segment_to_intersect_both_scrollport_and_screen() {
-        let rect = |left, top, right, bottom| DisplayRect {
-            left,
-            top,
-            right,
-            bottom,
-        };
-        let screen = rect(0.0, 0.0, 800.0, 600.0);
-        let conversation = rect(100.0, 100.0, 500.0, 400.0);
-        assert!(intersects_display(
-            rect(120.0, 300.0, 400.0, 340.0),
-            conversation,
-            screen
-        ));
-        assert!(!intersects_display(
-            rect(120.0, 410.0, 400.0, 450.0),
-            conversation,
-            screen
-        ));
-        assert!(!intersects_display(
-            rect(120.0, 50.0, 400.0, 90.0),
-            conversation,
-            screen
-        ));
-        assert!(!intersects_display(
-            rect(510.0, 300.0, 600.0, 340.0),
-            conversation,
-            screen
-        ));
-        assert!(!intersects_display(
-            rect(120.0, 700.0, 400.0, 740.0),
-            rect(100.0, 650.0, 500.0, 900.0),
-            screen
-        ));
-        assert!(!intersects_display(
-            rect(0.0, 0.0, 0.0, 0.0),
-            conversation,
-            screen
-        ));
-        // Intersection is only an opportunity to display part of the element;
-        // it is deliberately not evidence that the learner read the text.
-        assert!(intersects_display(
-            rect(120.0, 380.0, 400.0, 450.0),
-            conversation,
-            screen
-        ));
     }
     #[test]
     fn hidden_history_and_owner_changes_revoke_old_display_callbacks() {

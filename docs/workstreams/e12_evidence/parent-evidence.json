@@ -1,0 +1,328 @@
+{
+  "ability_assessment": "not_inferred",
+  "groups_scope": "returned_page",
+  "has_more": false,
+  "help_evidence_gap": "unknown_does_not_mean_independent",
+  "identity": {
+    "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+    "generation": 0,
+    "learner_epoch": 0,
+    "learner_id": "sim_fd03783e796144c6a9387c714beeddcf",
+    "namespace": "simulator",
+    "session_id": "session_6d2da6eab0494a439e7d88a5b816a890"
+  },
+  "next_before": null,
+  "records": [
+    {
+      "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+      "activity_kind": "story",
+      "assessment": {
+        "grading_source": null,
+        "status": "ungraded"
+      },
+      "event_id": "event_ff1e56b49d1b44408e931b0496f7ecfd",
+      "event_kind": "observation",
+      "event_version": 1,
+      "evidence_kind": "observation_report",
+      "interpretation_status": "source_record",
+      "recorded_at": "2026-11-02T10:00:00Z",
+      "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+      "source_refs": [
+        {
+          "event_id": "event_ff1e56b49d1b44408e931b0496f7ecfd",
+          "event_version": 1
+        }
+      ],
+      "source_type": "simulated",
+      "support_level": "unknown",
+      "synthetic": true,
+      "text": "鲸鱼的尾巴向右。"
+    },
+    {
+      "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+      "activity_kind": "story",
+      "assessment": {
+        "grading_source": null,
+        "status": "ungraded"
+      },
+      "event_id": "event_77955d4ed6904e95a711fcef3b73d4c4",
+      "event_kind": "observation",
+      "event_version": 1,
+      "evidence_kind": "observation_report",
+      "interpretation_status": "source_record",
+      "recorded_at": "2026-11-01T10:00:00Z",
+      "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+      "source_refs": [
+        {
+          "event_id": "event_77955d4ed6904e95a711fcef3b73d4c4",
+          "event_version": 1
+        }
+      ],
+      "source_type": "simulated",
+      "support_level": "unknown",
+      "synthetic": true,
+      "text": "鲸鱼的尾巴向右。"
+    },
+    {
+      "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+      "activity_kind": "story",
+      "answer": {
+        "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+        "answer_text": " 蓝鲸 🐋 \n",
+        "assessment": "ungraded",
+        "event_id": "event_d921a9a4bc1349799a6803a67ccdf899",
+        "event_version": 1,
+        "generation": 0,
+        "hint": null,
+        "input_source": "reviewed_text",
+        "learner_epoch": 0,
+        "learner_id": "sim_fd03783e796144c6a9387c714beeddcf",
+        "namespace": "simulator",
+        "previous_answer": {
+          "event_id": "event_d8a4f8fdaeba4ef588cd2c7462d5b14c",
+          "event_version": 1,
+          "text": " 蓝进 "
+        },
+        "question": {
+          "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+          "event_id": "event_c97a4488e4db48558cb40ffe07d8e2dc",
+          "event_version": 1,
+          "text": "语音题目：动物叫什么？"
+        },
+        "revision_kind": "transcript_correction",
+        "schema_version": 1,
+        "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+        "support_level": "unknown",
+        "turn_id": "turn_78359edb1c4c453cbb701095dce3de4f"
+      },
+      "assessment": {
+        "grading_source": null,
+        "status": "ungraded"
+      },
+      "event_id": "event_d921a9a4bc1349799a6803a67ccdf899",
+      "event_kind": "learner_answer",
+      "event_version": 1,
+      "evidence_kind": "transcript_correction",
+      "interpretation_status": "verified_links",
+      "recorded_at": "2026-11-30T11:50:18.514461155+00:00",
+      "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+      "source_refs": [
+        {
+          "event_id": "event_d921a9a4bc1349799a6803a67ccdf899",
+          "event_version": 1
+        }
+      ],
+      "source_type": "simulated",
+      "support_level": "unknown",
+      "synthetic": true,
+      "text": " 蓝鲸 🐋 \n"
+    },
+    {
+      "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+      "activity_kind": "story",
+      "answer": {
+        "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+        "answer_text": " 蓝进 ",
+        "assessment": "ungraded",
+        "event_id": "event_d8a4f8fdaeba4ef588cd2c7462d5b14c",
+        "event_version": 1,
+        "generation": 0,
+        "hint": null,
+        "input_source": "asr_confirmed",
+        "learner_epoch": 0,
+        "learner_id": "sim_fd03783e796144c6a9387c714beeddcf",
+        "namespace": "simulator",
+        "previous_answer": null,
+        "question": {
+          "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+          "event_id": "event_c97a4488e4db48558cb40ffe07d8e2dc",
+          "event_version": 1,
+          "text": "语音题目：动物叫什么？"
+        },
+        "revision_kind": "initial",
+        "schema_version": 1,
+        "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+        "support_level": "unknown",
+        "turn_id": "turn_a898015699924104ba01758d524f0319"
+      },
+      "assessment": {
+        "grading_source": null,
+        "status": "ungraded"
+      },
+      "event_id": "event_d8a4f8fdaeba4ef588cd2c7462d5b14c",
+      "event_kind": "learner_answer",
+      "event_version": 1,
+      "evidence_kind": "direct_answer",
+      "interpretation_status": "verified_links",
+      "recorded_at": "2026-11-30T11:50:18.503113217+00:00",
+      "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+      "source_refs": [
+        {
+          "event_id": "event_d8a4f8fdaeba4ef588cd2c7462d5b14c",
+          "event_version": 1
+        }
+      ],
+      "source_type": "simulated",
+      "support_level": "unknown",
+      "synthetic": true,
+      "text": " 蓝进 "
+    },
+    {
+      "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+      "activity_kind": "story",
+      "answer": {
+        "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+        "answer_text": "5/6",
+        "assessment": "ungraded",
+        "event_id": "event_e2383ddc71db4e679c7324d637f3f8bd",
+        "event_version": 1,
+        "generation": 0,
+        "hint": {
+          "delivery": "shown",
+          "generation": 0,
+          "sequence": null,
+          "text": "可见提示：先通分。",
+          "turn_id": "turn_7b1945f27ca44ae69b96cd0117414a35"
+        },
+        "input_source": "typed",
+        "learner_epoch": 0,
+        "learner_id": "sim_fd03783e796144c6a9387c714beeddcf",
+        "namespace": "simulator",
+        "previous_answer": {
+          "event_id": "event_a9337d92ad8b41fa88570649f10731a3",
+          "event_version": 1,
+          "text": " 2/5 "
+        },
+        "question": {
+          "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+          "event_id": "event_58de9a04f18d4315886a4e96783cf54d",
+          "event_version": 1,
+          "text": "家长题目：一半加三分之一？"
+        },
+        "revision_kind": "knowledge_revision",
+        "schema_version": 1,
+        "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+        "support_level": "hinted",
+        "turn_id": "turn_f9c2a6741b504fe998ec7b8908316adf"
+      },
+      "assessment": {
+        "grading_source": null,
+        "status": "ungraded"
+      },
+      "event_id": "event_e2383ddc71db4e679c7324d637f3f8bd",
+      "event_kind": "learner_answer",
+      "event_version": 1,
+      "evidence_kind": "answer_revised_after_displayed_hint",
+      "interpretation_status": "verified_links",
+      "recorded_at": "2026-11-30T11:50:18.481573907+00:00",
+      "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+      "source_refs": [
+        {
+          "event_id": "event_e2383ddc71db4e679c7324d637f3f8bd",
+          "event_version": 1
+        }
+      ],
+      "source_type": "simulated",
+      "support_level": "hinted",
+      "synthetic": true,
+      "text": "5/6"
+    },
+    {
+      "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+      "activity_kind": "story",
+      "answer": {
+        "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+        "answer_text": " 2/5 ",
+        "assessment": "ungraded",
+        "event_id": "event_a9337d92ad8b41fa88570649f10731a3",
+        "event_version": 1,
+        "generation": 0,
+        "hint": null,
+        "input_source": "typed",
+        "learner_epoch": 0,
+        "learner_id": "sim_fd03783e796144c6a9387c714beeddcf",
+        "namespace": "simulator",
+        "previous_answer": null,
+        "question": {
+          "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+          "event_id": "event_58de9a04f18d4315886a4e96783cf54d",
+          "event_version": 1,
+          "text": "家长题目：一半加三分之一？"
+        },
+        "revision_kind": "initial",
+        "schema_version": 1,
+        "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+        "support_level": "unknown",
+        "turn_id": "turn_6707d9b5630841eaab670d9217627c5d"
+      },
+      "assessment": {
+        "grading_source": null,
+        "status": "ungraded"
+      },
+      "event_id": "event_a9337d92ad8b41fa88570649f10731a3",
+      "event_kind": "learner_answer",
+      "event_version": 1,
+      "evidence_kind": "direct_answer",
+      "interpretation_status": "verified_links",
+      "recorded_at": "2026-11-30T11:50:18.453437866+00:00",
+      "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+      "source_refs": [
+        {
+          "event_id": "event_a9337d92ad8b41fa88570649f10731a3",
+          "event_version": 1
+        }
+      ],
+      "source_type": "simulated",
+      "support_level": "unknown",
+      "synthetic": true,
+      "text": " 2/5 "
+    },
+    {
+      "activity_id": "activity_701c6bd34cdc4452a028854b835c4bae",
+      "activity_kind": "story",
+      "assessment": {
+        "grading_source": null,
+        "status": "ungraded"
+      },
+      "event_id": "event_20e231e895004f89bc2f7da7750626f0",
+      "event_kind": "learner_statement",
+      "event_version": 1,
+      "evidence_kind": "child_report",
+      "interpretation_status": "source_record",
+      "recorded_at": "2026-11-30T11:50:18.436399859+00:00",
+      "session_id": "session_6d2da6eab0494a439e7d88a5b816a890",
+      "source_refs": [
+        {
+          "event_id": "event_20e231e895004f89bc2f7da7750626f0",
+          "event_version": 1
+        }
+      ],
+      "source_type": "simulated",
+      "support_level": "unknown",
+      "synthetic": true,
+      "text": " 我喜欢鲸鱼的故事。 "
+    }
+  ],
+  "repeated_observation_groups": [
+    {
+      "evidence_kind": "repeated_observation_report",
+      "independent_observation": "unverified",
+      "interpretation": "repeated_wording_only",
+      "learning_trend": "unassessed",
+      "same_reported_words": true,
+      "source_refs": [
+        {
+          "event_id": "event_ff1e56b49d1b44408e931b0496f7ecfd",
+          "event_version": 1,
+          "recorded_at": "2026-11-02T10:00:00Z"
+        },
+        {
+          "event_id": "event_77955d4ed6904e95a711fcef3b73d4c4",
+          "event_version": 1,
+          "recorded_at": "2026-11-01T10:00:00Z"
+        }
+      ]
+    }
+  ],
+  "schema_version": 2
+}
