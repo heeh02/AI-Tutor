@@ -161,12 +161,33 @@ def bind_tutor_reply(compact, contract):
     return full
 
 
-def wav_bytes(samples, sample_rate=24000):
+def speech_speed(value):
+    if type(value) not in (float, int) or not 0.80 <= value <= 1.25:
+        raise ContractError("invalid_speed", "Speech speed must be between 0.80 and 1.25")
+    return float(value)
+
+
+def wav_bytes(samples, sample_rate=24000, speed=1.0):
     import numpy as np
     import soundfile as sf
     samples = np.asarray(samples, dtype=np.float32).reshape(-1)
     if not samples.size or not np.isfinite(samples).all():
         raise RuntimeError("Model returned invalid audio")
+    if speed != 1.0:
+        # Change tempo on the finished mono waveform, preserving the model
+        # voice's pitch and the 24 kHz CPAL contract. No model or GPU call.
+        import torch
+        from torchaudio.functional import phase_vocoder
+        signal = torch.from_numpy(np.ascontiguousarray(samples, dtype=np.float32))
+        with torch.inference_mode():
+            window = torch.hann_window(1024, device=signal.device, dtype=signal.dtype)
+            spectrum = torch.stft(signal, 1024, hop_length=256, window=window,
+                                  return_complex=True, pad_mode="constant")
+            advance = torch.linspace(0, torch.pi * 256, spectrum.size(-2),
+                                     device=signal.device, dtype=signal.dtype).unsqueeze(-1)
+            adjusted = phase_vocoder(spectrum, speed, advance)
+            samples = torch.istft(adjusted, 1024, hop_length=256, window=window,
+                                  length=max(1, round(signal.numel() / speed))).numpy()
     clipped = np.clip(samples, -1.0, 1.0)
     output = io.BytesIO()
     sf.write(output, clipped, sample_rate, format="WAV", subtype="PCM_16")

@@ -271,6 +271,19 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_running_task_cancel_discards_late_speech(self):
         await self.running_cancel("task_cancelled")
 
+    async def test_speech_pace_is_validated_and_passed_to_the_owned_engine(self):
+        await self.start()
+        with patch.object(self.engine, "generate", return_value={"text": "hello", "audio": self.engine.wav,
+                                                                "finished": True}) as generate:
+            invalid = await Exchange(SPEECH, {"input": "hello", "speed": False}).finish()
+            self.assertEqual(invalid.status, 400)
+            generate.assert_not_called()
+            success = await Exchange(SPEECH, {"input": "hello", "speed": 0.85}).finish()
+            self.assertEqual(success.status, 200)
+            self.assertEqual(success.headers[b"x-speech-speed"], b"0.85")
+            self.assertEqual(generate.call_args.args[0]["speech_speed"], 0.85)
+            self.assertEqual(generate.call_args.args[0]["verbatim_text"], "hello")
+
     async def test_running_asgi_disconnect_discards_late_speech(self):
         await self.running_cancel("disconnect")
 

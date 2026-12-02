@@ -188,6 +188,7 @@ struct PcmActive {
     pending: Option<Vec<i16>>,
     provider_metrics: Option<Value>,
     input_closed: bool,
+    last_packet: Instant,
 }
 impl PcmActive {
     fn pump(&mut self) -> Result<()> {
@@ -219,6 +220,7 @@ impl PcmActive {
             if !self.output.push(self.pending.as_ref().unwrap())? {
                 break;
             }
+            self.last_packet = Instant::now();
             self.pending = None;
         }
         if self.input_closed && self.provider_metrics.is_some() && self.pending.is_none() {
@@ -504,7 +506,10 @@ pub(super) fn run(
         }
         if active.as_ref().is_some_and(|a| {
             a.request.expected != generation.load(Ordering::SeqCst)
-                || a.began.elapsed() > Duration::from_secs(90)
+                || match &a.engine {
+                    Engine::Pcm(pcm) if pcm.engine_kind == "omni_pcm" => pcm.last_packet.elapsed(),
+                    _ => a.began.elapsed(),
+                } > Duration::from_secs(90)
         }) {
             finish_active(
                 active.take().unwrap(),
@@ -657,7 +662,7 @@ pub(super) fn run(
                     status["pcm_playback"] = Value::Null;
                     status["error"] = Value::Null;
                 }
-                if request.rate == 0 && request.text.chars().count() <= 320 {
+                if client.as_ref().is_some_and(|voice| voice.supports(&request.text, request.rate)) {
                     if let (Some(voice), Some(runtime)) = (client.clone(), &runtime) {
                         match PcmOutput::open(
                             generation.clone(),
@@ -674,10 +679,11 @@ pub(super) fn run(
                                 let expected = request.expected;
                                 let text = request.text.clone();
                                 let language = request.language.clone();
+                                let rate = request.rate;
                                 let task = runtime.spawn(async move {
                                     let result = voice
                                         .synthesize(
-                                            &text, &language, epoch, expected, send,
+                                            &text, &language, rate, epoch, expected, send,
                                         )
                                         .await
                                         .map_err(|e| e.to_string());
@@ -701,6 +707,7 @@ pub(super) fn run(
                                         pending: None,
                                         provider_metrics: None,
                                         input_closed: false,
+                                        last_packet: Instant::now(),
                                     }),
                                     began: Instant::now(),
                                 });
