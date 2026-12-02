@@ -359,7 +359,9 @@ impl Workstation {
                 }
             }
             if let Some(error)=local_error { return Err(error); }
-            let reply=outcome?.into_reply();
+            let validated=outcome?;
+            let route=validated.teaching_route.clone();
+            let reply=validated.into_reply();
             ensure!(!*cancellation.borrow(),"请求已取消");
             let _guard=self.control.lock().await;
             ensure!(self.current.lock().unwrap().as_ref()==Some(&(ns.to_owned(),sid.to_owned())),"教学流已过期");
@@ -368,7 +370,7 @@ impl Workstation {
                 let store=&stores[ns];
                 let snapshot=store.tutor_stream_snapshot(sid,rid)?;
                 let tid=s(&snapshot,"turn_id").to_owned();
-                store.tx(|| { store.mark_tutor_final(sid,rid)?; store.set_status(sid,"idle") })?;
+                store.tx(|| { store.mark_routed_tutor_final(sid,rid,route.as_ref())?; store.set_status(sid,"idle") })?;
                 let mut pending=self.pending.lock().unwrap();
                 pending.insert(tid,Pending { sid:sid.into(),generation:generation as i64,epoch,reply,_foreground:Some(foreground) });
                 // Display and applying the final candidate remain separate.

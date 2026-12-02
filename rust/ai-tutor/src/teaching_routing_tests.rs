@@ -58,16 +58,7 @@ pub(super) async fn scripted_candidate(
         .map_err(|_| Failure::DeliveryUnknown)?
         .map_err(|err| Failure::from_error(err, Failure::Provider))?;
     match (selected, reply) {
-        (Selection::Omni, Reply::Complete(content)) => deepseek_client::complete_omni_reply(
-            &content,
-            call.request,
-            call.generation,
-            &sender,
-            &mut call.cancellation.clone(),
-            trace,
-        )
-        .await
-        .map_err(|error| Failure::from_error(error, Failure::InvalidOutput)),
+        (Selection::Omni, Reply::Complete(content)) => call.deliver_local_draft(&content, &sender, trace).await,
         (Selection::Omni, Reply::Metadata(records)) => {
             // Inject failure *after* one typed segment at the parser-to-relay boundary.
             deepseek_client::complete_omni(
@@ -207,6 +198,57 @@ fn cold_candidate_prepares_real_teaching_prompts_from_only_its_runtime_inventory
 fn valid_reply() -> Value {
     json!({"schema_version":"1.0","request_id":"teaching-test","reply_text":"Observe the pattern.",
         "teaching_move":"give_hint","task_update_candidates":[],"memory_candidates":[],"used_evidence_ids":[],"needs_clarification":false})
+}
+
+#[tokio::test]
+async fn poor_draft_reaches_only_the_authorized_senior_before_playback() -> Result<()> {
+    for allowed in [true,false] {
+        let mut fixture=Fixture::new(Selection::Omni,true)?;
+        let mut req=request();
+        req["context"]["user_input"]=json!("我已经说过材料了，怎么又问？");
+        req["context"]["language"]=json!("zh");
+        req["context"]["vision"]=json!({"diagnostic":"private_camera_marker"});
+        req["context"]["recent_delivered_dialogue"]=json!([{"role":"assistant","text":"你打算用什么材料？"}]);
+        let policy=TeachingRoutePolicy::new(&req,7,allowed)?;
+        let (task, mut output)=fixture.start(&req,policy);
+        let local=fixture.next().await?;
+        let mut draft=valid_reply();
+        draft["reply_text"]=json!("你打算用什么材料？");
+        respond(local,Ok(Reply::Complete(draft.to_string())))?;
+        if allowed {
+            let senior=fixture.next().await?;
+            assert!(output.try_recv().is_err());
+            assert_eq!(senior.selected,Selection::FlashLow);
+            assert!(!senior.prompt.contains("private_camera_marker"));
+            respond(senior,Ok(Reply::Metadata(records(&["我们先看看折痕。"],true))))?;
+        }
+        let final_reply=finish(task).await??;
+        let route=final_reply.teaching_route.unwrap();
+        assert_ne!(output.recv().await.unwrap().text(),"你打算用什么材料？");
+        if allowed {
+            assert_eq!(route["reason"],"draft_repeated_answered_question");
+            assert_eq!(route["provider"],"deepseek_flash");
+        } else {
+            assert_eq!(route["origin"],"local_application_clarification");
+        }
+        fixture.assert_idle();
+    }
+    Ok(())
+}
+
+#[test]
+fn distress_alone_does_not_request_cloud_and_explicit_followups_require_a_senior_turn() {
+    let mut ctx=json!({"user_input":"好烦，我想先停一下。"});
+    assert_eq!(quality::review(&ctx,&json!({"reply_text":"我们先歇一会儿。"})),None);
+    assert_eq!(quality::review(&ctx,&json!({"reply_text":"第一步先把两端对齐。"})),Some(quality::Reason::PauseIgnored));
+    ctx["user_input"]=json!("我想请高级老师换个例子。");
+    assert_eq!(quality::direct(&ctx),Some(quality::Reason::Requested));
+    ctx["user_input"]=json!("刚才那一步我还是不会。");
+    assert_eq!(quality::direct(&ctx),None);
+    ctx["recent_delivered_dialogue"]=json!([{"role":"assistant","senior_teacher":true}]);
+    assert_eq!(quality::direct(&ctx),Some(quality::Reason::SeniorFollowup));
+    ctx["user_input"]=json!("我们换个话题，讲故事吧。");
+    assert_eq!(quality::direct(&ctx),None);
 }
 
 fn records(sentences: &[&str], valid_final: bool) -> String {
@@ -350,7 +392,7 @@ async fn teaching_permitted_fallback_pins_request_agent_and_policy_across_both_f
         )),
     )?;
     let remote = fixture.next().await?;
-    assert_eq!(remote.selected, Selection::FlashOff);
+    assert_eq!(remote.selected, Selection::FlashLow);
     assert_eq!(remote.system, system);
     assert_eq!(remote.snapshot_id, policy.snapshot_id());
     assert!(remote.prompt.contains("metadata_v2"));
@@ -387,7 +429,7 @@ async fn teaching_unavailable_runtime_can_fallback_and_successful_local_stays_lo
     let mut absent = Fixture::new(Selection::Omni, false)?;
     let (task, _out) = absent.start(&req, TeachingRoutePolicy::new(&req, 7, true)?);
     let remote = absent.next().await?;
-    assert_eq!(remote.selected, Selection::FlashOff);
+    assert_eq!(remote.selected, Selection::FlashLow);
     respond(remote, Ok(Reply::Metadata(records(&["Remote."], true))))?;
     assert_eq!(finish(task).await??.reply()["reply_text"], "Remote.");
     assert_eq!(
@@ -466,7 +508,7 @@ async fn teaching_cancel_revoke_or_late_primary_receipt_discards_inflight_fallba
             Err(anyhow!("PRIVATE_PROVIDER_ERROR")),
         )?;
         let remote = fixture.next().await?;
-        assert_eq!(remote.selected, Selection::FlashOff);
+        assert_eq!(remote.selected, Selection::FlashLow);
         match action {
             "cancel" => fixture.provider.cancel_owner("learner-test").await?,
             "revoke" => policy.revoke_remote_fallback(),

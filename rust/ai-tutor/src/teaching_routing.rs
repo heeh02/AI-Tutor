@@ -1,6 +1,8 @@
 //! Explicit teaching fallback within the already-registered foreground call.
 use super::*;
 use tokio::time::Instant as Deadline;
+#[path = "teaching_quality.rs"]
+mod quality;
 
 pub(super) struct TeachingPrompts {
     pub(super) system: String,
@@ -75,6 +77,7 @@ fn omni_teaching_messages(system: &str, prompt: &str, request: &Value) -> Result
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Failure {
+    Quality(quality::Reason),
     Unavailable,
     Provider,
     DeliveryUnknown,
@@ -89,6 +92,7 @@ enum Failure {
 impl Failure {
     fn code(self) -> &'static str {
         match self {
+            Self::Quality(reason) => reason.code(),
             Self::Unavailable => "teaching_candidate_unavailable",
             Self::Provider => "teaching_provider_failed",
             Self::DeliveryUnknown => "teaching_delivery_unknown",
@@ -104,7 +108,7 @@ impl Failure {
     fn allows_fallback(self) -> bool {
         matches!(
             self,
-            Self::Unavailable | Self::Provider | Self::InvalidOutput
+            Self::Unavailable | Self::Provider | Self::InvalidOutput | Self::Quality(_)
         )
     }
 
@@ -151,6 +155,33 @@ struct TeachingCall<'a> {
 }
 
 impl TeachingCall<'_> {
+    async fn deliver_local_draft(&self, content: &str, sender: &mpsc::Sender<TutorSegment>,
+        trace: &mut Value) -> CandidateResult {
+        let draft: Value = serde_json::from_str(content).map_err(|_| Failure::InvalidOutput)?;
+        validate_reply(&draft, self.request).map_err(|_| Failure::InvalidOutput)?;
+        let context = &self.request["context"];
+        let mut clarification = String::new();
+        if let Some(reason) = quality::review(context, &draft) {
+            if self.policy.fallback_current() { return Err(Failure::Quality(reason)); }
+            // No permission to send this turn. Return a local UI clarification;
+            // discard every unaccepted task/memory proposal from the poor draft.
+            let en = context["language"] == "en";
+            let paused = reason == quality::Reason::PauseIgnored;
+            let text = match (en,paused) {
+                (true,true) => "We can pause here. Take your time.",
+                (false,true) => "我们先歇一会儿，等你想继续时再说。",
+                (true,false) => "I may have misunderstood. Which part would you like me to focus on?",
+                (false,false) => "我可能听偏了。你最希望我先帮你看哪一点？",
+            };
+            clarification = json!({"schema_version":"1.0","request_id":self.request["request_id"],
+                "reply_text":text,"teaching_move":if paused {"pause"}else{"clarify_goal"},
+                "needs_clarification":!paused,"used_evidence_ids":[],"memory_candidates":[],"task_update_candidates":[]}).to_string();
+            trace["local_clarification"] = json!(reason.code());
+        }
+        deepseek_client::complete_omni_reply(if clarification.is_empty(){content}else{&clarification},
+            self.request,self.generation,sender,&mut self.cancellation.clone(),trace).await
+            .map_err(|e| Failure::from_error(e,Failure::InvalidOutput))
+    }
     fn check_current(&self, fallback: bool) -> std::result::Result<(), Failure> {
         if *self.cancellation.borrow() {
             Err(Failure::Cancelled)
@@ -171,15 +202,27 @@ impl TeachingCall<'_> {
         fallback: bool,
         sender: mpsc::Sender<TutorSegment>,
         trace: &mut Value,
+        referral: Option<quality::Reason>,
     ) -> CandidateResult {
         self.check_current(fallback)?;
         let local = selected == Selection::Omni;
-        let prompt = if local {
+        let mut prompt = if local {
             self.prompts.complete(self.request)
+        } else if referral.is_some() {
+            let mut handoff = json!({"request_id":self.request["request_id"],"generation":self.generation,"context":{}});
+            for key in ["language","help_style","reading_level","reading_guidance","user_input","current_user_event_id",
+                "activity","activity_kind","activity_guidance","task","evidence","slow_memory","recent_delivered_dialogue",
+                "learning_answer","continuation"] {
+                if let Some(value)=self.request["context"].get(key) {handoff["context"][key]=value.clone();}
+            }
+            self.prompts.metadata(&handoff)
         } else {
             self.prompts.metadata(self.request)
         }
         .map_err(|_| Failure::Prepare)?;
+        if let Some(reason) = referral {
+            prompt = format!("You are the senior teacher taking over this turn. {} Answer in the learner's language. Keep tentative emotion out of persistent memory.\n{prompt}",reason.advice());
+        }
         self.check_current(fallback)?;
         #[cfg(test)]
         if let Some(transport) = &self.owner.foreground.teaching_transport
@@ -221,16 +264,7 @@ impl TeachingCall<'_> {
             let content = response["choices"][0]["message"]["content"]
                 .as_str()
                 .ok_or(Failure::InvalidOutput)?;
-            return deepseek_client::complete_omni_reply(
-                content,
-                self.request,
-                self.generation,
-                &sender,
-                &mut self.cancellation.clone(),
-                trace,
-            )
-            .await
-            .map_err(|error| Failure::from_error(error, Failure::InvalidOutput));
+            return self.deliver_local_draft(content, &sender, trace).await;
         }
         #[cfg(windows)]
         {
@@ -268,6 +302,7 @@ impl TeachingCall<'_> {
         selected: Selection,
         fallback: bool,
         metrics: &mut Value,
+        referral: Option<quality::Reason>,
     ) -> CandidateResult {
         self.check_current(fallback)?;
         let local = selected == Selection::Omni;
@@ -287,7 +322,7 @@ impl TeachingCall<'_> {
         let started = Deadline::now();
         let (input, mut receiver) = mpsc::channel(1);
         let mut trace = json!({});
-        let candidate = self.candidate(selected, fallback, input, &mut trace);
+        let candidate = self.candidate(selected, fallback, input, &mut trace, referral);
         let forward = async {
             while let Some(segment) = receiver.recv().await {
                 let permit = self
@@ -344,12 +379,22 @@ impl TeachingCall<'_> {
         self.check_current(fallback)?;
         if outcome.is_ok() {
             metrics["provider"] = json!(name);
+            if let Some(reason) = trace["local_clarification"].as_str() {
+                metrics["reply_text_origin"] = json!("local_application_clarification");
+                metrics["quality_reason"] = json!(reason);
+            }
         }
         outcome
     }
 
     async fn run(&self, selected: Selection, metrics: &mut Value) -> CandidateResult {
-        match self.attempt(selected, false, metrics).await {
+        if selected == Selection::Omni && let Some(reason) = quality::direct(&self.request["context"]) && self.policy.try_begin_fallback() {
+            metrics["fallback_from"] = json!("qwen_omni");
+            metrics["fallback_reason"] = json!(reason.code());
+            metrics["senior_thinking"] = json!("thinking_low");
+            return self.attempt(Selection::FlashLow,true,metrics,Some(reason)).await;
+        }
+        match self.attempt(selected, false, metrics, None).await {
             Err(reason) if selected == Selection::Omni && reason.allows_fallback() => {
                 self.check_current(false)?;
                 if !self.policy.try_begin_fallback() {
@@ -357,7 +402,9 @@ impl TeachingCall<'_> {
                 }
                 metrics["fallback_from"] = json!("qwen_omni");
                 metrics["fallback_reason"] = json!(reason.code());
-                self.attempt(Selection::FlashOff, true, metrics).await
+                metrics["senior_thinking"] = json!("thinking_low");
+                let referral = if let Failure::Quality(referral) = reason {Some(referral)} else {None};
+                self.attempt(Selection::FlashLow,true,metrics,referral).await
             }
             result => result,
         }
@@ -412,8 +459,13 @@ impl KimiProvider {
         let outcome = result.await;
         metrics["teaching_permission"] = policy.evidence();
         match outcome {
-            Ok(reply) => {
+            Ok(mut reply) => {
                 self.increment("completed");
+                reply.teaching_route = Some(json!({
+                    "primary":metrics["selected_provider"],"provider":metrics["provider"],
+                    "reason":metrics["fallback_reason"],"local_clarification":metrics["quality_reason"],
+                    "thinking":metrics["senior_thinking"],"origin":metrics["reply_text_origin"]
+                }));
                 Ok(reply)
             }
             Err(error) => {

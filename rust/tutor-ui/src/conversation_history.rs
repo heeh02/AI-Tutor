@@ -39,6 +39,7 @@ struct Owner {
     learner: String,
     session: String,
     learner_epoch: i64,
+    evidence_revision: u64,
 }
 #[derive(Clone, Copy, Debug)]
 struct Position {
@@ -52,6 +53,7 @@ struct HistoryPages {
     previous: VecDeque<Position>,
     page: usize,
     items: Vec<Value>,
+    recap: Vec<Value>,
     next_before: Option<i64>,
     revision: u64,
     loading: bool,
@@ -68,6 +70,7 @@ impl HistoryPages {
             previous: VecDeque::new(),
             page: 1,
             items: vec![],
+            recap: vec![],
             next_before: None,
             revision: 0,
             loading: false,
@@ -118,6 +121,12 @@ impl HistoryPages {
             return true;
         }
         self.items = value["items"].as_array().unwrap().clone();
+        let recap = &value["recap"];
+        self.recap.clear();
+        if recap["learner_id"] == self.owner.learner && recap["session_id"] == self.owner.session
+            && recap["basis"] == "learner_original_words" {
+            self.recap.extend(recap["items"].as_array().into_iter().flatten().take(3).cloned());
+        }
         self.next_before = value["next_before"].as_i64();
         self.loaded = true;
         self.restore_top = Some(self.current.top);
@@ -125,6 +134,7 @@ impl HistoryPages {
     }
     fn clear_page(&mut self) {
         self.items.clear();
+        self.recap.clear();
         self.next_before = None;
         self.loaded = false;
         self.error = false;
@@ -166,6 +176,8 @@ pub struct HistoryProps {
     pub learner_id: String,
     pub session_id: String,
     pub learner_epoch: i64,
+    #[prop_or_default]
+    pub evidence_revision: u64,
     pub before: Option<i64>,
     pub ui_language: String,
     #[prop_or_default]
@@ -189,6 +201,7 @@ impl ConversationHistory {
             learner: props.learner_id.clone(),
             session: props.session_id.clone(),
             learner_epoch: props.learner_epoch,
+            evidence_revision: props.evidence_revision,
         }
     }
 }
@@ -288,6 +301,7 @@ impl Component for ConversationHistory {
             <section class="conversation-history" aria-label={tr(language,"历史记录（只读）","Conversation history (read only)")}>
                 <div class="history-caption"><strong>{tr(language,"历史记录 · 只读","History · Read only")}</strong><span>{if language=="en" {format!("Page {}",self.pages.page)}else{format!("第 {} 页",self.pages.page)}}</span></div>
                 <p class="history-note">{if ctx.props().other_activity {tr(language,"这些记录属于过去的活动。下方草稿仍发送到当前活动，不会发到此历史活动。","These records belong to a past activity. The draft below still goes to your current activity, not this historical one.")}else{tr(language,"此页是更早的记录。下方草稿仍发送到当前活动，不会重新提交历史消息。","These are earlier records. The draft below still belongs to the current session; history is not resubmitted.")}}</p>
+                {crate::activity_summary::render_recap(language, &self.pages.recap)}
                 <div class="history-controls">
                     <button class="text-button" disabled={self.pages.previous.is_empty()||self.pages.loading} onclick={ctx.link().callback(|_|HistoryMsg::Newer)}>{tr(language,"较新一页","Newer page")}</button>
                     <button class="text-button" disabled={self.pages.next_before.is_none()||self.pages.loading} onclick={ctx.link().callback(|_|HistoryMsg::Older)}>{tr(language,"更早一页","Older page")}</button>
@@ -348,6 +362,7 @@ mod tests {
             learner: "learner".into(),
             session: session.into(),
             learner_epoch: 0,
+            evidence_revision: 0,
         }
     }
     fn page(session: &str, next: Option<i64>) -> ApiResult {

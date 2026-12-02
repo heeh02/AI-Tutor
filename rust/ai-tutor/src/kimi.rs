@@ -601,10 +601,8 @@ pub fn validate_command_budget(args: &[String]) -> Result<()> {
         .map(|arg| quote_windows_arg(arg))
         .collect::<Vec<_>>()
         .join(" ");
-    ensure!(
-        command.encode_utf16().count() + 1 <= 30_000,
-        "教学上下文超过 Windows 调用上限；未截断事实"
-    );
+    let units = command.encode_utf16().count() + 1;
+    ensure!(units <= 30_000, "教学上下文超过 Windows 调用上限（{units}/30000）；未截断事实");
     Ok(())
 }
 

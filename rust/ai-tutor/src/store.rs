@@ -303,6 +303,9 @@ impl Store {
         result["pending_step_needs_confirmation"] =
             json!(self.pending_step_needs_confirmation(&result)?);
         result["namespace"] = json!(self.namespace);
+        if result["status"] == "finished" {
+            result["recap"] = self.activity_recap(s(&result, "learner_id"), id)?;
+        }
         result["state_revision"] = json!(self.state_revision(id)?);
         let mut turns = self.rows(
             "SELECT rowid AS history_cursor,* FROM turns WHERE session_id=? ORDER BY rowid DESC LIMIT 24",
@@ -396,7 +399,8 @@ impl Store {
             let session = self.session(sid)?;
             let mut state = session["state"].clone();
             if s(&session, "status") == "finished" {
-                return Ok(json!({"ok":true,"already_finished":true,"consolidated_memory_ids":state.get("finish_memory_ids").cloned().unwrap_or(json!([]))}));
+                return Ok(json!({"ok":true,"already_finished":true,"consolidated_memory_ids":state.get("finish_memory_ids").cloned().unwrap_or(json!([])),
+                    "recap":self.activity_recap(s(&session,"learner_id"),sid)?}));
             }
             let lid = s(&session, "learner_id");
             let epoch = self.learner(lid)?["epoch"].as_i64().unwrap_or_default();
@@ -457,7 +461,8 @@ impl Store {
             state["finished_at"]=json!(now());
             self.checkpoint(sid,&state)?;
             self.bump(sid,"finished")?;
-            Ok(json!({"ok":true,"already_finished":false,"consolidated_memory_ids":saved,"consolidation":state["finish_consolidation"]}))
+            Ok(json!({"ok":true,"already_finished":false,"consolidated_memory_ids":saved,"consolidation":state["finish_consolidation"],
+                "recap":self.activity_recap(lid,sid)?}))
         })
     }
     pub fn event(&self, lid: &str, sid: &str, source: &str, content: &Value) -> Result<String> {

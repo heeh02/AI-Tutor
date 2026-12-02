@@ -127,29 +127,13 @@ fn add_selected_learner_words(
     if depths.get(previous_sid) != Some(&1) || context.get("continuation").is_none_or(Value::is_null) {
         return Ok(());
     }
-    let utterances = store.rows(
-        "SELECT e.event_id, t.content AS words FROM tutor_context_delivered_turns t
-         JOIN json_each(t.evidence) j JOIN events e ON e.event_id=j.value
-             AND e.learner_id=t.learner_id AND e.session_id=t.session_id
-         JOIN education_event_meta m ON m.event_id=e.event_id AND m.learner_id=e.learner_id
-             AND m.session_id=e.session_id AND m.namespace=?3 AND m.status='active'
-         WHERE t.role='user' AND t.learner_id=?1 AND t.session_id=?2
-             AND m.kind='learner_statement' AND json_extract(e.content,'$.text')=t.content
-             AND length(t.content) BETWEEN 1 AND 600
-         ORDER BY t.created_at DESC, t.turn_id DESC LIMIT 32",
-        rusqlite::params![learner_id, previous_sid, store.namespace],
-    )?;
+    let utterances = store.active_learner_quotes(learner_id, previous_sid)?;
     let Some(first) = utterances.last() else { return Ok(()) };
     let mut chosen = Vec::new();
-    // Keep an early statement from the bounded window, the latest explicit
-    // naming/correction, and the latest statements in their original order.
-    let named = utterances.iter().find(|row| {
-        let words = s(row, "words").to_lowercase();
-        ["我叫它","我想叫","取名","起名","改名","改叫","名字是","叫做",
-         "named ", "call it ", "called it ", "renamed ", "name is "]
-            .iter().any(|marker| words.contains(marker))
-    });
-    for entry in std::iter::once(first).chain(named).chain(utterances.iter().take(4).rev()) {
+    let recap = store.recap_from_quotes(learner_id, previous_sid, &utterances)?;
+    let selected = recap["items"].as_array().into_iter().flatten().filter_map(|item|
+        utterances.iter().find(|row| row["event_id"] == item["source_event_id"]));
+    for entry in selected.chain(std::iter::once(first)).chain(utterances.iter().take(4).rev()) {
         let id = s(entry, "event_id");
         if chosen.contains(&id) { continue; }
         let Some(row) = store.source_events(learner_id, &[id.to_owned()])?.into_iter().next() else { continue };
@@ -799,6 +783,10 @@ fn build_context_inner(
         }
         let mut value =
             json!({"turn_id":turn["turn_id"],"role":turn["role"],"delivery":turn["status"]});
+        if turn["role"] == "assistant" && turn["teaching_route"]["thinking"] == "thinking_low"
+            && turn["teaching_route"]["provider"] == "deepseek_flash" && turn["stream_phase"]=="completed" {
+            value["senior_teacher"] = json!(true);
+        }
         if turn["delivery_mode"] == "segments" {
             value["stream_phase"] = turn["stream_phase"].clone();
             value["reply_complete"] = json!(turn["stream_phase"] == "completed");
@@ -926,6 +914,36 @@ mod tests {
         add_selected_learner_words(&store, &mut ctx, lid, sid, &selected)?;
         assert_eq!(ctx["continuation"]["learner_words"][0]["text"], words);
         assert_eq!(ctx["evidence"][0]["event_id"], event["event_id"]);
+        Ok(())
+    }
+    #[test]
+    fn recap_uses_current_sources_and_separates_reports_from_future_steps() -> Result<()> {
+        use crate::store::ConfirmedInputSource;
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(dir.path().join("handoff.db"), "simulator")?;
+        let child = store.create_learner("Child", "zh", "guided")?;
+        let other = store.create_learner("Other", "zh", "guided")?;
+        let lid = s(&child, "learner_id");
+        let session = store.create_session_with_kind(lid, "story")?;
+        let sid = s(&session, "session_id");
+        let mut ids = Vec::new();
+        for (nonce, words) in [
+            ("name","我想叫它纸桥。"), ("rename","它现在叫彩虹桥。"),
+            ("observed","我刚才放了一枚棋子，桥面弯了一点。"), ("plan","下次我准备加第二枚棋子。"),
+            ("guess","如果我把三枚棋子都放上去，能撑住吗？"),
+        ] {
+            let row = store.record_confirmed_learner_input(lid,sid,0,nonce,words,ConfirmedInputSource::Typed)?;
+            ids.push(s(&row,"event_id").to_owned());
+        }
+        let recap = store.consolidate_and_finish(sid)?["recap"].clone();
+        assert_eq!(recap["items"][0]["source_event_id"],ids[1]);
+        assert_eq!(recap["items"][1]["source_event_id"],ids[2]);
+        assert_eq!(recap["items"][2]["source_event_id"],ids[3]);
+        assert!(store.activity_recap(s(&other,"learner_id"),sid).is_err());
+        store.db.execute("UPDATE education_event_meta SET status='invalidated' WHERE event_id=?", [&ids[2]])?;
+        let history = store.turn_history_page(lid,sid,None,10)?;
+        assert!(!history["recap"].to_string().contains(&ids[2]));
+        assert_eq!(store.consolidate_and_finish(sid)?["recap"],history["recap"]);
         Ok(())
     }
     #[test]

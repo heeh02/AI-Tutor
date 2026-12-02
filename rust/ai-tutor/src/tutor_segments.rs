@@ -111,6 +111,7 @@ pub struct ValidatedTutorReply {
     binding: DeliveryBinding,
     segment_count: usize,
     reply: Value,
+    pub(crate) teaching_route: Option<Value>,
 }
 impl ValidatedTutorReply {
     pub fn reply(&self) -> &Value {
@@ -429,6 +430,7 @@ impl SegmentDecoder {
             binding: self.binding,
             segment_count: self.segments.len(),
             reply,
+            teaching_route: None,
         })
     }
     /// The caller must first confirm ACP end_turn and the final profile audit.
