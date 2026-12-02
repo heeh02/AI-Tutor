@@ -546,8 +546,35 @@ def turn_recovery(c, page):
         verify_receipt(c, body, upstream[0], "turn", replayed=False)
         if c.args.case == "popup-recovery":
             check_popup_copy(c, page, body, upstream[0], status_path)
+        # The outgoing document can already have a queued automatic recovery
+        # read. If it succeeds in the unroute/reload gap it consumes the saved
+        # pointer and its 200 can be mistaken for evidence from the new page.
+        # Mark only requests made by the reloaded document. Strip the private
+        # harness header before forwarding the actual unchanged HTTP request.
+        marker = "x-d12-recovery-document"
+        page.add_init_script("""(() => {
+          const original = window.fetch;
+          window.fetch = function(input, init) {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            if (url.origin !== location.origin || url.pathname !== '/api/learning/submissions/status') {
+              return original.call(this, input, init);
+            }
+            const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+            headers.set('x-d12-recovery-document', 'reloaded');
+            return original.call(this, input, {...init, headers});
+          };
+        })()""")
+        admitted = []
+        def admit_reloaded_document(route):
+            headers = route.request.headers
+            if headers.pop(marker, None) != "reloaded":
+                return route.abort("connectionreset")
+            admitted.append(route.request)
+            route.continue_(headers=headers)
+
+        page.route(rechecking, admit_reloaded_document)
         page.unroute(rechecking, drop_read_while_disconnected)
-        with page.expect_response(response_for(status_path)) as read:
+        with page.expect_response(lambda response: response_for(status_path)(response) and response.request in admitted) as read:
             page.reload(wait_until="domcontentloaded")
         readback = successful(read.value)
         expected = {"schema_version":2,"identity":body["identity"],"client_submission_id":body["client_submission_id"]}
@@ -556,7 +583,9 @@ def turn_recovery(c, page):
         assert readback["submission_id"] == upstream[0]["submission_id"]
         c.evidence["durable_submission_id"] = readback["submission_id"]
         expect(panel).to_have_attribute("data-recovery-state","accepted")
+        page.unroute(rechecking, admit_reloaded_document)
         c.evidence["durable_receipt_readback"] = "PASS"
+        c.evidence["recovery_read_document"] = "reloaded_document"
     else:
         page.reload(wait_until="domcontentloaded")
         expect(panel).to_have_attribute("data-recovery-state","unknown")
