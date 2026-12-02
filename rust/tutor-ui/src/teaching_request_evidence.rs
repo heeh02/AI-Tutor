@@ -2,6 +2,75 @@
 use crate::{forget_preview_state::ForgetOwner, submission_recovery::sha256};
 use serde_json::Value;
 
+/// Names and reasons shown to a parent come from the completed turn's receipt.
+/// An older permission, a selected provider or a global last-request counter
+/// cannot identify the author of an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LastTeacher {
+    name: (&'static str, &'static str),
+    reason: Option<(&'static str, &'static str)>,
+}
+
+impl LastTeacher {
+    pub(crate) fn displayed(session: &Value, owner: &ForgetOwner) -> Option<Self> {
+        if !owner.valid() || session["namespace"] != owner.namespace
+            || session["learner_id"] != owner.learner_id || session["session_id"] != owner.session_id
+            || session["activity_id"] != owner.activity_id || session["generation"] != owner.generation {
+            return None;
+        }
+        let turn = session["turns"].as_array()?.iter().rev().find(|turn| {
+            turn["role"] == "assistant"
+                && matches!(turn["status"].as_str(), Some("shown" | "speech_started" | "speech_completed" | "speech_interrupted"))
+        })?;
+        if turn["learner_id"] != owner.learner_id || turn["session_id"] != owner.session_id
+            || turn["stream_phase"] != "completed" || turn["stream_final_validated"] != true
+            || !turn["generation"].as_i64().is_some_and(|g| (0..=owner.generation).contains(&g)) {
+            return None;
+        }
+        let route = &turn["teaching_route"];
+        if route["primary"] != "qwen_omni" {
+            return None;
+        }
+        match (route["provider"].as_str()?, route["reported_model"].as_str()?, route["origin"].as_str()?) {
+            ("qwen_omni", "qwen2_5_omni", "local_complete_json_validated_server_sentence_split")
+                if route["reason"].is_null() && route["local_clarification"].is_null() =>
+                Some(Self { name: ("Omni 本机导师", "Omni (on this device)"), reason: None }),
+            ("qwen_omni", "qwen2_5_omni", "local_application_clarification")
+                if route["local_clarification"].is_string() =>
+                Some(Self { name: ("本机澄清提示", "Local clarification"), reason: reason_label(route["local_clarification"].as_str()?) }),
+            ("deepseek_v4_pro", "deepseek-v4-pro", "server_segment_concatenation")
+                if route["thinking"] == "thinking_high" && route["reason"].is_string() =>
+                Some(Self { name: ("DeepSeek V4 Pro", "DeepSeek V4 Pro"), reason: reason_label(route["reason"].as_str()?) }),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self, english: bool) -> &'static str {
+        if english { self.name.1 } else { self.name.0 }
+    }
+
+    pub(crate) fn reason(self, english: bool) -> Option<&'static str> {
+        self.reason.map(|(zh, en)| if english { en } else { zh })
+    }
+}
+
+fn reason_label(reason: &str) -> Option<(&'static str, &'static str)> {
+    Some(match reason {
+        "learner_requested_senior" => ("孩子主动请高级导师帮忙。", "Your child asked for the senior teacher."),
+        "senior_followup_same_step" => ("孩子想继续了解高级导师刚讲的步骤。", "Your child asked about the senior teacher’s previous step."),
+        "draft_missed_correction" => ("本机草稿遗漏了孩子刚做的纠正。", "The local draft missed your child’s correction."),
+        "draft_repeated_answered_question" => ("本机草稿重复询问已经说明的细节。", "The local draft repeated a question your child had answered."),
+        "draft_ignored_pause" => ("本机草稿仍在布置步骤，孩子已经要求暂停。", "The local draft continued the task after your child asked to pause."),
+        "draft_exceeded_requested_help" => ("孩子只想要一个提示，本机草稿给了多个步骤。", "The local draft offered several steps when your child asked for one hint."),
+        "activity_still_unclear" => ("前一次澄清后，活动细节仍不清楚。", "The activity was still unclear after a clarification."),
+        "draft_promoted_plan_to_fact" => ("本机草稿把计划或猜想当成了已完成的事情。", "The local draft treated a plan or a guess as completed work."),
+        "teaching_candidate_unavailable" => ("本机导师当时尚未就绪。", "The local teacher was unavailable."),
+        "teaching_provider_failed" => ("本机导师此次生成遇到了错误。", "The local teacher encountered a generation error."),
+        "teaching_invalid_output" => ("本机草稿未通过回复校验。", "The local draft failed reply validation."),
+        _ => return None,
+    })
+}
+
 fn digest(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| {
         s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -177,5 +246,38 @@ mod tests {
             assert_eq!(req.transport(Some(&owner), &p, &metric), Transport::Unverified);
         }
         assert_eq!(req.transport(None, &p, &metric), Transport::Unverified);
+    }
+
+    #[test]
+    fn displayed_teacher_requires_this_sessions_last_shown_completed_reply_and_model() {
+        let owner = original();
+        let route = json!({"primary":"qwen_omni","provider":"deepseek_v4_pro","reported_model":"deepseek-v4-pro",
+            "origin":"server_segment_concatenation","thinking":"thinking_high","reason":"draft_missed_correction"});
+        let turn = json!({"role":"assistant","status":"shown","learner_id":owner.learner_id,"session_id":owner.session_id,
+            "generation":owner.generation,"stream_phase":"completed","stream_final_validated":true,"teaching_route":route});
+        let session = json!({"namespace":owner.namespace,"learner_id":owner.learner_id,"session_id":owner.session_id,
+            "activity_id":owner.activity_id,"generation":owner.generation,"turns":[turn.clone()]});
+        let last = LastTeacher::displayed(&session, &owner).unwrap();
+        assert_eq!(last.name(true), "DeepSeek V4 Pro");
+        assert_eq!(last.reason(false), Some("本机草稿遗漏了孩子刚做的纠正。"));
+
+        for (field, value) in [("learner_id", json!("another_child")), ("session_id", json!("another_session")),
+            ("stream_final_validated", json!(false)), ("stream_phase", json!("failed")), ("teaching_route", Value::Null)] {
+            let mut invalid = session.clone();
+            let mut newer = turn.clone();
+            newer[field] = value;
+            invalid["turns"].as_array_mut().unwrap().push(newer);
+            assert!(LastTeacher::displayed(&invalid, &owner).is_none(), "{field}");
+        }
+        let mut mismatch = session.clone();
+        mismatch["turns"][0]["teaching_route"]["reported_model"] = json!("deepseek-flash");
+        assert!(LastTeacher::displayed(&mismatch, &owner).is_none());
+        let mut clarification = session.clone();
+        clarification["turns"][0]["teaching_route"] = json!({"primary":"qwen_omni","provider":"qwen_omni",
+            "reported_model":"qwen2_5_omni","origin":"local_application_clarification","local_clarification":"draft_ignored_pause"});
+        assert_eq!(LastTeacher::displayed(&clarification,&owner).unwrap().name(false),"本机澄清提示");
+        let mut unknown = session.clone();
+        unknown["turns"][0]["teaching_route"]["reason"] = json!("UNTRUSTED_CONTENT");
+        assert!(LastTeacher::displayed(&unknown,&owner).unwrap().reason(true).is_none());
     }
 }

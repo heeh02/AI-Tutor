@@ -3,3 +3,4 @@ prompts/tutor_core.md
 implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json
 scripts/senior-teacher-session.py
 scripts/validation/c_teaching_permission.py
+Parent-Tutor.cmd

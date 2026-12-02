@@ -3,7 +3,7 @@ use crate::{
     forget_preview_state::ForgetOwner,
     learning_question::{parent_evidence_history, LearningQuestion},
     submission_recovery::{self, Attempt, Operation, Recovery, RecoveryError, SavedIntent, Status},
-    teaching_request_evidence::{TeachingRequest, Transport},
+    teaching_request_evidence::{LastTeacher, TeachingRequest, Transport},
     view::{icon, SelectControl},
 };
 use serde_json::Value;
@@ -41,6 +41,10 @@ pub struct ParentCenterProps {
     pub(crate) teaching_provider_request: Value,
     #[prop_or_default]
     pub(crate) teaching_request: Option<TeachingRequest>,
+    #[prop_or_default]
+    pub(crate) omni_teaching: bool,
+    #[prop_or_default]
+    pub(crate) last_teacher: Option<LastTeacher>,
     #[prop_or_default]
     pub(crate) memory_schedule: Value,
     pub on_close: Callback<MouseEvent>,
@@ -251,6 +255,7 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
                 <label><span>{if language == "en" { "Read-aloud pace" } else { "朗读语速" }}</span><SelectControl label={if language == "en" { "Read-aloud pace" } else { "朗读语速" }} value={props.speech_speed.clone()} disabled={settings_disabled} onchange={props.on_speech_speed.clone()}><option value="slow">{if language == "en" { "Slower" } else { "较慢" }}</option><option value="normal">{if language == "en" { "Normal" } else { "正常" }}</option><option value="fast">{if language == "en" { "Faster" } else { "较快" }}</option></SelectControl></label>
             </div>
         </section>
+        {senior_teacher(props)}
         <section class="parent-privacy" aria-labelledby="parent-privacy-title">
             <span class="parent-privacy-icon">{icon("shield")}</span>
             <div><h3 id="parent-privacy-title">{if language == "en" { "Privacy and your child's data" } else { "隐私与孩子的数据" }}</h3><p>{&props.privacy_notice}</p>
@@ -258,6 +263,28 @@ pub fn parent_center(props: &ParentCenterProps) -> Html {
             </div>
             <button class="danger-link" disabled={props.clear_disabled} onclick={props.on_clear_data.clone()}>{icon("trash")}{if language == "en" { "Clear this child's learning data" } else { "清除当前孩子的学习数据" }}</button>
         </section>
+    </section>}
+}
+
+fn senior_teacher(props: &ParentCenterProps) -> Html {
+    if !props.omni_teaching { return Html::default(); }
+    let en = props.ui_language == "en";
+    let t = |zh, english| if en {english} else {zh};
+    let active = props.online && props.privacy_owner.as_ref().is_some_and(ForgetOwner::valid);
+    let permission = active.then_some(&props.teaching_fallback).unwrap_or(&Value::Null);
+    let last = if active { props.last_teacher } else { None };
+    html! {<section class="parent-senior" aria-labelledby="parent-senior-title">
+        <div class="parent-section-label"><span>{icon("study")}</span><h3 id="parent-senior-title">{t("高级导师协助","Senior teacher assistance")}</h3></div>
+        <p class="parent-senior-status">{crate::provider_evidence::teaching_fallback_notice(permission,en)}</p>
+        {if let Some(last) = last {html!{
+            <p class="parent-senior-reply"><span>{t("最近一条已显示回复","Last displayed reply")}</span>{" "}<strong>{last.name(en)}</strong>
+                {last.reason(en).map(|reason| html!{<>{" "}{reason}</>})}
+            </p>
+        }} else {Html::default()}}
+        <details class="parent-senior-manage"><summary>{t("怎样授权或撤销","Manage permission")}</summary>
+            <p>{t("在 Windows 安装目录中双击 ","In your Windows installation folder, open ")}<code>{"Parent-Tutor.cmd"}</code>{t("，核对当前孩子和活动，再选择允许或撤销。授权最长四小时，只对选中的活动生效。"," and check the selected child and activity. You can allow assistance for up to four hours or withdraw it for that activity.")}</p>
+            <p>{t("高级导师会收到本次提问和相关的教学文字。原始录音和图片留在本机。","The senior teacher receives the question and relevant lesson text. Original recordings and images stay on this device.")}</p>
+        </details>
     </section>}
 }
 
