@@ -32,6 +32,12 @@ impl LastTeacher {
             return None;
         }
         match (route["provider"].as_str()?, route["reported_model"].as_str()?, route["origin"].as_str()?) {
+            ("qwen_omni", "qwen2_5_omni", "local_application_sourced_recall")
+                if route["reason"].is_null() && route["local_clarification"].is_null() =>
+                Some(Self { name: ("本机学习记录核对", "Verified local activity records"), reason: None }),
+            ("deepseek_v4_pro", "deepseek-v4-pro", "local_application_sourced_recall")
+                if route["thinking"]=="thinking_high" && route["reason"].is_string() =>
+                Some(Self { name: ("高级导师转接后由本机核对学习记录", "Local activity records checked after senior handoff"), reason: reason_label(route["reason"].as_str()?) }),
             ("qwen_omni", "qwen2_5_omni", "local_complete_json_validated_server_sentence_split")
                 if route["reason"].is_null() && route["local_clarification"].is_null() =>
                 Some(Self { name: ("Omni 本机导师", "Omni (on this device)"), reason: None }),
@@ -276,6 +282,10 @@ mod tests {
         clarification["turns"][0]["teaching_route"] = json!({"primary":"qwen_omni","provider":"qwen_omni",
             "reported_model":"qwen2_5_omni","origin":"local_application_clarification","local_clarification":"draft_ignored_pause"});
         assert_eq!(LastTeacher::displayed(&clarification,&owner).unwrap().name(false),"本机澄清提示");
+        let mut sourced=clarification.clone();
+        sourced["turns"][0]["teaching_route"]["origin"]=json!("local_application_sourced_recall");
+        sourced["turns"][0]["teaching_route"]["local_clarification"]=Value::Null;
+        assert_eq!(LastTeacher::displayed(&sourced,&owner).unwrap().name(false),"本机学习记录核对");
         let mut unknown = session.clone();
         unknown["turns"][0]["teaching_route"]["reason"] = json!("UNTRUSTED_CONTENT");
         assert!(LastTeacher::displayed(&unknown,&owner).unwrap().reason(true).is_none());

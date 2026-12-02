@@ -240,7 +240,7 @@ const STYLE = `
   .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 `;
 
-function roundedBox(width, height, depth, radius = 0.2, bevel = 0.04) {
+function roundedBox(width, height, depth, radius = 0.2, bevel = 0.04, compact = false) {
   const w = width / 2 - bevel;
   const h = height / 2 - bevel;
   const r = Math.min(radius, w, h);
@@ -256,8 +256,8 @@ function roundedBox(width, height, depth, radius = 0.2, bevel = 0.04) {
   shape.quadraticCurveTo(-w, -h, -w + r, -h);
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(0.001, depth - 2 * bevel), bevelEnabled: bevel > 0,
-    bevelSegments: 5, steps: 1, bevelSize: bevel, bevelThickness: bevel,
-    curveSegments: 10,
+    bevelSegments: compact ? 2 : 5, steps: 1, bevelSize: bevel, bevelThickness: bevel,
+    curveSegments: compact ? 4 : 10,
   });
   geometry.translate(0, 0, -depth / 2 + bevel);
   geometry.computeVertexNormals();
@@ -293,7 +293,15 @@ function makeSoftTexture(color, stops) {
   return texture;
 }
 
-function makeEnvironment(renderer) {
+function usesSoftwareRasterizer(renderer) {
+  const gl = renderer.getContext();
+  const info = gl.getExtension?.('WEBGL_debug_renderer_info');
+  if (!info) return false;
+  const adapter = gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+  return /swiftshader|llvmpipe|softpipe|swrast|lavapipe|basic render driver|\bwarp\b|gdi generic/i.test(adapter);
+}
+
+function makeEnvironment(renderer, compact) {
   // A tiny procedural studio. No image/model requests, even on first render.
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xdbe5eb);
@@ -313,7 +321,7 @@ function makeEnvironment(renderer) {
   }
   const generator = new THREE.PMREMGenerator(renderer);
   try {
-    return generator.fromScene(scene, 0.08, 0.1, 20, { size: 128 });
+    return generator.fromScene(scene, 0.08, 0.1, 20, { size: compact ? 32 : 128 });
   } finally {
     generator.dispose();
     scene.traverse(object => { object.geometry?.dispose(); object.material?.dispose(); });
@@ -1398,7 +1406,8 @@ class AiTutorRobot extends HTMLElement {
     canvas.setAttribute('aria-label', A11Y_COPY[this.getAttribute('lang') === 'en' ? 'en' : 'zh'].label);
     canvas.setAttribute('aria-describedby', 'robot-help');
     this._stage.prepend(canvas);
-    this._environment = makeEnvironment(this._renderer);
+    this._softwareRasterizer = usesSoftwareRasterizer(renderer);
+    this._environment = makeEnvironment(this._renderer, this._softwareRasterizer);
     this._scene.environment = this._environment.texture;
     this._scene.environmentIntensity = inRoom ? 0.32 : 0.48;
 
@@ -1446,6 +1455,12 @@ class AiTutorRobot extends HTMLElement {
     }
     this._scene.add(motionRoot);
 
+    // Software rasterizers transform these vertices on the CPU, even on a small canvas.
+    // Keep all articulated meshes and their dimensions; use fewer subdivisions on curved surfaces.
+    const compact = this._softwareRasterizer;
+    const segments = full => compact ? Math.max(4, 2 * Math.round(full / 6)) : full;
+    const box = (width, height, depth, radius, bevel) => roundedBox(width, height, depth, radius, bevel, compact);
+
     // Group each boot and ankle independently from the breathing torso.
     const feet = [];
     for (const side of [-1, 1]) {
@@ -1453,21 +1468,21 @@ class AiTutorRobot extends HTMLElement {
       robot.add(foot);
       feet.push(foot);
       foot.position.x = side * 0.34;
-      addMesh(foot, roundedBox(0.53, 0.16, 0.74, 0.16, 0.045), lavender, 0, 0.135, 0.12);
-      addMesh(foot, roundedBox(0.48, 0.25, 0.65, 0.15, 0.06), shell, 0, 0.25, 0.11);
-      addMesh(foot, roundedBox(0.4, 0.115, 0.19, 0.075, 0.025), lavender, 0, 0.245, 0.395);
-      addMesh(foot, roundedBox(0.38, 0.14, 0.12, 0.055, 0.025), joint, 0, 0.19, -0.245);
-      addMesh(foot, new THREE.CylinderGeometry(0.13, 0.145, 0.27, 32), joint, side * -0.02, 0.475, 0);
-      addMesh(foot, new THREE.TorusGeometry(0.137, 0.022, 10, 32), lavender,
+      addMesh(foot, box(0.53, 0.16, 0.74, 0.16, 0.045), lavender, 0, 0.135, 0.12);
+      addMesh(foot, box(0.48, 0.25, 0.65, 0.15, 0.06), shell, 0, 0.25, 0.11);
+      addMesh(foot, box(0.4, 0.115, 0.19, 0.075, 0.025), lavender, 0, 0.245, 0.395);
+      addMesh(foot, box(0.38, 0.14, 0.12, 0.055, 0.025), joint, 0, 0.19, -0.245);
+      addMesh(foot, new THREE.CylinderGeometry(0.13, 0.145, 0.27, segments(32)), joint, side * -0.02, 0.475, 0);
+      addMesh(foot, new THREE.TorusGeometry(0.137, 0.022, segments(10), segments(32)), lavender,
         side * -0.02, 0.38, 0).rotation.x = Math.PI / 2;
     }
     this._bodyMotion = new THREE.Group();
     this._bodyMotion.name = 'upper_body';
     robot.add(this._bodyMotion);
     const body = this._bodyMotion;
-    this._torso = addMesh(body, roundedBox(1.1, 1.14, 0.81, 0.28, 0.1), shell, 0, 1.09, 0);
-    addMesh(body, roundedBox(0.7, 0.58, 0.07, 0.18, 0.025), lavender, 0, 1.11, 0.42);
-    addMesh(body, roundedBox(0.6, 0.49, 0.055, 0.15, 0.02), shell, 0, 1.12, 0.46);
+    this._torso = addMesh(body, box(1.1, 1.14, 0.81, 0.28, 0.1), shell, 0, 1.09, 0);
+    addMesh(body, box(0.7, 0.58, 0.07, 0.18, 0.025), lavender, 0, 1.11, 0.42);
+    addMesh(body, box(0.6, 0.49, 0.055, 0.15, 0.02), shell, 0, 1.12, 0.46);
     this._chestMaterial = roundedMaterial(PALETTE.lavender, { emissive: PALETTE.lavender, emissiveIntensity: 0.15 });
     const heart = new THREE.Shape();
     heart.moveTo(0, -0.095);
@@ -1482,8 +1497,8 @@ class AiTutorRobot extends HTMLElement {
     this._fingers = [];
     this._thumbs = [];
     for (const side of [-1, 1]) {
-      addMesh(body, new THREE.SphereGeometry(0.17, 28, 20), lavender, side * 0.6, 1.35, 0);
-      const shoulderRing = addMesh(body, new THREE.TorusGeometry(0.145, 0.025, 10, 32), joint,
+      addMesh(body, new THREE.SphereGeometry(0.17, segments(28), segments(20)), lavender, side * 0.6, 1.35, 0);
+      const shoulderRing = addMesh(body, new THREE.TorusGeometry(0.145, 0.025, segments(10), segments(32)), joint,
         side * 0.635, 1.34, 0);
       shoulderRing.rotation.y = Math.PI / 2;
       const arm = new THREE.Group();
@@ -1493,28 +1508,28 @@ class AiTutorRobot extends HTMLElement {
       arm.position.set(side * 0.64, 1.34, 0.015);
       arm.userData.side = side;
       body.add(arm);
-      const upperArm = addMesh(arm, new THREE.CapsuleGeometry(0.132, 0.14, 8, 24), shell, 0, -0.155, 0);
+      const upperArm = addMesh(arm, new THREE.CapsuleGeometry(0.132, 0.14, segments(8), segments(24)), shell, 0, -0.155, 0);
       upperArm.scale.z = 0.94;
       const elbow = new THREE.Group();
       elbow.name = 'elbow' + suffix;
       elbow.rotation.x = -0.035;
       elbow.position.set(0, -0.34, 0);
       arm.add(elbow);
-      addMesh(elbow, new THREE.SphereGeometry(0.126, 24, 16), joint);
-      const forearm = addMesh(elbow, new THREE.CapsuleGeometry(0.118, 0.12, 8, 24), shell, 0, -0.135, 0.015);
+      addMesh(elbow, new THREE.SphereGeometry(0.126, segments(24), segments(16)), joint);
+      const forearm = addMesh(elbow, new THREE.CapsuleGeometry(0.118, 0.12, segments(8), segments(24)), shell, 0, -0.135, 0.015);
       forearm.scale.z = 0.94;
       const wrist = new THREE.Group();
       wrist.name = 'wrist' + suffix;
       wrist.position.set(0, -0.29, 0.02);
       elbow.add(wrist);
-      addMesh(wrist, new THREE.CylinderGeometry(0.105, 0.115, 0.075, 24), joint, 0, 0.035, 0);
-      addMesh(wrist, new THREE.TorusGeometry(0.11, 0.016, 8, 28), lavender, 0, 0.004, 0).rotation.x = Math.PI / 2;
+      addMesh(wrist, new THREE.CylinderGeometry(0.105, 0.115, 0.075, segments(24)), joint, 0, 0.035, 0);
+      addMesh(wrist, new THREE.TorusGeometry(0.11, 0.016, segments(8), segments(28)), lavender, 0, 0.004, 0).rotation.x = Math.PI / 2;
       const hand = new THREE.Group();
       hand.position.set(0, -0.025, 0.012);
       hand.userData.side = side;
       wrist.add(hand);
-      addMesh(hand, roundedBox(0.235, 0.22, 0.15, 0.075, 0.022), lavender, 0, -0.065, 0);
-      addMesh(hand, roundedBox(0.16, 0.125, 0.025, 0.045, 0.008), shell, 0, -0.045, 0.083);
+      addMesh(hand, box(0.235, 0.22, 0.15, 0.075, 0.022), lavender, 0, -0.065, 0);
+      addMesh(hand, box(0.16, 0.125, 0.025, 0.045, 0.008), shell, 0, -0.045, 0.083);
       for (let fingerIndex = 0; fingerIndex < 4; fingerIndex++) {
         const finger = new THREE.Group();
         const length = [0.058, 0.074, 0.07, 0.052][fingerIndex];
@@ -1522,22 +1537,22 @@ class AiTutorRobot extends HTMLElement {
         finger.userData.index = fingerIndex;
         finger.userData.side = side;
         hand.add(finger);
-        addMesh(finger, new THREE.CapsuleGeometry(0.026, length, 5, 12), lavender, 0, -length * 0.45, 0);
-        addMesh(finger, new THREE.SphereGeometry(0.027, 14, 10), shell, 0, -length - 0.02, 0.004).scale.set(1, 0.82, 0.92);
+        addMesh(finger, new THREE.CapsuleGeometry(0.026, length, segments(5), segments(12)), lavender, 0, -length * 0.45, 0);
+        addMesh(finger, new THREE.SphereGeometry(0.027, segments(14), segments(10)), shell, 0, -length - 0.02, 0.004).scale.set(1, 0.82, 0.92);
         this._fingers.push(finger);
       }
       const thumb = new THREE.Group();
       thumb.position.set(-side * 0.125, -0.07, 0.055);
       thumb.rotation.z = side * 0.45;
       hand.add(thumb);
-      addMesh(thumb, new THREE.CapsuleGeometry(0.038, 0.06, 6, 14), shell, 0, -0.035, 0);
+      addMesh(thumb, new THREE.CapsuleGeometry(0.038, 0.06, segments(6), segments(14)), shell, 0, -0.035, 0);
       this._thumbs.push(thumb);
       this._arms.push(arm);
       this._elbows.push(elbow);
       this._wrists.push(wrist);
     }
-    addMesh(body, new THREE.CylinderGeometry(0.22, 0.25, 0.2, 40), joint, 0, 1.73, 0);
-    addMesh(body, new THREE.TorusGeometry(0.235, 0.035, 12, 40), lavender, 0, 1.73, 0).rotation.x = Math.PI / 2;
+    addMesh(body, new THREE.CylinderGeometry(0.22, 0.25, 0.2, segments(40)), joint, 0, 1.73, 0);
+    addMesh(body, new THREE.TorusGeometry(0.235, 0.035, segments(12), segments(40)), lavender, 0, 1.73, 0).rotation.x = Math.PI / 2;
 
     // Hardware owns yaw and pitch; expression tilt lives in its own child pivot.
     this._yawPivot = new THREE.Group();
@@ -1548,32 +1563,32 @@ class AiTutorRobot extends HTMLElement {
     this._expressionPivot = new THREE.Group();
     this._pitchPivot.add(this._expressionPivot);
     const head = this._expressionPivot;
-    addMesh(head, roundedBox(1.91, 1.38, 1.2, 0.31, 0.14), shell, 0, 0.52, 0);
-    addMesh(head, roundedBox(1.64, 1.03, 0.15, 0.27, 0.055), lavender, 0, 0.51, 0.564);
-    addMesh(head, roundedBox(1.53, 0.93, 0.115, 0.25, 0.045), dark, 0, 0.515, 0.63);
+    addMesh(head, box(1.91, 1.38, 1.2, 0.31, 0.14), shell, 0, 0.52, 0);
+    addMesh(head, box(1.64, 1.03, 0.15, 0.27, 0.055), lavender, 0, 0.51, 0.564);
+    addMesh(head, box(1.53, 0.93, 0.115, 0.25, 0.045), dark, 0, 0.515, 0.63);
 
     // Quiet little side discs and an actual lens on the crown.
     for (const side of [-1, 1]) {
-      const ear = addMesh(head, new THREE.CylinderGeometry(0.23, 0.23, 0.11, 40), lavender, side * 0.98, 0.5, -0.03);
+      const ear = addMesh(head, new THREE.CylinderGeometry(0.23, 0.23, 0.11, segments(40)), lavender, side * 0.98, 0.5, -0.03);
       ear.rotation.z = Math.PI / 2;
-      const cap = addMesh(head, new THREE.CylinderGeometry(0.16, 0.16, 0.12, 32), shell, side * 1.02, 0.5, -0.03);
+      const cap = addMesh(head, new THREE.CylinderGeometry(0.16, 0.16, 0.12, segments(32)), shell, side * 1.02, 0.5, -0.03);
       cap.rotation.z = Math.PI / 2;
-      const dot = addMesh(head, new THREE.CylinderGeometry(0.045, 0.045, 0.125, 20), coral, side * 1.04, 0.5, -0.03);
+      const dot = addMesh(head, new THREE.CylinderGeometry(0.045, 0.045, 0.125, segments(20)), coral, side * 1.04, 0.5, -0.03);
       dot.rotation.z = Math.PI / 2;
     }
     this._antenna = new THREE.Group();
     this._antenna.position.set(0, 1.18, -0.13);
     head.add(this._antenna);
-    addMesh(this._antenna, new THREE.CylinderGeometry(0.055, 0.075, 0.22, 24), lavender, 0, 0.11, 0);
+    addMesh(this._antenna, new THREE.CylinderGeometry(0.055, 0.075, 0.22, segments(24)), lavender, 0, 0.11, 0);
     this._antennaMaterial = roundedMaterial(PALETTE.coral, { emissive: PALETTE.coral, emissiveIntensity: 0.12 });
-    addMesh(this._antenna, new THREE.SphereGeometry(0.11, 24, 16), this._antennaMaterial, 0, 0.25, 0);
-    addMesh(this._antenna, new THREE.SphereGeometry(0.028, 16, 12),
+    addMesh(this._antenna, new THREE.SphereGeometry(0.11, segments(24), segments(16)), this._antennaMaterial, 0, 0.25, 0);
+    addMesh(this._antenna, new THREE.SphereGeometry(0.028, segments(16), segments(12)),
       new THREE.MeshBasicMaterial({ color: 0xffe7ac }), -0.028, 0.287, 0.074);
-    const lensBase = addMesh(head, new THREE.CylinderGeometry(0.075, 0.075, 0.025, 28), lavender, 0, 1.08, 0.594);
+    const lensBase = addMesh(head, new THREE.CylinderGeometry(0.075, 0.075, 0.025, segments(28)), lavender, 0, 1.08, 0.594);
     lensBase.rotation.x = Math.PI / 2;
-    const lens = addMesh(head, new THREE.CylinderGeometry(0.044, 0.044, 0.029, 28), dark, 0, 1.08, 0.615);
+    const lens = addMesh(head, new THREE.CylinderGeometry(0.044, 0.044, 0.029, segments(28)), dark, 0, 1.08, 0.615);
     lens.rotation.x = Math.PI / 2;
-    addMesh(head, new THREE.SphereGeometry(0.014, 16, 10), new THREE.MeshBasicMaterial({ color: 0xc6e3f2 }), -0.012, 1.094, 0.637);
+    addMesh(head, new THREE.SphereGeometry(0.014, segments(16), segments(10)), new THREE.MeshBasicMaterial({ color: 0xc6e3f2 }), -0.012, 1.094, 0.637);
 
     this._eyeMaterial = new THREE.MeshBasicMaterial({ color: PALETTE.eye, toneMapped: false });
     const eyeRim = new THREE.MeshBasicMaterial({ color: 0x82aec5, toneMapped: false });
@@ -1590,15 +1605,15 @@ class AiTutorRobot extends HTMLElement {
         map: glowTexture, transparent: true, depthWrite: false, toneMapped: false,
       }), 0, 0, -0.002);
       glow.castShadow = false;
-      addMesh(eye, roundedBox(0.225, 0.34, 0.017, 0.1, 0.006), eyeRim);
+      addMesh(eye, box(0.225, 0.34, 0.017, 0.1, 0.006), eyeRim);
       const pupil = new THREE.Group();
       eye.add(pupil);
-      addMesh(pupil, roundedBox(0.164, 0.28, 0.018, 0.077, 0.006), this._eyeMaterial, 0.008, 0.006, 0.011);
-      addMesh(pupil, new THREE.SphereGeometry(0.027, 16, 12), eyeHighlight, -0.035, 0.092, 0.027).scale.z = 0.2;
-      addMesh(pupil, new THREE.SphereGeometry(0.012, 12, 8), eyeHighlight, 0.047, -0.071, 0.026).scale.z = 0.18;
+      addMesh(pupil, box(0.164, 0.28, 0.018, 0.077, 0.006), this._eyeMaterial, 0.008, 0.006, 0.011);
+      addMesh(pupil, new THREE.SphereGeometry(0.027, segments(16), segments(12)), eyeHighlight, -0.035, 0.092, 0.027).scale.z = 0.2;
+      addMesh(pupil, new THREE.SphereGeometry(0.012, segments(12), segments(8)), eyeHighlight, 0.047, -0.071, 0.026).scale.z = 0.18;
       this._eyes.push(eye);
       this._pupils.push(pupil);
-      const brow = addMesh(head, roundedBox(0.15, 0.024, 0.008, 0.01, 0.002),
+      const brow = addMesh(head, box(0.15, 0.024, 0.008, 0.01, 0.002),
         new THREE.MeshBasicMaterial({ color: 0x8eafc2, toneMapped: false }), side * 0.32, 0.83, 0.704);
       brow.visible = false;
       this._brows.push(brow);
@@ -1606,26 +1621,26 @@ class AiTutorRobot extends HTMLElement {
     const smileCurve = new THREE.QuadraticBezierCurve3(
       new THREE.Vector3(-0.12, 0.335, 0.709), new THREE.Vector3(0, 0.245, 0.715),
       new THREE.Vector3(0.12, 0.335, 0.709));
-    this._smile = addMesh(head, new THREE.TubeGeometry(smileCurve, 28, 0.014, 8, false),
+    this._smile = addMesh(head, new THREE.TubeGeometry(smileCurve, segments(28), 0.014, segments(8), false),
       new THREE.MeshBasicMaterial({ color: 0xa9c3d2, toneMapped: false }));
     this._mouthOpen = new THREE.Group();
     this._mouthOpen.position.set(0, 0.29, 0.714);
     this._mouthOpen.scale.set(0.067, 0.075, 0.008);
     this._mouthOpen.visible = false;
     head.add(this._mouthOpen);
-    addMesh(this._mouthOpen, new THREE.SphereGeometry(1, 28, 18),
+    addMesh(this._mouthOpen, new THREE.SphereGeometry(1, segments(28), segments(18)),
       new THREE.MeshBasicMaterial({ color: 0x365266, toneMapped: false }));
-    const tongue = addMesh(this._mouthOpen, new THREE.SphereGeometry(1, 20, 14),
+    const tongue = addMesh(this._mouthOpen, new THREE.SphereGeometry(1, segments(20), segments(14)),
       new THREE.MeshBasicMaterial({ color: 0xd79b78, toneMapped: false }), 0, -0.38, 0.82);
     tongue.scale.set(0.62, 0.32, 0.22);
-    const tooth = addMesh(this._mouthOpen, roundedBox(0.75, 0.24, 0.12, 0.1, 0.035),
+    const tooth = addMesh(this._mouthOpen, box(0.75, 0.24, 0.12, 0.1, 0.035),
       new THREE.MeshBasicMaterial({ color: 0xfff7e9, toneMapped: false }), 0, 0.57, 1.02);
     tooth.scale.set(0.72, 0.72, 0.5);
     this._cheekMaterial = new THREE.MeshBasicMaterial({
       color: 0xd59b77, transparent: true, opacity: 0.42, toneMapped: false,
     });
     for (const side of [-1, 1]) {
-      const cheek = addMesh(head, new THREE.SphereGeometry(1, 20, 12), this._cheekMaterial,
+      const cheek = addMesh(head, new THREE.SphereGeometry(1, segments(20), segments(12)), this._cheekMaterial,
         side * 0.56, 0.36, 0.692);
       cheek.scale.set(0.075, 0.022, 0.004);
     }
@@ -1633,7 +1648,7 @@ class AiTutorRobot extends HTMLElement {
     const reflection = new THREE.QuadraticBezierCurve3(
       new THREE.Vector3(-0.53, 0.86, 0.689), new THREE.Vector3(-0.25, 0.92, 0.699),
       new THREE.Vector3(0.12, 0.89, 0.693));
-    addMesh(head, new THREE.TubeGeometry(reflection, 24, 0.012, 6, false),
+    addMesh(head, new THREE.TubeGeometry(reflection, segments(24), 0.012, segments(6), false),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
 
     const robotCharacter = this._characterRefs(motionRoot, feet);
@@ -1655,6 +1670,7 @@ class AiTutorRobot extends HTMLElement {
     shadow.castShadow = false;
     shadow.receiveShadow = false;
     this._contactShadow = shadow;
+    if (compact) this._reduceGraphics(2, performance.now());
     this._trackShadowMaterials(this._scene);
     this._setCharacter(this._character);
     this._updateCamera();
@@ -2138,7 +2154,7 @@ class AiTutorRobot extends HTMLElement {
     this._listen(canvas, 'webglcontextrestored', () => {
       try {
         this._environment?.dispose();
-        this._environment = makeEnvironment(this._renderer);
+        this._environment = makeEnvironment(this._renderer, this._softwareRasterizer);
         this._scene.environment = this._environment.texture;
         this._renderBlock = null;
         this._presentation.reset();

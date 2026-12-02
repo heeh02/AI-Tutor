@@ -374,6 +374,10 @@ impl Store {
                     ensure!(seen.insert((s(row,"kind"),s(row,"subject"))) && actual.contains(row)
                         && inputs.get(&("event",eid.to_owned())).is_some_and(|(v,_)|*v==row["source_version"].as_i64()),
                         "请求中的作品名、观察或计划已变化");
+                    for link in row["name_lineage"].as_array().into_iter().flatten() {
+                        ensure!(inputs.get(&("event",s(link,"event_id").to_owned())).is_some_and(|(v,_)|
+                            *v==link["event_version"].as_i64()),"更名缺少所引用的已核实原话");
+                    }
                 }
             }
             let continuation = &context["continuation"];

@@ -420,6 +420,10 @@ class SceneRobot extends Robot {
   }
   _buildScene() {
     const renderer = new RendererSink();
+    if (this.adapter) {
+      renderer.gl.getExtension = name => name === 'WEBGL_debug_renderer_info' ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null;
+      renderer.gl.getParameter = name => name === 0x9246 ? this.adapter : null;
+    }
     renderer.shadowMap = {};
     super._buildScene(renderer);
   }
@@ -2388,6 +2392,41 @@ test('measured GPU pressure reduces the real product buffer below native DPR and
   robot._readMood('speaking');
   assert.equal(robot._chestMaterial.color.getHex(), 0xd7ad57);
   assert.equal(robot._chestMaterial.emissive.getHex(), 0xd7ad57);
+});
+
+test('software WebGL keeps the articulated rig and verifies its wave on the smaller curved mesh', t => {
+  const { clock } = motionHarness(t);
+  function mount(adapter) {
+    const robot = new SceneRobot();
+    active.add(robot);
+    robot.adapter = adapter;
+    robot.connectedCallback();
+    intersect(robot, true);
+    const counts = { meshes: 0, vertices: 0 };
+    robot._characters.robot.root.traverse(node => {
+      if (node.isMesh) {
+        counts.meshes++;
+        counts.vertices += node.geometry.attributes.position.count;
+      }
+    });
+    return { robot, counts };
+  }
+  const unknown = mount(null), hardware = mount('ANGLE (Intel, Intel(R) UHD Graphics)');
+  assert.equal(unknown.robot.dataset.graphicsQuality, 'standard');
+  assert.equal(hardware.robot.dataset.graphicsQuality, 'standard');
+  assert.deepEqual(unknown.counts, hardware.counts);
+  const { robot, counts } = mount('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))');
+  assert.equal(robot.dataset.graphicsQuality, 'economy');
+  assert.equal(counts.meshes, hardware.counts.meshes);
+  assert.ok(counts.vertices < hardware.counts.vertices / 2);
+  assert.equal(robot._fingers.length, 8);
+  assert.ok(robot._contactShadow.visible);
+  assert.equal(robot.getMotionBinding(), null);
+  const binding = registerMotion(robot), receipts = [];
+  robot.addEventListener('motion-receipt', e => receipts.push(e.detail.status));
+  assert.equal(robot.executeMotion(grantFor(binding)).ok, true);
+  advanceFrames(clock, 12, 100);
+  assert.deepEqual(receipts, ['started', 'completed']);
 });
 
 test('a persistently slow mount reports one unavailable state across budget changes until real GPU recovery', t => {

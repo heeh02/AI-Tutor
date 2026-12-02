@@ -238,6 +238,73 @@ fn valid_reply() -> Value {
 }
 
 #[tokio::test]
+async fn fact_question_checks_both_teachers_before_any_draft_text_reaches_display() -> Result<()> {
+    for (senior, valid_final) in [(false, true), (true, true), (true, false), (false, false)] {
+        let mut fixture = Fixture::new(Selection::Omni, true)?;
+        let mut req = request();
+        let source = json!({"event_id":"e-old","event_version":1,"event_kind":"learner_statement","event_status":"active",
+            "session_id":"s-before","session_relation":"selected_ancestor","ancestor_depth":1});
+        let current = json!({"event_id":"e-new","event_version":1,"event_status":"active","session_relation":"current"});
+        req["context"] = json!({"language":"zh","user_input":if senior {"请高级老师说说，上次作品叫什么？"}else{"上次作品叫什么？"},
+            "current_user_event_id":"e-new","evidence":[current,source],"activity_recall":[{
+                "kind":"project","subject":"project","name":"薄荷小舟","text":"我的作品叫薄荷小舟。",
+                "source_event_id":"e-old","source_version":1,"session_id":"s-before","ancestor_depth":1}]});
+        let policy = TeachingRoutePolicy::new(&req, 7, senior)?;
+        let (task, mut outputs) = fixture.start(&req, policy);
+        let call = fixture.next().await?;
+        assert_eq!(
+            call.selected,
+            if senior {
+                Selection::Senior
+            } else {
+                Selection::Omni
+            }
+        );
+        if senior {
+            respond(
+                call,
+                Ok(Reply::Metadata(records(
+                    &["THE_UNSUPPORTED_TITLE", " is a made-up draft."],
+                    valid_final,
+                ))),
+            )?;
+        } else {
+            let mut draft = valid_reply();
+            draft["reply_text"] = json!("THE_UNSUPPORTED_TITLE");
+            respond(
+                call,
+                Ok(Reply::Complete(if valid_final {
+                    draft.to_string()
+                } else {
+                    "invalid-json".into()
+                })),
+            )?;
+        }
+        let mut displayed = String::new();
+        while let Some(segment) = outputs.recv().await {
+            assert_eq!(segment.used_evidence_ids(), &["e-old".to_owned()]);
+            displayed.push_str(segment.text());
+        }
+        let finished = finish(task).await?;
+        if !senior || valid_final {
+            assert!(finished.is_ok());
+            assert!(displayed.contains("薄荷小舟") && !displayed.contains("UNSUPPORTED"));
+            assert_eq!(
+                fixture.metrics()["reply_text_origin"],
+                "local_application_sourced_recall"
+            );
+        } else {
+            assert!(finished.is_err());
+            assert!(
+                displayed.is_empty(),
+                "unvalidated remote prefix was displayed"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn poor_draft_reaches_only_the_authorized_senior_before_playback() -> Result<()> {
     for allowed in [true,false] {
         let mut fixture=Fixture::new(Selection::Omni,true)?;
