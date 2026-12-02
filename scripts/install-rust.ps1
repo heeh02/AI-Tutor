@@ -1046,6 +1046,13 @@ function Install-FrozenBundle([string]$Root, [string]$Bundle, [string]$Checkout,
         }
         $known = @(Get-ManagedProgramFiles | ForEach-Object { $_.Relative.Replace('\','/') })
         $expected = if ($plan.omni_bundle_version -eq 1) { @($known | Where-Object { !$_.StartsWith('bin/omni-service/vendor/') }) } else { $known }
+        if ($plan.programs -cnotcontains 'Parent-Tutor.cmd') {
+            $expected = @($expected | Where-Object { $_ -cne 'Parent-Tutor.cmd' })
+            $operator = @('scripts/senior-teacher-session.py', 'scripts/validation/c_teaching_permission.py')
+            if (!@($operator | Where-Object { $plan.programs -ccontains $_ }).Count) {
+                $expected = @($expected | Where-Object { $operator -cnotcontains $_ })
+            }
+        }
         if (-not $plan.historical_inventory -and ($expected.Count -ne $plan.programs.Count -or @($expected | Where-Object { $plan.programs -cnotcontains $_ }).Count)) {
             throw 'The frozen bundle differs from the supported managed program inventory.'
         }
