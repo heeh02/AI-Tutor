@@ -2,6 +2,7 @@ import base64
 import io
 import os
 from types import SimpleNamespace
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +19,42 @@ def request_with(part):
 
 
 class ContractTests(unittest.TestCase):
+    def test_scene_binding_offers_three_choices_and_preserves_the_validated_tutor_data(self):
+        base = {"request_id": "lesson-a", "evidence_ids": ["source-a"]}
+        scene = dict(base, scene_target="red-block")
+        sample = {"reply_text": "请看这块积木。", "teaching_move": "ask_observation", "used_evidence_ids": ["@1"]}
+        raw = {"model": "qwen2_5_omni", "messages": [{"role": "user", "content": "请面向红积木。"}], "tutor_contract": scene}
+        self.assertEqual(normalize_request(raw)["tutor_contract"], scene)
+        plain = bind_tutor_reply(sample, base)
+        for choice, skills in [("none", None), ("approach_face", ["approach_entity", "face_entity"]),
+                               ("approach_face_wave", ["approach_entity", "face_entity", "wave"])]:
+            result = bind_tutor_reply(dict(sample, scene_skill=choice), scene)
+            proposal = (None if skills is None else
+                        {"purpose": "identify_target", "target_entity_id": "red-block", "skills": skills})
+            self.assertEqual(result, {"schema_version": "teaching_scene_reply_v1", "reply": plain,
+                "scene_decision": {"schema_version": "teaching_scene_proposal_v1", "proposal": proposal}})
+        for target in ["whale", "red-block ", None, {"target_entity_id": "red-block"}]:
+            with self.assertRaises(ContractError):
+                normalize_request(dict(raw, tutor_contract=dict(base, scene_target=target)))
+        with self.assertRaises(ContractError):
+            normalize_request(dict(raw, tutor_contract=dict(scene, lease=1)))
+        with self.assertRaises(ValueError):
+            bind_tutor_reply(dict(sample, scene_skill="none"), base)
+        for value in [sample, dict(sample, scene_skill="wave"), dict(sample, scene_skill=None),
+                      dict(sample, scene_skill=["approach_entity", "face_entity"]),
+                      dict(sample, scene_skill="none", target_entity_id="red-block"),
+                      dict(sample, scene_skill="none", scene_decision={"proposal": None})]:
+            with self.assertRaises(ValueError):
+                bind_tutor_reply(value, scene)
+
+        engine = OmniEngine(Path(__file__).resolve().parents[2] / "models/qwen-omni")
+        ordinary, negotiated = (engine.compact_reply_schema(binding) for binding in (base, scene))
+        self.assertNotIn("scene_skill", ordinary["properties"])
+        self.assertEqual(negotiated["required"], [*ordinary["required"], "scene_skill"])
+        self.assertEqual(negotiated["properties"].pop("scene_skill"), {"enum": ["none", "approach_face", "approach_face_wave"]})
+        self.assertEqual(negotiated["properties"], ordinary["properties"])
+        self.assertFalse(negotiated["additionalProperties"])
+
     def test_pacing_changes_duration_and_preserves_voice_pitch_and_sample_rate(self):
         tone = np.sin(2 * np.pi * 240 * np.arange(24000) / 24000).astype(np.float32) * .4
         for speed in (.85, 1.0, 1.2):
