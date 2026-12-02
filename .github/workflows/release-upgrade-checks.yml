@@ -35,8 +35,6 @@ on:
         type: string
         default: 35b2f521e6ef750aa34c601aac0cd5c67d1e0f97
         required: true
-  push:
-    branches: [work/v1.2-f-release-evidence]
 
 permissions:
   contents: read

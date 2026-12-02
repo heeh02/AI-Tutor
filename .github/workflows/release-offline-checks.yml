@@ -3,12 +3,9 @@ name: Release offline checks
 on:
   workflow_dispatch:
   push:
-    # Work branches run on their PR synchronize event. Starting both push and
-    # PR jobs for the same SHA makes Windows cancellation block the second run.
-    # Open a draft PR for a work branch without one. Integrated code still gets
-    # a push gate independently of whether an integration PR exists. Manual
-    # dispatch also requires this workflow to be registered on the default branch.
-    branches: [integration/companion-next]
+    # Work branches are checked on their pull requests. Verify the integrated
+    # revision again when it reaches the default branch.
+    branches: [main]
   pull_request:
 concurrency:
   # A new source revision must not cancel evidence collection for a frozen
