@@ -154,6 +154,10 @@ pub(crate) struct ModelLease {
 }
 
 impl ModelLease {
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
     pub(crate) fn phase(&mut self, phase: ResourcePhase) {
         let mut state = self.domain.state.lock().unwrap();
         if let Some(entry) = state.active.get_mut(&self.id) {

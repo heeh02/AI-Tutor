@@ -203,6 +203,7 @@ impl TeachingCall<'_> {
         sender: mpsc::Sender<TutorSegment>,
         trace: &mut Value,
         referral: Option<quality::Reason>,
+        local_observation: Option<&super::omni::OmniTeachingObservation>,
     ) -> CandidateResult {
         self.check_current(fallback)?;
         let local = selected == Selection::Omni;
@@ -254,9 +255,10 @@ impl TeachingCall<'_> {
                 "tutor_contract":{"request_id":self.request["request_id"],"evidence_ids":evidence_ids}});
             self.owner.increment("omni_requests");
             let response = service
-                .infer_teaching_with_timeout(
+                .infer_teaching_observed(
                     payload,
                     self.deadline.saturating_duration_since(Deadline::now()),
+                    local_observation.ok_or(Failure::Prepare)?,
                 )
                 .await
                 .map_err(|error| Failure::from_error(error, Failure::Provider))?;
@@ -322,7 +324,8 @@ impl TeachingCall<'_> {
         let started = Deadline::now();
         let (input, mut receiver) = mpsc::channel(1);
         let mut trace = json!({});
-        let candidate = self.candidate(selected, fallback, input, &mut trace, referral);
+        let local_observation = local.then(super::omni::OmniTeachingObservation::new);
+        let candidate = self.candidate(selected, fallback, input, &mut trace, referral, local_observation.as_ref());
         let forward = async {
             while let Some(mut segment) = receiver.recv().await {
                 use crate::gpu_resource_policy::observations::Endpoint;
@@ -376,6 +379,9 @@ impl TeachingCall<'_> {
             } => result,
         };
         // Save only typed/non-content evidence, scoped to the last candidate.
+        if let Some(observation) = &local_observation {
+            metrics["local_omni_transport"] = observation.evidence();
+        }
         metrics["candidate_evidence"] = json!({"http_status":trace["http_status"].as_u64(),
             "request_attempted":trace["request_attempted"].as_bool(), "api_stream_complete":trace["api_stream_complete"].as_bool()});
         metrics["reported_teaching_model"] = trace["reported_model"].clone();
