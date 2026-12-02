@@ -608,3 +608,269 @@ fn confirmed_tutor_input_binds_the_compact_execution_and_withdrawal_retires_that
     assert_eq!(room.demo_count()?, 0);
     Ok(())
 }
+
+#[test]
+fn teaching_wave_requires_accepted_input_and_execution_and_withdraws_its_dependencies() -> Result<()>
+{
+    use ai_tutor::{
+        companion::ActivitySceneCreate,
+        context::build_context,
+        store::{Store, TurnSubmissionV2},
+    };
+    let mut room = Room::new("simulator", "near", false)?;
+    room.complete_spatial_task()?;
+    let manual = room
+        .project()?
+        .context("independent manually started demonstration")?;
+    let question = room.question("观察小鱼面对哪一个物体？")?;
+    let input = TurnSubmissionV2 {
+        schema_version: 2,
+        identity: room.identity.clone(),
+        client_submission_id: "wave-teaching-source".into(),
+        text: "请让小鱼走到红色方块旁，面向它挥手。".into(),
+        input_origin: SubmissionOriginV2::Typed {},
+        auto_speak: false,
+    };
+    let receipt = room
+        .store
+        .commit_turn_submission(&input, None, ConfirmedInputSource::Typed)?;
+    let lid = input.identity.learner_id.as_str();
+    let sid = input.identity.session_id.as_str();
+    let source = s(&receipt, "event_id");
+    let rid = s(&receipt, "request_id");
+    let ctx = build_context(
+        &room.store,
+        &room.store.session(sid)?,
+        &room.store.learner(lid)?,
+        &input.text,
+        source,
+        &json!({}),
+    )?;
+    room.store.start_run(rid, lid, sid, 0)?;
+    room.store.bind_tutor_context(&json!({"request_id":rid,"learner_id":lid,"session_id":sid,"generation":receipt["generation"],"context":ctx}))?;
+    let mut room = room.remount("product_room", false)?;
+    room.runtime.cancel(
+        &room.request.owner,
+        &room.request.task_id,
+        &mut room.c1,
+        room.at,
+    )?;
+    let mut wire = room.request.owner.as_value();
+    wire["activity_intent"] = json!({"schema_version":"companion_activity_scene_intent_v1","opportunity_id":rid,
+        "source":{"client_submission_id":input.client_submission_id,"original_generation":input.identity.generation},
+        "expected_target":{"entity_id":"red-block","revision":1},
+        "proposal":{"schema_version":"companion_scene_proposal_v1","skill":"approach_face_wave","target":{"entity_id":"red-block"},
+            "budget":{"max_steps":16,"max_replans":2,"timeout_ms":20000}}});
+    let activity = ActivitySceneCreate::from_wire(&wire)?;
+    let owner = room.request.owner.clone();
+    let tid = activity.task_id();
+    let mut forged = wire.clone();
+    forged["activity_intent"]["opportunity_id"] = json!("wrong-teaching-request");
+    forged["activity_intent"]["proposal"]["skill"] = json!("approach_face");
+    let foreign = ActivitySceneCreate::from_wire(&forged)?;
+    room.request.task_id = foreign.task_id();
+    room.runtime
+        .create_activity(&foreign, &mut room.c1, room.at)?;
+    let fake_grant = room.claim()?;
+    assert!(
+        room.store
+            .bind_teaching_scene_step(
+                &mut room.runtime,
+                &mut room.c1,
+                &owner,
+                &foreign.task_id(),
+                room.at
+            )
+            .is_err()
+    );
+    if room.execute_spatial(&fake_grant)?["status"] != "completed" {
+        room.complete_spatial_task()?;
+    }
+    assert!(!matches!(room.project(), Ok(Some(_))));
+    room.request.task_id = tid.clone();
+    room.runtime
+        .create_activity(&activity, &mut room.c1, room.at)?;
+    assert!(room.project()?.is_none());
+    let mut wave = None;
+    for _ in 0..16 {
+        let grant = room.claim()?;
+        room.store.bind_teaching_scene_step(
+            &mut room.runtime,
+            &mut room.c1,
+            &owner,
+            &tid,
+            room.at,
+        )?;
+        room.store.bind_teaching_scene_step(
+            &mut room.runtime,
+            &mut room.c1,
+            &owner,
+            &tid,
+            room.at,
+        )?;
+        assert!(room.project()?.is_none());
+        if grant["step"]["kind"] == "wave" {
+            wave = Some(grant);
+            break;
+        }
+        room.execute_spatial(&grant)?;
+    }
+    let grant = wave.context("actual C1 wave grant")?;
+    let step = s(&grant["step"], "step_id");
+    let execution = room.start_wave(&grant)?;
+    room.complete_c1(
+        &execution,
+        grant["step"]["skill"]["duration_ms"].as_u64().unwrap(),
+    )?;
+    assert!(room.finish(step).is_err());
+    assert!(room.project()?.is_none());
+    room.observe_wave_end()?;
+    room.finish(step)?;
+    let early = intent(
+        &room,
+        "withdraw_source",
+        source,
+        "stale-preview-before-publication",
+    )?;
+    let mut other = owner.clone();
+    other.activity_id = "another-activity".into();
+    assert!(
+        room.store
+            .project_scene_demonstration(&mut room.runtime, &mut room.c1, &other, &tid, room.at)
+            .is_err()
+    );
+    let demo = room
+        .project()?
+        .context("verified A/C1 teaching demonstration")?;
+    assert!(room.store.commit_forget_confirmation_v2(&early).is_err());
+    assert_eq!(room.project()?.as_ref(), Some(&demo));
+    another_renderer_cannot_adopt_the_teaching_opportunity(&room, &wire)?;
+    let eid = s(&demo, "event_id");
+    let raw = room.store.source_events(lid, &[eid.into()])?.remove(0);
+    assert_eq!(
+        raw["content"]["teaching_origin"],
+        json!({"request_id":rid,"event_id":source,"event_version":receipt["event_version"]})
+    );
+    let reports = room.page()?;
+    let links = &record(&reports["demonstrations"], eid)?["links"]["items"];
+    assert_eq!(links[0]["question"]["event_id"], question.event_id);
+    assert_eq!(room.demo_count()?, 2);
+    let hint = room.store.add_turn(
+        sid,
+        "wave-dependent-hint",
+        room.identity.generation,
+        "assistant",
+        "看它面对的物体。",
+        "generated",
+        &[eid.into()],
+    )?;
+    room.store.acknowledge(sid, &hint, "shown")?;
+    let later = TurnSubmissionV2 {
+        identity: room.identity.clone(),
+        client_submission_id: "after-the-wave".into(),
+        text: "把刚才的步骤解释一遍。".into(),
+        ..input.clone()
+    };
+    let later_receipt =
+        room.store
+            .commit_turn_submission(&later, None, ConfirmedInputSource::Typed)?;
+    room.identity.generation = later_receipt["generation"].as_i64().unwrap();
+    let after_id = s(&later_receipt, "request_id");
+    let after_source = s(&later_receipt, "event_id");
+    let ctx = build_context(
+        &room.store,
+        &room.store.session(sid)?,
+        &room.store.learner(lid)?,
+        &later.text,
+        after_source,
+        &json!({}),
+    )?;
+    room.store.start_run(after_id, lid, sid, 0)?;
+    room.store.bind_tutor_context(&json!({"request_id":after_id,"learner_id":lid,"session_id":sid,"generation":room.identity.generation,"context":ctx}))?;
+    let preview = room
+        .store
+        .preview_selective_forget(lid, "withdraw_source", source)?;
+    assert_eq!(preview["impact"]["source_event_ids"], json!([source]));
+    let derived = &preview["impact"]["teaching_demonstrations"];
+    assert_eq!(derived.as_array().unwrap().len(), 1);
+    assert_eq!(derived[0]["event_id"], eid);
+    assert!(
+        preview["impact"]["turn_ids"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(hint))
+    );
+    assert!(
+        preview["impact"]["request_inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["request_id"] == after_id
+                && r["input_kind"] == "event"
+                && r["input_id"] == eid)
+    );
+    assert!(
+        preview["impact"]["teaching_outbox"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["request_id"] == after_id)
+    );
+    let confirmation = intent(&room, "withdraw_source", source, "remove-origin-and-wave")?;
+    let result = room.store.commit_forget_confirmation_v2(&confirmation)?;
+    assert_eq!(result["impact"]["teaching_demonstrations"], *derived);
+    assert_eq!(room.demo_count()?, 1);
+    assert!(!matches!(room.project(), Ok(Some(_))));
+    assert!(
+        room.store
+            .source_events(lid, &[source.into(), eid.into()])?
+            .is_empty()
+    );
+    let survivor = room.store.source_events(
+        lid,
+        &[
+            s(&manual, "event_id").into(),
+            question.event_id,
+            after_source.into(),
+        ],
+    )?;
+    assert_eq!(survivor.len(), 3);
+    let reopened = Store::open(room.files.path().join("evidence.sqlite3"), "simulator")?;
+    assert!(reopened.source_events(lid, &[eid.into()])?.is_empty());
+    Ok(())
+}
+
+fn another_renderer_cannot_adopt_the_teaching_opportunity(room: &Room, wire: &Value) -> Result<()> {
+    use ai_tutor::companion::{
+        ActivitySceneCreate, MOTION_CONTRACT_VERSION, MotionExecutionKernel, SceneRuntime,
+    };
+    let identity = &room.request.owner.identity;
+    let mut c1 = MotionExecutionKernel::default();
+    let mut scenes = SceneRuntime::default();
+    let registered = c1.register(identity,&json!({
+        "contract_version":MOTION_CONTRACT_VERSION,"expected_identity":identity.as_value(),
+        "renderer_instance_id":"second-renderer","rig":{"rig_id":"xiaoyu_lite","rig_version":"wave_stay_v1","named_actions":["wave"]}
+    }),room.at)?;
+    let mut request = wire.clone();
+    request["renderer"] = registered["renderer"].clone();
+    let intent = ActivitySceneCreate::from_wire(&request)?;
+    let owner = &intent.owner;
+    let task = intent.task_id();
+    scenes.bind(owner, None, &mut c1, room.at)?;
+    scenes.observe(owner, room.snapshot.clone(), &mut c1, room.at)?;
+    scenes.create_activity(&intent, &mut c1, room.at)?;
+    scenes.claim(
+        owner,
+        &task,
+        &mut c1,
+        "second-renderer-world",
+        "lite_motion_v1",
+        room.at,
+    )?;
+    let error = room
+        .store
+        .bind_teaching_scene_step(&mut scenes, &mut c1, owner, &task, room.at)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "demonstration_owner_changed");
+    Ok(())
+}

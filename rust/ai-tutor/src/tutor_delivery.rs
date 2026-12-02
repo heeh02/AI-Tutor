@@ -370,6 +370,7 @@ impl Workstation {
             if let Some(error)=local_error { return Err(error); }
             let validated=outcome?;
             let route=validated.teaching_route.clone();
+            let scene_skill=validated.scene_skill;
             let reply=validated.into_reply();
             ensure!(!*cancellation.borrow(),"请求已取消");
             let _guard=self.control.lock().await;
@@ -387,6 +388,7 @@ impl Workstation {
                     self.error(format!("完整回复已验证，显示提交可重试：{}",error.to_string().chars().take(160).collect::<String>()));
                 }
             }
+            if let Some(skill)=scene_skill {self.remember_teaching_scene(request,skill);}
             self.kick_segment_speech_locked(ns,sid,rid).await;
             Ok(())
         }.await;

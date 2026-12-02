@@ -471,6 +471,7 @@ fn render_impact(
                 Some("selected_summary")=>t("所选摘要","Selected summary"),
                 Some("derived_from_summary")=>t("从受影响摘要生成","Derived from an affected summary"),
                 Some("cites_source")=>t("引用所选原始信息","Cites the selected original source"),
+                Some("cites_teaching_demonstration")=>t("引用由这条原话发起的虚拟演示","Cites a virtual demonstration started by this input"),
                 Some("answer_evidence_withdrawn")=>t("作答所依赖的依据受影响","Relies on affected answer evidence"),
                 _=>t("受影响的摘要","Affected summary"),
             };html!{<li><span>{reason}</span>{quoted(&r["id"]).map(|label|html!{<q>{label}</q>}).unwrap_or_default()}</li>}})}</ul>
@@ -492,6 +493,8 @@ fn render_impact(
         {descriptions}
         <dl class="evidence-fields">
             {for IMPACT_FIELDS.iter().chain(EXTENDED_IMPACT_FIELDS).enumerate().filter_map(|(i,(field,zh,en))|{let count=graph[*field].as_array()?.len();(i<3 || count!=0).then(||html!{<><dt>{t(zh,en)}</dt><dd>{count}</dd></>})})}
+            {for graph["teaching_demonstrations"].as_array().map(|rows|html!{
+                <><dt>{t("由原话发起的虚拟演示","Virtual demonstrations started by this input")}</dt><dd>{rows.len()}</dd></>})}
             {for DemonstrationLinkCounts::from_impact(graph).map(|counts|
                 html!{<><dt>{t("受影响的演示关联","Affected demonstration links")}</dt><dd data-forget-demonstration-links="">{counts.summary(english)}</dd></>})}
             {for [("user","其中孩子的发言","Child messages among these turns"),("assistant","其中伙伴的讲解","Tutor replies among these turns")].into_iter().filter_map(|(role,zh,en)|{

@@ -71,6 +71,9 @@ fn omni_teaching_messages(system: &str, prompt: &str, request: &Value) -> Result
         } else { s(turn, "text") };
         if !words.trim().is_empty() { messages.push(json!({"role":role,"content":words})); }
     }
+    if let Some(card) = crate::context::selected_recall_prompt(context) {
+        messages.push(json!({"role":"user","content":card}));
+    }
     messages.push(json!({"role":"user","content":current}));
     Ok(Value::Array(messages))
 }
@@ -143,6 +146,33 @@ impl Failure {
 
 type CandidateResult = std::result::Result<ValidatedTutorReply, Failure>;
 
+fn decode_scene_choice(outer: &Value) -> Option<(&Value, Option<&'static str>)> {
+    let fields = outer.as_object()?;
+    if fields.len() != 3 || outer["schema_version"] != "teaching_scene_reply_v1" {
+        return None;
+    }
+    let reply = fields.get("reply")?;
+    let decision = fields.get("scene_decision")?;
+    // A malformed selection has no authority. The enclosed ordinary reply must
+    // still pass the full teaching contract independently before delivery.
+    let skill = (|| {
+        if decision.as_object()?.len() != 2 || decision["schema_version"] != "teaching_scene_proposal_v1" {
+            return None;
+        }
+        let proposal = decision.get("proposal")?;
+        if proposal.as_object()?.len() != 3 || proposal["purpose"] != "identify_target"
+            || proposal["target_entity_id"] != "red-block" { return None; }
+        if proposal["skills"] == json!(["approach_entity","face_entity","wave"]) {
+            Some("approach_face_wave")
+        } else if proposal["skills"] == json!(["approach_entity","face_entity"]) {
+            Some("approach_face")
+        } else {
+            None
+        }
+    })();
+    Some((reply, skill))
+}
+
 struct TeachingCall<'a> {
     owner: &'a KimiProvider,
     request: &'a Value,
@@ -157,11 +187,15 @@ struct TeachingCall<'a> {
 impl TeachingCall<'_> {
     async fn deliver_local_draft(&self, content: &str, sender: &mpsc::Sender<TutorSegment>,
         trace: &mut Value) -> CandidateResult {
-        let draft: Value = serde_json::from_str(content).map_err(|_| Failure::InvalidOutput)?;
-        validate_reply(&draft, self.request).map_err(|_| Failure::InvalidOutput)?;
+        let outer: Value = serde_json::from_str(content).map_err(|_| Failure::InvalidOutput)?;
+        let scene_enabled=self.request["_scene_opportunity"]["binding"]["expected_target"]["entity_id"]=="red-block";
+        let (draft,skill) = if scene_enabled && outer["schema_version"] != "1.0" {
+            decode_scene_choice(&outer).ok_or(Failure::InvalidOutput)?
+        } else {(&outer,None)};
+        validate_reply(draft, self.request).map_err(|_| Failure::InvalidOutput)?;
         let context = &self.request["context"];
         let mut clarification = String::new();
-        if let Some(reason) = quality::review(context, &draft) {
+        if let Some(reason) = quality::review(context, draft) {
             if self.policy.fallback_current() { return Err(Failure::Quality(reason)); }
             // No permission to send this turn. Return a local UI clarification;
             // discard every unaccepted task/memory proposal from the poor draft.
@@ -178,9 +212,12 @@ impl TeachingCall<'_> {
                 "needs_clarification":!paused,"used_evidence_ids":[],"memory_candidates":[],"task_update_candidates":[]}).to_string();
             trace["local_clarification"] = json!(reason.code());
         }
-        deepseek_client::complete_omni_reply(if clarification.is_empty(){content}else{&clarification},
+        let approved = if clarification.is_empty(){draft.to_string()}else{clarification.clone()};
+        let mut valid = deepseek_client::complete_omni_reply(&approved,
             self.request,self.generation,sender,&mut self.cancellation.clone(),trace).await
-            .map_err(|e| Failure::from_error(e,Failure::InvalidOutput))
+            .map_err(|e| Failure::from_error(e,Failure::InvalidOutput))?;
+        if clarification.is_empty() { valid.scene_skill=skill; }
+        Ok(valid)
     }
     fn check_current(&self, fallback: bool) -> std::result::Result<(), Failure> {
         if *self.cancellation.borrow() {
@@ -249,10 +286,15 @@ impl TeachingCall<'_> {
                 .ok_or(Failure::Unavailable)?;
             let evidence_ids: Vec<_> = self.request["context"]["evidence"].as_array()
                 .into_iter().flatten().filter_map(|row| row["event_id"].as_str()).collect();
-            let messages = omni_teaching_messages(&self.prompts.system, &prompt, self.request)
+            let mut messages = omni_teaching_messages(&self.prompts.system, &prompt, self.request)
                 .map_err(|_| Failure::Prepare)?;
-            let payload = json!({"messages":messages,"modalities":["text"],"max_tokens":2048,
-                "tutor_contract":{"request_id":self.request["request_id"],"evidence_ids":evidence_ids}});
+            let mut contract=json!({"request_id":self.request["request_id"],"evidence_ids":evidence_ids});
+            if self.request["_scene_opportunity"]["binding"]["expected_target"]["entity_id"]=="red-block" {
+                contract["scene_target"]=json!("red-block");
+                let system=s(&messages[0],"content").to_owned();
+                messages[0]["content"]=json!(format!("{system}\nThe current virtual room has one verified red block. Set scene_skill to none for ordinary talk, approach_face to propose walking up and facing the block, or approach_face_wave to propose walking up, facing and waving. This is a preview requiring an explicit choice. Never claim it already happened."));
+            }
+            let payload = json!({"messages":messages,"modalities":["text"],"max_tokens":2048,"tutor_contract":contract});
             self.owner.increment("omni_requests");
             let response = service
                 .infer_teaching_observed(
@@ -506,6 +548,18 @@ pub(crate) struct ScriptedTeachingRequest {
     pub(crate) request: Value,
     remaining: Duration,
     response: tokio::sync::oneshot::Sender<Result<tests::Reply>>,
+}
+
+impl KimiProvider {
+    pub(crate) fn supports_teaching_scene(&self) -> bool {
+        if self.foreground.selected != Selection::Omni { return false; }
+        #[cfg(test)]
+        if self.foreground.teaching_transport.as_ref().is_some_and(|transport| transport.local) {
+            return true;
+        }
+        self.foreground.omni.as_ref().is_some_and(|service|
+            service.ready() && service.status()["teaching_scene_reply"] == "teaching_scene_reply_v1")
+    }
 }
 
 #[cfg(test)]

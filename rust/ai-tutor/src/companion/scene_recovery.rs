@@ -632,6 +632,7 @@ impl SceneRecovery {
         owner: &SceneOwner,
         id: &str,
         content: &str,
+        seal_stopped: bool,
     ) -> Result<Option<Value>> {
         let Some(db) = &self.connection else {
             return Ok(None);
@@ -651,6 +652,7 @@ impl SceneRecovery {
             "scene_task_conflict"
         );
         if prior_content.is_none() {
+            if !seal_stopped { return Ok(None); }
             let sealed = db.execute("UPDATE scene_recovery_v1 SET content_hash=?2 WHERE opportunity_hash=?1 AND (content_hash IS NULL OR content_hash=?2)",
                 params![digest(id.as_bytes()), content])?;
             ensure!(sealed == 1, "scene_task_conflict");

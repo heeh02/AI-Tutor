@@ -384,7 +384,15 @@ fn validate_demonstration_links(
             let event = id(answer_id).filter(|s| !s.starts_with("event_scene_"))?;
             Some((event, version(answer_version)?, "answer"))
         };
-        let mut direct = false;
+        let mut direct = impact["teaching_demonstrations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|origin| {
+                origin["event_id"] == demo
+                    && origin["session_id"] == session
+                    && origin["activity_id"] == activity
+            });
         for (event, ver, role) in [
             (demo, 1, "demonstration"),
             (question, question_version, "question"),
@@ -494,6 +502,7 @@ fn graph_is_complete(impact: &Value, owner: &ForgetOwner, target_version: Option
     if !fields.keys().all(|f| {
         f == "affected_turns"
             || f == "demonstration_links"
+            || f == "teaching_demonstrations"
             || IMPACT_FIELDS
                 .iter()
                 .chain(EXTENDED_IMPACT_FIELDS)
@@ -502,12 +511,53 @@ fn graph_is_complete(impact: &Value, owner: &ForgetOwner, target_version: Option
         return false;
     }
     if (fields.contains_key("demonstration_links")
+        || fields.contains_key("teaching_demonstrations")
         || EXTENDED_IMPACT_FIELDS
             .iter()
             .any(|(f, _, _)| fields.contains_key(*f)))
         && !extended_graph(impact)
     {
         return false;
+    }
+    if let Some(value) = fields.get("teaching_demonstrations") {
+        let Some(items) = value
+            .as_array()
+            .filter(|v| !v.is_empty() && v.len() <= 4096)
+        else {
+            return false;
+        };
+        let mut seen = HashSet::new();
+        for item in items {
+            let Some(eid) = item["event_id"].as_str() else {
+                return false;
+            };
+            if item.as_object().is_none_or(|o| o.len() != 9)
+                || item["namespace"] != owner.namespace
+                || item["learner_id"] != owner.learner_id
+                || item["event_version"] != 1
+                || !eid.strip_prefix("event_scene_").is_some_and(valid_digest)
+                || !seen.insert(eid)
+                || !id(&item["source_event_id"])
+                || !id(&item["request_id"])
+                || !id(&item["activity_id"])
+                || !id(&item["session_id"])
+                || item["source_version"]
+                    .as_u64()
+                    .is_none_or(|v| v == 0 || target_version.is_some_and(|expected| expected != v))
+                || rows("source_event_ids").first() != Some(&item["source_event_id"])
+                || (item["session_id"] == owner.session_id
+                    && item["activity_id"] != owner.activity_id)
+                || !rows("submission_receipts").iter().any(|r| {
+                    r["request_id"] == item["request_id"]
+                        && r["event_id"] == item["source_event_id"]
+                        && r["event_version"] == item["source_version"]
+                        && r["session_id"] == item["session_id"]
+                        && r["activity_id"] == item["activity_id"]
+                })
+            {
+                return false;
+            }
+        }
     }
     for key in [
         "source_event_ids",
@@ -546,15 +596,17 @@ fn graph_is_complete(impact: &Value, owner: &ForgetOwner, target_version: Option
     if !rows("memories").iter().all(|m| {
         id(&m["id"])
             && mids.insert(m["id"].as_str())
-            && matches!(
-                m["reason"].as_str(),
-                Some(
-                    "selected_summary"
-                        | "cites_source"
-                        | "derived_from_summary"
-                        | "answer_evidence_withdrawn"
-                )
-            )
+            && ((m["reason"] == "cites_teaching_demonstration"
+                && fields.contains_key("teaching_demonstrations"))
+                || matches!(
+                    m["reason"].as_str(),
+                    Some(
+                        "selected_summary"
+                            | "cites_source"
+                            | "derived_from_summary"
+                            | "answer_evidence_withdrawn"
+                    )
+                ))
     }) {
         return false;
     }
@@ -1324,6 +1376,60 @@ mod tests {
             {"turn_id":"turn-segment","sequence":0,"question_event_id":"q-old","preceding_answer_id":"prior"}]);
         graph["demonstration_links"] = json!([bound, whole, segment]);
         (selection, reply)
+    }
+
+    #[test]
+    fn teaching_demonstration_withdrawal_binds_selected_input_and_receipt() {
+        let (selection, mut reply) = demonstration_preview();
+        let impact = &mut reply["impact"];
+        let event = impact["demonstration_links"][0]["event_id"].clone();
+        let edge = json!({"event_id":event,"event_version":1,"namespace":"simulator","learner_id":"l1","session_id":"s-old",
+            "activity_id":"a-old","request_id":"author-request","source_event_id":"q-old","source_version":3});
+        impact["teaching_demonstrations"] = json!([edge]);
+        impact["submission_receipts"] = json!([{"status":"accepted","request_id":"author-request","client_submission_id":"input",
+            "session_id":"s-old","activity_id":"a-old","event_id":"q-old","event_version":3,"turn_id":"child-turn"}]);
+        impact["demonstration_links"] = json!([impact["demonstration_links"][0]]);
+        impact["demonstration_links"][0]["question_event_id"] = json!("separate-learning-question");
+        let accepts = |value: &Value| {
+            let parsed = Preview::parse(&selection, false, value).is_some();
+            let mut committed = value.clone();
+            committed["committed"] = json!(true);
+            assert_eq!(
+                Preview::parse(&selection, true, &committed).is_some(),
+                parsed
+            );
+            assert_eq!(
+                valid_recovery_impact(
+                    &value["impact"],
+                    "withdraw_source",
+                    "q-old",
+                    &selection.owner,
+                    Some(3)
+                ),
+                parsed
+            );
+            parsed
+        };
+        assert!(accepts(&reply));
+        for (field, value) in [
+            ("namespace", json!("real")),
+            ("request_id", json!("foreign")),
+            ("activity_id", json!("wrong")),
+            ("source_version", json!(2)),
+            ("source_event_id", json!("other")),
+            ("event_id", json!("unproven")),
+            ("learner_id", json!("l2")),
+        ] {
+            let mut changed = reply.clone();
+            changed["impact"]["teaching_demonstrations"][0][field] = value;
+            assert!(!accepts(&changed), "{field}");
+        }
+        let mut changed = reply.clone();
+        changed["impact"]["submission_receipts"] = json!([]);
+        assert!(!accepts(&changed));
+        changed = reply.clone();
+        changed["impact"]["teaching_demonstrations"] = json!([edge, edge]);
+        assert!(!accepts(&changed));
     }
 
     #[test]

@@ -40,7 +40,24 @@ impl Room {
         let store = Store::open(files.path().join("evidence.sqlite3"), namespace)?;
         let learner = store.create_learner("E13 isolated fixture", "zh", "guided")?;
         let session = store.create_session_with_kind(s(&learner, "learner_id"), "story")?;
-        let current = CompanionIdentity::from_session(namespace, &session, &learner)?;
+        Self::for_session(files, store, session, learner, layout, wave)
+    }
+
+    pub fn remount(self, layout: &str, wave: bool) -> Result<Self> {
+        let session = self.store.session(&self.identity.session_id)?;
+        let learner = self.store.learner(&self.identity.learner_id)?;
+        Self::for_session(self.files, self.store, session, learner, layout, wave)
+    }
+
+    fn for_session(
+        files: tempfile::TempDir,
+        store: Store,
+        session: Value,
+        learner: Value,
+        layout: &str,
+        wave: bool,
+    ) -> Result<Self> {
+        let current = CompanionIdentity::from_session(&store.namespace, &session, &learner)?;
         let mut six = current.as_value();
         six["activity_id"] = session["activity_id"].clone();
         let identity = serde_json::from_value(six)?;
@@ -55,7 +72,16 @@ impl Room {
         task["renderer"] = registration["renderer"].clone();
         task["goal"]["wave"] = json!(wave);
         let request = SceneTaskIntent::from_wire(&task)?;
-        let snapshot = SceneSnapshot::from_wire(&fixture["scenes"][layout])?;
+        let snapshot = if layout == "product_room" {
+            SceneSnapshot::from_wire(&json!({
+                "schema_version":"companion_scene_snapshot_room_v1","scene_instance_id":task["backend"]["instance_id"],
+                "layout_revision":1,"observation_seq":1,"tick":0,
+                "robot":{"x":-0.7,"z":0.5,"yaw_rad":0.0,"radius":0.12},
+                "entities":[{"entity_id":"red-block","kind":"target","revision":1,
+                    "x":0.8,"z":0.5,"half_x":0.06,"half_z":0.08}]}))?
+        } else {
+            SceneSnapshot::from_wire(&fixture["scenes"][layout])?
+        };
         let mut runtime = SceneRuntime::default();
         runtime.bind(&request.owner, None, &mut c1, at)?;
         runtime.observe(&request.owner, snapshot.clone(), &mut c1, at)?;

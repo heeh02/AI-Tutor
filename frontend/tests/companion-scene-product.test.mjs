@@ -468,6 +468,29 @@ function teachingOffer(h, demo) {
   return { intent, guard, id };
 }
 
+test('explicit teaching preparation registers and observes without creating or claiming a task', async t => {
+  const h = productHarness(t, 'teaching-preparation'), demo = h.mount();
+  await h.pump(() => ready(demo));
+  demo.setAttribute('scene-capability', JSON.stringify(activityCapability));
+  assert.equal(h.calls.length, 0);
+  const one=demo.prepareTeachingScene(), duplicate=demo.prepareTeachingScene();
+  assert.equal(one,duplicate);
+  await h.pump(() => h.count('scene/observe')===1 && !demo.activity.preparing);
+  const prepared=await one;
+  assert.equal(prepared.scene_instance_id,demo.getTeachingSceneContext().scene_instance_id);
+  assert.equal(h.count('scene/bind'),1);
+  assert.equal(h.count('scene/create'),0);
+  assert.equal(h.count('scene/claim'),0);
+  assert.equal(h.facts.length,0);
+  demo.setAttribute('blocked','true');
+  await assert.rejects(demo.prepareTeachingScene(),{reason:'scene_input_blocked'});
+  demo.setAttribute('teaching-preparation','true');
+  const resume=demo.prepareTeachingScene();
+  await h.pump(() => h.count('scene/observe')===2 && !demo.activity.preparing);
+  await resume;
+  assert.equal(h.count('scene/create')+h.count('scene/claim'),0);
+});
+
 function activityView(h, data, offer) {
   const { snapshot } = h.calls.findLast(c => c.path === 'scene/observe').data;
   return { ...h.envelope(data), task_id: offer.id, goal: { target_entity_id: 'red-block',

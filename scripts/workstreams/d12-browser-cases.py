@@ -1676,6 +1676,83 @@ def stop_before_scene_create(c, page, demo, scene):
         page.unroute(bind_url, hold_bind)
 
 
+def scene_teaching(c, page):
+    """Real v2 submissions and scene observations; isolate the D/B offer and create boundary."""
+    state_path = "/api/state"
+    scene = "/api/companion/scene/"
+    offer = [None]
+    def teacher_offer(route):
+        upstream = route.fetch(max_retries=0)
+        data = successful(upstream)
+        # The source fixture has a scripted teaching transport. Only the exposed
+        # choice/offer are simulated; normal submissions, receipts, renderer
+        # registers, binds, observations and display receipts reach real Core.
+        data["teaching"]["provider"] = "qwen_omni"
+        data["scene_teaching_proposal"] = offer[0]
+        route.fulfill(response=upstream, json=data)
+    state_route = lambda url: urlsplit(url).path == state_path
+    page.route(state_route, teacher_offer)
+    page.locator("nav [data-scene-nav]").click()
+    demo = page.locator("main.scene-view ai-tutor-scene-demo")
+    ask = page.locator("[data-scene-ask]")
+    expect(ask).to_be_enabled(timeout=20000)
+    webgl_ready(page)
+    sid = c.state(page)["session"]["session_id"]
+    path = f"/api/sessions/{sid}/turns"
+    create_path = lambda url: urlsplit(url).path == scene + "create"
+    # The provider-side proposal is synthetic in this UI case. Intercept the
+    # single proposed create to avoid attributing it to a real model decision.
+    page.route(create_path, lambda route: route.abort("connectionreset"))
+    for choice in ("reject", "accept"):
+        offer[0] = None
+        start_posts = len(c.sent(path))
+        before_obs = len(c.sent(scene + "observe"))
+        receipt = submit(page, path, ask.click)
+        assert len(c.sent(path)) == start_posts + 1
+        body = c.sent(path)[-1]
+        verify_receipt(c,body,receipt,"turn",replayed=False)
+        assert body["input_origin"]["kind"] == "typed"
+        assert receipt["generation"] > body["identity"]["generation"]
+        assert urlsplit(page.url).fragment == "/scene"
+        deadline = time.monotonic()+12
+        while time.monotonic()<deadline:
+            observed = c.sent(scene+"observe")[before_obs:]
+            if len(observed)>=2 and observed[-1]["expected_identity"]["generation"]==receipt["generation"]:
+                break
+            page.wait_for_timeout(80)
+        assert len(observed)>=2, f"missing scene observations across the accepted generation: {len(observed)}"
+        assert observed[0]["expected_identity"]["generation"] == body["identity"]["generation"]
+        assert observed[-1]["expected_identity"]["generation"] == receipt["generation"]
+        expect(page.locator(".scene-teaching-reply")).to_contain_text("We can look at the red block together.",timeout=20000)
+        context=demo.evaluate("el => el.getTeachingSceneContext()")
+        target=next(t for t in context["targets"] if t["entity_id"]=="red-block")
+        now=int(time.time()*1000)
+        intent={"schema_version":"companion_activity_scene_intent_v1","opportunity_id":receipt["request_id"],
+                "source":{"client_submission_id":body["client_submission_id"],"original_generation":body["identity"]["generation"]},
+                "expected_target":target,"proposal":{"schema_version":"companion_scene_proposal_v1","skill":"approach_face_wave",
+                "target":{"entity_id":"red-block"},"budget":{"max_steps":64,"max_replans":4,"timeout_ms":60000}}}
+        offer[0]={"schema_version":"companion_teaching_scene_projection_v1","identity":observed[-1]["expected_identity"],
+                  "activity_id":receipt["identity"]["activity_id"] if "identity" in receipt else body["identity"]["activity_id"],
+                  "scene_instance_id":context["scene_instance_id"],"layout_revision":context["layout_revision"],
+                  "issued_at_ms":now,"expires_at_ms":now+60000,"activity_intent":intent}
+        assert not c.sent(scene+"create") and not c.sent(scene+"claim")
+        decision=page.locator(f"[data-scene-proposal-{choice}]")
+        expect(decision).to_be_enabled(timeout=16000)
+        if choice=="reject":
+            decision.click()
+            expect(page.locator("[data-scene-proposal-accept]")).to_have_count(0)
+            assert not c.sent(scene+"create") and not c.sent(scene+"claim")
+        else:
+            with page.expect_request(lambda req: req.method=="POST" and urlsplit(req.url).path==scene+"create"):
+                decision.click()
+            created=c.sent(scene+"create")
+            assert len(created)==1 and created[0]["activity_intent"]==intent
+            assert not c.sent(scene+"claim")
+    c.evidence.update(ordinary_submissions=2,scene_generation_rebound=True,displayed_scoped_teacher_reply=True,
+                      create_after_rejection=0,create_after_explicit_accept=1,claim_after_unconfirmed_create=0,
+                      provider_projection="synthetic",create_transport="intercepted_before_delivery")
+
+
 def scene_navigation(c, page):
     nav = page.locator("nav [data-scene-nav]")
     expect(nav).to_be_visible()
@@ -1998,7 +2075,7 @@ def accessibility(c, page):
 
 SCENARIOS = {"activity":activity, "background-visibility":background_visibility, "turn-recovery":turn_recovery, "recording":recording, "question":question, "question-voice":question_voice,
              "forget":forget, "motion":motion, "motion-preempt":motion_preempt, "accessibility":accessibility, "accessibility-classic":accessibility,
-             "learning-journey":learning_journey, "late-activity":late_activity, "scene-navigation":scene_navigation,
+             "learning-journey":learning_journey, "late-activity":late_activity, "scene-navigation":scene_navigation, "scene-teaching":scene_teaching,
              "popup-recovery":turn_recovery}
 
 
@@ -2027,7 +2104,7 @@ def main():
             ignore_default_args=["--hide-scrollbars"] if mode else None)
         mobile = mode is not None
         context = browser.new_context(viewport=({"width":390,"height":844} if mobile else {"width":1230,"height":900}),
-                                      device_scale_factor=.65 if args.case in ("motion","motion-preempt","scene-navigation") else 1,
+                                      device_scale_factor=.65 if args.case in ("motion","motion-preempt","scene-navigation","scene-teaching") else 1,
                                       reduced_motion="reduce" if mobile else "no-preference")
         context.tracing.start(screenshots=True,snapshots=True,sources=True)
         case = Case(context,args)

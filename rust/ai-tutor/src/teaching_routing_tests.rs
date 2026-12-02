@@ -18,6 +18,43 @@ fn omni_answers_the_current_child_in_the_last_chat_role() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn omni_places_the_scoped_recall_card_after_dialogue_and_before_the_original_question() -> Result<()>
+{
+    let request = json!({"context":{"user_input":"What was our work called last time?",
+        "recent_delivered_dialogue":[{"role":"assistant","text":"Maybe it was Sea Shell?"}],
+        "activity_recall":[{"kind":"project","name":"Moon Ferry","subject":"project","ancestor_depth":2},
+            {"kind":"planned","detail":"Next time I plan to draw the third stop.","ancestor_depth":1}]}});
+    let messages = omni_teaching_messages("system", "instructions\n\nREQUEST_DATA:\n{}", &request)?;
+    let rows = messages.as_array().unwrap();
+    let card = &rows[rows.len() - 2];
+    assert_eq!(card["role"], "user");
+    assert!(s(card, "content").contains("Moon Ferry") && s(card, "content").contains("third stop"));
+    assert!(!s(card, "content").contains("Sea Shell"));
+    assert_eq!(
+        rows.last().unwrap()["content"],
+        request["context"]["user_input"]
+    );
+    assert!(!s(&rows[0], "content").contains("Moon Ferry"));
+    Ok(())
+}
+
+#[test]
+fn negotiated_teaching_scene_decodes_only_the_published_semantics() -> Result<()> {
+    let fixture: Value = serde_json::from_str(include_str!("../../../tests/fixtures/teaching_scene_proposal_v1.json"))?;
+    let reply = &fixture["legacy_reply"];
+    let wrap = |decision: &Value| json!({"schema_version":"teaching_scene_reply_v1","reply":reply,"scene_decision":decision});
+    assert_eq!(decode_scene_choice(&wrap(&fixture["valid_decision"])), Some((reply,Some("approach_face_wave"))));
+    assert_eq!(decode_scene_choice(&wrap(&fixture["no_decision"])), Some((reply,None)));
+    for row in fixture["invalid_decisions"].as_array().unwrap() {
+        assert_eq!(decode_scene_choice(&wrap(&row["decision"])), Some((reply,None)), "{}", row["case"]);
+    }
+    let mut outer = wrap(&fixture["valid_decision"]);
+    outer["execution_id"] = json!("forged");
+    assert!(decode_scene_choice(&outer).is_none());
+    Ok(())
+}
+
 pub(super) enum Reply {
     Complete(String),
     Metadata(String),

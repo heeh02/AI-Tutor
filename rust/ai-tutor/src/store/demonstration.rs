@@ -1,6 +1,8 @@
 //! Versioned learning evidence derived from the active Core scene and C1 registries.
 use super::*;
-use crate::companion::{MotionExecutionKernel, SCENE_TASK_VERSION, SceneOwner, SceneRuntime};
+use crate::companion::{
+    ActivitySceneCreate, MotionExecutionKernel, SCENE_TASK_VERSION, SceneOwner, SceneRuntime,
+};
 use anyhow::Context;
 use sha2::{Digest, Sha256};
 use std::time::Instant;
@@ -11,10 +13,12 @@ const REAL_SOURCE: &str = "core_scene_execution";
 const MAX_STEPS: usize = 64;
 const REPORT_LINK_LIMIT: usize = 16;
 
-fn learning_identity(owner: &SceneOwner) -> Result<AnswerIdentity> {
-    let mut id = owner.identity.as_value();
-    id["activity_id"] = json!(owner.activity_id);
-    Ok(serde_json::from_value(id)?)
+impl SceneOwner {
+    pub(crate) fn learning_identity(&self) -> Result<AnswerIdentity> {
+        let mut id = self.identity.as_value();
+        id["activity_id"] = json!(self.activity_id);
+        Ok(serde_json::from_value(id)?)
+    }
 }
 
 fn current_task(
@@ -71,7 +75,7 @@ impl AcceptedDemonstration {
         at: Instant,
     ) -> Result<Option<Self>> {
         let task = current_task(scenes, c1, owner, task_id, at)?;
-        if task["status"] != "completed" {
+        if task["status"] != "completed" || task["read_only"] == true {
             return Ok(None);
         }
         let prefix = task["completed_prefix"]
@@ -153,7 +157,7 @@ impl AcceptedDemonstration {
             "event_scene_{:x}",
             Sha256::digest(serde_json::to_vec(&execution_key)?)
         );
-        let identity = learning_identity(owner)?;
+        let identity = owner.learning_identity()?;
         let content = json!({"demonstration_record_version":1,"contract_version":SCENE_TASK_VERSION,
             "subject":"virtual_companion","identity":identity,"renderer":owner.renderer,"backend":owner.backend,
             "task_id":task_id,"target_entity_id":goal.target_entity_id,"target_entity_revision":null,
@@ -177,6 +181,30 @@ impl Store {
     pub(super) fn migrate_demonstrations(&self) -> Result<()> {
         self.db.execute_batch("
             CREATE INDEX IF NOT EXISTS scene_demonstration_event_cursor ON events(learner_id) WHERE event_id GLOB 'event_scene_*';
+            CREATE TABLE IF NOT EXISTS scene_teaching_origins(
+                owner_key TEXT NOT NULL,task_id TEXT NOT NULL,namespace TEXT NOT NULL,learner_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,activity_id TEXT NOT NULL,request_id TEXT NOT NULL,
+                source_event_id TEXT NOT NULL,source_version INTEGER NOT NULL,first_step_id TEXT NOT NULL,
+                question_event_id TEXT,question_version INTEGER,demonstration_id TEXT UNIQUE,
+                CHECK((question_event_id IS NULL)=(question_version IS NULL)),PRIMARY KEY(owner_key,task_id));
+            CREATE INDEX IF NOT EXISTS scene_teaching_source ON scene_teaching_origins(namespace,learner_id,source_event_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS scene_teaching_opportunity ON scene_teaching_origins(namespace,learner_id,request_id);
+            CREATE TRIGGER IF NOT EXISTS scene_teaching_removed AFTER DELETE ON events BEGIN
+                DELETE FROM events WHERE event_id IN(SELECT demonstration_id FROM scene_teaching_origins
+                    WHERE source_event_id=OLD.event_id AND learner_id=OLD.learner_id);
+                DELETE FROM scene_teaching_origins WHERE source_event_id=OLD.event_id;
+                UPDATE scene_teaching_origins SET question_event_id=NULL,question_version=NULL WHERE question_event_id=OLD.event_id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS scene_teaching_retired AFTER UPDATE OF status,version ON education_event_meta
+            WHEN OLD.status!=NEW.status OR OLD.version!=NEW.version BEGIN
+                DELETE FROM events WHERE event_id IN(SELECT demonstration_id FROM scene_teaching_origins
+                    WHERE source_event_id=OLD.event_id AND learner_id=OLD.learner_id);
+                DELETE FROM scene_teaching_origins WHERE source_event_id=OLD.event_id;
+                UPDATE scene_teaching_origins SET question_event_id=NULL,question_version=NULL WHERE question_event_id=OLD.event_id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS scene_teaching_session_removed AFTER DELETE ON sessions BEGIN
+                DELETE FROM scene_teaching_origins WHERE session_id=OLD.session_id AND learner_id=OLD.learner_id;
+            END;
             CREATE TABLE IF NOT EXISTS scene_demonstration_links(
                 event_id TEXT NOT NULL, event_version INTEGER NOT NULL CHECK(event_version>0),
                 namespace TEXT NOT NULL, learner_id TEXT NOT NULL, session_id TEXT NOT NULL, activity_id TEXT NOT NULL,
@@ -211,12 +239,99 @@ impl Store {
                 DELETE FROM scene_demonstration_links WHERE learner_id=OLD.learner_id;
             END;")?;
         let foreign: bool = self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM scene_demonstration_links WHERE namespace!=?)",
+            "SELECT EXISTS(SELECT 1 FROM scene_demonstration_links WHERE namespace!=?1
+                         UNION ALL SELECT 1 FROM scene_teaching_origins WHERE namespace!=?1)",
             [&self.namespace],
             |r| r.get(0),
         )?;
         ensure!(!foreign, "demonstration_namespace_mismatch");
         Ok(())
+    }
+
+    /// Only the accepted v2 input identified by this Core task may own the demonstration.
+    pub(crate) fn scene_activity_source(&self, request: &ActivitySceneCreate) -> Result<Value> {
+        let mut id = request.owner.learning_identity()?;
+        let generation = id.generation;
+        id.generation = request.source.original_generation;
+        let receipt = self
+            .lookup_submission(&SubmissionLookupV2 {
+                schema_version: 2,
+                identity: id,
+                client_submission_id: request.source.client_submission_id.clone(),
+            })
+            .map_err(|e| {
+                if Store::submission_conflict(&e).is_some() {
+                    anyhow!("scene_intent_source_unavailable")
+                } else {
+                    anyhow!("scene_intent_source_lookup_failed")
+                }
+            })?
+            .context("scene_intent_source_unavailable")?;
+        ensure!(
+            receipt["status"] == "accepted"
+                && receipt["kind"] == "turn"
+                && receipt["teaching"]["state"] != "revoked"
+                && receipt["request_id"] == request.opportunity_id
+                && receipt["generation"] == generation,
+            "scene_intent_source_unavailable"
+        );
+        Ok(
+            json!({"request_id":receipt["request_id"],"event_id":receipt["event_id"],"event_version":receipt["event_version"]}),
+        )
+    }
+
+    /// Capture only while A is actually offering this task's very first step.
+    /// No question is inferred at report time; a later question cannot acquire this link.
+    pub fn bind_teaching_scene_step(
+        &self,
+        scenes: &mut SceneRuntime,
+        c1: &mut MotionExecutionKernel,
+        owner: &SceneOwner,
+        task_id: &str,
+        at: Instant,
+    ) -> Result<()> {
+        let Some(request) = scenes.activity_request(owner, task_id)?.cloned() else {
+            return Ok(());
+        };
+        let task = current_task(scenes, c1, owner, task_id, at)?;
+        if task["status"] != "awaiting_result"
+            || task["steps_issued"] != 1
+            || !task["completed_prefix"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+        {
+            return Ok(());
+        }
+        let step = task["step"]["step_id"]
+            .as_str()
+            .context("demonstration_step_id")?;
+        let id = owner.learning_identity()?;
+        let owner_key = owner.as_value().to_string();
+        self.tx(|| {
+            self.check_answer_identity(&id)?;
+            let input = self.scene_activity_source(&request)?;
+            let question = if let Some(q) = self.open_question_ref(&id)? {
+                let selected: bool = self.db.query_row("SELECT EXISTS(SELECT 1 FROM tutor_request_context_inputs i
+                    JOIN tutor_request_contexts c ON c.request_id=i.request_id AND c.namespace=i.namespace AND c.learner_id=i.learner_id
+                    WHERE i.namespace=? AND i.learner_id=? AND c.session_id=? AND c.generation=? AND c.learner_epoch=?
+                      AND i.request_id=? AND i.input_kind='event' AND i.input_id=? AND i.event_version=?)",
+                    params![id.namespace,id.learner_id,id.session_id,id.generation,id.learner_epoch,request.opportunity_id,q.event_id,q.event_version],|r|r.get(0))?;
+                if selected {
+                    self.live_answer_question(&id.learner_id, &id.session_id, &q)?;
+                    Some(q)
+                } else { None }
+            } else { None };
+            self.db.execute("INSERT INTO scene_teaching_origins(owner_key,task_id,namespace,learner_id,session_id,activity_id,
+                request_id,source_event_id,source_version,first_step_id,question_event_id,question_version)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",params![owner_key,task_id,id.namespace,id.learner_id,
+                    id.session_id,id.activity_id,request.opportunity_id,s(&input,"event_id"),input["event_version"].as_i64(),step,
+                    question.as_ref().map(|q|&q.event_id),question.as_ref().map(|q|q.event_version)])?;
+            let same: bool = self.db.query_row("SELECT EXISTS(SELECT 1 FROM scene_teaching_origins WHERE owner_key=? AND task_id=?
+                AND request_id=? AND source_event_id=? AND source_version=? AND first_step_id=?)",
+                params![owner_key,task_id,request.opportunity_id,s(&input,"event_id"),input["event_version"].as_i64(),step],|r|r.get(0))?;
+            ensure!(same, "demonstration_owner_changed");
+            Ok(())
+        })
     }
 
     /// Caller keeps Workstation control and both execution locks until this returns.
@@ -229,12 +344,24 @@ impl Store {
         task_id: &str,
         at: Instant,
     ) -> Result<Option<Value>> {
-        let Some(proof) = AcceptedDemonstration::read(scenes, c1, owner, task_id, at)? else {
+        let Some(mut proof) = AcceptedDemonstration::read(scenes, c1, owner, task_id, at)? else {
             return Ok(None);
         };
+        let request = scenes.activity_request(owner, task_id)?.cloned();
         self.tx(|| {
             let id = &proof.identity;
             self.check_answer_identity(id)?;
+            let binding = if let Some(request) = &request {
+                let input = self.scene_activity_source(request)?;
+                let Some(origin) = self.one("SELECT * FROM scene_teaching_origins WHERE owner_key=? AND task_id=? AND namespace=?
+                    AND learner_id=? AND session_id=? AND activity_id=? AND request_id=? AND source_event_id=? AND source_version=?
+                    AND first_step_id=?",params![owner.as_value().to_string(),task_id,id.namespace,id.learner_id,id.session_id,id.activity_id,
+                        request.opportunity_id,s(&input,"event_id"),input["event_version"].as_i64(),s(&proof.content["steps"][0],"step_id")])? else {
+                    return Ok(None);
+                };
+                proof.content["teaching_origin"] = input;
+                Some(origin)
+            } else { None };
             let source = if self.namespace == "simulator" {"simulated"} else {REAL_SOURCE};
             let existing = self.one("SELECT m.kind,m.version,m.status,m.namespace,m.learner_id,m.session_id,e.source_type,e.content
                 FROM education_event_meta m LEFT JOIN events e ON e.event_id=m.event_id AND e.learner_id=m.learner_id AND e.session_id=m.session_id
@@ -251,6 +378,22 @@ impl Store {
                     params![proof.event_id,id.learner_id,id.session_id,source,proof.content.to_string(),now()])?;
                 ensure!(self.db.execute("UPDATE education_event_meta SET kind=? WHERE event_id=? AND kind='legacy_report' AND status='active'",
                     params![KIND,proof.event_id])? == 1,"demonstration_source_unavailable");
+            }
+            if let Some(origin) = binding {
+                ensure!(self.db.execute("UPDATE scene_teaching_origins SET demonstration_id=? WHERE owner_key=? AND task_id=?
+                    AND (demonstration_id IS NULL OR demonstration_id=?)",params![proof.event_id,s(&origin,"owner_key"),task_id,proof.event_id])?==1,
+                    "demonstration_execution_conflict");
+                if let Some(qid) = origin["question_event_id"].as_str() {
+                    let question = AnswerSourceRef {
+                        event_id: qid.into(),
+                        event_version: origin["question_version"].as_i64().context("demonstration_question_version")?,
+                    };
+                    if self.open_question_ref(id)?.is_some_and(|q|q.event_id==question.event_id && q.event_version==question.event_version) {
+                        self.link_scene_question(&SceneQuestionBinding{owner:owner.clone(),task_id:task_id.into(),
+                            first_step_id:s(&origin,"first_step_id").into(),entity_id:s(&proof.content,"target_entity_id").into(),question},
+                            &AnswerSourceRef{event_id:proof.event_id.clone(),event_version:1})?;
+                    }
+                }
             }
             Ok(Some(json!({"event_id":proof.event_id,"event_version":1,"task_id":task_id,"terminal_step_id":proof.content["terminal_step_id"]})))
         })
@@ -276,7 +419,7 @@ impl Store {
                     .is_some_and(Vec::is_empty),
             "demonstration_question_requires_first_step"
         );
-        let identity = learning_identity(owner)?;
+        let identity = owner.learning_identity()?;
         self.tx(|| {
             self.check_answer_identity(&identity)?;
             self.require_open_question(&identity, question)?;
@@ -302,7 +445,7 @@ impl Store {
         binding: &SceneQuestionBinding,
         demonstration: &AnswerSourceRef,
     ) -> Result<()> {
-        let id = learning_identity(&binding.owner)?;
+        let id = binding.owner.learning_identity()?;
         self.tx(|| {
             self.check_answer_identity(&id)?;
             self.require_open_question(&id,&binding.question)?;
@@ -416,15 +559,16 @@ impl Store {
     pub(super) fn demonstration_forget_impact(
         &self,
         lid: &str,
-        source: Option<&str>,
+        sources: &[String],
         turn_ids: &[String],
     ) -> Result<Vec<Value>> {
-        if source.is_none() && turn_ids.is_empty() {
+        if sources.is_empty() && turn_ids.is_empty() {
             return Ok(vec![]);
         }
         self.forget_impact_rows("SELECT * FROM scene_demonstration_links WHERE namespace=?1 AND learner_id=?2
-            AND (event_id=?3 OR question_event_id=?3 OR preceding_answer_id=?3 OR hint_turn_id IN(SELECT value FROM json_each(?4)))
-            ORDER BY event_id,question_event_id,hint_turn_id,hint_sequence",params![self.namespace,lid,source,json!(turn_ids).to_string()])
+            AND (EXISTS(SELECT 1 FROM json_each(?3) WHERE value IN(event_id,question_event_id,preceding_answer_id))
+                OR hint_turn_id IN(SELECT value FROM json_each(?4)))
+            ORDER BY event_id,question_event_id,hint_turn_id,hint_sequence",params![self.namespace,lid,json!(sources).to_string(),json!(turn_ids).to_string()])
     }
 
     fn displayed_hint_playback(

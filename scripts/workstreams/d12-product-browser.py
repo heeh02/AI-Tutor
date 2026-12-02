@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "scripts/validation"))
 import release_artifacts as release
 
 CASES = ("activity", "turn-recovery", "recording", "question", "question-voice", "forget", "motion", "motion-preempt", "accessibility")
-ADDITIONAL_CASES = ("learning-journey", "late-activity", "popup-recovery", "scene-navigation", "accessibility-classic", "background-visibility")
+ADDITIONAL_CASES = ("learning-journey", "late-activity", "popup-recovery", "scene-navigation", "scene-teaching", "accessibility-classic", "background-visibility")
 RUST_TEST = "server::integration_contract_tests::d12_browser_tests::d12_product_browser"
 PATCHES = (
     ("d12_browser_test_registration.patch", "rust/ai-tutor/src/integration_contract_tests.rs", "mod d12_browser_tests;"),

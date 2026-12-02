@@ -144,10 +144,16 @@ async function runPeer(t, options) {
     assert.equal(first.entities.find(e => e.entity_id === 'red-block').revision, fixture.expected_target.revision);
     assert.equal(createCount, 0);
     assert.equal(claimCount, 0);
+    run.goal = { target_entity_id:intent.expected_target.entity_id, max_distance:first.robot.radius + 0.12,
+      yaw_tolerance_rad:0.08, wave:intent.proposal.skill === 'approach_face_wave' };
+    run.sourceEvent = options.source_event;
+    run.row = { owner:run.owner, activityIntent:intent, sourceEvent:options.source_event,
+      intent:{ goal:{ target_revision:intent.expected_target.revision } } };
     run.mayHaveTask = true;
     let view = await activity.scene(run, 'create', { activity_intent:intent });
     assert.equal(view.task_id, taskId);
     assert.deepEqual(view.source_event, options.source_event);
+    run.intentDigest = view.intent_digest;
     elapsedStage('activity_created');
     let confirmed = [];
     while (view.status === 'queued') {

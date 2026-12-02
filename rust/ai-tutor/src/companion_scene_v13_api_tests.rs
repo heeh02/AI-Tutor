@@ -491,6 +491,7 @@ fn with_activity_adapter(app: Arc<Workstation>) -> Router {
                 &app.motion_execution,
                 &app.motion_scenes,
                 &body,
+                false, // The isolated adapter supplies an explicit fixture activity policy.
             )
             .await
         } else {
@@ -722,6 +723,79 @@ async fn renderer_peer(options: &Value) -> Result<Value> {
 }
 
 #[tokio::test]
+async fn withdrawing_a_scene_input_stops_the_live_grant_before_another_poll() -> Result<()> {
+    use crate::{
+        companion::ActivitySceneCreate,
+        store::{AnswerIdentity, ForgetConfirmationIntentV2},
+    };
+    let f = TeachingFixture::prepare().await?;
+    let tab = &f.server.tab;
+    let mut page = ScenePage::register(tab, &f.activity, "withdrawn-grant-page", None).await?;
+    tab.post(BIND, &page.owner).await?;
+    page.snapshot = scene("clear")?;
+    page.snapshot["schema_version"] = json!("companion_scene_snapshot_room_v1");
+    page.observe_scene(tab, 1).await?;
+    let ctx = f.peer_context();
+    let spec: Value = serde_json::from_str(ACTIVITY_FIXTURE)?;
+    let request = ActivitySceneCreate::from_wire(&fields(
+        &page.owner,
+        json!({"activity_intent":{
+        "schema_version":spec["intent_version"],"opportunity_id":ctx["opportunity_id"],"source":ctx["source"],
+        "expected_target":spec["expected_target"],"proposal":spec["proposal"]}}),
+    ))?;
+    {
+        let mut c1 = f.app.motion_execution.lock().unwrap();
+        f.app
+            .motion_scenes
+            .lock()
+            .unwrap()
+            .create_activity(&request, &mut c1, Instant::now())?;
+    }
+    let tid = request.task_id();
+    let grant = tab.post(SCENE_CLAIM, &page.key(&tid)).await?;
+    assert_eq!(grant["status"], "awaiting_result");
+    let identity: AnswerIdentity =
+        serde_json::from_value(fields(&f.identity, json!({"activity_id":f.activity})))?;
+    let target = s(&f.receipt, "event_id");
+    let preview = f
+        .app
+        .preview_selective_forget(&identity, "withdraw_source", target)
+        .await?;
+    let confirmed = f
+        .app
+        .commit_forget_confirmation_v2(&ForgetConfirmationIntentV2 {
+            schema_version: 2,
+            identity,
+            mode: "withdraw_source".into(),
+            target_id: target.into(),
+            confirmation_id: "withdraw-during-virtual-grant".into(),
+            preview_digest: s(&preview, "preview_digest").into(),
+        })
+        .await?;
+    assert_eq!(
+        confirmed["runtime_cleanup"]["scene_tasks_cancelled"],
+        json!([tid])
+    );
+    assert_eq!(
+        confirmed["runtime_cleanup"]["scene_cancel_errors"],
+        json!([])
+    );
+    {
+        let mut c1 = f.app.motion_execution.lock().unwrap();
+        let view = f.app.motion_scenes.lock().unwrap().status(
+            &request.owner,
+            &tid,
+            &mut c1,
+            Instant::now(),
+        )?;
+        assert_eq!(view["status"], "cancelled");
+        assert_eq!(view["completed_prefix"], json!([]));
+    }
+    f.app.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 #[ignore = "requires Node.js with the checked-in Three CPU renderer fixture"]
 async fn a13_http_activity_turn_drives_three_roots_and_ordered_c1_receipts() -> Result<()> {
     let mut f = TeachingFixture::prepare().await?;
@@ -739,6 +813,14 @@ async fn a13_http_activity_turn_drives_three_roots_and_ordered_c1_receipts() -> 
         f.server.tab.get(WORLD).await?["execution_runtime"]["diagnostics"]["outcomes"]["issued"],
         1
     );
+    let rows = f.app.stores.lock().unwrap()["simulator"].rows(
+        "SELECT e.event_id,o.source_event_id,o.request_id FROM scene_teaching_origins o
+         JOIN events e ON e.event_id=o.demonstration_id",
+        [],
+    )?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["source_event_id"], f.receipt["event_id"]);
+    assert_eq!(rows[0]["request_id"], f.receipt["request_id"]);
     f.assert_call_counts()?;
     f.app.close().await;
     Ok(())

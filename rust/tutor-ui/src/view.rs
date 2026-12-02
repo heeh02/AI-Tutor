@@ -685,6 +685,15 @@ impl App {
         let origin = self
             .turn_recovery
             .teaching_scene_origin(&self.forget_owner());
+        let scene_request=origin.as_ref().filter(|_|self.scene_teaching_nonce.as_deref().is_some_and(
+            |nonce| self.turn_recovery.nonce()==Some(nonce))).map(|(id,_)|id.clone());
+        let ask=if self.data["teaching"]["provider"]=="qwen_omni"
+            && crate::scene_proposal::advertised(&self.data["capabilities"]["companion_scene"])
+            && self.input.trim().is_empty() && !self.recording_draft.has_reviews() {
+            let captured=identity.clone();
+            let activity=scope.activity_id.clone();
+            Some(ctx.link().callback(move |_|Msg::AskSceneTutor(captured.clone(),activity.clone())))
+        } else {None};
         html! {<section class="scene-page" aria-labelledby="scene-title">
             <h1 id="scene-title">{if en {"Explore with Xiao Yu"} else {"和小宇一起探索"}}</h1>
             <p>{if en {"Choose a layout for the red block. Xiao Yu can approach it, turn and wave. You can stop at any time."} else {"选一种积木布局，让小宇走近、转身或挥手。你可以随时让它停下。"}}</p>
@@ -693,12 +702,36 @@ impl App {
                 ui_language={self.ui_language.clone()} blocked={self.scene_blocked()}
                 block_reason={self.scene_block_reason()}
                 scene_capability={self.data["capabilities"]["companion_scene"].clone()}
+                prepare_request={scene_request.clone()} on_ask={ask}
                 teaching_proposal={self.data["scene_teaching_proposal"].clone()}
                 teaching_request_id={origin.as_ref().map(|(id,_)|id.clone())}
                 teaching_input_source={origin.map(|(_,source)|source).unwrap_or(Value::Null)}
                 on_voice={Some(ctx.link().callback(|_|Msg::Navigate(AppView::Voice)))}
                 on_close={ctx.link().callback(|_|Msg::Navigate(AppView::Home))}/>
+            {scene_request.as_deref().and_then(|rid| self.data["session"]["turns"].as_array()?.iter().rev()
+                .find(|turn|turn["role"]=="assistant" && turn["request_id"]==rid)).map(|turn|html!{
+                <section class="panel scene-teaching-reply" aria-label={if en{"Tutor reply"}else{"导师回复"}}>
+                    <h2>{if en {"Tutor reply"} else {"导师回复"}}</h2>
+                    <div ref={self.conversation.clone()}>{self.render_scoped_reply(ctx,turn)}</div>
+                </section>
+            })}
         </section>}
+    }
+
+    fn render_scoped_reply(&self, ctx: &Context<Self>, turn: &Value) -> Html {
+        let head=&self.data["session"]["tutor_stream"];
+        let Some(binding)=StreamKey::from_head(&self.session_id(),head)
+            .filter(|b|is_stream_turn(turn)&&turn["turn_id"]==b.turn) else {return self.render_whole_reply(ctx,turn);};
+        let sid=binding.session.clone();
+        let complete_sid=sid.clone();
+        let sync_sid=sid.clone();
+        let request=binding.request.clone();
+        html!{<TutorStream binding={binding} enabled={self.stream_display_enabled()} ack_enabled={self.stream_ack_enabled()}
+            viewport={self.conversation.clone()} head_revision={head["revision"].as_u64().unwrap_or(0)} head_phase={text(&head["phase"])}
+            persisted_text={text(&turn["content"])} ui_language={self.ui_language.clone()}
+            on_progress={ctx.link().callback(move |tid|Msg::StreamProgress(sid.clone(),tid))}
+            on_complete={ctx.link().callback(move |_|Msg::StreamComplete(complete_sid.clone()))}
+            on_sync={ctx.link().callback(move |_|Msg::StreamSync(sync_sid.clone(),request.clone()))}/>}
     }
 
     fn render_submission_recovery(&self, ctx: &Context<Self>) -> Html {

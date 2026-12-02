@@ -4,7 +4,6 @@ use super::*;
 use crate::companion::{
     ActivitySceneCreate, SceneOwner, SceneRuntime, SceneSnapshot, SceneTaskIntent, SceneTaskKey,
 };
-use crate::store::{AnswerIdentity, SubmissionLookupV2};
 
 enum SceneOperation {
     Bind(SceneOwner, Option<SceneOwner>, bool),
@@ -92,62 +91,22 @@ impl Workstation {
     /// Caller holds control. The opportunity names an accepted, live ordinary
     /// input in this exact activity, not a model-created identity or a copied
     /// answer receipt. Source words never enter the motion registry or reply.
-    fn verify_scene_activity_source(&self, request: &ActivitySceneCreate) -> Result<Value> {
-        let wire = request.owner.identity.as_value();
-        let identity = AnswerIdentity {
-            namespace: request.owner.identity.namespace().into(),
-            learner_id: request.owner.identity.learner_id().into(),
-            session_id: request.owner.identity.session_id().into(),
-            learner_epoch: wire["learner_epoch"].as_i64().expect("validated identity"),
-            generation: request.source.original_generation,
-            activity_id: request.owner.activity_id.clone(),
-        };
-        // The caller already checked the selected session under control. Use
-        // the Store's public transactional receipt API; do not bypass its live
-        // event/turn and original-generation checks with a parallel SQL lookup.
+    pub(in crate::server) fn verify_scene_activity_source(&self, request: &ActivitySceneCreate) -> Result<Value> {
         let stores = self.stores.lock().unwrap();
         let store = stores
-            .get(&identity.namespace)
+            .get(request.owner.identity.namespace())
             .ok_or_else(|| anyhow!("scene_intent_source_unavailable"))?;
-        let receipt = store
-            .lookup_submission(&SubmissionLookupV2 {
-                schema_version: 2,
-                identity,
-                client_submission_id: request.source.client_submission_id.clone(),
-            })
-            .map_err(|error| {
-                if Store::submission_conflict(&error).is_some() {
-                    anyhow!("scene_intent_source_unavailable")
-                } else {
-                    // A busy/corrupt/unavailable Store is not evidence that the
-                    // source was revoked. Refuse fresh work without rewriting
-                    // the task's last established execution outcome.
-                    anyhow!("scene_intent_source_lookup_failed")
-                }
-            })?
-            .ok_or_else(|| anyhow!("scene_intent_source_unavailable"))?;
-        ensure!(
-            receipt["status"] == "accepted"
-                && receipt["kind"] == "turn"
-                && receipt["request_id"] == request.opportunity_id
-                && receipt["generation"] == wire["generation"],
-            "scene_intent_source_unavailable"
-        );
-        Ok(json!({
-            "request_id": receipt["request_id"],
-            "event_id": receipt["event_id"],
-            "event_version": receipt["event_version"],
-        }))
+        store.scene_activity_source(request)
     }
 
-    /// Explicit adapter for the proposed activity-intent extension. The frozen
-    /// legacy dispatcher continues to reject its extra fields until PM selects
-    /// this helper on the existing create route and advertises the version.
+    /// The public adapter requires the displayed teaching offer. The isolated
+    /// A13 policy fixture supplies its own explicit selection to the same kernel.
     pub(in crate::server) async fn dispatch_companion_activity_scene_create(
         &self,
         motion: &Mutex<MotionExecutionKernel>,
         scenes: &Mutex<SceneRuntime>,
         data: &Value,
+        require_teaching_offer: bool,
     ) -> Result<Value> {
         let request = ActivitySceneCreate::from_wire(data)?;
         let _control = self.control.lock().await;
@@ -167,6 +126,14 @@ impl Workstation {
         scenes.attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
         let now = Instant::now();
         scenes.reconcile_context(&current, &activity, &mut c1, now)?;
+        if require_teaching_offer {
+            if let Some(mut replay) = scenes.replay_teaching_activity(&request, &mut c1, now)? {
+                replay["source_event"] = source;
+                return Ok(replay);
+            }
+            let binding = scenes.teaching_red_block(&current.as_value(), &activity, &c1, Some(now));
+            self.require_accepted_teaching_scene(&request, binding.as_ref(), now)?;
+        }
         let mut result = scenes.create_activity(&request, &mut c1, now)?;
         result["source_event"] = source;
         Ok(result)
@@ -276,16 +243,20 @@ impl Workstation {
                     &mut c1,
                     Instant::now(),
                 )?;
+                if source_event.is_some() {
+                    self.bind_teaching_scene_step(
+                        &mut scenes, &mut c1, &key.owner, &key.task_id, Instant::now(),
+                    )?;
+                }
                 Ok(view)
             }
             SceneOperation::Status(key) => {
                 let result = scenes.status(&key.owner, &key.task_id, &mut c1, now)?;
                 // Recovery/retired-owner reads are technical facts, not fresh
-                // learning evidence. Activity intents additionally require a
-                // durable link to their originating submission before publishing.
+                // learning evidence. The Store checks a teaching task's
+                // original submission and first-step binding before publishing.
                 if result["status"] == "completed"
                     && result["read_only"] != true
-                    && source_event.is_none()
                     && scenes.current_owner() == Some(&key.owner)
                 {
                     self.persist_scene_demonstration(
@@ -299,7 +270,6 @@ impl Workstation {
                 let result = scenes.finish(&key.owner, &key.task_id, &step, &mut c1, now)?;
                 if result["status"] == "completed"
                     && result["read_only"] != true
-                    && source_event.is_none()
                     && scenes.current_owner() == Some(&key.owner)
                 {
                     self.persist_scene_demonstration(
@@ -492,6 +462,7 @@ impl Workstation {
         let mut c1 = motion.lock().unwrap();
         let mut scenes = scenes.lock().unwrap();
         let now = Instant::now();
+        self.scene_teaching.lock().unwrap().take();
         let _ = scenes.preempt(&mut c1, now);
         c1.invalidate(reason, now);
     }

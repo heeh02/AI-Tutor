@@ -53,7 +53,8 @@ class FileRecordTests(unittest.TestCase):
             print(json.dumps({"kind": "archive_native_stat_observation", "python": sys.version.split()[0],
                               "same_file": os.path.samestat(before, opened),
                               "different_fields": [key for key in ("st_size", "st_mtime_ns", "st_ctime_ns", "st_birthtime_ns")
-                                                   if getattr(before, key, None) != getattr(opened, key, None)]}, sort_keys=True))
+                                                   if getattr(before, key, None) != getattr(opened, key, None)]}, sort_keys=True),
+                  file=sys.stderr, flush=True)
         self.assertEqual(archive.file_record(self.source),
                          {"bytes": 14, "sha256": hashlib.sha256(b"modified bytes").hexdigest()})
 

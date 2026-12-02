@@ -25,6 +25,23 @@ struct ConfirmedImpact {
     affected_turns: Vec<AffectedTurn>,
     tutor_streams: Vec<AffectedRequest>,
     affected_provider_requests: Vec<AffectedRequest>,
+    #[serde(default)]
+    submission_receipts: Vec<WithdrawnSubmission>,
+    #[serde(default)]
+    teaching_outbox: Vec<WithdrawnTeachingTask>,
+}
+
+#[derive(Deserialize)]
+struct WithdrawnSubmission {
+    request_id: String,
+    session_id: String,
+    activity_id: String,
+}
+
+#[derive(Deserialize)]
+struct WithdrawnTeachingTask {
+    request_id: String,
+    session_id: String,
 }
 
 impl Workstation {
@@ -172,6 +189,58 @@ impl Workstation {
         Ok(receipt)
     }
 
+    fn retire_withdrawn_scene_tasks(
+        &self,
+        identity: &AnswerIdentity,
+        impact: &ConfirmedImpact,
+    ) -> (Vec<String>, Vec<String>) {
+        let mut retired = Vec::new();
+        let mut errors = Vec::new();
+        let requests: BTreeSet<_> = impact
+            .submission_receipts
+            .iter()
+            .filter(|r| {
+                r.session_id == identity.session_id && r.activity_id == identity.activity_id
+            })
+            .map(|r| &r.request_id)
+            .chain(
+                impact
+                    .teaching_outbox
+                    .iter()
+                    .filter(|r| r.session_id == identity.session_id)
+                    .map(|r| &r.request_id),
+            )
+            .collect();
+        if requests.is_empty() {
+            return (retired, errors);
+        }
+        let mut c1 = self.motion_execution.lock().unwrap();
+        let mut scenes = self.motion_scenes.lock().unwrap();
+        let Some(owner) = scenes.current_owner().cloned().filter(|o| {
+            o.identity.namespace() == identity.namespace
+                && o.identity.learner_id() == identity.learner_id
+                && o.identity.session_id() == identity.session_id
+                && o.identity.as_value()["learner_epoch"] == identity.learner_epoch
+                && o.activity_id == identity.activity_id
+        }) else {
+            return (retired, errors);
+        };
+        for request_id in requests {
+            let task = crate::companion::ActivitySceneCreate::task_id_for_opportunity(request_id);
+            if scenes
+                .activity_request(&owner, &task)
+                .is_ok_and(|r| r.is_some_and(|r| &r.opportunity_id == request_id))
+            {
+                match scenes.cancel(&owner, &task, &mut c1, Instant::now()) {
+                    Ok(view) if view["status"] == "cancelled" => retired.push(task),
+                    Err(_) => errors.push(task),
+                    _ => {}
+                }
+            }
+        }
+        (retired, errors)
+    }
+
     // Store has already removed the affected rows and invalidated the recorded
     // generations. Target live handles only. A running task owns its final drain.
     async fn retire_forgotten_work(
@@ -235,6 +304,7 @@ impl Workstation {
                 }
             }
         }
+        let (retired_scenes, scene_errors) = self.retire_withdrawn_scene_tasks(identity, impact);
         let before = self.audio.speech_epoch();
         let speech_retirement = self.retire_withdrawn_speech_locked(
             &identity.namespace,
@@ -256,6 +326,7 @@ impl Workstation {
             }
         }
         json!({"pending_turn_ids_removed":removed,"running_request_ids_signalled":signals,
+            "scene_tasks_cancelled":retired_scenes,"scene_cancel_errors":scene_errors,
             "provider_cancel_requested":provider_requests,"provider_cancel_errors":provider_errors,
             "segment_preemption_requested":streams,"speech_epoch_before":before,"speech_epoch_after":after,
             "speech_owner_checks":{"manual_turn_ids":playback_turns,"stream_requests":streams},"speech_owner_results":speech_retirement})
