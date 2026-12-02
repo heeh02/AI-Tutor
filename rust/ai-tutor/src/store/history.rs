@@ -1,6 +1,8 @@
 //! Read-only, owner-scoped conversation pages. This is a UI history projection,
 //! never a replacement for the live teaching-context window.
 use super::*;
+#[path = "recap_correction.rs"]
+mod recap_correction;
 #[path = "recap_name.rs"]
 mod recap_name;
 
@@ -82,28 +84,23 @@ impl Store {
             )?
             .ok_or_else(|| anyhow::anyhow!("活动不存在或不属于当前档案"))?;
         let state: Value = serde_json::from_str(s(&row, "state"))?;
+        let mut project = None;
+        let mut team = None;
+        let mut prior = None;
+        for quote in quotes.iter().rev() {
+            recap_correction::apply(&mut project, quote, prior, "project", sid, 0);
+            recap_correction::apply(&mut team, quote, prior, "team", sid, 0);
+            prior = Some(quote);
+        }
+        let mut items: Vec<_> = project.or(team).into_iter().collect();
+        items.extend(Self::progress_items(quotes, &state));
         Ok(
-            json!({"items":Self::recap_items(quotes,&state,false),"session_id":sid,"learner_id":lid,"basis":"learner_original_words"}),
+            json!({"items":items,"session_id":sid,"learner_id":lid,"basis":"learner_original_words"}),
         )
     }
 
-    fn recap_items(quotes: &[Value], state: &Value, both_names: bool) -> Vec<Value> {
+    fn progress_items(quotes: &[Value], state: &Value) -> Vec<Value> {
         let mut items = Vec::new();
-        // A withdrawal of a proposed name stops the search at the newest declaration.
-        for scope in ["project", "team"] {
-            if let Some((q, (subject, name))) = quotes
-                .iter()
-                .find_map(|q| recap_name::declaration(s(q, "words"), scope).map(|act| (q, act)))
-            {
-                items.push(
-                    json!({"kind":"project","subject":subject,"name":name,"text":q["words"],
-                "source_event_id":q["event_id"],"source_version":q["event_version"]}),
-                );
-                if !both_names {
-                    break;
-                }
-            }
-        }
         let plans = [
             "下一次",
             "下一步",
@@ -196,27 +193,30 @@ impl Store {
         depths: &std::collections::HashMap<String, usize>,
     ) -> Result<Vec<Value>> {
         let mut sessions: Vec<_> = depths.iter().filter(|(_, d)| **d <= 4).collect();
-        sessions.sort_by_key(|(_, d)| **d);
-        let mut facts = Vec::new();
-        let mut found = HashSet::new();
+        sessions.sort_by_key(|(_, depth)| std::cmp::Reverse(**depth));
+        let (mut project, mut team, mut report, mut plan) = (None, None, None, None);
         for (sid, depth) in sessions {
             let quotes = self.learner_quotes_at(lid, sid, Some(current_eid))?;
-            if quotes.is_empty() {
-                continue;
+            let mut prior = None;
+            for quote in quotes.iter().rev() {
+                recap_correction::apply(&mut project, quote, prior, "project", sid, *depth);
+                recap_correction::apply(&mut team, quote, prior, "team", sid, *depth);
+                prior = Some(quote);
             }
-            // Read the declarations as of the request input, without using later edits to mutable task fields.
-            for mut item in Self::recap_items(&quotes, &Value::Null, true) {
-                if found.insert((s(&item, "kind").to_owned(), s(&item, "subject").to_owned())) {
-                    item["session_id"] = json!(sid);
-                    item["ancestor_depth"] = json!(depth);
-                    facts.push(item);
+            for mut item in Self::progress_items(&quotes, &Value::Null) {
+                item["session_id"] = json!(sid);
+                item["ancestor_depth"] = json!(depth);
+                if item["kind"] == "reported" {
+                    report = Some(item);
+                } else {
+                    plan = Some(item);
                 }
             }
-            if found.len() == 4 {
-                break;
-            }
         }
-        Ok(facts)
+        Ok([project, team, report, plan]
+            .into_iter()
+            .flatten()
+            .collect())
     }
 
     pub fn turn_history_page(

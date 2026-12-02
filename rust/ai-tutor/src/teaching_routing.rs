@@ -3,6 +3,8 @@ use super::*;
 use tokio::time::Instant as Deadline;
 #[path = "teaching_quality.rs"]
 mod quality;
+#[path = "teaching_recall_routing.rs"]
+mod recall_routing;
 
 pub(super) struct TeachingPrompts {
     pub(super) system: String,
@@ -187,6 +189,13 @@ struct TeachingCall<'a> {
 impl TeachingCall<'_> {
     async fn deliver_local_draft(&self, content: &str, sender: &mpsc::Sender<TutorSegment>,
         trace: &mut Value) -> CandidateResult {
+        if let Some(answer) = crate::context::verified_recall_answer(self.request) {
+            // Malformed model output cannot withhold a verified local record or
+            // introduce a scene, task or memory action into a historical query.
+            let draft = serde_json::from_str::<Value>(content).ok()
+                .filter(|draft|validate_reply(draft,self.request).is_ok());
+            return self.deliver_recall(answer, draft.as_ref().unwrap_or(&Value::Null), sender, trace, true).await;
+        }
         let outer: Value = serde_json::from_str(content).map_err(|_| Failure::InvalidOutput)?;
         let scene_enabled=self.request["_scene_opportunity"]["binding"]["expected_target"]["entity_id"]=="red-block";
         let (draft,skill) = if scene_enabled && outer["schema_version"] != "1.0" {
@@ -367,7 +376,7 @@ impl TeachingCall<'_> {
         let (input, mut receiver) = mpsc::channel(1);
         let mut trace = json!({});
         let local_observation = local.then(super::omni::OmniTeachingObservation::new);
-        let candidate = self.candidate(selected, fallback, input, &mut trace, referral, local_observation.as_ref());
+        let candidate = self.reviewed_candidate(selected, fallback, input, &mut trace, referral, local_observation.as_ref());
         let forward = async {
             while let Some(mut segment) = receiver.recv().await {
                 use crate::gpu_resource_policy::observations::Endpoint;
@@ -430,6 +439,9 @@ impl TeachingCall<'_> {
         self.check_current(fallback)?;
         if outcome.is_ok() {
             metrics["provider"] = json!(name);
+            if trace["sourced_recall"] == true {
+                metrics["reply_text_origin"] = json!("local_application_sourced_recall");
+            }
             if let Some(reason) = trace["local_clarification"].as_str() {
                 metrics["reply_text_origin"] = json!("local_application_clarification");
                 metrics["quality_reason"] = json!(reason);

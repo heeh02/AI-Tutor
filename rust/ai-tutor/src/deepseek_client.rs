@@ -932,6 +932,10 @@ fn split_complete_omni_text(text: &str) -> Result<Vec<String>> {
 }
 
 fn complete_omni_records(content: &str, request: &Value) -> Result<String> {
+    complete_records(content, request, false)
+}
+
+fn complete_records(content: &str, request: &Value, sourced_recall:bool) -> Result<String> {
     ensure!(content.len() <= MAX_OUTPUT_BYTES, "omni_teaching_output_limit");
     let reply: Value =
         serde_json::from_str(content).map_err(|_| anyhow!("omni_tutor_json_invalid"))?;
@@ -949,7 +953,7 @@ fn complete_omni_records(content: &str, request: &Value) -> Result<String> {
     for (sequence, text) in segments.iter().enumerate() {
         records.push_str(
             &json!({"schema_version":"1.0","type":"segment","request_id":request_id,
-            "sequence":sequence,"text":text,"used_evidence_ids":[]})
+            "sequence":sequence,"text":text,"used_evidence_ids":if sourced_recall {reply["used_evidence_ids"].clone()}else{json!([])}})
             .to_string(),
         );
         records.push('\n');
@@ -972,6 +976,18 @@ pub(super) async fn complete_omni_reply(
     metrics: &mut Value,
 ) -> Result<ValidatedTutorReply> {
     let records = complete_omni_records(content, request)?;
+    complete_omni(&records, request, generation, sender, cancel, metrics).await
+}
+
+pub(super) async fn complete_recall_reply(
+    content: &str,
+    request: &Value,
+    generation: u64,
+    sender: &mpsc::Sender<TutorSegment>,
+    cancel: &mut watch::Receiver<bool>,
+    metrics: &mut Value,
+) -> Result<ValidatedTutorReply> {
+    let records = complete_records(content, request, true)?;
     complete_omni(&records, request, generation, sender, cancel, metrics).await
 }
 

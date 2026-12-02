@@ -6,6 +6,9 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 pub const MAX_CONTEXT_CHARS: usize = 18_000;
+#[path = "context_recall_delivery.rs"]
+mod recall_delivery;
+pub(crate) use recall_delivery::{supported_recall_wording,verified_recall_answer};
 
 pub fn quote_windows_arg(arg: &str) -> String {
     if !arg.is_empty() && !arg.chars().any(|c| c == ' ' || c == '\t' || c == '"') {
@@ -129,26 +132,18 @@ fn add_activity_recall(
         _ => 2,
     });
     for item in items {
-        let sources = store.source_events(lid, &[s(&item, "source_event_id").to_owned()])?;
-        let Some(row) = sources.first() else { continue };
-        let mut trial = context.clone();
-        trial
-            .as_object_mut()
-            .unwrap()
-            .entry("activity_recall")
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
-            .unwrap()
-            .push(item);
-        append_evidence(
-            &mut trial,
-            source(
-                row,
-                Some(json!({"path":"activity_recall","verbatim":true})),
-                depths.get(s(row, "session_id")) != Some(&0),
-                depths,
-            ),
-        );
+        let mut ids=vec![s(&item,"source_event_id").to_owned()];
+        ids.extend(item["name_lineage"].as_array().into_iter().flatten().map(|r|s(r,"event_id").to_owned()));
+        ids.sort();ids.dedup();
+        let rows=fetch(store,lid,&ids)?;
+        if rows.len()!=ids.len() {continue;}
+        let mut trial=context.clone();
+        trial.as_object_mut().unwrap().entry("activity_recall").or_insert_with(||json!([])).as_array_mut().unwrap().push(item);
+        for id in ids {
+            let row=&rows[&id];
+            append_evidence(&mut trial,source(row,Some(json!({"path":"activity_recall","verbatim":true})),
+                depths.get(s(row,"session_id"))!=Some(&0),depths));
+        }
         if fits(&trial) {
             *context = trial;
         }

@@ -164,6 +164,154 @@ fn recall_stops_at_the_time_turn_and_ancestry_limits() -> Result<()> {
 }
 
 #[test]
+fn held_out_renames_bind_the_original_typed_object_and_never_convert_a_setting_into_a_title()
+-> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open(dir.path().join("held-out.sqlite3"), "simulator")?;
+    let learner = store.create_learner("Independent cases", "zh", "guided")?;
+    let lid = s(&learner, "learner_id");
+    let session = store.create_session_with_kind(lid, "story")?;
+    let first = s(&session, "session_id");
+    let old = input(&store, lid, first, "first-name", "我的作品叫雾灯。")?;
+    let sid = resume(&store, lid, first, "continue-fresh")?;
+    input(
+        &store,
+        lid,
+        &sid,
+        "not-this",
+        "如果不是雾灯，是石窗，会不会更好？",
+    )?;
+    input(
+        &store,
+        lid,
+        &sid,
+        "another-object",
+        "那个公园不是雾灯，是铁塔。",
+    )?;
+    let changed = input(&store, lid, &sid, "rename", "不是雾灯，是风铃船。")?;
+    input(
+        &store,
+        lid,
+        &sid,
+        "work",
+        "我刚才折了两片帆。下一步我打算画轮廓。",
+    )?;
+    let question = "上次作品叫什么？我们做了什么，还有什么没做？";
+    let now = input(&store, lid, &sid, "ask-verified", question)?;
+    let build = || -> Result<Value> {
+        Ok(
+            json!({"request_id":"ask-verified","learner_id":lid,"session_id":sid,"generation":store.session(&sid)?["generation"],
+        "context":build_context(&store,&store.session(&sid)?,&learner,question,s(&now,"event_id"),&json!({}))?}),
+        )
+    };
+    let request = build()?;
+    let row = &request["context"]["activity_recall"][0];
+    assert_eq!(row["name"], "风铃船");
+    assert_eq!(row["name_lineage"][0]["event_id"], old["event_id"]);
+    assert_eq!(row["source_event_id"], changed["event_id"]);
+    let reply = verified_recall_answer(&request).context("historical fact query")?;
+    assert!(
+        s(&reply, "reply_text").contains("折了两片帆")
+            && s(&reply, "reply_text").contains("画轮廓")
+    );
+    assert!(!s(&reply, "reply_text").contains("铁塔"));
+    assert!(
+        reply["used_evidence_ids"]
+            .as_array()
+            .unwrap()
+            .contains(&changed["event_id"])
+    );
+    store.start_run("ask-verified", lid, &sid, 0)?;
+    store.bind_tutor_context(&request)?;
+    let preview = store.preview_selective_forget(lid, "withdraw_source", s(&old, "event_id"))?;
+    assert!(
+        preview["impact"]["request_inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["request_id"] == "ask-verified" && i["input_id"] == old["event_id"])
+    );
+    store.commit_selective_forget(
+        lid,
+        "withdraw_source",
+        s(&old, "event_id"),
+        preview["learner_epoch"].as_i64().unwrap(),
+        s(&preview, "preview_digest"),
+    )?;
+    let revised = verified_recall_answer(&build()?).unwrap();
+    assert!(s(&revised, "reply_text").contains("不能确认正式的作品名"));
+    assert!(!s(&revised, "reply_text").contains("风铃船"));
+    for ordinary in [
+        "上次画了轮廓，今天请帮我设计另一个图案。",
+        "我想给人物起个名，你能给我点灵感吗？",
+        "上次听过这个故事，我今天想休息。",
+        "I remember our story. Can you help me build a new board?",
+    ] {
+        let mut req = request.clone();
+        req["context"]["user_input"] = json!(ordinary);
+        assert!(verified_recall_answer(&req).is_none(), "{ordinary}");
+    }
+    Ok(())
+}
+
+#[test]
+fn held_out_english_contrast_and_chinese_particles_preserve_the_confirmed_title() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open(dir.path().join("names.sqlite3"), "simulator")?;
+    let l = store.create_learner("Natural speech", "en", "guided")?;
+    let lid = s(&l, "learner_id");
+    for (i, (start, correction, expected)) in [
+        (
+            "I named my project Amber Bell.",
+            "It’s called Tin Bird, not Amber Bell. Please continue.",
+            "Tin Bird",
+        ),
+        (
+            "我的作品叫细雨。",
+            "作品现在改叫木笛了——我再去看看。",
+            "木笛",
+        ),
+        (
+            "我的作品叫晚霞。",
+            "那片云不是晚霞，是海浪。我的作品没改名。",
+            "晚霞",
+        ),
+        ("我想叫它石子。", "作品改名为《山上的知了》。", "山上的知了"),
+        (
+            "Our story is called Meadow Bell.",
+            "Maybe it’s called Blue Stone, not Meadow Bell?",
+            "Meadow Bell",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let session = store.create_session_with_kind(lid, "story")?;
+        let sid = s(&session, "session_id");
+        input(&store, lid, sid, &format!("start-{i}"), start)?;
+        input(&store, lid, sid, &format!("correct-{i}"), correction)?;
+        let question = "What was our project called last time?";
+        let event = input(&store, lid, sid, &format!("new-input-{i}"), question)?;
+        let ctx = build_context(
+            &store,
+            &store.session(sid)?,
+            &l,
+            question,
+            s(&event, "event_id"),
+            &json!({}),
+        )?;
+        let answer =
+            verified_recall_answer(&json!({"request_id":"held-out","context":ctx})).unwrap();
+        assert!(
+            s(&answer, "reply_text").contains(expected),
+            "{i} {}",
+            answer["reply_text"]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "reads a frozen synthetic simulator backup and an ID-only blind probe manifest"]
 fn replay_frozen_activity_recall_probes() -> Result<()> {
     use std::{fs, path::PathBuf};
@@ -187,16 +335,12 @@ fn replay_frozen_activity_recall_probes() -> Result<()> {
                 && child["session_id"] == sid
                 && child["event_kind"] == "learner_statement"
         );
-        let mut ctx = json!({"user_input":child["content"]["text"],"evidence":[]});
-        add_activity_recall(
-            &store,
-            &mut ctx,
-            lid,
-            eid,
-            &store.selected_session_depths(sid)?,
-        )?;
+        let depths = store.selected_session_depths(sid)?;
+        let mut ctx = json!({"user_input":child["content"]["text"],"current_user_event_id":eid,"evidence":[source(&child,None,false,&depths)]});
+        add_activity_recall(&store, &mut ctx, lid, eid, &depths)?;
         let card = selected_recall_prompt(&ctx);
-        results.push(json!({"scene":m["scene"],"phase":m["phase"],"recall":ctx["activity_recall"],"card":card}));
+        let approved = verified_recall_answer(&json!({"request_id":"frozen-probe","context":ctx}));
+        results.push(json!({"scene":m["scene"],"phase":m["phase"],"recall":ctx["activity_recall"],"card":card,"sourced_answer":approved}));
     }
     fs::write(
         qa.join("offline-recall.json"),
