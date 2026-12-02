@@ -114,6 +114,24 @@ impl SceneRuntime {
         self.tasks.activity_request(owner, id)
     }
 
+    /// A retry may only inspect a previously created task. The durable journal
+    /// returns read-only facts when the original renderer or process has gone.
+    pub(crate) fn replay_teaching_activity(
+        &mut self, request: &ActivitySceneCreate, c1: &mut MotionExecutionKernel, now: Instant,
+    ) -> Result<Option<Value>> {
+        let owner = &request.owner;
+        c1.registered_rig(&owner.identity, &owner.renderer)?;
+        ensure!(self.current_owner() == Some(owner), "scene_owner_mismatch");
+        self.reconcile(c1, now)?;
+        let id = request.task_id();
+        if let Some(previous) = self.tasks.activity_request(owner, &id)? {
+            ensure!(previous == request, "scene_task_conflict");
+            return Ok(Some(Self::envelope(owner, self.tasks.status(owner, &id, now)?)));
+        }
+        Ok(self.tasks.recovery().opportunity(owner, &id, &request.content_digest(), false)?
+            .map(|facts| Self::envelope(owner, facts)))
+    }
+
     pub fn create_activity(
         &mut self,
         request: &ActivitySceneCreate,
@@ -130,6 +148,34 @@ impl SceneRuntime {
 
     pub fn current_owner(&self) -> Option<&SceneOwner> {
         self.tasks.current_owner()
+    }
+
+    /// Only the registered product room can identify a target. Initial binding and
+    /// creation require a fresh observation. A preview can outlive the sample.
+    pub(crate) fn teaching_red_block(
+        &self, identity: &Value, activity: &str, c1: &MotionExecutionKernel, fresh_at: Option<Instant>,
+    ) -> Option<Value> {
+        use super::scene_contract::{EntityKind, SceneSurface};
+        let owner = self.current_owner()?;
+        if owner.identity.as_value() != *identity || owner.activity_id != activity {
+            return None;
+        }
+        c1.registered_rig(&owner.identity, &owner.renderer).ok()?;
+        let world = self.tasks.accepted_snapshot(owner).ok()??;
+        if world.surface != SceneSurface::ProductRug {
+            return None;
+        }
+        if let Some(now) = fresh_at {
+            let received = self.tasks.accepted_observation_time(owner).ok()??;
+            if observed_age(now, received)? > super::scene_task::SCENE_OBSERVATION_FRESHNESS {
+                return None;
+            }
+        }
+        let target = world.entities.iter().find(|entity|
+            entity.kind == EntityKind::Target && entity.entity_id == "red-block" && entity.revision > 0)?;
+        Some(json!({"identity":identity,"activity_id":activity,"renderer":owner.renderer,"backend":owner.backend,
+            "scene_instance_id":world.scene_instance_id,"layout_revision":world.layout_revision,
+            "expected_target":{"entity_id":target.entity_id,"revision":target.revision}}))
     }
 
     fn c1_request(owner: &SceneOwner, id: &str) -> Value {

@@ -110,6 +110,7 @@ pub struct Workstation {
     motion_execution: Mutex<crate::companion::MotionExecutionKernel>,
     motion_sequences: Mutex<companion_motion::MotionSequenceRegistry>,
     motion_scenes: Mutex<crate::companion::SceneRuntime>,
+    scene_teaching: Mutex<Option<teaching_scene::Offer>>,
     camera_control: AsyncMutex<()>,
     pending: Mutex<HashMap<String, Pending>>,
     running: Mutex<HashMap<String, Running>>,
@@ -174,6 +175,7 @@ impl Workstation {
             motion_execution: Mutex::new(crate::companion::MotionExecutionKernel::default()),
             motion_sequences: Mutex::new(companion_motion::MotionSequenceRegistry::default()),
             motion_scenes: Mutex::new(crate::companion::SceneRuntime::default()),
+            scene_teaching: Mutex::new(None),
             camera_control: AsyncMutex::new(()),
             pending: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
@@ -286,7 +288,10 @@ impl Workstation {
             &learners,
             self.shutting_down.load(Ordering::SeqCst),
         );
-        let teaching = self.provider.foreground_status();
+        let mut teaching = self.provider.foreground_status();
+        if self.delivery_mode.segments() && self.provider.supports_teaching_scene() {
+            teaching["scene_reply_contract"] = json!("teaching_scene_reply_v1");
+        }
         let audio = self.audio.status();
         let local_speech = self.local_speech_status();
         let local_asr = self.local_asr_status();
@@ -353,9 +358,11 @@ impl Workstation {
                 "contract_revision": "ef88b8ee20a1015640db6923bbe5675971d6c755"
             }
         });
+        let scene_teaching_proposal = self.current_teaching_scene_offer(&session);
         Ok(json!({
             "learners": learners,
             "session": session,
+            "scene_teaching_proposal":scene_teaching_proposal,
             "parent_digest": parent_digest,
             "tutor_delivery": self.delivery_mode.status(),
             "voice_loop": self.voice_loop_status(),
@@ -1264,9 +1271,12 @@ async fn dispatch(
         ("POST", ["api", "companion", "scene", "observe"]) => {
             app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "observe", data).await
         }
+        ("POST", ["api", "companion", "scene", "decision"]) => {
+            app.decide_teaching_scene(data).await
+        }
         ("POST", ["api", "companion", "scene", "create"]) => {
             if data.get("activity_intent").is_some() {
-                app.dispatch_companion_activity_scene_create(&app.motion_execution, &app.motion_scenes, data).await
+                app.dispatch_companion_activity_scene_create(&app.motion_execution, &app.motion_scenes, data, true).await
             } else {
                 app.dispatch_companion_scene(&app.motion_execution, &app.motion_scenes, "create", data).await
             }
@@ -2052,6 +2062,9 @@ pub fn router(app: Arc<Workstation>) -> Router {
 #[cfg(test)]
 #[path = "experiment_api_tests.rs"]
 mod experiment_api_tests;
+
+#[path = "teaching_scene.rs"]
+mod teaching_scene;
 
 #[cfg(test)]
 #[path = "integration_contract_tests.rs"]

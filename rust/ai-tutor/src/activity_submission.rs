@@ -257,6 +257,7 @@ impl Workstation {
             conflict("submission_rate_limited")
         );
         let foreground = self.memory_worker.foreground();
+        let prepared_scene = self.prepared_teaching_scene(id, &intent.text);
         self.cancel().await?;
         self.audio.discard_recording();
         let speech_epoch = (self.delivery_mode.segment_speech() && intent.auto_speak)
@@ -282,8 +283,12 @@ impl Workstation {
             let session = store.session(&id.session_id)?;
             let vision = self.camera.status();
             let context = build_context(store, &session, &learner, &intent.text, eid, &vision)?;
-            let request = json!({"request_id":rid,"learner_id":id.learner_id,
+            let mut request = json!({"request_id":rid,"learner_id":id.learner_id,
                 "session_id":id.session_id,"generation":generation,"context":context});
+            if prepared_scene {
+                request["_scene_submission"] = json!({"client_submission_id":intent.client_submission_id,
+                    "original_generation":id.generation});
+            }
             store.start_run(
                 rid,
                 &id.learner_id,
@@ -362,7 +367,7 @@ impl Workstation {
         self: Arc<Self>,
         ns: String,
         sid: String,
-        request: Value,
+        mut request: Value,
         epoch: i64,
         token: String,
         foreground: ForegroundGuard,
@@ -374,6 +379,7 @@ impl Workstation {
         let ready = async {
             // The CAS binds the FINAL selected context, including optional
             // semantic retrieval, before the provider is allowed to run.
+            self.bind_teaching_scene(&mut request, &mut cancellation).await;
             let prepared = self
                 .prepare_memory_context(request, retrieval, &mut cancellation)
                 .await?;

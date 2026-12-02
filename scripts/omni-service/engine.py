@@ -296,6 +296,7 @@ class OmniEngine:
             "checkpoint": MODEL_NAME,
             "local": True,
             "quantization": "GPTQ-Int4",
+            "teaching_scene_reply": "teaching_scene_reply_v1",
             "input_modalities": ["text", "image", "audio"],
             "output_modalities": ["text", "audio"],
             "emotion_inference": "observation_only_unverified",

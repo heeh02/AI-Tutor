@@ -103,6 +103,9 @@ fn ready_sample(models: &Value) -> Option<Value> {
         return None;
     }
     let mut status = json!({"phase":"ready", "ready":true});
+    if model["teaching_scene_reply"] == "teaching_scene_reply_v1" {
+        status["teaching_scene_reply"] = json!("teaching_scene_reply_v1");
+    }
     // The public workstation projection only copies known non-content fields.
     if let Some(sample) = runtime_evidence(&models["x_ai_tutor"]["runtime"]) {
         status["runtime"] = sample;
@@ -905,6 +908,10 @@ mod tests {
             "queued":1, "active":{"work_id":3,"operation":"chat","caller_cancelled":true},
             "events":[{"seq":7,"elapsed_ms":95,"work_id":3,"operation":"chat","event":"caller_cancelled",
                 "phase":"running","reason":"disconnect"}]});
+        models["data"][0]["teaching_scene_reply"] = json!("future_version");
+        assert!(ready_sample(&models).unwrap().get("teaching_scene_reply").is_none());
+        models["data"][0]["teaching_scene_reply"] = json!("teaching_scene_reply_v1");
+        assert_eq!(ready_sample(&models).unwrap()["teaching_scene_reply"], "teaching_scene_reply_v1");
         models["x_ai_tutor"]["runtime"] = sample.clone();
         models["x_ai_tutor"]["runtime"]["unexpected_content"] = json!("synthetic private content");
         models["x_ai_tutor"]["runtime"]["events"][0]["arbitrary"] =

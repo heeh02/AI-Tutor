@@ -346,6 +346,10 @@ fn complete_prompt(policy: &str, mut reply_schema: Value, request: &Value) -> Re
     fields.remove("request_id");
     fields.remove("schema_version");
     reply_schema["required"] = json!(["reply_text", "teaching_move"]);
+    if request["_scene_opportunity"]["binding"]["expected_target"]["entity_id"] == "red-block" {
+        reply_schema["properties"]["scene_skill"] = json!({"enum":["none","approach_face","approach_face_wave"]});
+        reply_schema["required"].as_array_mut().unwrap().push(json!("scene_skill"));
+    }
     let instruction = "Return one JSON object only. Start with reply_text in the child's language and teaching_move. Include task_update_candidates or memory_candidates only for a supported update, and needs_clarification only when appropriate. Use the short citation_label from context.evidence, such as @1, for used_evidence_ids and candidate source_event_ids. The host binds protocol and request identity. Omitted candidate or citation lists mean no proposal. Do not produce markdown.";
     let policy = policy.replace("Return one JSON object only, exactly matching the supplied TutorReply schema.", instruction);
     http_teaching_prompt(&policy, &reply_schema, &labelled_request(request))

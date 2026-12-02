@@ -184,7 +184,7 @@ impl Workstation {
 
     // Identity and activity scope are read from the same accepted session. Legacy
     // C1 clients may still use a migrated session without a scene activity ID.
-    fn companion_motion_scope(&self) -> Result<(CompanionIdentity, String)> {
+    pub(in crate::server) fn companion_motion_scope(&self) -> Result<(CompanionIdentity, String)> {
         ensure!(!self.shutting_down.load(Ordering::SeqCst), "应用正在关闭");
         let (namespace, sid) = self
             .current

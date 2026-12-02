@@ -491,6 +491,7 @@ fn with_activity_adapter(app: Arc<Workstation>) -> Router {
                 &app.motion_execution,
                 &app.motion_scenes,
                 &body,
+                false, // The isolated adapter supplies an explicit fixture activity policy.
             )
             .await
         } else {

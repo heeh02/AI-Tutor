@@ -91,7 +91,7 @@ impl Workstation {
     /// Caller holds control. The opportunity names an accepted, live ordinary
     /// input in this exact activity, not a model-created identity or a copied
     /// answer receipt. Source words never enter the motion registry or reply.
-    fn verify_scene_activity_source(&self, request: &ActivitySceneCreate) -> Result<Value> {
+    pub(in crate::server) fn verify_scene_activity_source(&self, request: &ActivitySceneCreate) -> Result<Value> {
         let stores = self.stores.lock().unwrap();
         let store = stores
             .get(request.owner.identity.namespace())
@@ -99,14 +99,14 @@ impl Workstation {
         store.scene_activity_source(request)
     }
 
-    /// Explicit adapter for the proposed activity-intent extension. The frozen
-    /// legacy dispatcher continues to reject its extra fields until PM selects
-    /// this helper on the existing create route and advertises the version.
+    /// The public adapter requires the displayed teaching offer. The isolated
+    /// A13 policy fixture supplies its own explicit selection to the same kernel.
     pub(in crate::server) async fn dispatch_companion_activity_scene_create(
         &self,
         motion: &Mutex<MotionExecutionKernel>,
         scenes: &Mutex<SceneRuntime>,
         data: &Value,
+        require_teaching_offer: bool,
     ) -> Result<Value> {
         let request = ActivitySceneCreate::from_wire(data)?;
         let _control = self.control.lock().await;
@@ -126,6 +126,14 @@ impl Workstation {
         scenes.attach_recovery(&self.root.join("runtime/data/companion-scene.sqlite3"))?;
         let now = Instant::now();
         scenes.reconcile_context(&current, &activity, &mut c1, now)?;
+        if require_teaching_offer {
+            if let Some(mut replay) = scenes.replay_teaching_activity(&request, &mut c1, now)? {
+                replay["source_event"] = source;
+                return Ok(replay);
+            }
+            let binding = scenes.teaching_red_block(&current.as_value(), &activity, &c1, Some(now));
+            self.require_accepted_teaching_scene(&request, binding.as_ref(), now)?;
+        }
         let mut result = scenes.create_activity(&request, &mut c1, now)?;
         result["source_event"] = source;
         Ok(result)
@@ -454,6 +462,7 @@ impl Workstation {
         let mut c1 = motion.lock().unwrap();
         let mut scenes = scenes.lock().unwrap();
         let now = Instant::now();
+        self.scene_teaching.lock().unwrap().take();
         let _ = scenes.preempt(&mut c1, now);
         c1.invalidate(reason, now);
     }

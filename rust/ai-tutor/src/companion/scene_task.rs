@@ -1186,7 +1186,7 @@ impl SceneTaskKernel {
             task.budget = request.budget();
             return self.changed_view(owner, &id, now);
         }
-        if let Some(view) = self.recovery.opportunity(owner, &id, &content)? {
+        if let Some(view) = self.recovery.opportunity(owner, &id, &content, true)? {
             return Ok(view);
         }
         if request.requires_wave() {

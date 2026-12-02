@@ -114,6 +114,7 @@ pub struct ValidatedTutorReply {
     segment_count: usize,
     reply: Value,
     pub(crate) teaching_route: Option<Value>,
+    pub(crate) scene_skill: Option<&'static str>,
 }
 impl ValidatedTutorReply {
     pub fn reply(&self) -> &Value {
@@ -434,6 +435,7 @@ impl SegmentDecoder {
             segment_count: self.segments.len(),
             reply,
             teaching_route: None,
+            scene_skill: None,
         })
     }
     /// The caller must first confirm ACP end_turn and the final profile audit.
