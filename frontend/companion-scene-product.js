@@ -385,17 +385,18 @@ function taskFact(row, view, reason, taskId) {
 // One registered renderer and one execution loop serve both product entry points.
 export class CompanionSceneActivity {
   constructor({ robot, host, identity, activityId, runtimeId, onState = () => {}, onFact = () => {}, onAvailability = () => {},
-    canExecute = () => true, canTeach = () => false }) {
+    canExecute = () => true, canTeach = () => false, canPrepare = canExecute }) {
     this.robot = robot; this.host = host; this.identity = normalizeIdentity(identity);
     if (!this.identity || !isMotionId(activityId) || !isMotionId(runtimeId)) throw fail('scene_identity_required');
     this.activityId = activityId; this.runtimeId = runtimeId; this.onState = onState; this.onFact = onFact;
     this.onAvailability = onAvailability; this.tabLease = tabLease();
     this.tabLease.activities.add(this);
-    this.canExecute = canExecute; this.canTeach = canTeach; this.seq = 0; this.active = null;
+    this.canExecute = canExecute; this.canTeach = canTeach; this.canPrepare = canPrepare;
+    this.seq = 0; this.active = null; this.preparing = null;
   }
 
   current(r) {
-    return !this.disposed && this.active === r && !r.abort.signal.aborted;
+    return !this.disposed && (this.active === r || this.preparing === r) && !r.abort.signal.aborted;
   }
 
   state(r, phase, detail = {}) {
@@ -403,6 +404,7 @@ export class CompanionSceneActivity {
   }
 
   async scene(r, operation, fields, absoluteDeadline = r.deadline) {
+    if (r.preparation && !['bind','observe'].includes(operation)) throw fail('scene_input_blocked');
     const sent = now();
     if (!this.current(r) || sent >= absoluteDeadline) throw fail('cancelled');
     const signal = AbortSignal.any([r.abort.signal, AbortSignal.timeout(Math.max(1, Math.ceil(absoluteDeadline - now())))]);
@@ -540,6 +542,34 @@ export class CompanionSceneActivity {
       targets: this.getSceneTargets().map(({ target_entity_id, target_revision }) => ({ entity_id: target_entity_id, revision: target_revision })) };
   }
 
+  prepareTeachingScene() {
+    if (this.disposed || !this.canTeach() || !this.canPrepare()) return Promise.reject(fail('scene_input_blocked'));
+    if (this.preparing) return this.preparing.promise;
+    if (this.active || this.stopPending || this.waitingForRelease()) return Promise.reject(fail('scene_busy'));
+    const r = { preparation: true, id: newId('scene-prepare'), abort: new AbortController(), deadline: now() + 6500 };
+    this.preparing = r;
+    const timer = setTimeout(() => r.abort.abort(), Math.max(1, r.deadline - now()));
+    r.promise = (async () => {
+      if (typeof this.robot.getRendererDiagnostics === 'function') {
+        await until(() => {
+          const state = this.robot.getRendererDiagnostics().state;
+          if (state === 'unavailable') throw fail('renderer_unavailable');
+          return state === 'ready';
+        }, r.deadline, r.abort.signal);
+      }
+      if (!this.current(r) || !this.canPrepare()) throw fail('scene_input_blocked');
+      await this.open(r);
+      if (!this.current(r) || !this.canPrepare()) throw fail('scene_input_blocked');
+      const observed = await this.observe(r);
+      if (!this.current(r) || !this.canPrepare()) throw fail('scene_input_blocked');
+      return { scene_instance_id: observed.scene_instance_id, layout_revision: observed.layout_revision };
+    })().finally(() => {
+      clearTimeout(timer);
+      if (this.preparing === r) this.preparing = null;
+    });
+    return r.promise;
+  }
+
   checkTeachingOffer(intent, guard, snapshot) {
     const context = this.getTeachingSceneContext(), time = Date.now();
     if (!context || !this.canExecute() || time < guard.issued_at_ms || time >= guard.expires_at_ms
@@ -566,7 +596,7 @@ export class CompanionSceneActivity {
       return this.startOpportunity(row, true);
     }
     this.checkTeachingOffer(native, guard);
-    if (this.active || this.waitingForRelease()) throw fail('scene_busy');
+    if (this.preparing || this.active || this.waitingForRelease()) throw fail('scene_busy');
     row = { intent: i, activityIntent: native, owner: null, wireGoal: null };
     saveRow(row);
     return this.launch(row, i.goal.wave, false, guard);
@@ -600,6 +630,7 @@ export class CompanionSceneActivity {
   }
 
   async startOpportunity(row, lookup) {
+    if (this.preparing) throw fail('scene_busy');
     const running = flights.get(row);
     if (running?.activity.current(running.run)) return running.run.promise;
     if (this.stopPending) {
@@ -626,7 +657,7 @@ export class CompanionSceneActivity {
   }
 
   launch(row, wave, lookup, guard = null) {
-    if (this.disposed || this.active || (!lookup && (this.waitingForRelease() || !this.canExecute()))) {
+    if (this.disposed || this.preparing || this.active || (!lookup && (this.waitingForRelease() || !this.canExecute()))) {
       return Promise.reject(fail('scene_busy'));
     }
     const r = { id: row?.activityIntent ? null : row ? 'intent-' + row.intent.opportunity_key : newId('task'), row, wave, lookup, guard,
@@ -850,7 +881,10 @@ export class CompanionSceneActivity {
     return this.tabLease.stops.size > 0 || until > now();
   }
 
-  stop(reason = 'explicit_stop') { this.#stop(reason, false); }
+  stop(reason = 'explicit_stop') {
+    this.preparing?.abort.abort();
+    this.#stop(reason, false);
+  }
 
   #stop(reason, readOnly) {
     if (this.disposed) return;
@@ -990,6 +1024,8 @@ class SceneDemoElement extends HTMLElement {
 
   getTeachingSceneContext() { return this.activity?.getTeachingSceneContext() ?? null; }
 
+  prepareTeachingScene() { return this.activity?.prepareTeachingScene() ?? Promise.reject(fail('scene_unavailable')); }
+
   acceptTeachingSceneProposal(intent, guard) {
     const activity = this.activity;
     const result = activity?.acceptTeachingSceneProposal(intent, guard) ?? Promise.reject(fail('scene_unavailable'));
@@ -1061,6 +1097,8 @@ class SceneDemoElement extends HTMLElement {
       this.activity = new CompanionSceneActivity({ robot, host, identity, activityId, runtimeId,
         onAvailability: () => { if (this.nodes?.robot === robot) this.render(); },
         canTeach: () => this.nodes?.robot === robot && this.isConnected && teachingCapability(this.getAttribute('scene-capability')),
+        canPrepare: () => this.nodes?.robot === robot && this.isConnected && !document.hidden
+          && (this.getAttribute('blocked') !== 'true' || this.getAttribute('teaching-preparation') === 'true'),
         canExecute: () => this.nodes?.robot === robot && this.isConnected && !document.hidden && this.getAttribute('blocked') !== 'true',
         onState: state => {
           if (this.nodes?.robot === robot) { this.state = state; this.render(); }

@@ -30,6 +30,10 @@ pub struct SceneProps {
     #[prop_or_default]
     pub teaching_input_source: Value,
     #[prop_or_default]
+    pub prepare_request: Option<String>,
+    #[prop_or_default]
+    pub on_ask: Option<Callback<()>>,
+    #[prop_or_default]
     pub on_voice: Option<Callback<()>>,
 }
 
@@ -229,6 +233,8 @@ impl Drop for PhaseObserver {
 }
 
 pub enum Msg {
+    Ask,
+    Prepared(Value, String, Option<String>, bool),
     Sample,
     Check,
     Checked(u64, TaskRef, ReadRequest, api::ApiResult),
@@ -252,12 +258,36 @@ pub struct CompanionScene {
     review: Review,
     choice: Option<Choice>,
     reviewed_request: Option<String>,
+    preparing: bool,
+    prepared_request: Option<String>,
+    prepare_failed: bool,
     captures: Vec<Capture>,
     observer: Option<PhaseObserver>,
     _sample: Interval,
 }
 
 impl CompanionScene {
+    fn prepare(&mut self, ctx: &Context<Self>, request: Option<String>) -> bool {
+        let props=ctx.props();
+        if self.preparing || self.recovering || self.holding || self.bridge_wait
+            || !scene_proposal::advertised(&props.scene_capability)
+            || (props.blocked && !(request.is_some() && props.block_reason==Some(SceneBlock::Busy))) {
+            return false;
+        }
+        let Some(node)=self.node.cast::<HtmlElement>() else {return false;};
+        let Some(prepare)=method(&node,"prepareTeachingScene") else {return false;};
+        let Ok(promise)=prepare.call0(&node).and_then(|v|v.dyn_into::<js_sys::Promise>()) else {return false;};
+        self.preparing=true;
+        self.prepare_failed=false;
+        self.prepared_request=request.clone();
+        let identity=props.identity.clone();
+        let activity=props.activity_id.clone();
+        ctx.link().send_future(async move {
+            let ok=wasm_bindgen_futures::JsFuture::from(promise).await.is_ok();
+            Msg::Prepared(identity,activity,request,ok)
+        });
+        true
+    }
     fn restore_action_focus(&self, preferred: &str) {
         let Some(node) = self.node.cast::<HtmlElement>() else {
             return;
@@ -634,6 +664,9 @@ impl Component for CompanionScene {
             review: Review::Absent,
             choice: None,
             reviewed_request: None,
+            preparing: false,
+            prepared_request: None,
+            prepare_failed: false,
             captures: Vec::new(),
             observer: None,
             _sample: Interval::new(250, move || link.send_message(Msg::Sample)),
@@ -705,7 +738,26 @@ impl Component for CompanionScene {
 
     fn update(&mut self, ctx: &Context<Self>, msg: Msg) -> bool {
         match msg {
-            Msg::Sample => self.sample(ctx),
+            Msg::Sample => {
+                let changed=self.sample(ctx);
+                let request=ctx.props().prepare_request.clone();
+                if request.is_some() && request!=self.prepared_request && self.phase.as_deref()==Some("ready") {
+                    return self.prepare(ctx,request) || changed;
+                }
+                changed
+            }
+            Msg::Ask => {
+                if ctx.props().on_ask.is_some() && !ctx.props().blocked {self.prepare(ctx,None)} else {false}
+            }
+            Msg::Prepared(identity,activity,request,ok) => {
+                if ctx.props().identity!=identity || ctx.props().activity_id!=activity {return false;}
+                self.preparing=false;
+                self.prepare_failed=!ok;
+                if request.is_none() && ok && !ctx.props().blocked {
+                    if let Some(ask)=&ctx.props().on_ask {ask.emit(());}
+                }
+                true
+            }
             Msg::Check => self.start_read(ctx),
             Msg::Checked(seq, ticket, read, reply) => self.record_read(seq, &ticket, &read, reply),
             Msg::ChooseNew if self.can_choose_new() => {
@@ -822,12 +874,17 @@ impl Component for CompanionScene {
             {proposal}
             {context.map(|(key,text)|html!{<p data-scene-availability={key} role="status">{text}</p>}).unwrap_or_default()}
             <ai-tutor-scene-demo key={owner} ref={self.node.clone()} identity={identity} activity-id={props.activity_id.clone()}
+                teaching-preparation={(props.prepare_request.is_some() && reason==Some(SceneBlock::Busy)).to_string()}
                 scene-capability={props.scene_capability.to_string()}
                 lang={props.ui_language.clone()} blocked-reason={bridge_reason} blocked={blocked.to_string()}
                 onclick={ctx.link().batch_callback(|event:MouseEvent|{
                     (event.detail() == 0 && event.target_dyn_into::<HtmlElement>().is_some_and(|target| target.has_attribute("data-scene-stop")))
                         .then_some(Msg::KeyboardStop)
                 })}/>
+            {props.on_ask.as_ref().map(|_|html!{<button type="button" class="secondary" data-scene-ask="true"
+                disabled={blocked || self.preparing || self.bridge_wait || self.phase.as_deref().is_none_or(|p| !matches!(p,"ready"|"completed"|"cancelled"|"blocked"))}
+                onclick={ctx.link().callback(|_|Msg::Ask)}>{if self.preparing {t("正在核对场景…","Checking scene…")} else {t("请导师演示红积木","Ask about the red block")}}</button>})}
+            {if self.prepare_failed {html!{<p role="status">{t("场景暂时无法核对，准备好后可以再试。","The scene could not be checked. Try again when it is ready.")}</p>}} else {Html::default()}}
             {read_message.map(|text| html!{<p data-scene-readback-status="true" role="status">{text}</p>}).unwrap_or_default()}
             {if self.ticket.is_some() {html!{<button type="button" class="text-button" data-scene-recovery="check"
                     aria-disabled={(self.display.check==Check::Reading || reason==Some(SceneBlock::Offline)).to_string()} onclick={ctx.link().callback(|_|Msg::Check)}>

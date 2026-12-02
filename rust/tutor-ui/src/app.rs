@@ -103,6 +103,7 @@ impl Action {
     }
 }
 pub enum Msg {
+    AskSceneTutor(Value, String),
     FetchState(bool),
     StateResult(u64, ApiResult),
     Discover,
@@ -290,6 +291,7 @@ pub struct App {
     pub evidence_invalidation: u64,
     learning_polled_at_ms: u64,
     pub turn_recovery: Recovery,
+    pub scene_teaching_nonce: Option<String>,
     pub saved_submissions: Vec<SavedIntent>,
     submission_attempts: HashMap<u64, (SubmissionAttempt, String, String, u64)>,
     recovery_checked_owner: Option<ForgetOwner>,
@@ -1121,7 +1123,7 @@ impl App {
     pub fn stream_ack_enabled(&self) -> bool {
         self.delete_target.is_none()
             && self.forget_selection.is_none()
-            && matches!(self.view, AppView::Conversation | AppView::Voice)
+            && self.teaching_surface()
             && SpeechKey::from_head(&self.session_id(), &self.data["session"]["tutor_stream"])
                 .is_none_or(|key| self.speech_intent.allows_ack(&key))
     }
@@ -1171,7 +1173,7 @@ impl App {
     }
     pub fn stream_display_enabled(&self) -> bool {
         let head = &self.data["session"]["tutor_stream"];
-        matches!(self.view, AppView::Conversation | AppView::Voice)
+        self.teaching_surface()
             && (self.view != AppView::Voice || self.voice_captions_open)
             && self.delete_target.is_none()
             && self.forget_selection.is_none()
@@ -1182,6 +1184,12 @@ impl App {
             && head["request_id"]
                 .as_str()
                 .is_some_and(|request| self.stream_blocked_request.as_deref() != Some(request))
+    }
+    fn teaching_surface(&self) -> bool {
+        matches!(self.view, AppView::Conversation | AppView::Voice) ||
+            (self.view == AppView::Scene && self.scene_teaching_nonce.as_deref().is_some_and(|nonce|
+                self.turn_recovery.nonce() == Some(nonce)
+                && self.turn_recovery.teaching_scene_origin(&self.forget_owner()).is_some()))
     }
     fn automatic_speech_enabled(&self) -> bool {
         !hidden()
@@ -1241,7 +1249,7 @@ impl App {
     }
 
     fn retry_current_display(&mut self) {
-        if !matches!(self.view, AppView::Conversation | AppView::Voice) {
+        if !self.teaching_surface() {
             return;
         }
         retry_unshown_turns(
@@ -1253,7 +1261,7 @@ impl App {
         );
     }
     pub fn whole_display_enabled(&self) -> bool {
-        matches!(self.view, AppView::Conversation | AppView::Voice)
+        self.teaching_surface()
             && (self.view != AppView::Voice || self.voice_captions_open)
             && self.delete_target.is_none()
             && self.forget_selection.is_none()
@@ -2133,6 +2141,7 @@ impl Component for App {
             evidence_invalidation: 0,
             learning_polled_at_ms: 0,
             turn_recovery: Recovery::new(Operation::Turn),
+            scene_teaching_nonce: None,
             saved_submissions: Vec::new(),
             submission_attempts: HashMap::new(),
             recovery_checked_owner: None,
@@ -2908,6 +2917,22 @@ impl Component for App {
             Msg::FocusComposer => {
                 self.navigate(ctx, AppView::Conversation, true);
                 self.focus_request = Some(FocusTarget::Composer);
+            }
+            Msg::AskSceneTutor(identity, activity) => {
+                if self.view != AppView::Scene || self.scene_blocked() || self.input_disabled()
+                    || !self.input.trim().is_empty() || self.recording_draft.has_reviews()
+                    || !self.scene_scope().is_some_and(|scope| scope.identity.value()==identity && scope.activity_id==activity) {
+                    return false;
+                }
+                self.recording_draft.reset_composer_origin();
+                self.set_input(if self.ui_language=="en" {
+                    "Please walk up to the red block, face it, and wave. Then ask me which object you faced."
+                } else {"请小宇走到红积木前，面向它挥手，再让我说说它朝向哪件物体。"}.into());
+                let previous = self.action_seq;
+                self.perform(ctx,Action::Send);
+                if self.action_seq != previous {
+                    self.scene_teaching_nonce=self.turn_recovery.nonce().map(str::to_owned);
+                }
             }
             Msg::FocusVoice => {
                 self.navigate(ctx, AppView::Voice, true);
