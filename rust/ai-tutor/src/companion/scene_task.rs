@@ -1295,6 +1295,12 @@ impl SceneTaskKernel {
         self.run.as_ref().map(|run| &run.owner)
     }
 
+    pub(super) fn owner_observed_snapshot(&self, owner: &SceneOwner) -> Option<&SceneSnapshot> {
+        let history = &self.current(owner).ok()?.history;
+        if history.new_owner_sample_required { return None; }
+        Some(&history.latest.as_ref()?.snapshot)
+    }
+
     pub fn accepted_snapshot(&self, current: &SceneOwner) -> Result<Option<&SceneSnapshot>> {
         Ok(self
             .current(current)?

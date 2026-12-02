@@ -430,7 +430,7 @@ export class CompanionSceneActivity {
   async observe(r, deadline = r.deadline) {
     const seq = ++this.seq;
     const snapshot = await until(() => {
-      try { return this.host.coreSnapshot(seq); }
+      try { return this.host.coreSnapshot(seq, r.sampleAfter); }
       catch (cause) { if (cause.reason !== 'scene_presentation_required') throw cause; return null; }
     }, deadline, r.abort.signal);
     if (snapshot.schema_version !== roomVersion || snapshot.scene_instance_id !== this.runtimeId) throw fail('scene_snapshot_mismatch');
@@ -560,8 +560,10 @@ export class CompanionSceneActivity {
       if (!this.current(r) || !this.canPrepare()) throw fail('scene_input_blocked');
       await this.open(r);
       if (!this.current(r) || !this.canPrepare()) throw fail('scene_input_blocked');
+      r.sampleAfter = now();
       const observed = await this.observe(r);
       if (!this.current(r) || !this.canPrepare()) throw fail('scene_input_blocked');
+      this.preparedRoom = true;
       return { scene_instance_id: observed.scene_instance_id, layout_revision: observed.layout_revision };
     })().finally(() => {
       clearTimeout(timer);
@@ -660,6 +662,7 @@ export class CompanionSceneActivity {
     if (this.disposed || this.preparing || this.active || (!lookup && (this.waitingForRelease() || !this.canExecute()))) {
       return Promise.reject(fail('scene_busy'));
     }
+    this.preparedRoom = false;
     const r = { id: row?.activityIntent ? null : row ? 'intent-' + row.intent.opportunity_key : newId('task'), row, wave, lookup, guard,
       deadline: now() + 60000, abort: new AbortController(), owner: null, mayHaveTask: false, prefix: 0,
       sourceEvent: row?.sourceEvent ?? null, intentDigest: row?.intentDigest ?? null,
@@ -961,13 +964,22 @@ export class CompanionSceneActivity {
     this.onState({ phase: readOnly ? 'unknown' : 'stopping', reason, prefix: r.prefix, stoppedLocally: true });
   }
 
-  dispose() {
+  transferPreparedRoom() {
+    if (!this.preparedRoom || this.disposed || this.active || this.preparing || this.waitingForRelease()) return null;
+    const room = { host: this.host, runtimeId: this.runtimeId, sequence: this.seq };
+    this.#retire(true);
+    return room;
+  }
+
+  dispose() { this.#retire(false); }
+
+  #retire(keepRoom) {
     if (this.disposed) return;
     this.stop('unmounted');
     this.disposed = true;
     this.tabLease.activities.delete(this);
     this.bridge?.dispose();
-    this.host.dispose();
+    if (!keepRoom) this.host.dispose();
     this.lastStop = null;
     clearTimeout(this.releaseTimer);
   }
@@ -1060,13 +1072,7 @@ class SceneDemoElement extends HTMLElement {
     }, cause => hint('rejected', cause.reason || 'scene_intent_invalid'));
   }
 
-  initialize(force = false) {
-    let identity;
-    try { identity = normalizeIdentity(JSON.parse(this.getAttribute('identity'))); } catch { /* Waiting for the owner attributes. */ }
-    const activityId = this.getAttribute('activity-id');
-    if (!force && this.activity && same(identity, this.activity.identity) && activityId === this.activity.activityId) return;
-    this.clearActivity();
-    if (!identity || !isMotionId(activityId)) { this.replaceChildren(); return; }
+  createControls() {
     const element = (tag, className) => {
       const node = document.createElement(tag);
       if (className) node.className = className;
@@ -1086,31 +1092,53 @@ class SceneDemoElement extends HTMLElement {
     layout.value = this.layout || 'direct';
     layoutLabel.append(layoutTitle, layout); waveLabel.append(wave, waveTitle);
     controls.append(layoutLabel, waveLabel, start, stop); stage.append(robot);
-    this.nodes = { robot, layout, layoutTitle, waveTitle, wave, start, stop, status };
     this.replaceChildren(stage, controls, status);
-    const runtimeId = newId('scene');
+    return { robot, layout, layoutTitle, waveTitle, wave, start, stop, status };
+  }
+
+  initialize(force = false) {
+    let identity;
+    try { identity = normalizeIdentity(JSON.parse(this.getAttribute('identity'))); } catch { /* Waiting for the owner attributes. */ }
+    const activityId = this.getAttribute('activity-id');
+    if (!force && this.activity && same(identity, this.activity.identity) && activityId === this.activity.activityId) return;
+    const previous = this.activity;
+    const warmedNodes = !force && identity && previous && activityId === previous.activityId
+      && same({ ...previous.identity, generation: identity.generation }, identity) ? this.nodes : null;
+    // An idle, explicitly prepared room keeps its measured geometry and its
+    // observation sequence across the turn. Its previous registry and execution
+    // owner retire before the successor can register and send a new sample.
+    const room = warmedNodes && previous.transferPreparedRoom();
+    this.clearActivity();
+    if (!identity || !isMotionId(activityId)) { this.replaceChildren(); return; }
+    const nodes = this.nodes = warmedNodes ? { ...warmedNodes } : this.createControls();
+    const { robot, layout, wave, start, stop } = nodes;
+    const runtimeId = room?.runtimeId ?? newId('scene');
     try {
       const mode = layout.value, entities = [{ ...target, z: mode === 'moved' ? 0.32 : target.z }];
       if (mode === 'detour' || mode === 'blocked') entities.push({ ...post, z: mode === 'blocked' ? 0.85 : post.z });
-      const host = new CompanionSceneHost({ element: robot, runtimeId, initialPose: { x: -1.18, z: 1, yaw: 0 }, entities,
+      const host = room?.host ?? new CompanionSceneHost({ element: robot, runtimeId, initialPose: { x: -1.18, z: 1, yaw: 0 }, entities,
         decorations: false });
       this.activity = new CompanionSceneActivity({ robot, host, identity, activityId, runtimeId,
-        onAvailability: () => { if (this.nodes?.robot === robot) this.render(); },
-        canTeach: () => this.nodes?.robot === robot && this.isConnected && teachingCapability(this.getAttribute('scene-capability')),
-        canPrepare: () => this.nodes?.robot === robot && this.isConnected && !document.hidden
+        onAvailability: () => { if (this.nodes === nodes) this.render(); },
+        canTeach: () => this.nodes === nodes && this.isConnected && teachingCapability(this.getAttribute('scene-capability')),
+        canPrepare: () => this.nodes === nodes && this.isConnected && !document.hidden
           && (this.getAttribute('blocked') !== 'true' || this.getAttribute('teaching-preparation') === 'true'),
-        canExecute: () => this.nodes?.robot === robot && this.isConnected && !document.hidden && this.getAttribute('blocked') !== 'true',
+        canExecute: () => this.nodes === nodes && this.isConnected && !document.hidden && this.getAttribute('blocked') !== 'true',
         onState: state => {
-          if (this.nodes?.robot === robot) { this.state = state; this.render(); }
+          if (this.nodes === nodes) { this.state = state; this.render(); }
         },
         onFact: fact => {
-          if (this.nodes?.robot !== robot || !this.isConnected) return;
+          if (this.nodes !== nodes || !this.isConnected) return;
           const signature = JSON.stringify(fact);
           if (this.lastFact === signature) return;
           this.lastFact = signature;
           this.dispatchEvent(new CustomEvent('companion-scene-fact', { bubbles: true, composed: true, detail: structuredClone(fact) }));
         } });
-    } catch (cause) { this.state = { phase: 'unavailable', reason: cause.reason || cause.message }; }
+      this.activity.seq = room?.sequence ?? 0;
+    } catch (cause) {
+      room?.host.dispose();
+      this.state = { phase: 'unavailable', reason: cause.reason || cause.message };
+    }
     const listeners = this.listeners = new AbortController(), options = { signal: listeners.signal };
     layout.addEventListener('change', () => { this.layout = layout.value; this.initialize(true); }, options);
     start.addEventListener('click', () => {

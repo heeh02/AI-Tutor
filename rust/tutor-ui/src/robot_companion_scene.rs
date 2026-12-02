@@ -241,6 +241,7 @@ pub enum Msg {
     ChooseNew,
     KeyboardStop,
     Decide(Value, Choice),
+    DecisionRecorded(Value, Choice, api::ApiResult),
 }
 
 pub struct CompanionScene {
@@ -275,6 +276,14 @@ impl CompanionScene {
             return false;
         }
         let Some(node)=self.node.cast::<HtmlElement>() else {return false;};
+        // changed() may queue a sample before Yew has applied the attributes.
+        // Mark this request attempted only after B sees the same owner and gate.
+        if node.get_attribute("identity").as_deref() != Some(props.identity.to_string().as_str())
+            || node.get_attribute("activity-id").as_deref() != Some(props.activity_id.as_str())
+            || (node.get_attribute("blocked").as_deref() == Some("true")
+                && (request.is_none() || node.get_attribute("teaching-preparation").as_deref() != Some("true"))) {
+            return false;
+        }
         let Some(prepare)=method(&node,"prepareTeachingScene") else {return false;};
         let Ok(promise)=prepare.call0(&node).and_then(|v|v.dyn_into::<js_sys::Promise>()) else {return false;};
         self.preparing=true;
@@ -603,7 +612,30 @@ impl CompanionScene {
             return true;
         }
         self.choice = Some(choice);
-        if choice == Choice::Accepted {
+        let link = ctx.link().clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let decision = if choice == Choice::Accepted { "accepted" } else { "rejected" };
+            let result = api::api("/api/companion/scene/decision", "POST",
+                Some(serde_json::json!({"offer":shown,"decision":decision}))).await;
+            link.send_message(Msg::DecisionRecorded(shown, choice, result));
+        });
+        true
+    }
+
+    fn finish_decision(&mut self, ctx: &Context<Self>, shown: Value, choice: Choice, result: api::ApiResult) -> bool {
+        if choice != Choice::Accepted || self.choice != Some(choice) || ctx.props().teaching_proposal != shown {
+            return false;
+        }
+        let Some(node) = self.node.cast::<HtmlElement>() else { return false; };
+        if result.as_ref().is_err() || result.as_ref().is_ok_and(|receipt|
+                receipt["decision"] != "accepted" || receipt["opportunity_id"] != shown["activity_intent"]["opportunity_id"])
+            || ctx.props().blocked || ctx.props().block_reason.is_some() || crate::preview_browser::hidden()
+            || !matches!(live_context(&node, ctx.props()).map(|surface| legal_review(ctx.props(), &surface)),
+                Some(Review::Preview { .. })) {
+            self.choice = Some(Choice::Interrupted);
+            return true;
+        }
+        {
             let mut guard = shown.clone();
             let intent = guard
                 .as_object_mut()
@@ -690,6 +722,10 @@ impl Component for CompanionScene {
         let props = ctx.props();
         if props.identity != old.identity || props.activity_id != old.activity_id {
             self.captures.clear();
+            self.observer = None;
+            self.preparing = false;
+            self.prepared_request = None;
+            self.prepare_failed = false;
             self.display.reset();
             self.phase = None;
             self.bridge_wait = false;
@@ -741,7 +777,8 @@ impl Component for CompanionScene {
             Msg::Sample => {
                 let changed=self.sample(ctx);
                 let request=ctx.props().prepare_request.clone();
-                if request.is_some() && request!=self.prepared_request && self.phase.as_deref()==Some("ready") {
+                if request.is_some() && request!=self.prepared_request
+                    && matches!(self.phase.as_deref(), Some("ready" | "paused" | "warming")) {
                     return self.prepare(ctx,request) || changed;
                 }
                 changed
@@ -772,6 +809,7 @@ impl Component for CompanionScene {
                 true
             }
             Msg::Decide(shown, choice) => self.decide(ctx, shown, choice),
+            Msg::DecisionRecorded(shown, choice, result) => self.finish_decision(ctx, shown, choice, result),
         }
     }
 
@@ -798,7 +836,6 @@ impl Component for CompanionScene {
         // Both are ordinary attributes. Yew applies their changes in the order below.
         let bridge_reason = reason.and_then(SceneBlock::bridge_reason);
         let identity = props.identity.to_string();
-        let owner = format!("{}:{}", identity, props.activity_id);
         let context = if let Some(reason) = reason {
             Some((reason.id(), reason.message(en)))
         } else if self.holding || self.bridge_wait {
@@ -873,7 +910,7 @@ impl Component for CompanionScene {
         html! {<section class="companion-scene-activity" tabindex="-1" data-scene-gated={blocked.to_string()} aria-label={t("场景活动","Scene activity")}>
             {proposal}
             {context.map(|(key,text)|html!{<p data-scene-availability={key} role="status">{text}</p>}).unwrap_or_default()}
-            <ai-tutor-scene-demo key={owner} ref={self.node.clone()} identity={identity} activity-id={props.activity_id.clone()}
+            <ai-tutor-scene-demo ref={self.node.clone()} identity={identity} activity-id={props.activity_id.clone()}
                 teaching-preparation={(props.prepare_request.is_some() && reason==Some(SceneBlock::Busy)).to_string()}
                 scene-capability={props.scene_capability.to_string()}
                 lang={props.ui_language.clone()} blocked-reason={bridge_reason} blocked={blocked.to_string()}
@@ -883,7 +920,7 @@ impl Component for CompanionScene {
                 })}/>
             {props.on_ask.as_ref().map(|_|html!{<button type="button" class="secondary" data-scene-ask="true"
                 disabled={blocked || self.preparing || self.bridge_wait || self.phase.as_deref().is_none_or(|p| !matches!(p,"ready"|"completed"|"cancelled"|"blocked"))}
-                onclick={ctx.link().callback(|_|Msg::Ask)}>{if self.preparing {t("正在核对场景…","Checking scene…")} else {t("请导师演示红积木","Ask about the red block")}}</button>})}
+                onclick={ctx.link().callback(|_|Msg::Ask)}>{if self.preparing {t("正在核对场景…","Checking scene…")} else {t("请导师演示红积木","Ask about the red block")}}</button>}).unwrap_or_default()}
             {if self.prepare_failed {html!{<p role="status">{t("场景暂时无法核对，准备好后可以再试。","The scene could not be checked. Try again when it is ready.")}</p>}} else {Html::default()}}
             {read_message.map(|text| html!{<p data-scene-readback-status="true" role="status">{text}</p>}).unwrap_or_default()}
             {if self.ticket.is_some() {html!{<button type="button" class="text-button" data-scene-recovery="check"

@@ -681,13 +681,16 @@ impl App {
             </section>};
         };
         let identity = scope.identity.value();
-        let key = json!([identity, scope.activity_id]).to_string();
+        // Keep the warmed canvas in this activity. The formal scene element
+        // retires the old execution owner and registers the exact new generation.
+        let key = json!([identity["namespace"],identity["learner_id"],identity["learner_epoch"],
+            identity["session_id"],scope.activity_id]).to_string();
         let origin = self
             .turn_recovery
             .teaching_scene_origin(&self.forget_owner());
         let scene_request=origin.as_ref().filter(|_|self.scene_teaching_nonce.as_deref().is_some_and(
             |nonce| self.turn_recovery.nonce()==Some(nonce))).map(|(id,_)|id.clone());
-        let ask=if self.data["teaching"]["provider"]=="qwen_omni"
+        let ask=if self.data["teaching"]["scene_reply_contract"]=="teaching_scene_reply_v1"
             && crate::scene_proposal::advertised(&self.data["capabilities"]["companion_scene"])
             && self.input.trim().is_empty() && !self.recording_draft.has_reviews() {
             let captured=identity.clone();
@@ -714,7 +717,7 @@ impl App {
                     <h2>{if en {"Tutor reply"} else {"导师回复"}}</h2>
                     <div ref={self.conversation.clone()}>{self.render_scoped_reply(ctx,turn)}</div>
                 </section>
-            })}
+            }).unwrap_or_default()}
         </section>}
     }
 
