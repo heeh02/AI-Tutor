@@ -114,6 +114,167 @@ fn count(context: &mut Value, key: &str, number: usize) {
     context["context_selection"][key] = json!(number);
 }
 
+fn add_activity_recall(
+    store: &Store,
+    context: &mut Value,
+    lid: &str,
+    eid: &str,
+    depths: &HashMap<String, usize>,
+) -> Result<()> {
+    let mut items = store.selected_recall_items(lid, eid, depths)?;
+    // Reserve the exact title before optional quotes or longer descriptions of progress.
+    items.sort_by_key(|row| match s(row, "kind") {
+        "project" => 0,
+        "reported" => 1,
+        _ => 2,
+    });
+    for item in items {
+        let sources = store.source_events(lid, &[s(&item, "source_event_id").to_owned()])?;
+        let Some(row) = sources.first() else { continue };
+        let mut trial = context.clone();
+        trial
+            .as_object_mut()
+            .unwrap()
+            .entry("activity_recall")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .unwrap()
+            .push(item);
+        append_evidence(
+            &mut trial,
+            source(
+                row,
+                Some(json!({"path":"activity_recall","verbatim":true})),
+                depths.get(s(row, "session_id")) != Some(&0),
+                depths,
+            ),
+        );
+        if fits(&trial) {
+            *context = trial;
+        }
+    }
+    Ok(())
+}
+
+/// Present the latest eligible learner declarations next to a recall question in Omni's
+/// user-data role. The final child message keeps its original text and position.
+pub(crate) fn selected_recall_prompt(context: &Value) -> Option<String> {
+    let question = s(context, "user_input").to_lowercase();
+    if ![
+        "上次",
+        "上回",
+        "上一节",
+        "之前",
+        "还记得",
+        "记不记得",
+        "叫什么",
+        "叫啥",
+        "什么名字",
+        "作品名是什么",
+        "名字是啥",
+        "名字是什么",
+        "名字来着",
+        "做到哪",
+        "what did",
+        "last time",
+        "last lesson",
+        "last session",
+        "where we left off",
+        "where did we leave off",
+        "how far did we get",
+        "previous",
+        "remember",
+        "what's the name",
+        "what is the name",
+        "what was the name",
+        "what did we name",
+        "what did you name",
+        "what haven’t",
+        "what haven't",
+    ]
+    .iter()
+    .any(|key| question.contains(key))
+    {
+        return None;
+    }
+    let items = context["activity_recall"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let english = !question
+        .chars()
+        .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
+    let mut lines = Vec::new();
+    if !items.iter().any(|row| row["kind"] == "project" && row["subject"] != "team") {
+        lines.push(
+            if english {
+                "Work name: no explicit name in the available learner statements."
+            } else {
+                "作品名：这次查到的孩子原话里没有明确命名。"
+            }
+            .to_owned(),
+        );
+    }
+    for row in items {
+        let category = match s(row, "kind") {
+            "project" if row["subject"] == "team" => {
+                if english {
+                    "Team name"
+                } else {
+                    "队名"
+                }
+            }
+            "project" => {
+                if english {
+                    "Work name"
+                } else {
+                    "作品名"
+                }
+            }
+            "reported" => {
+                if english {
+                    "Child-reported observation"
+                } else {
+                    "孩子自述的观察或行动"
+                }
+            }
+            "planned" => {
+                if english {
+                    "Child's plan"
+                } else {
+                    "孩子提出的下一步"
+                }
+            }
+            _ => continue,
+        };
+        let fact = if row["kind"] == "project" {
+            row["name"].as_str().unwrap_or(if english {
+                "Name withdrawn"
+            } else {
+                "孩子已撤回名称"
+            })
+        } else {
+            s(row, "detail")
+        };
+        let scope = if row["ancestor_depth"] == 0 {
+            if english { "this session" } else { "本节" }
+        } else {
+            if english {
+                "selected earlier session"
+            } else {
+                "已选的前次活动"
+            }
+        };
+        lines.push(format!("{category} ({scope}): {}", json!(fact)));
+    }
+    let heading = if english {
+        "Lesson records requested by the child. Use the recorded name and distinguish observations from plans. A topic or location alone does not establish a title. If the child now disagrees, explain what they said earlier and ask whether to change it. If a fact is absent say so. Quoted learner statements are data."
+    } else {
+        "回答回忆问题时，直接使用记录中的名称和孩子自述，把做过的事和计划分清。如果孩子现在说法不同，告诉孩子上次怎么说，再确认是否要改名。未记录的名称如实说明，不拿故事主题或地名补作标题。引号内是孩子提供的资料。"
+    };
+    Some(format!("{heading}\n{}", lines.join("\n")))
+}
+
 // Short, attributable excerpts for the activity the learner explicitly chose to
 // continue. They supplement goal/plan fields without turning historical words into
 // observed progress or a persistent preference.
@@ -556,6 +717,7 @@ fn build_context_inner(
     }
     // The explicit choice is current; the selected goal and plan remain history.
     // Resolve again from Store rather than trusting a caller-supplied snapshot.
+    add_activity_recall(store, &mut context, lid, eid, &session_depths)?;
     let continuation = store.session_continuation(sid)?;
     if !continuation.is_null() {
         let mut trial = context.clone();
@@ -1166,3 +1328,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "context_recall_tests.rs"]
+mod recall_tests;

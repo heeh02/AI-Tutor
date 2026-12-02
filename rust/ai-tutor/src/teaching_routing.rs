@@ -71,6 +71,9 @@ fn omni_teaching_messages(system: &str, prompt: &str, request: &Value) -> Result
         } else { s(turn, "text") };
         if !words.trim().is_empty() { messages.push(json!({"role":role,"content":words})); }
     }
+    if let Some(card) = crate::context::selected_recall_prompt(context) {
+        messages.push(json!({"role":"user","content":card}));
+    }
     messages.push(json!({"role":"user","content":current}));
     Ok(Value::Array(messages))
 }

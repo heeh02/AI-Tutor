@@ -362,6 +362,20 @@ impl Store {
                         "请求比较背景或引用来源已变化");
                 }
             }
+            if let Some(recall) = context.get("activity_recall") {
+                let rows=recall.as_array().filter(|rows|!rows.is_empty() && rows.len()<=4)
+                    .ok_or_else(||anyhow!("请求活动回顾无效"))?;
+                let depths=std::iter::once((sid.to_owned(),0)).chain(chain.iter().take(4).enumerate()
+                    .map(|(i,link)|(s(link,"source_session_id").to_owned(),i+1))).collect();
+                let actual=self.selected_recall_items(lid,s(context,"current_user_event_id"),&depths)?;
+                let mut seen=BTreeSet::new();
+                for row in rows {
+                    let eid=s(row,"source_event_id");
+                    ensure!(seen.insert((s(row,"kind"),s(row,"subject"))) && actual.contains(row)
+                        && inputs.get(&("event",eid.to_owned())).is_some_and(|(v,_)|*v==row["source_version"].as_i64()),
+                        "请求中的作品名、观察或计划已变化");
+                }
+            }
             let continuation = &context["continuation"];
             if !continuation.is_null() {
                 let original = self.session_continuation(sid)?;

@@ -1,9 +1,47 @@
 //! Read-only, owner-scoped conversation pages. This is a UI history projection,
 //! never a replacement for the live teaching-context window.
 use super::*;
+#[path = "recap_name.rs"]
+mod recap_name;
+
+fn reported_action(words: &str) -> bool {
+    use std::sync::LazyLock;
+    static ACTION: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+        r"(?ix)(?:我(?:们)?(?:刚刚|刚才|明明|实际|已经|只|还|先)*(?:折好|写好|写下|贴好|选好|录好|试过|试了|发现|观察到|看见|看到|画了|折了|放了|走了|量了|用了|圈了|数完|练了|录了|拍了)|",
+        r"我(?:们)?(?:刚刚|刚才|明明|实际|已经|只|还|先)*(?:把|用|在|给).{1,32}(?:了|过|好)|",
+        r"我(?:已(?:经)?|刚才|刚刚)(?:说出|说那句|说了[“「])|",
+        r"\b(?:i|we)\s+(?:just\s+|actually\s+|already\s+)?(?:tried|drew|wrote|folded|saw|noticed|found|made|looked|checked|recorded|counted|measured|added|finished|cut|used|put|tested)\b)"
+    )).unwrap()
+    });
+    ACTION.is_match(words)
+        && ![
+            "想把",
+            "打算",
+            "准备",
+            "我猜",
+            "也许",
+            "是不是",
+            "有没有",
+            "如果",
+            "要是",
+            "还没",
+            "还没有",
+            "haven't",
+            "haven’t",
+            "didn't",
+            "didn’t",
+        ]
+        .iter()
+        .any(|p| words.contains(p))
+}
 
 impl Store {
     pub(crate) fn active_learner_quotes(&self, lid: &str, sid: &str) -> Result<Vec<Value>> {
+        self.learner_quotes_at(lid, sid, None)
+    }
+
+    fn learner_quotes_at(&self, lid: &str, sid: &str, cutoff: Option<&str>) -> Result<Vec<Value>> {
         self.rows(
             "SELECT e.event_id,m.version AS event_version,t.content AS words
              FROM tutor_context_delivered_turns t
@@ -11,11 +49,16 @@ impl Store {
                  AND e.learner_id=t.learner_id AND e.session_id=t.session_id
              JOIN education_event_meta m ON m.event_id=e.event_id AND m.learner_id=e.learner_id
                  AND m.session_id=e.session_id AND m.namespace=?3 AND m.status='active'
+             LEFT JOIN submission_receipts_v2 r ON r.event_id=e.event_id AND r.turn_id=t.turn_id
+                 AND r.namespace=m.namespace AND r.learner_id=e.learner_id AND r.session_id=e.session_id
              WHERE t.role='user' AND t.learner_id=?1 AND t.session_id=?2
-                 AND m.kind='learner_statement' AND json_extract(e.content,'$.text')=t.content
+                 AND m.kind='learner_statement' AND m.version=COALESCE(r.event_version,1)
+                 AND (r.request_id IS NULL OR r.status='accepted') AND json_extract(e.content,'$.text')=t.content
                  AND length(t.content) BETWEEN 1 AND 600
-             ORDER BY t.created_at DESC,t.turn_id DESC LIMIT 32",
-            params![lid, sid, self.namespace],
+             AND (?4 IS NULL OR EXISTS(SELECT 1 FROM events last WHERE last.event_id=?4 AND last.learner_id=e.learner_id
+                     AND e.rowid<last.rowid AND julianday(e.created_at)>=julianday(last.created_at,'-180 days')))
+             ORDER BY e.rowid DESC LIMIT 32",
+            params![lid, sid, self.namespace, cutoff],
         )
     }
 
@@ -39,49 +82,38 @@ impl Store {
             )?
             .ok_or_else(|| anyhow::anyhow!("活动不存在或不属于当前档案"))?;
         let state: Value = serde_json::from_str(s(&row, "state"))?;
+        Ok(
+            json!({"items":Self::recap_items(quotes,&state,false),"session_id":sid,"learner_id":lid,"basis":"learner_original_words"}),
+        )
+    }
+
+    fn recap_items(quotes: &[Value], state: &Value, both_names: bool) -> Vec<Value> {
         let mut items = Vec::new();
-        let mut used = HashSet::new();
-        let names = [
-            "取名",
-            "起名",
-            "改名",
-            "改叫",
-            "现在叫",
-            "现在正式叫",
-            "现在名字",
-            "不叫",
-            "我想叫",
-            "我叫它",
-            "作品叫",
-            "名字是",
-            "named ",
-            "call it ",
-            "calling it ",
-            "name is ",
-            "renamed ",
-            "now called",
-        ];
-        let observations = [
-            "我刚才",
-            "我试了",
-            "我发现",
-            "我看见",
-            "我看到",
-            "我观察到",
-            "刚刚我",
-            "已经折",
-            "已经写",
-            "i just ",
-            "i tried ",
-            "i saw ",
-            "i noticed ",
-            "i found ",
-            "i drew ",
-            "i wrote ",
-            "i folded ",
-        ];
+        // A withdrawal of a proposed name stops the search at the newest declaration.
+        for scope in ["project", "team"] {
+            if let Some((q, (subject, name))) = quotes
+                .iter()
+                .find_map(|q| recap_name::declaration(s(q, "words"), scope).map(|act| (q, act)))
+            {
+                items.push(
+                    json!({"kind":"project","subject":subject,"name":name,"text":q["words"],
+                "source_event_id":q["event_id"],"source_version":q["event_version"]}),
+                );
+                if !both_names {
+                    break;
+                }
+            }
+        }
         let plans = [
             "下一次",
+            "下一步",
+            "我下次想",
+            "明天我",
+            "我想明天",
+            "next i",
+            "next, i",
+            "next step",
+            "i want to try",
             "下次",
             "我打算",
             "我计划",
@@ -105,57 +137,86 @@ impl Store {
             "？",
             "maybe",
             "i guess",
+            "i think",
+            "might",
+            "猜想",
+            "不确定",
             "what if",
             "i wonder",
         ];
-        let recall_questions = [
-            "叫什么",
-            "叫什么来着",
-            "还记得",
-            "名字是什么",
-            "what was",
-            "what did",
-            "do you remember",
-            "what is the name",
-            "what's the name",
-        ];
         let contains = |text: &str, patterns: &[&str]| patterns.iter().any(|p| text.contains(p));
-        for (label, field, patterns) in [
-            ("project", "goal", names.as_slice()),
-            ("reported", "reported_result", observations.as_slice()),
-            ("planned", "pending_step", plans.as_slice()),
-        ] {
+        for (label, field) in [("reported", "reported_result"), ("planned", "pending_step")] {
             let evidence = strings(&state["field_evidence"][field]["source_event_ids"]);
-            let matches = |q: &&Value| {
-                let words = s(q, "words").to_lowercase();
-                let marked = contains(&words, patterns);
-                if label == "project" {
-                    return marked && !contains(&words, &recall_questions);
-                }
-                let attributed = evidence.iter().any(|id| id == s(q, "event_id"));
-                if label == "reported" {
-                    return (attributed || marked)
-                        && !contains(&words, &plans)
-                        && !contains(&words, &tentative);
-                }
-                // A question or a tutor's suggestion cannot establish a plan.
-                let exact_plan = attributed && s(&state, field).trim() == s(q, "words").trim();
-                (exact_plan || marked) && !contains(&words, &tentative)
-            };
-            let selected = quotes
-                .iter()
-                .find(|q| !used.contains(s(q, "event_id")) && matches(q));
-            if let Some(q) = selected {
-                used.insert(s(q, "event_id").to_owned());
-                items.push(
-                    json!({"kind":label,"text":q["words"],"source_event_id":q["event_id"],
-                    "source_version":q["event_version"]}),
-                );
+            let selected = quotes.iter().find_map(|q| {
+                let words = s(q, "words");
+                let matches = |phrase: &str| {
+                    let lower = phrase.to_lowercase();
+                    if contains(&lower, &tentative) {
+                        return false;
+                    }
+                    if label == "reported" {
+                        return reported_action(&lower) && !contains(&lower, &plans);
+                    }
+                    contains(&lower, &plans)
+                        && !["下次再慢慢试", "再说下一步", "问你下一步", "下一步是什么"]
+                            .iter()
+                            .any(|p| lower.contains(p))
+                };
+                let detail = words
+                    .split_inclusive(['。', '.', '!', '！', '?', '？', ';', '；'])
+                    .find_map(|sentence| {
+                        if matches(sentence) {
+                            Some(sentence)
+                        } else {
+                            sentence
+                                .split_inclusive(['，', ','])
+                                .find(|part| matches(part))
+                        }
+                    });
+                let exact = evidence.iter().any(|id| id == s(q, "event_id"))
+                    && s(state, field).trim() == words.trim()
+                    && !contains(&words.to_lowercase(), &tentative);
+                detail
+                    .or_else(|| exact.then_some(words))
+                    .map(|detail| (q, detail.trim().trim_end_matches(['，', ',', '；', ';'])))
+            });
+            if let Some((q, detail)) = selected {
+                items.push(json!({"kind":label,"text":q["words"],"detail":detail,"source_event_id":q["event_id"],"source_version":q["event_version"]}));
             }
         }
-        Ok(
-            json!({"items":items,"session_id":sid,"learner_id":lid,"basis":"learner_original_words"}),
-        )
+        items
+    }
+
+    /// At most four source-backed facts from the current activity and four explicitly
+    /// selected predecessors. Newer valid declarations win in each category independently.
+    pub(crate) fn selected_recall_items(
+        &self,
+        lid: &str,
+        current_eid: &str,
+        depths: &std::collections::HashMap<String, usize>,
+    ) -> Result<Vec<Value>> {
+        let mut sessions: Vec<_> = depths.iter().filter(|(_, d)| **d <= 4).collect();
+        sessions.sort_by_key(|(_, d)| **d);
+        let mut facts = Vec::new();
+        let mut found = HashSet::new();
+        for (sid, depth) in sessions {
+            let quotes = self.learner_quotes_at(lid, sid, Some(current_eid))?;
+            if quotes.is_empty() {
+                continue;
+            }
+            // Read the declarations as of the request input, without using later edits to mutable task fields.
+            for mut item in Self::recap_items(&quotes, &Value::Null, true) {
+                if found.insert((s(&item, "kind").to_owned(), s(&item, "subject").to_owned())) {
+                    item["session_id"] = json!(sid);
+                    item["ancestor_depth"] = json!(depth);
+                    facts.push(item);
+                }
+            }
+            if found.len() == 4 {
+                break;
+            }
+        }
+        Ok(facts)
     }
 
     pub fn turn_history_page(
