@@ -194,10 +194,10 @@ impl ForegroundRuntime {
 impl KimiProvider {
     pub(crate) fn omni_reader(&self, voice: String) -> Option<crate::audio::OmniReader> {
         let service = self.foreground.omni.as_ref()?.clone();
-        Some(Arc::new(move |text| {
+        Some(Arc::new(move |text, speed| {
             let service = service.clone();
             let voice = voice.clone();
-            Box::pin(async move { service.read_verbatim(&text, &voice).await })
+            Box::pin(async move { service.read_verbatim(&text, &voice, speed).await })
         }))
     }
     /// Only Workstation selects this policy. Explicit Kimi diagnostics keep new().

@@ -267,7 +267,7 @@ class OmniEngine:
                                  ensure_ascii=False, separators=(",", ":"))
         audio = None
         if request["audio_output"]:
-            audio = wav_bytes(result[2].detach().cpu().numpy())
+            audio = wav_bytes(result[2].detach().cpu().numpy(), speed=request.get("speech_speed", 1.0))
         return {"text": text[0], "audio": audio, "finished": finished}
 
     def warmup(self):

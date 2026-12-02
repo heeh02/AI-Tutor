@@ -8,7 +8,7 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
-from contract import ContractError, bind_tutor_reply, normalize_request, wav_bytes
+from contract import ContractError, bind_tutor_reply, normalize_request, speech_speed, wav_bytes
 from server import authorized, valid_token
 from engine import OFFICIAL_SYSTEM, OmniEngine, output_finished
 
@@ -18,6 +18,19 @@ def request_with(part):
 
 
 class ContractTests(unittest.TestCase):
+    def test_pacing_changes_duration_and_preserves_voice_pitch_and_sample_rate(self):
+        tone = np.sin(2 * np.pi * 240 * np.arange(24000) / 24000).astype(np.float32) * .4
+        for speed in (.85, 1.0, 1.2):
+            wave, rate = sf.read(io.BytesIO(wav_bytes(tone, speed=speech_speed(speed))))
+            self.assertEqual(rate, 24000)
+            self.assertEqual(len(wave), round(len(tone) / speed))
+            center = wave[len(wave)//4 : 3*len(wave)//4]
+            peak = np.argmax(np.abs(np.fft.rfft(center))) * rate / len(center)
+            self.assertAlmostEqual(peak, 240, delta=4)
+        for wrong in (True, None, .1, 2, "0.85", float("nan")):
+            with self.assertRaises(ContractError):
+                speech_speed(wrong)
+
     def test_compact_teaching_reply_binds_exact_text_and_only_current_evidence(self):
         binding = {"request_id": "current-request", "evidence_ids": ["event-current"]}
         small = {"reply_text": "只说 @1 原文。", "teaching_move": "reflect"}

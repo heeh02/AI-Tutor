@@ -96,6 +96,7 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self,code,message): self.code=code; self.message=message
         contract.ContractError=ContractError; contract.MAX_JSON_BYTES=10000; contract.MODEL_ID='fixture'
         contract.normalize_request=lambda payload: payload
+        contract.speech_speed=float
         engine=types.ModuleType('engine'); engine.OmniEngine=object; engine.clear_error_frames=lambda e:None
         with patch.dict(sys.modules,{'contract':contract,'engine':engine}):
             spec=importlib.util.spec_from_file_location('c13_recovery_server',ROOT/'server.py')

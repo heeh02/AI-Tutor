@@ -21,7 +21,7 @@ mod render_reference_diagnostic;
 use final_transcript::FinalAsrSlot;
 mod pcm_output;
 mod omni_speech;
-pub(crate) use omni_speech::OmniReader;
+pub(crate) use omni_speech::{OmniReader, bounded_speech_chunks};
 use omni_speech::PcmVoice;
 pub(crate) use wav_pcm::MAX_WAV_BYTES as MAX_OMNI_WAV_BYTES;
 #[cfg(test)]

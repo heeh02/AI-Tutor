@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.requests import ClientDisconnect
 import uvicorn
 
-from contract import ContractError, MAX_JSON_BYTES, MODEL_ID, normalize_request
+from contract import ContractError, MAX_JSON_BYTES, MODEL_ID, normalize_request, speech_speed
 from engine import OmniEngine, clear_error_frames
 from inference_lifecycle import InferenceLifecycle, WorkInterrupted
 
@@ -239,6 +239,7 @@ async def speech(request: Request):
         if body.get("response_format", "wav") != "wav":
             raise ContractError("invalid_audio_options", "Only WAV output is supported")
         source = body["input"].strip()
+        speed = speech_speed(body.get("speed", 1.0))
         payload = {
             "messages": [
                 {"role": "user", "content": "只输出“" + source + "”，不要添加其他内容。"},
@@ -246,6 +247,7 @@ async def speech(request: Request):
             "audio_output": True, "voice": voice,
             "max_tokens": min(2048, max(32, len(source) + 8)),
             "verbatim_text": source,
+            "speech_speed": speed,
         }
         result = await generate(request, "speech", payload, deadline)
         if not result["finished"]:
@@ -256,6 +258,7 @@ async def speech(request: Request):
             "X-AI-Tutor-Omni-Instance": instance,
             "X-Speech-Validation": "model_text_match_only",
             "X-Speech-Sample-Rate": "24000",
+            "X-Speech-Speed": str(speed),
         })
     except ContractError as error:
         return error_response(400, error.code, error.message)

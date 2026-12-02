@@ -6,7 +6,8 @@ const MAX_PCM_BYTES: usize = 640_000;
 const MAX_WAV_BYTES: usize = 1024 * 1024;
 const MAX_WAV_BASE64_CHARS: usize = MAX_WAV_BYTES.div_ceil(3) * 4;
 const MAX_SPEECH_UTF16_UNITS: usize = 2000;
-const MAX_SEGMENT_CHARACTERS: usize = 320;
+#[cfg(test)]
+use crate::kimi::tutor_segments::MAX_SEGMENT_CHARS as MAX_SEGMENT_CHARACTERS;
 
 /// Accepts a complete RIFF/WAVE container containing one PCM16LE mono 16 kHz
 /// stream. Ancillary chunks are ignored; their lengths and padding remain checked.
@@ -97,43 +98,7 @@ pub(crate) fn split_speech(text: &str) -> Result<Vec<String>> {
         "voice_speech_text_limit"
     );
     ensure!(!text.trim().is_empty(), "voice_speech_text_empty");
-    let mut pieces = Vec::new();
-    let mut remaining = text;
-    while !remaining.is_empty() {
-        let mut end = 0;
-        let mut preferred = None;
-        for (at, character) in remaining.char_indices().take(MAX_SEGMENT_CHARACTERS) {
-            end = at + character.len_utf8();
-            if character.is_whitespace()
-                || matches!(
-                    character,
-                    '.' | ','
-                        | '!'
-                        | '?'
-                        | ';'
-                        | ':'
-                        | '\u{2026}'
-                        | '。'
-                        | '，'
-                        | '！'
-                        | '？'
-                        | '；'
-                        | '：'
-                        | '、'
-                )
-            {
-                preferred = Some(end);
-            }
-        }
-        let split = if end == remaining.len() {
-            end
-        } else {
-            preferred.unwrap_or(end)
-        };
-        pieces.push(remaining[..split].to_owned());
-        remaining = &remaining[split..];
-    }
-    Ok(pieces)
+    Ok(crate::audio::bounded_speech_chunks(text))
 }
 
 #[cfg(test)]
