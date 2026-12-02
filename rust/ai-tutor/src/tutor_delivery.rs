@@ -296,6 +296,12 @@ impl Workstation {
             "教学流已过期"
         );
         self.stores.lock().unwrap()[ns].append_tutor_segment(sid, rid, segment)?;
+        if segment.sequence() == 0 {
+            use crate::gpu_resource_policy::observations::{self as obs, Endpoint, Metric, Outcome};
+            let generation = segment.binding().generation;
+            let endpoint = segment.observed_endpoint.unwrap_or(Endpoint::Unknown);
+            obs::finish_with_endpoint(&self.root,rid,generation,Metric::FirstSegment,endpoint,Outcome::Observed);
+        }
         self.notify("tutor.segment");
         Ok(())
     }
@@ -312,6 +318,7 @@ impl Workstation {
         let generation = request["generation"]
             .as_u64()
             .ok_or_else(|| anyhow!("教学流代次无效"))?;
+        let mut first_segment = None;
         let result=async {
             ensure!(!*cancellation.borrow(),"请求已取消");
             let (sender,mut receiver)=mpsc::channel(SEGMENT_CHANNEL_CAPACITY);
@@ -320,6 +327,8 @@ impl Workstation {
             let policy = route.as_ref().map(|guard| guard.policy.clone());
             let provider = self.provider.clone();
             let current = request.clone();
+            first_segment = crate::gpu_resource_policy::observations::Measurement::start(&self.root,rid,generation,
+                crate::gpu_resource_policy::observations::Metric::FirstSegment);
             let mut operation = TeachingOperation::start(provider.clone(), rid.to_owned(), policy.clone(), async move {
                 match policy {
                     Some(policy) => provider.generate_segments_with_route_policy(
@@ -382,6 +391,10 @@ impl Workstation {
             Ok(())
         }.await;
         if let Err(error) = &result {
+            if let Some(measurement) = &first_segment {
+                use crate::gpu_resource_policy::observations::Outcome;
+                measurement.end(if *cancellation.borrow() {Outcome::Cancelled} else {Outcome::Failed});
+            }
             self.preempt_segment_speech(sid, rid, generation as i64);
             let _guard = self.control.lock().await;
             let phase = if *cancellation.borrow() {
