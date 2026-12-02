@@ -2,6 +2,9 @@
 frontend/vendor/three/* text eol=lf
 # These scripts are bundled on Windows and executed by Bash on another host.
 scripts/speech-lab/*.sh text eol=lf
+# Frozen projection reports identify their producer source by its exact bytes.
+scripts/memory-lab/typed48_projection_probe.rs text eol=lf
+scripts/memory-lab/typed48_common.rs text eol=lf
 # The paired TTS/ASR admission check pins these exact Linux configuration bytes.
 scripts/speech-lab/qwen3_tts_12gb.yaml text eol=lf
 rust/ai-tutor/src/teaching_quality.rs text eol=lf
