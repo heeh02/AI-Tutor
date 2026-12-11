@@ -104,20 +104,6 @@ main { max-width: 1408px; margin: auto; padding: 34px 32px 0; }
 .operation-message details,.turn-error details { margin-top: 7px; font-size: 12px; }
 .operation-message summary,.turn-error summary { cursor: pointer; }
 .operation-message details p,.turn-error details p { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.exploration-progress { margin: 0 0 25px; padding: 0 4px; }
-.exploration-progress ol { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0; padding: 0; list-style: none; }
-.exploration-progress li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 22px; border-right: 1px solid #dce4eb; color: var(--muted); }
-.exploration-progress li:first-child { padding-left: 0; }
-.exploration-progress li:last-child { padding-right: 0; border-right: 0; }
-.progress-marker { display: grid; place-items: center; flex-shrink: 0; width: 27px; height: 27px; border: 1px solid #cfdce7; border-radius: 50%; color: #6f879a; font-size: 11px; }
-.progress-marker svg { width: 14px; height: 14px; }
-.exploration-progress strong,.exploration-progress small { display: block; }
-.exploration-progress strong { color: #57748d; font-size: 12px; font-weight: 550; }
-.exploration-progress small { margin-top: 2px; color: var(--muted); font-size: 10px; }
-.exploration-progress li.complete .progress-marker { border-color: #cbdcce; background: var(--green-soft); color: var(--green); }
-.exploration-progress li.complete strong { color: var(--green); }
-.exploration-progress li.current .progress-marker { border-color: var(--navy); background: var(--navy); color: #fff; }
-.exploration-progress li.current strong { color: var(--navy); }
 .workspace-grid { display: grid; grid-template-columns: minmax(0,1.04fr) minmax(400px,1fr); align-items: start; overflow: hidden; border: 1px solid #d6e1ea; border-radius: 26px; background: var(--paper); box-shadow: var(--shadow); scroll-margin-top: 100px; }
 .companion-column { min-width: 0; padding: 11px; }
 .companion-stage { position: relative; min-width: 0; overflow: hidden; padding: 26px 26px 7px; border-radius: 19px; background: linear-gradient(to bottom,#073c68 0,#073c68 160px,#e3edf5 160px,#edf3f7 100%); }
@@ -701,11 +687,6 @@ footer>span:first-child { display: flex; align-items: center; gap: 9px; }
   .onboard { display: block; padding: 16px 17px; font-size: 12px; line-height: 1.85; }
   .onboard>span,.onboard strong { display: block; }
   .onboard>button { min-height: 43px; margin-top: 11px; }
-  .exploration-progress { margin-bottom: 21px; padding: 0 3px; }
-  .exploration-progress li { flex-direction: row; align-items: center; gap: 5px; padding: 0 6px; }
-  .exploration-progress strong { font-size: 10px; line-height: 1.5; }
-  .exploration-progress small { display: none; }
-  .progress-marker { width: 23px; height: 23px; font-size: 10px; }
   .dialogue-panel { height: min(660px,calc(100svh - 320px)); min-height: 530px; }
   .panel-title { height: 61px; min-height: 61px; margin: 8px 8px 4px; padding: 9px 12px; }
   .panel-title h2 { font-size: 15px; }
