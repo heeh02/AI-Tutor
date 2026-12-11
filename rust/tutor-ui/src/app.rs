@@ -25,7 +25,9 @@ use crate::{
     navigation::{AppView, RouteListener},
     preview_browser::{hidden, VisibilityListener},
     product_workflow,
-    recording_draft::{FinalText, RecordingDraft, RecordingTicket, ReviewKind, SubmittedDraft},
+    recording_draft::{
+        FinalText, PendingRecording, RecordingDraft, RecordingTicket, ReviewKind, SubmittedDraft,
+    },
     speech_intent::{SpeechIntent, SpeechKey},
     submission_recovery::{
         self, Attempt as SubmissionAttempt, Operation, Recovery, SavedIntent,
@@ -171,7 +173,7 @@ pub enum Msg {
     VoiceRecordStart,
     VoiceAudioStatus(RecordingTicket, ApiResult),
     RecordStart,
-    RecordStarted(AudioTicket, ApiResult),
+    RecordStarted(AudioTicket, Result<PendingRecording, String>),
     RecordEnd,
     RecordTimeout(AudioTicket, RecordingTicket),
     Transcript(AudioTicket, RecordingTicket, ApiResult),
@@ -1154,6 +1156,9 @@ impl App {
     }
     fn clear_recording(&mut self) {
         self.recording = false;
+        self.record_start_pending = false;
+        self.release_pending = false;
+        self.loop_start_ticket = None;
         self.transcribing = false;
         self.record_timer = None;
         self.record_ticket = None;
@@ -3333,36 +3338,36 @@ impl Component for App {
                         }
                         api("/api/audio/record/start", "POST", Some(payload)).await
                     }
-                    .await;
+                    .await
+                    .and_then(|response| {
+                        PendingRecording::receive(
+                            response,
+                            guard.borrow().valid(&ticket),
+                            Callback::from(Self::discard_bound_recording),
+                        )
+                    });
                     Msg::RecordStarted(ticket, result)
                 });
             }
             Msg::RecordStarted(ticket, result) => {
+                if !self.recording_draft.waiting_for_start(&ticket) {
+                    return false;
+                }
                 let automatic = self.loop_start_ticket.as_ref() == Some(&ticket);
                 if automatic {
                     self.loop_start_ticket = None;
                 }
                 self.record_start_pending = false;
-                if !self.guard.borrow().valid(&ticket)
-                    || !self.recording_draft.is_start(&ticket)
-                    || hidden()
-                {
-                    if let Ok(value) = result {
-                        if let Some(binding) = RecordingTicket::parse(&value) {
-                            Self::discard_bound_recording(binding);
-                        }
-                    }
-                    if self.recording_draft.is_start(&ticket) {
-                        self.clear_recording();
-                    }
+                if !self.guard.borrow().valid(&ticket) || hidden() {
+                    self.clear_recording();
                     if automatic {
                         self.pause_voice_loop(ctx, "start_failed");
                     }
                     return true;
                 }
                 match result {
-                    Ok(value) => {
-                        let Some(binding) = RecordingTicket::parse(&value) else {
+                    Ok(pending) => {
+                        let Some((binding, value)) = pending.claim() else {
                             self.error = t(
                                 &self.ui_language,
                                 "录音响应缺少有效编号，请停止后重新录音。",

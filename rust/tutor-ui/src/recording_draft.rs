@@ -1,6 +1,7 @@
 //! Bound recording results and two explicit, bounded text-review slots.
 use crate::model::{restore_failed_input, AudioTicket};
 use serde_json::{json, Value};
+use yew::Callback;
 
 pub const MAX_DRAFT_CHARS: usize = 4000;
 
@@ -34,6 +35,55 @@ impl RecordingTicket {
             "language":self.language,"recording_generation":self.recording_generation})
     }
 }
+/// Owns a successful microphone start until the active page claims the response.
+pub struct PendingRecording {
+    binding: Option<RecordingTicket>,
+    response: Value,
+    discard: Callback<RecordingTicket>,
+}
+
+impl PendingRecording {
+    pub fn receive(
+        response: Value,
+        current: bool,
+        discard: Callback<RecordingTicket>,
+    ) -> Result<Self, String> {
+        let pending = Self {
+            binding: RecordingTicket::parse(&response),
+            response,
+            discard,
+        };
+        if current {
+            Ok(pending)
+        } else {
+            Err(String::new())
+        }
+    }
+
+    pub fn claim(mut self) -> Option<(RecordingTicket, Value)> {
+        Some((self.binding.take()?, self.response.take()))
+    }
+
+    pub fn claim_if(
+        self,
+        matches: impl FnOnce(&RecordingTicket, &Value) -> bool,
+    ) -> Option<(RecordingTicket, Value)> {
+        if matches(self.binding.as_ref()?, &self.response) {
+            self.claim()
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for PendingRecording {
+    fn drop(&mut self) {
+        if let Some(binding) = self.binding.take() {
+            self.discard.emit(binding);
+        }
+    }
+}
+
 #[derive(Clone)]
 struct RecordingStart {
     intent: AudioTicket,
@@ -306,6 +356,9 @@ impl RecordingDraft {
         self.start
             .as_ref()
             .is_some_and(|start| &start.intent == intent)
+    }
+    pub fn waiting_for_start(&self, intent: &AudioTicket) -> bool {
+        self.binding.is_none() && self.is_start(intent)
     }
     pub fn bind(&mut self, intent: &AudioTicket, binding: RecordingTicket) -> bool {
         if !self.is_start(intent)
@@ -604,6 +657,49 @@ mod tests {
         assert!(state.bind(&intent(1), binding(5, 10)));
         state
     }
+    #[test]
+    fn a_late_start_discards_only_its_own_ticket_while_a_new_recording_waits() {
+        use std::{cell::RefCell, rc::Rc};
+        let discarded = Rc::new(RefCell::new(Vec::new()));
+        let discard = Callback::from({
+            let discarded = discarded.clone();
+            move |ticket: RecordingTicket| discarded.borrow_mut().push(ticket.payload())
+        });
+
+        let mut state = RecordingDraft::default();
+        state.observe("A", "learner-a", 4, "zh");
+        assert!(state.begin(intent(1), ""));
+        let first = binding(5, 10);
+        let message = PendingRecording::receive(first.payload(), true, discard.clone()).unwrap();
+        state.cancel_recording();
+        assert!(state.begin(intent(2), ""));
+        assert!(!state.waiting_for_start(&intent(1)));
+        drop(message);
+        assert_eq!(*discarded.borrow(), vec![first.payload()]);
+        assert!(state.waiting_for_start(&intent(2)));
+
+        let second = binding(6, 11);
+        let mut echo = second.payload();
+        echo["voice_loop"] = json!({"loop_epoch": 3});
+        let claimed = PendingRecording::receive(echo.clone(), true, discard.clone())
+            .unwrap()
+            .claim();
+        assert_eq!(claimed, Some((second.clone(), echo)));
+        assert!(state.bind(&intent(2), second.clone()));
+        assert!(!state.waiting_for_start(&intent(2)));
+        assert_eq!(state.active_binding(), Some(second.clone()));
+
+        // An HTTP response that arrives after invalidation is discarded before
+        // it can be queued to the component (including after unmount).
+        let retired = binding(5, 9);
+        assert!(PendingRecording::receive(retired.payload(), false, discard).is_err());
+        assert_eq!(
+            *discarded.borrow(),
+            vec![first.payload(), retired.payload()]
+        );
+        assert_eq!(state.active_binding(), Some(second));
+    }
+
     #[test]
     fn activity_carry_requires_an_observed_empty_owner_and_preserves_review_choices() {
         let mut state = draft("");

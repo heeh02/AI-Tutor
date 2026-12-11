@@ -11,7 +11,7 @@ use crate::{
     model::{AudioTicket, IntentGuard},
     motion_intent::MotionCancelReason,
     preview_browser::hidden,
-    recording_draft::RecordingTicket,
+    recording_draft::{PendingRecording, RecordingTicket},
 };
 use gloo_timers::callback::Timeout;
 use serde_json::{json, Value};
@@ -28,39 +28,6 @@ pub enum QuestionEvent {
     ),
     Stopped(QuestionCapture, AudioTicket, RecordingTicket, ApiResult),
     Timeout(QuestionCapture),
-}
-
-/// A successful start owns the microphone even if its Yew message is never delivered.
-pub struct PendingRecording {
-    binding: Option<RecordingTicket>,
-    response: Value,
-    discard: Callback<RecordingTicket>,
-}
-
-impl PendingRecording {
-    fn new(response: Value, discard: Callback<RecordingTicket>) -> Self {
-        Self {
-            binding: RecordingTicket::parse(&response),
-            response,
-            discard,
-        }
-    }
-
-    fn accept(mut self, capture: &QuestionCapture) -> Option<RecordingTicket> {
-        if capture.matches_start(self.binding.as_ref()?, &self.response) {
-            self.binding.take()
-        } else {
-            None
-        }
-    }
-}
-
-impl Drop for PendingRecording {
-    fn drop(&mut self) {
-        if let Some(binding) = self.binding.take() {
-            self.discard.emit(binding);
-        }
-    }
 }
 
 #[derive(Default)]
@@ -180,17 +147,11 @@ impl QuestionRecorder {
             .await
             .and_then(|response| {
                 let owner = capture.clone();
-                let pending = PendingRecording::new(
+                PendingRecording::receive(
                     response,
-                    Callback::from(move |binding| {
-                        discard_question_recording(&owner, binding);
-                    }),
-                );
-                if guard.borrow().valid(&ticket) {
-                    Ok(pending)
-                } else {
-                    Err(String::new())
-                }
+                    guard.borrow().valid(&ticket),
+                    Callback::from(move |binding| discard_question_recording(&owner, binding)),
+                )
             });
             Msg::QuestionRecording(QuestionEvent::Started(capture, ticket, result))
         });
@@ -250,7 +211,9 @@ impl QuestionRecorder {
                 }
                 match result {
                     Ok(pending) => {
-                        let Some(binding) = pending.accept(&capture) else {
+                        let Some((binding, _)) = pending
+                            .claim_if(|binding, response| capture.matches_start(binding, response))
+                        else {
                             self.cancel(page.guard);
                             self.voice = AnswerVoice::Unavailable(capture);
                             return Ok(true);
@@ -424,19 +387,24 @@ mod tests {
         let event = QuestionEvent::Started(
             capture.clone(),
             IntentGuard::default().capture(),
-            Ok(PendingRecording::new(response.clone(), discard.clone())),
+            PendingRecording::receive(response.clone(), true, discard.clone()),
         );
         drop(event);
         assert_eq!(*discarded.borrow(), vec![binding.clone()]);
 
-        let accepted = PendingRecording::new(response.clone(), discard.clone()).accept(&capture);
-        assert_eq!(accepted, Some(binding.clone()));
+        let matches_question =
+            |binding: &RecordingTicket, reply: &Value| capture.matches_start(binding, reply);
+        let accepted = PendingRecording::receive(response.clone(), true, discard.clone())
+            .unwrap()
+            .claim_if(matches_question);
+        assert_eq!(accepted, Some((binding.clone(), response.clone())));
         assert_eq!(discarded.borrow().len(), 1);
 
         let mut mismatched = response;
         mismatched["answer_target"]["question"]["event_id"] = json!("different");
-        assert!(PendingRecording::new(mismatched, discard)
-            .accept(&capture)
+        assert!(PendingRecording::receive(mismatched, true, discard)
+            .unwrap()
+            .claim_if(matches_question)
             .is_none());
         assert_eq!(*discarded.borrow(), vec![binding.clone(), binding]);
     }
