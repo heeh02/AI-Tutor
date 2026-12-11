@@ -36,6 +36,11 @@
       "companion-scene-controller.js",
       "companion-scene-host.js",
       "companion-scene-pointing.js",
+      "companion-presentation.js",
+      "companion-scene-contract.js",
+      "companion-scene-http.js",
+      "companion-scene-journal.js",
+      "companion-scene-activity.js",
       "companion-scene-product.js"
     ]
   },
