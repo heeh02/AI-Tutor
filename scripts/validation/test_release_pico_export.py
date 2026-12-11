@@ -26,6 +26,7 @@ class PicoExportTest(unittest.TestCase):
         self.project.mkdir(parents=True)
         (self.repo / "scripts").mkdir()
         shutil.copyfile(ROOT / EXPORTER, self.repo / EXPORTER)
+        shutil.copyfile(ROOT / ".gitattributes", self.repo / ".gitattributes")
         (self.repo / "LICENSE").write_text("source license")
         (self.project / "settings.gradle.kts").write_text('include(":app")')
         (self.project / "gradlew").write_bytes(b"#!/bin/sh\n")
@@ -75,6 +76,18 @@ class PicoExportTest(unittest.TestCase):
         for name, entry in provenance["files"].items():
             self.assertEqual((a / name).read_bytes(), (b / name).read_bytes())
             self.assertEqual(hashlib.sha256((a / name).read_bytes()).hexdigest(), entry["sha256"])
+
+    def test_clean_autocrlf_checkout_keeps_the_pinned_exporter(self):
+        self.git("config", "core.autocrlf", "true")
+        exporter = self.repo / EXPORTER
+        exporter.unlink()
+        self.git("checkout", "HEAD", "--", EXPORTER)
+        self.assertEqual(self.git("diff", "--", EXPORTER), "")
+        self.run_cli(self.directory / "clean")
+        with exporter.open("ab") as out:
+            out.write(b"\n# local edit\n")
+        self.assertIn("run the exporter from source commit",
+                      self.run_cli(self.directory / "edited", False))
 
     def test_corrupt_model_leaves_no_output(self):
         destination = self.directory / "bad"

@@ -13,6 +13,7 @@ rust/ai-tutor/src/store/history.rs text eol=lf
 # Release evidence hashes must survive checkout on either validation host.
 scripts/*.ps1 text eol=lf
 scripts/validation/*release* text eol=lf
+scripts/export_pico_release.py text eol=lf
 # These source and fixture bytes have committed SHA-256 or byte-size contracts.
 rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/manifest.json text eol=lf
 rust/ai-tutor/tests/fixtures/diagnostic_postfreeze_v2/labels.jsonl text eol=lf

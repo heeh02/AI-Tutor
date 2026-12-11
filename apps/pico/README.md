@@ -23,4 +23,12 @@ At the generated repository root, run `./gradlew assembleRelease` with Android p
 
 `release-provenance.json` records the source commit, the exporter version and digest, the model pin digest, and SHA-256 plus Git modes for all payload files. The manifest excludes itself. Apply changes in the source repository and regenerate the delivery tree. The development package name is `io.github.heeh02.aicompanion`; confirm ownership before the first platform submission. See [third-party notices](THIRD_PARTY.md).
 
+When staging a generated delivery repository for Vibe Lab, set the launcher's executable bit in the Git index. On Windows the filesystem can omit that bit even when the export manifest records it. Run these commands at the delivery root before committing, and check that the last command reports `100755` for `gradlew` so the Linux builder can launch it.
+
+```sh
+git add .
+git update-index --chmod=+x -- gradlew
+git ls-files --stage -- gradlew
+```
+
 On a PICO Space Pro, verify cold launch, model appearance, coexistence with another window, device microphone permission, record/replay/cancel, and hide/return with no old audio. A successful Android build does not exercise the headset's spatial compositor or media devices.
