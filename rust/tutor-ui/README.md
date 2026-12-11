@@ -1,8 +1,8 @@
-# Rust WebAssembly 儿童成长陪伴工作台
+# Rust WebAssembly 陪伴工作台
 
-工作台的界面组件、状态轮询、HTTP 请求、目标选择、教学交互、录音操作代次、显示确认和记忆操作全部由 Rust 实现，使用 Yew 0.21 编译为 WebAssembly。
+工作台使用 Yew 0.21 编译为 WebAssembly。Rust 组件管理页面导航、会话轮询、录音草稿、回复显示确认与记忆操作。`src/app/motion.rs` 将动作会话与当前页面挂载的渲染器绑定，`src/app/question_recording.rs` 管理回答单个学习问题时的录音请求和取消。
 
-`frontend/index.html`、`frontend/style.css`、`frontend/home.css` 是浏览器的静态展示资源。`frontend/bootstrap.js` 仅导入并初始化 wasm-bindgen 生成的模块；应用业务逻辑没有 JavaScript／TypeScript 实现。wasm-bindgen 自动生成的 JavaScript 负责浏览器与 WebAssembly 的标准绑定。
+`frontend/bootstrap.js` 注册角色与房间的自定义元素，并初始化 wasm-bindgen 模块。Three.js 负责渲染。专用场景活动在 `frontend/companion-scene-activity.js` 管理一次任务的请求、取消与恢复，HTTP 传输位于 `frontend/companion-scene-http.js`。客户端只根据服务确认的执行结果展示已完成的任务步骤。
 
 构建：
 

@@ -1,6 +1,6 @@
 # Rust WebAssembly 工作台
 
-所有界面、网络请求、按键语音、投递确认、记忆操作和过期结果保护均位于 `rust/tutor-ui/src`，使用Rust/Yew并编译为WebAssembly。
+`rust/tutor-ui/src` 使用 Rust/Yew 管理页面导航、按键语音、回复显示确认和记忆操作。浏览器中的角色与房间由 Three.js 渲染。`companion-scene-product.js` 提供场景控件，`companion-scene-activity.js` 通过同源服务协调场景任务，并以服务回执确认进度。
 
 运行资产：`frontend/dist`。HTML/CSS及wasm-bindgen自动生成的浏览器桥接文件由本机Rust服务同源提供。没有React、TypeScript、Node或npm运行依赖。
 
