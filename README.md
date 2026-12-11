@@ -2,7 +2,15 @@
 
 一个能延续对话、记住明确偏好，并与你聊天、编故事、探索和学习的空间伙伴。日常陪伴是默认体验，教学是按需参与的活动。
 
-当前可运行产品是 **Windows 本机应用**，采用 Rust 服务、Yew 界面和 Three.js 场景，支持中英文、键盘操作与减少动态效果。PICO Space Pro 共享空间客户端是下一阶段重点；具体范围与完成标准见[当前产品方向](docs/product-direction.md)。
+当前完整对话链路运行在 **Windows 本机应用**，采用 Rust 服务、Yew 界面和 Three.js 场景，支持中英文、键盘操作与减少动态效果。PICO Space Pro 是新的主要空间客户端方向；[当前产品方向](docs/product-direction.md)定义完整头显陪伴体验的完成标准。
+
+| 入口 | 当前实现 |
+| --- | --- |
+| Windows 桌面 | 对话、活动、明确偏好与来源记忆，连接本机输入和播报 |
+| [浏览器 WebXR](frontend/README.md#webxr-会话回顾) | 回顾已确认回复、与角色互动、查看草稿并返回桌面继续 |
+| [PICO 原生客户端](apps/pico/README.md) | Shared Space 空间容器、角色模型、头显本机录音回听；在线对话与记忆接口待接入 |
+
+PICO 源码由固定提交导出为单应用 Gradle 根工程，供独立构建和 Vibe Lab 发行准备。真实头显显示、设备音频和平台云构建仍需验证。
 
 ## 产品体验
 
@@ -117,6 +125,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps
 rust/ai-tutor/       本机服务、教学、记忆、设备与 API
 rust/tutor-ui/       Yew 界面与交互状态
 frontend/            3D 场景、静态资源、样式与 WebAssembly 构建
+apps/pico/           PICO 原生空间客户端；独立 Gradle 发行树由脚本生成
 scripts/             安装、构建、本地服务和验证工具
 models/              模型来源、版本、许可与校验清单
 docs/                当前产品、架构与开发说明

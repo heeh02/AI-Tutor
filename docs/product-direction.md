@@ -35,7 +35,11 @@ The current Rust workspace remains the migration base. Add a service composition
 
 ## PICO source and delivery
 
-Use `apps/pico/` as the proposed source location for the Kotlin/Spatial client. Produce a Gradle-root release repository from a fixed source commit for Vibe Lab. The release repository is generated, not another manually edited product. Record source SHA, contract/exporter versions and required asset hashes.
+The Kotlin/Spatial client lives in [`apps/pico/`](../apps/pico/README.md). It currently implements a Shared Space Volumetric container, the shared character asset and a short headset-local record/replay interaction. It has no second session or memory store. Online companion turns, ASR/TTS and cross-client continuity remain service-integration work; the microphone check is not a conversation.
+
+[`scripts/export_pico_release.py`](../scripts/export_pico_release.py) produces a Gradle-root delivery tree from a fixed source commit and the existing verified character pin. The release repository is generated, not another manually edited product. The export records the source SHA, exporter version and digest, Git file modes, and all payload hashes. Build and device verification instructions live with the client.
+
+The desktop WebXR room is a separate interaction surface for already confirmed replies and draft handoff. It uses the current session snapshot; it does not turn its frames into desktop display receipts or provide headset-local conversation audio.
 
 Adopt useful fork work in coherent slices: character assets first, WebXR interactions as an experience reference, shared browsing as an optional later activity. Preserve source commits and contributor attribution. Adapt to current contracts and the existing release asset inventory.
 

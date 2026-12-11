@@ -5,6 +5,8 @@
 | 需要查找的内容 | 入口 |
 | --- | --- |
 | 桌面 Rust 服务与命令行 | [服务结构](RUST_ARCHITECTURE.md) · [CLI](CLI.md) |
+| PICO 原生空间客户端与 Gradle 发行导出 | [客户端构建与设备验证](../apps/pico/README.md) |
+| 浏览器空间房间与当前 UI 所有权 | [前端说明](../frontend/README.md) |
 | 陪伴、会话、记忆与教学模块的既有设计 | [陪伴平台架构](COMPANION_PLATFORM_ARCHITECTURE.md) |
 | 运动、场景和指向测试的共享输入 | [动作夹具](../tests/fixtures/motion/) · [场景夹具](../tests/fixtures/scene/) · [跨端合同检查](../tests/support/) |
 | 旧 SQLite 数据的迁移与恢复 | [冻结的数据库样本及原始哈希](../rust/ai-tutor/tests/support/e13_recovery_fixtures/) |
