@@ -46,4 +46,6 @@ Exceptions are normal engineering decisions. Record the affected path, reason, v
 
 When the check runs in GitHub CI with `--pr-event`, put one literal `Structure-exception: path=reason` line per exception in the PR body. It has the same meaning as the CLI option. Exceptions are exact paths, need a reason, and must correspond to a finding in that change; there is no permanent wildcard allowlist.
 
+Editing the PR body reruns the separate, lightweight repository-structure workflow with that updated body. Full release checks run for source revisions; a documentation-only PR-body edit does not repeat them.
+
 Report what changed, the relevant tests actually run, and material unverified behavior. Keep source-level, browser, model and physical-device results distinct. Do not regenerate old evidence under a new commit identity.

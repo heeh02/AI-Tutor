@@ -1,0 +1,31 @@
+name: Repository structure
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repository-structure-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  structure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check changed paths and current PR exceptions
+        env:
+          STRUCTURE_TARGET: ${{ github.event.pull_request.base.sha }}
+          STRUCTURE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/check_repository_structure.py --base "$STRUCTURE_TARGET" --head "$STRUCTURE_HEAD" --pr-event "$GITHUB_EVENT_PATH"

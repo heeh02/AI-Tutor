@@ -92,16 +92,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check newly introduced repository structure
-        if: github.event_name == 'pull_request'
-        env:
-          STRUCTURE_TARGET: ${{ github.event.pull_request.base.sha }}
-          STRUCTURE_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python scripts/check_repository_structure.py --base "$STRUCTURE_TARGET" --head "$STRUCTURE_HEAD" --pr-event "$GITHUB_EVENT_PATH"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
