@@ -54,9 +54,21 @@ export function productHarness(t, name, { lateRobot = false } = {}) {
     demo.setConnected(true);
     return demo;
   }
+  // The synthetic frame clock can outrun the native WebCrypto worker under
+  // load. Wait for actual SHA-256 work, preserving caller-controlled delays.
+  const digests = new Set();
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  t.mock.method(crypto.subtle, 'digest', (...args) => {
+    const pending = digest(...args);
+    digests.add(pending);
+    const done = () => digests.delete(pending);
+    pending.then(done, done);
+    return pending;
+  });
   async function pump(until, count = 120) {
     for (let i = 0; i < count; i++) {
       await turn();
+      if (digests.size) await Promise.allSettled([...digests]);
       if (until()) return;
       for (const demo of mounts) {
         const robot = demo.nodes?.robot;
