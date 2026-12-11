@@ -46,3 +46,11 @@ configurations.configureEach {
     exclude(group = "androidx.compose.ui", module = "ui-text")
     exclude(group = "androidx.compose.foundation", module = "foundation")
 }
+
+tasks.named("preBuild") {
+    doFirst {
+        check(file("src/main/assets/companion/whale-child.glb").isFile) {
+            "Build the prepared Gradle root from scripts/export_pico_release.py (see README.md)."
+        }
+    }
+}
