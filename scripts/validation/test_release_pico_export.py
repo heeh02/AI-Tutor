@@ -38,6 +38,7 @@ class PicoExportTest(unittest.TestCase):
         (self.assets / "ATTRIBUTION.md").write_text("fixture author")
         self.git("init", "-q")
         self.git("add", ".")
+        self.git("update-index", "--chmod=+x", "apps/pico/gradlew")
         self.git("commit", "-qm", "source")
         self.commit = self.git("rev-parse", "HEAD").strip()
         self.model.write_bytes(data)
@@ -53,8 +54,7 @@ class PicoExportTest(unittest.TestCase):
         return result.stderr
 
     def test_fixed_commit_exports_identical_bytes_from_dirty_worktree(self):
-        self.git("add", self.project / "settings.gradle.kts")
-        (self.project / "settings.gradle.kts").write_text("uncommitted")
+        (self.project / "settings.gradle.kts").write_text("new revision")
         (self.project / "local.properties").write_text("machine settings")
         self.git("add", self.project / "settings.gradle.kts")
         self.git("commit", "-qm", "newer source")
@@ -68,6 +68,7 @@ class PicoExportTest(unittest.TestCase):
         self.assertEqual(provenance["source_commit"], self.commit)
         self.assertEqual((a / "settings.gradle.kts").read_text(), 'include(":app")')
         self.assertFalse((a / "local.properties").exists())
+        self.assertEqual(provenance["files"]["gradlew"]["mode"], "100755")
         self.assertTrue(os.access(a / "gradlew", os.X_OK))
         paths = {p.relative_to(a).as_posix() for p in a.rglob("*") if p.is_file()}
         self.assertEqual(paths - {"release-provenance.json"}, set(provenance["files"]))
