@@ -52,14 +52,14 @@ pub(in crate::server) fn attach_omni_frame(
         .and_then(|messages| messages.last_mut())
         .filter(|message| message["role"] == "user")
         .and_then(|message| message.get_mut("content"))
-        .ok_or_else(|| anyhow!("当前画面只能随最后一条孩子消息提交"))?;
+        .ok_or_else(|| anyhow!("当前画面只能随最后一条用户消息提交"))?;
     if let Some(text) = content.as_str() {
         *content = json!([{"type":"text","text":text}]);
     }
     let parts = content
         .as_array_mut()
-        .ok_or_else(|| anyhow!("孩子消息格式无效"))?;
-    ensure!(parts.len() < 16, "孩子消息内容过多");
+        .ok_or_else(|| anyhow!("用户消息格式无效"))?;
+    ensure!(parts.len() < 16, "用户消息内容过多");
     parts.push(json!({"type":"image_url","image_url":{"url":url}}));
     let object = request.as_object_mut().unwrap();
     object.remove("include_current_frame");

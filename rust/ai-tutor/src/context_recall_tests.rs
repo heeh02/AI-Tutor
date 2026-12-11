@@ -24,6 +24,29 @@ fn resume(store: &Store, lid: &str, sid: &str, nonce: &str) -> Result<String> {
 }
 
 #[test]
+fn sourced_recall_respects_the_selected_language_and_keeps_names_verbatim() {
+    let mut request = json!({"request_id":"recall","context":{
+        "language":"en-US","user_input":"之前的作品叫什么名字？","current_user_event_id":"question",
+        "evidence":[{"event_id":"question","session_relation":"current","event_status":"active"},
+            {"event_id":"name","event_version":1,"event_kind":"learner_statement","event_status":"active",
+             "session_id":"earlier","ancestor_depth":1,"session_relation":"selected_ancestor"}],
+        "activity_recall":[{"kind":"project","subject":"project","name":"彩虹桥","source_event_id":"name",
+            "source_version":1,"session_id":"earlier","ancestor_depth":1}]
+    }});
+    let answer = verified_recall_answer(&request).unwrap();
+    assert_eq!(answer["reply_text"], "You called your work “彩虹桥”.");
+    assert!(selected_recall_prompt(&request["context"]).unwrap().starts_with("Activity records"));
+    assert!(!supported_recall_wording(&request, &json!({"reply_text":"作品叫彩虹桥。"}), &answer));
+
+    request["context"]["language"] = json!("zh-CN");
+    request["context"]["user_input"] = json!("What was our project called last time?");
+    let answer = verified_recall_answer(&request).unwrap();
+    assert_eq!(answer["reply_text"], "你当时给作品取的名字是“彩虹桥”。");
+    assert!(selected_recall_prompt(&request["context"]).unwrap().starts_with("回答回忆问题时"));
+    assert!(!supported_recall_wording(&request, &json!({"reply_text":"You named it 彩虹桥."}), &answer));
+}
+
+#[test]
 fn latest_active_declaration_follows_only_the_selected_chain_and_registers_the_sources()
 -> Result<()> {
     let dir = tempfile::tempdir()?;

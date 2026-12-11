@@ -236,9 +236,7 @@ pub(crate) fn verified_recall_answer(request: &Value) -> Option<Value> {
         .unwrap_or_default();
     let mut lines = Vec::new();
     let mut ids = Vec::new();
-    let en = !question
-        .chars()
-        .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
+    let en = recall_uses_english(ctx);
     let mut cite = |row: &Value| -> Option<()> {
         let id = row["source_event_id"].as_str()?;
         let source = evidence.iter().find(|e| {
@@ -402,29 +400,26 @@ pub(crate) fn supported_recall_wording(request: &Value, draft: &Value, answer: &
     if !words.to_lowercase().contains(&name.to_lowercase()) {
         return false;
     }
-    let frames: &[&str] = if asked.team {
-        &[
-            "",
-            "队名是",
-            "我们的队名是",
-            "你们队叫",
-            "Your team was called ",
-            "Your team name was ",
-        ]
-    } else {
-        &[
-            "",
+    if actual == normalize(name) {
+        return true;
+    }
+    let frames: &[&str] = match (recall_uses_english(ctx), asked.team) {
+        (true, true) => &["Your team was called ", "Your team name was "],
+        (false, true) => &["队名是", "我们的队名是", "你们队叫"],
+        (true, false) => &[
+            "Your work was called ",
+            "You named it ",
+            "Our project was called ",
+            "You called your project ",
+        ],
+        (false, false) => &[
             "作品叫",
             "我们的作品叫",
             "你的作品叫",
             "上次的作品叫",
             "上次我们的作品叫",
             "你给作品起名叫",
-            "Your work was called ",
-            "You named it ",
-            "Our project was called ",
-            "You called your project ",
-        ]
+        ],
     };
     frames
         .iter()
