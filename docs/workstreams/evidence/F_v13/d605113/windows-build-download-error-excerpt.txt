@@ -1,3 +1,0 @@
-2026-12-01T08:49:27.7089442Z {"archive_sha256": "1731ef20764ad8410affb147d2bbead8dd5df29acd6f907d2b1229df13371146", "downloaded": true, "files": {"models/companion/whale-child.glb": "7f1ac3f2282e5cbcb5468939667d2ba61469d4c30a534cdb2e7799f4d020cccb", "models/companion/whale-full.png": "cc570522ae5887cb97a9bb33505e357b137fc41e6e4956554071db67b8e08274", "models/companion/whale-lips.png": "f4ef4da3f1641688817e322ecf6d744a982d52c58a0e37b583575b80f496e83a"}, "manifest_sha256": "284a9fd4cf90daff511ae510aceebd503d3958e3332408105611b348c21616a6", "schema_version": 1}
-2026-12-01T08:49:28.2723529Z HTTP Error 618: jwt:expired
-2026-12-01T08:49:28.3326986Z ##[error]Process completed with exit code 1.

@@ -12,7 +12,7 @@ const all = ['left', 'right', 'bent', 'opaque', 'transparent', 'offscreen', 'mov
 const selected = process.env.B_POINTING_V13_CASES?.split(',') ?? all;
 assert.ok(selected.length && new Set(selected).size === selected.length && selected.every(name => all.includes(name)));
 const fixturePath = './fixtures/companion-scene-pointing-v13.mjs';
-const layoutPath = '../../docs/workstreams/B_V13_POINTING_EXAMPLES.json';
+const layoutPath = '../../tests/fixtures/scene/pointing_examples_v13.json';
 const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Two teaching props</title><style>body{margin:0;background:#edf1f3}#stage{width:450px;height:320px}
 #stage ai-tutor-robot{display:block;width:100%;height:100%}</style></head>

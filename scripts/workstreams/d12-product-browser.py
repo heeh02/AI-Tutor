@@ -121,7 +121,7 @@ def test_workspace(explicit):
     with tempfile.TemporaryDirectory(prefix="ai-tutor-d12-") as tmp:
         shadow = Path(tmp)
         paths = subprocess.check_output(["git","ls-files","-z","--cached","--others","--exclude-standard","--",
-            "Cargo.toml","Cargo.lock",".cargo","rust","scripts","docs","frontend/robot-companion.css","frontend/tests/fixtures",
+            "Cargo.toml","Cargo.lock",".cargo","rust","scripts","tests","frontend/robot-companion.css","frontend/tests/fixtures",
             "configs","models/qwen-omni/download-manifest.json","models/qwen-omni/model.safetensors.index.json","prompts","integrations","implementation-package","vendor"],
             cwd=ROOT).split(b"\0")
         for name in paths:
@@ -133,7 +133,7 @@ def test_workspace(explicit):
                     shutil.copy2(source,shadow/relative)
         for name,target,marker in PATCHES:
             if marker not in (shadow/target).read_text(encoding="utf-8"):
-                subprocess.run(["git","apply",str(ROOT/"docs/workstreams/patches"/name)],cwd=shadow,check=True)
+                subprocess.run(["git","apply",str(ROOT/"tests/support/patches"/name)],cwd=shadow,check=True)
         yield shadow
 
 
@@ -382,7 +382,7 @@ def main():
             if core_digest != source_digest:
                 raise ValueError("The explicit test workspace contains different Rust sources; run from that candidate checkout")
             summary["test_source_sha256"] = {path:release.hash_file(workspace/path) for path in TEST_SOURCES}
-            summary["test_overlay"] = {name:{"patch_sha256":release.hash_file(ROOT/"docs/workstreams/patches"/name),
+            summary["test_overlay"] = {name:{"patch_sha256":release.hash_file(ROOT/"tests/support/patches"/name),
                     "compiled_source_sha256":release.hash_file(workspace/target)} for name,target,_ in PATCHES}
             exe = compile_test(cargo, workspace, env, out)
             summary["rust_executable_sha256"] = release.hash_file(exe)

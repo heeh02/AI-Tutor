@@ -1,7 +1,0 @@
-
-running 2 tests
-test server::recording::tests::proposed_answer_receipt_two_sqlite_connections_commit_one_fact_and_reject_ticket_reuse ... ok
-test server::recording::tests::proposed_answer_route_durable_restart_redaction_and_reviewed_text ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 856 filtered out; finished in 0.34s
-

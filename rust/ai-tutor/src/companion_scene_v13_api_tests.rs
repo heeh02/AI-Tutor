@@ -477,7 +477,7 @@ async fn a13_http_capacity_and_poll_races_preserve_tombstones_and_one_grant() ->
 }
 
 const ACTIVITY_FIXTURE: &str =
-    include_str!("../../../docs/workstreams/A13_FIXTURES/activity_wire.json");
+    include_str!("../../../tests/fixtures/scene/activity_wire.json");
 
 // Until PM freezes the extension, only the proposed create dispatch is mounted here.
 // Every other endpoint, the auth middleware and all backing state are the application’s.
@@ -694,7 +694,7 @@ async fn renderer_peer(options: &Value) -> Result<Value> {
     let output = directory.path().join("verified.json");
     std::fs::write(&input, serde_json::to_vec(options)?)?;
     let driver = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/workstreams/A13_FIXTURES/scene_peer.test.mjs");
+        .join("../../tests/support/scene_peer.mjs");
     let mut node = tokio::process::Command::new("node");
     node.args(["--test", "--test-reporter=tap"])
         .arg(driver)

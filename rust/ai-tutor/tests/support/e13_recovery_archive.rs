@@ -7,9 +7,7 @@ use std::{
 };
 
 pub fn published_bytes(name: &str) -> Result<Vec<u8>> {
-    let index: Value = serde_json::from_str(include_str!(
-        "../../../../docs/workstreams/e12_evidence/fixture-files.json"
-    ))?;
+    let index: Value = serde_json::from_str(include_str!("e13_recovery_fixtures/fixture-files.json"))?;
     let entry = index["files"]
         .as_array()
         .context("published fixture index")?

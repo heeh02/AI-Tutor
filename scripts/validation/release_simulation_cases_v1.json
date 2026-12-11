@@ -104,7 +104,7 @@
         "scripts/validation/release_graphics_diagnostics.py"
       ],
       "input_files": [
-        "docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json"
+        "tests/fixtures/scene/s1_scenes_v1.json"
       ],
       "argv": [
         "{python}",

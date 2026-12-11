@@ -3,7 +3,7 @@
 use super::*;
 use crate::companion::{ReportedJointPose, StartPoseSnapshot, validate_arm_start};
 
-const GOLDEN: &str = include_str!("../../../docs/workstreams/A_V12_FIXTURES/c1_v12_golden.json");
+const GOLDEN: &str = include_str!("../../../tests/fixtures/motion/c1_v12_golden.json");
 const COOKIE: &str = "ai_tutor_local=synthetic-motion-token";
 const REGISTER: &str = "companion/renderer/register";
 const OBSERVE: &str = "companion/renderer/observe";
@@ -1003,7 +1003,7 @@ async fn v12_http_real_b_serializer_retries_dropped_acknowledgements() -> Result
     let mut calls = transport!(app);
     let core = Core::serve(app.clone()).await?;
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/workstreams/A_v12_contract_check.mjs");
+        .join("../../tests/support/motion_contract.mjs");
     let mut node = tokio::process::Command::new("node");
     node.arg(script)
         .arg("--core")
@@ -1394,7 +1394,7 @@ async fn v12_http_proposed_sequence_rejected_second_node_is_terminal_and_never_i
     Ok(())
 }
 
-#[path = "../../../docs/workstreams/A13_FIXTURES/kernel_clock.rs"]
+#[path = "../tests/support/kernel_clock.rs"]
 mod a13_clock;
 
 #[test]

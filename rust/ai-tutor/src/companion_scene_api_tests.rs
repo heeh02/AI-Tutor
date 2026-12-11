@@ -3,7 +3,7 @@
 use super::*;
 
 const SCENE_FIXTURE: &str =
-    include_str!("../../../docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json");
+    include_str!("../../../tests/fixtures/scene/s1_scenes_v1.json");
 const COOKIE: &str = "ai_tutor_local=synthetic-motion-token";
 const BIND: &str = "companion/scene/bind";
 const SCENE_OBSERVE: &str = "companion/scene/observe";

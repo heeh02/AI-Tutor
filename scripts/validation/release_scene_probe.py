@@ -16,7 +16,7 @@ from release_browser_smoke import ProbeIssue, owned_server
 from release_evidence import captured_log, file_record
 from release_http_smoke import HttpClient, SmokeFailure
 
-FIXTURE = 'docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json'
+FIXTURE = 'tests/fixtures/scene/s1_scenes_v1.json'
 DRIVERS = tuple('frontend/tests/'+f for f in ('companion-scene-product.browser.mjs',
                 'companion-v12-browser-evidence.mjs','companion-webgl-fixture.mjs'))
 MODES = ('direct','moved','detour','blocked','stop')

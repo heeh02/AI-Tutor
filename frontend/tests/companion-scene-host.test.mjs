@@ -790,7 +790,7 @@ test('editing a noncollidable decoration preserves the original step and its mea
 });
 
 test('two independent registered props select opposite arms and bounded six-axis plans without changing live matrices', async t => {
-  const { default: fixture } = await import('../../docs/workstreams/B_V13_POINTING_EXAMPLES.json', { with: { type: 'json' } });
+  const { default: fixture } = await import('../../tests/fixtures/scene/pointing_examples_v13.json', { with: { type: 'json' } });
   const { x, z, yaw } = fixture.robot;
   const h = mount(t), { host } = createHost(t, h, { initialPose: { x, z, yaw }, entities: fixture.entities });
   const robot = h.robot, root = getRoot(robot);

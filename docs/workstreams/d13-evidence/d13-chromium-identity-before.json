@@ -1,9 +1,0 @@
-{
-  "client_sha256": "68b29fc32201ab04470c8ce36453b20cda8d694b170e66911c1ed0e53c38a0f8",
-  "playwright_version": "1.62.0",
-  "browser_version": "151.0.7922.34",
-  "legacy_error": "CDPSession.send: Protocol error (Browser.getBrowserCommandLine): Command line not returned because --enable-automation not set.",
-  "browser_process_count": 1,
-  "enable_automation_in_running_argv": false,
-  "observed_running_executable_sha256": "e11fc9ce65c96313476f7ee9844b6fb6a9220fb048693cfe9eee00acf4170a9f"
-}

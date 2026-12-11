@@ -40,3 +40,7 @@ scripts/omni-service/vendor/__init__.py text eol=lf
 scripts/omni-service/vendor/modeling_qwen2_5_omni_low_VRAM_mode.py text eol=lf
 scripts/omni-service/vendor/source.json text eol=lf
 scripts/omni-service/vendor/QWEN_LICENSE text eol=lf
+# Shared contract and overlay inputs are hashed in test and release receipts.
+tests/fixtures/scene/*.json text eol=lf
+tests/fixtures/motion/*.json text eol=lf
+tests/support/patches/*.patch text eol=lf

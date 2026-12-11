@@ -1,8 +1,0 @@
-{
-  "source": "064b1ee11d9447dbdd0a209e8874a5a1d854754f",
-  "tree": "42ffd1e44b6e4967c9ec4dc37c598ed6c688f564",
-  "parent": "b63c3fd9919c26e5dd77887dc6ca30ba098ea23f",
-  "scope": "Local validation trial only. F-owned release inventory patch adds 4 modules; not applied to B production branch.",
-  "patch_sha256": "298cac64e8a99612302a458b7844be713ac87e32744d3f9e9b8b907556c60b8a",
-  "bundle_sha256": "7a0c00f00c9b819e771f93f85bd45e881c6fc528cbb9dc1b438109684bad802c"
-}

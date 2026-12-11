@@ -1,6 +1,0 @@
-
-running 1 test
-test server::integration_contract_tests::d12_browser_tests::d12_product_browser ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 821 filtered out; finished in 28.01s
-

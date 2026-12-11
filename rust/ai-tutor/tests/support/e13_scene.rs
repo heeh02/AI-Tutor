@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-const VECTORS: &str = include_str!("../../../../docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json");
+const VECTORS: &str = include_str!("../../../../tests/fixtures/scene/s1_scenes_v1.json");
 const WORLD: &str = "e13-synthetic-scene";
 const MOTION_RIG: &str = "lite_motion_v1";
 
