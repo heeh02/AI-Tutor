@@ -55,6 +55,7 @@ mod tutor_display;
 mod tutor_stream;
 mod tutor_stream_state;
 mod view;
+mod xr_room;
 mod voice_loop;
 mod voice_loop_controls;
 

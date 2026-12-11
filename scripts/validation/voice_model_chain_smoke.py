@@ -26,6 +26,27 @@ from probe_managed_tts import (ProbeFailure, require_running, stderr_reader,
 
 TEST = "audio::streaming_asr::voice_model_chain_diagnostic::real_synthetic_asr_teaching_tts_transport_chain"
 PLAYBACK_TEST = "server::segment_playback_diagnostic::real_synthetic_production_segment_playback"
+WORKSTATION_MODULES = (
+    "rust/ai-tutor/src/server/auth.rs",
+    "rust/ai-tutor/src/server/http.rs",
+    "rust/ai-tutor/src/server/request.rs",
+    "rust/ai-tutor/src/server/routes/companion.rs",
+    "rust/ai-tutor/src/server/routes/devices.rs",
+    "rust/ai-tutor/src/server/routes/learning.rs",
+    "rust/ai-tutor/src/server/routes/omni.rs",
+    "rust/ai-tutor/src/server/routes/profiles.rs",
+    "rust/ai-tutor/src/server/routes/sessions.rs",
+    "rust/ai-tutor/src/server/routes/workstation.rs",
+    "rust/ai-tutor/src/server/routes.rs",
+    "rust/ai-tutor/src/server/state.rs",
+    "rust/ai-tutor/src/server/turns.rs",
+)
+CONTEXT_MODULES = (
+    "rust/ai-tutor/src/context/history.rs",
+    "rust/ai-tutor/src/context/recall.rs",
+    "rust/ai-tutor/src/context/task.rs",
+)
+PROVIDER_MODULE = "rust/ai-tutor/src/kimi/calls.rs"
 GRAPH_SHA = "a79c0b71f391363df7a3dde0c4d5d6386315dfde997f7940449c96ddb451b9ea"
 MODEL_REVISION = "85e237c12c027371202489a0ec509ded67b5e4b5"
 BUNDLE = ("managed_tts.py", "tts_gpu_lease.sh", "cuda_link_env.sh",
@@ -106,6 +127,7 @@ def stage(root, output, executable, playback=False):
               "test_executable_sha256": digest(executable), "runner_sha256": digest(Path(__file__)),
               "teaching_policy_sha256": digest(root / "prompts/tutor_core.md"),
               "teaching_schema_sha256": digest(root / "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json"),
+              "context_modules_sha256": {name: digest(root / name) for name in CONTEXT_MODULES},
               "context_source_sha256": digest(root / "rust/ai-tutor/src/context.rs"),
               "teaching_adapter_source_sha256": digest(root / "rust/ai-tutor/src/kimi_acp_stream.rs"),
               "ownership_helper_sha256": digest(LAB / "probe_managed_tts.py"),

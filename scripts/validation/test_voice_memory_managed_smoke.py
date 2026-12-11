@@ -230,6 +230,8 @@ class AcceptanceTests(unittest.TestCase):
             helper.write_bytes(b'current measured source')
             for name in ('rust/ai-tutor/src/gpu_queue.rs', 'scripts/speech-lab/gpu_admission.py',
                          'scripts/final-asr/qwen_final_engine.py', 'scripts/final-asr/qwen-model.json',
+                         'rust/ai-tutor/src/server/turns.rs', 'rust/ai-tutor/src/server/routes/sessions.rs',
+                         'rust/ai-tutor/src/context/recall.rs', 'rust/ai-tutor/src/kimi/calls.rs',
                          'scripts/speech-service/recognizer.py'):
                 with self.subTest(unmeasured_source=name):
                     path = root / name

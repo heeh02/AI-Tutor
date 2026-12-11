@@ -1,3 +1,7 @@
+mod motion;
+mod question_recording;
+use question_recording::{QuestionEvent, QuestionRecorder};
+
 use crate::{
     activity_history_state::{ContinuationIntent, ContinueRequest, HistoricalActivity},
     activity_start::{
@@ -12,24 +16,18 @@ use crate::{
     comparison_state::{ComparisonGuard, ComparisonOwner},
     forget_preview_state::{self, ForgetOwner, ForgetSelection},
     i18n::t,
-    learning_question::{
-        question_voice_supported, AnswerVoice, AnswerVoiceAction, QuestionCapture,
-        QuestionRecording,
-    },
+    learning_question::AnswerVoiceAction,
     model::{
         list, local_activity_owner, recoverable_input, retry_unshown_turns, session_learner, text,
         AudioTicket, ChatViewport, DeliveryRequests, IntentGuard, ModuleDraft, RequestVersion,
     },
-    motion_adapter,
-    motion_intent::{
-        MotionCancelReason, MotionCancellation, MotionIntent, MotionPhase, MotionProtocol,
-        MotionScope, MotionTicket,
-    },
-    motion_session::{self, FrozenMotionContract, MotionEffect, MotionJob, MotionSession},
+    motion_intent::{MotionCancelReason, MotionScope},
     navigation::{AppView, RouteListener},
     preview_browser::{hidden, VisibilityListener},
     product_workflow,
-    recording_draft::{FinalText, RecordingDraft, RecordingTicket, ReviewKind, SubmittedDraft},
+    recording_draft::{
+        FinalText, PendingRecording, RecordingDraft, RecordingTicket, ReviewKind, SubmittedDraft,
+    },
     speech_intent::{SpeechIntent, SpeechKey},
     submission_recovery::{
         self, Attempt as SubmissionAttempt, Operation, Recovery, SavedIntent,
@@ -41,9 +39,11 @@ use crate::{
     },
 };
 use gloo_timers::callback::Timeout;
+pub(crate) use motion::MotionEvent;
+use motion::{MotionContext, PageMotion};
 use serde_json::{json, Value};
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
     rc::Rc,
 };
@@ -103,6 +103,7 @@ impl Action {
     }
 }
 pub enum Msg {
+    XrReview(crate::xr_room::RoomIntent),
     AskSceneTutor(Value, String),
     FetchState(bool),
     StateResult(u64, ApiResult),
@@ -129,18 +130,7 @@ pub enum Msg {
     RetryActivityStart,
     ParkActivityStart,
     DismissActivityDrafts,
-    PlanMotion,
-    CancelMotion,
-    MotionPlanned(MotionTicket, ApiResult),
-    MotionExpired(MotionTicket),
-    MotionCancelled(MotionCancellation, bool),
-    MotionBridgeEvent(MotionScope, Value),
-    MotionHttpResult(
-        MotionJob,
-        Option<product_workflow::MotionMutation>,
-        Option<crate::api::MotionApiResult>,
-    ),
-    MotionTick,
+    Motion(MotionEvent),
     EditTranscript(String),
     RerecordTranscript,
     VoiceCaptions(bool),
@@ -183,7 +173,7 @@ pub enum Msg {
     VoiceRecordStart,
     VoiceAudioStatus(RecordingTicket, ApiResult),
     RecordStart,
-    RecordStarted(AudioTicket, ApiResult),
+    RecordStarted(AudioTicket, Result<PendingRecording, String>),
     RecordEnd,
     RecordTimeout(AudioTicket, RecordingTicket),
     Transcript(AudioTicket, RecordingTicket, ApiResult),
@@ -219,9 +209,7 @@ pub enum Msg {
     DiscoverSubmissions,
     SelectSubmission(SavedIntent),
     QuestionVoice(AnswerVoiceAction),
-    QuestionRecordingStarted(QuestionCapture, AudioTicket, ApiResult),
-    QuestionRecordingStopped(QuestionCapture, AudioTicket, RecordingTicket, ApiResult),
-    QuestionRecordingTimeout(QuestionCapture),
+    QuestionRecording(QuestionEvent),
     CancelEdit,
 }
 
@@ -237,14 +225,7 @@ pub struct App {
     pub input: String,
     pub selected_activity: Option<ActivityKind>,
     pub activity_start: ActivityStart,
-    pub motion_intent: MotionIntent,
-    pub motion_session: MotionSession,
-    motion_readiness: product_workflow::MotionReadiness,
-    pub motion_node: NodeRef,
-    motion_session_timer: Option<Timeout>,
-    motion_mount: Option<String>,
-    motion_revision: Rc<Cell<u64>>,
-    motion_timer: Option<Timeout>,
+    pub(crate) motion: PageMotion,
     pub voice_captions_open: bool,
     pub camera_id: String,
     pub browser_audio: Rc<RefCell<BrowserAudio>>,
@@ -295,11 +276,7 @@ pub struct App {
     pub saved_submissions: Vec<SavedIntent>,
     submission_attempts: HashMap<u64, (SubmissionAttempt, String, String, u64)>,
     recovery_checked_owner: Option<ForgetOwner>,
-    pub answer_voice: AnswerVoice,
-    answer_binding: Option<RecordingTicket>,
-    answer_ticket: Option<AudioTicket>,
-    answer_timer: Option<Timeout>,
-    answer_release_pending: bool,
+    pub(crate) question_recorder: QuestionRecorder,
     pub voice_loop: VoiceLoop,
     pub loop_microphone: Option<LoopDevice>,
     pub barge_in_requested: bool,
@@ -398,129 +375,13 @@ fn focus_waits_for_enabled_control(target: Option<FocusTarget>, busy: bool) -> b
 }
 
 impl App {
-    fn installed_motion_contract(data: &Value) -> Option<FrozenMotionContract> {
-        let advertised = &data["capabilities"]["companion_motion"];
-        if !advertised.is_null() {
-            return FrozenMotionContract::advertised(advertised);
-        }
-        FrozenMotionContract::verify(
-            option_env!("AI_TUTOR_C1_PM_CONTRACT_SHA"),
-            option_env!("AI_TUTOR_INSTALLED_CONTRACT_SHA").unwrap_or(""),
-            motion_adapter::C1_VERSION,
-            option_env!("AI_TUTOR_B_RENDERER_VERSION").unwrap_or(""),
-            option_env!("AI_TUTOR_C1_ROUTES_ASSETS_READY") == Some("1"),
-        )
-    }
-    fn refresh_motion_contract(&mut self, ctx: &Context<Self>) {
-        let contract = Self::installed_motion_contract(&self.data);
-        if self.motion_session.enabled() != contract.is_some() {
-            self.stop_motion(ctx, MotionCancelReason::Preempted);
-            self.motion_session = MotionSession::new(contract);
-            self.motion_mount = motion_adapter::new_request_id();
-        }
-    }
-    pub fn motion_phase(&self) -> MotionPhase {
-        if self.motion_session.enabled() {
-            self.motion_session.phase()
-        } else {
-            self.motion_intent.phase()
-        }
-    }
-    pub fn motion_pending(&self) -> bool {
-        if self.motion_session.enabled() {
-            self.motion_session.busy()
-        } else {
-            self.motion_intent.busy()
-        }
-    }
     pub fn motion_bridge_callback(&self, ctx: &Context<Self>) -> Callback<Value> {
         let scope = self.motion_scope();
         ctx.link().batch_callback(move |event| {
             scope
                 .clone()
-                .map(|scope| Msg::MotionBridgeEvent(scope, event))
+                .map(|scope| Msg::Motion(MotionEvent::Bridge(scope, event)))
         })
-    }
-    fn mounted_motion_robot(&self) -> Option<web_sys::Element> {
-        let host = self.motion_node.cast::<web_sys::Element>()?;
-        host.is_connected().then_some(())?;
-        host.query_selector("ai-tutor-robot").ok().flatten()
-    }
-    fn live_motion_binding(&self) -> Option<Value> {
-        let host = self.motion_node.cast::<web_sys::Element>()?;
-        host.is_connected().then_some(())?;
-        match host.query_selector("ai-tutor-robot").ok()? {
-            Some(robot) => motion_session::read_robot_binding(&robot),
-            None => Some(Value::Null),
-        }
-    }
-    fn drive_motion_session(&mut self, ctx: &Context<Self>) {
-        loop {
-            let effects = self.motion_session.take_effects();
-            if effects.is_empty() {
-                break;
-            }
-            for effect in effects {
-                match effect {
-                    MotionEffect::Post {
-                        job,
-                        request,
-                        timeout_ms,
-                    } => {
-                        let mutation = self.motion_readiness.begin(
-                            request.path,
-                            &request.body,
-                            self.state_seq,
-                        );
-                        ctx.link().send_future(async move {
-                            let result = if let Some(budget) =
-                                job.take_timeout_ms(Self::motion_now(), !hidden(), timeout_ms)
-                            {
-                                Some(crate::api::motion_api(request, budget).await)
-                            } else {
-                                None
-                            };
-                            Msg::MotionHttpResult(job, mutation, result)
-                        });
-                    }
-                    MotionEffect::ReadSnapshot {
-                        job,
-                        page_mount_id,
-                        binding,
-                    } => {
-                        if !job.take_dispatch(Self::motion_now(), !hidden()) {
-                            continue;
-                        }
-                        let snapshot = if self
-                            .motion_scope()
-                            .is_some_and(|scope| scope.mount_id == page_mount_id)
-                        {
-                            self.mounted_motion_robot().and_then(|robot| {
-                                motion_session::read_robot_snapshot(&robot, &binding)
-                            })
-                        } else {
-                            None
-                        };
-                        self.motion_session.snapshot_result(
-                            job,
-                            snapshot.as_ref(),
-                            Self::motion_now(),
-                        );
-                    }
-                }
-            }
-        }
-        self.motion_session_timer = None;
-        if let Some(deadline) = self.motion_session.next_deadline() {
-            let delay = deadline
-                .saturating_sub(Self::motion_now())
-                .saturating_add(1)
-                .min(u32::MAX as u64) as u32;
-            let link = ctx.link().clone();
-            self.motion_session_timer = Some(Timeout::new(delay, move || {
-                link.send_message(Msg::MotionTick)
-            }));
-        }
     }
     pub fn can_choose_activity(&self) -> bool {
         self.online
@@ -532,8 +393,8 @@ impl App {
             && !self.recording
             && !self.record_start_pending
             && !self.transcribing
-            && !self.answer_capture_active()
-            && !matches!(self.answer_voice, AnswerVoice::Review(_))
+            && !self.question_recorder.active()
+            && !self.question_recorder.reviewing()
             && self.recording_draft.review(ReviewKind::Replaced).is_none()
             && self
                 .recording_draft
@@ -567,13 +428,30 @@ impl App {
             self.navigate(ctx, AppView::Voice, true);
         }
     }
-    fn motion_now() -> u64 {
-        web_sys::window()
-            .and_then(|window| window.performance())
-            .map(|clock| clock.now())
-            .filter(|now| now.is_finite() && *now >= 0.0)
-            .map(|now| now as u64)
-            .unwrap_or(u64::MAX)
+    fn motion_context<'a>(
+        &'a mut self,
+        ctx: &'a Context<Self>,
+    ) -> (&'a mut PageMotion, MotionContext<'a>) {
+        let page = MotionContext {
+            link: ctx.link(),
+            scope: self.motion_scope(),
+            world: &self.data["companion"]["world"],
+            state_seq: self.state_seq,
+        };
+        (&mut self.motion, page)
+    }
+    fn rebind_motion(&mut self, ctx: &Context<Self>) {
+        let (motion, page) = self.motion_context(ctx);
+        motion.rebind(&page);
+    }
+    fn stop_motion(&mut self, ctx: &Context<Self>, reason: MotionCancelReason) {
+        let (motion, page) = self.motion_context(ctx);
+        motion.stop(&page, reason);
+    }
+    fn refresh_motion_contract(&mut self, ctx: &Context<Self>) {
+        let contract = motion::installed_contract(&self.data);
+        let (motion, page) = self.motion_context(ctx);
+        motion.refresh_contract(&page, contract);
     }
     fn motion_scope(&self) -> Option<MotionScope> {
         if !matches!(self.view, AppView::Home | AppView::Voice) || hidden() {
@@ -582,7 +460,7 @@ impl App {
         MotionScope::capture(
             &self.data,
             self.selected_activity,
-            self.motion_mount.as_deref()?,
+            self.motion.mount_id()?,
             None,
         )
     }
@@ -595,7 +473,7 @@ impl App {
         MotionScope::capture(
             &self.data,
             self.selected_activity,
-            self.motion_mount.as_deref()?,
+            self.motion.mount_id()?,
             None,
         )
     }
@@ -616,7 +494,7 @@ impl App {
         if self.recording
             || self.record_start_pending
             || self.transcribing
-            || self.answer_capture_active()
+            || self.question_recorder.active()
             || self.data["audio"]["recording"] == true
             || matches!(
                 self.data["audio"]["state"].as_str(),
@@ -655,82 +533,20 @@ impl App {
             ))
         .then_some(SceneBlock::Busy)
     }
-    pub fn motion_lease_wait(&self) -> bool {
-        self.motion_session.enabled() && self.motion_readiness.lease_wait(Self::motion_now())
-    }
     pub fn can_plan_motion(&self) -> bool {
         self.online
             && self.scene_block_reason().is_none()
             && self.busy.is_empty()
-            && !self.motion_intent.busy()
-            && (!self.motion_session.enabled()
-                || (self.motion_session.can_start()
-                    && self.motion_readiness.ready(Self::motion_now())))
-            && self.motion_intent.phase() != MotionPhase::Cancelling
+            && self.motion.can_start()
             && !self.activity_transition_pending()
             && !self.comparison_saving()
             && !self.recording
             && !self.record_start_pending
             && !self.transcribing
-            && !self.answer_capture_active()
+            && !self.question_recorder.active()
             && self.delete_target.is_none()
             && self.forget_selection.is_none()
             && self.motion_scope().is_some()
-    }
-    fn dispatch_motion_cancel(&mut self, ctx: &Context<Self>, cancellation: MotionCancellation) {
-        self.motion_timer = None;
-        self.motion_revision
-            .set(self.motion_revision.get().wrapping_add(1));
-        ctx.link().send_future(async move {
-            let mut confirmed = false;
-            for request in cancellation.requests() {
-                confirmed = api(request.path, "POST", Some(request.body))
-                    .await
-                    .is_ok_and(|reply| cancellation.confirmed(&reply));
-            }
-            Msg::MotionCancelled(cancellation, confirmed)
-        });
-    }
-    fn stop_motion(&mut self, ctx: &Context<Self>, reason: MotionCancelReason) {
-        self.motion_session.stop(reason, Self::motion_now());
-        self.drive_motion_session(ctx);
-        self.motion_timer = None;
-        self.motion_revision
-            .set(self.motion_revision.get().wrapping_add(1));
-        if let Some(cancellation) = self.motion_intent.cancel(reason) {
-            self.dispatch_motion_cancel(ctx, cancellation);
-        }
-    }
-    fn rebind_motion(&mut self, ctx: &Context<Self>) {
-        let scope = self.motion_scope();
-        let world = &self.data["companion"]["world"];
-        let predecessor = scope
-            .as_ref()
-            .filter(|scope| world["identity"] == scope.identity.value())
-            .and_then(|_| world["virtual"]["renderer_binding"].as_object())
-            .map(|object| Value::Object(object.clone()));
-        self.motion_session
-            .set_context(scope.clone(), predecessor.as_ref(), Self::motion_now());
-        self.drive_motion_session(ctx);
-        if let Some(cancellation) = self.motion_intent.rebind(scope.as_ref()) {
-            self.dispatch_motion_cancel(ctx, cancellation);
-        }
-    }
-    fn schedule_motion_deadline(&mut self, ctx: &Context<Self>) {
-        self.motion_timer = None;
-        if let (Some(deadline), Some(ticket)) = (
-            self.motion_intent.deadline(),
-            self.motion_intent.ticket().cloned(),
-        ) {
-            let wait = deadline
-                .saturating_sub(Self::motion_now())
-                .saturating_add(1)
-                .min(u32::MAX as u64) as u32;
-            let link = ctx.link().clone();
-            self.motion_timer = Some(Timeout::new(wait, move || {
-                link.send_message(Msg::MotionExpired(ticket))
-            }));
-        }
     }
     fn loop_owner(&self) -> LoopOwner {
         LoopOwner {
@@ -922,39 +738,9 @@ impl App {
             .status()
             .is_some_and(SubmissionStatus::unresolved)
     }
-    pub fn answer_capture_active(&self) -> bool {
-        matches!(
-            self.answer_voice,
-            AnswerVoice::Starting(_) | AnswerVoice::Recording(_) | AnswerVoice::Finalizing(_)
-        )
-    }
     pub fn confirmed_input_supported(&self) -> bool {
         let cap = &self.data["capabilities"]["confirmed_input"];
         cap["available"] == true && cap["contract_version"] == "confirmed_input_v1"
-    }
-    fn question_capture_current(&self, capture: &QuestionCapture) -> bool {
-        let current = self.forget_owner();
-        current.namespace == capture.owner.namespace
-            && current.learner_id == capture.owner.learner_id
-            && current.learner_epoch == capture.owner.learner_epoch
-            && current.session_id == capture.owner.session_id
-            && current.activity_id == capture.owner.activity_id
-            && current.generation >= capture.owner.generation
-            && self.data["session"]["status"] != "finished"
-    }
-    fn cancel_question_capture(&mut self) {
-        let capture = self.answer_voice.capture().cloned();
-        if self.answer_ticket.take().is_some() {
-            self.guard.borrow_mut().invalidate();
-        }
-        self.answer_timer = None;
-        self.answer_release_pending = false;
-        if let Some(binding) = self.answer_binding.take() {
-            if let Some(capture) = capture {
-                Self::discard_question_recording(capture, binding);
-            }
-        }
-        self.answer_voice = AnswerVoice::Idle;
     }
     fn check_submission(&mut self, ctx: &Context<Self>) {
         if !self.online || hidden() {
@@ -1027,8 +813,8 @@ impl App {
     }
     pub fn stop_available(&self) -> bool {
         self.browser_audio.borrow().active()
-            || self.answer_capture_active()
-            || self.motion_pending()
+            || self.question_recorder.active()
+            || self.motion.pending()
             || self.recording
             || self.record_start_pending
             || self.transcribing
@@ -1062,14 +848,6 @@ impl App {
             let _ = api("/api/audio/record/discard", "POST", Some(binding.payload())).await;
         });
     }
-    fn discard_question_recording(capture: QuestionCapture, binding: RecordingTicket) {
-        let Some(payload) = capture.bound_payload(&binding) else {
-            return;
-        };
-        wasm_bindgen_futures::spawn_local(async move {
-            let _ = api("/api/audio/record/discard", "POST", Some(payload)).await;
-        });
-    }
     pub fn segment_speech_enabled(&self) -> bool {
         self.data["tutor_delivery"]["mode"] == "segments"
             && self.data["tutor_delivery"]["segment_speech"] == "after_display"
@@ -1081,8 +859,8 @@ impl App {
         if self.recording
             || self.record_start_pending
             || self.transcribing
-            || self.answer_capture_active()
-            || matches!(self.answer_voice, AnswerVoice::Review(_))
+            || self.question_recorder.active()
+            || self.question_recorder.reviewing()
         {
             self.error = t(&self.ui_language, "请先结束录音并处理转写，再切换页面。").to_owned();
             if !update_history {
@@ -1091,14 +869,14 @@ impl App {
             return true;
         }
         self.stop_motion(ctx, MotionCancelReason::Unmounted);
-        self.cancel_question_capture();
+        self.question_recorder.cancel(&self.guard);
         self.reset_browser_audio();
         self.pause_voice_loop(ctx, "navigation");
         self.close_segment_speech(ctx, "navigation");
         self.pending_read = None;
         self.perform(ctx, Action::SpeechStop);
         self.view = next;
-        self.motion_mount = motion_adapter::new_request_id();
+        self.motion.remount();
         self.rebind_motion(ctx);
         self.scroll_to_top = true;
         if next == AppView::Voice {
@@ -1186,10 +964,15 @@ impl App {
                 .is_some_and(|request| self.stream_blocked_request.as_deref() != Some(request))
     }
     fn teaching_surface(&self) -> bool {
-        matches!(self.view, AppView::Conversation | AppView::Voice) ||
-            (self.view == AppView::Scene && self.scene_teaching_nonce.as_deref().is_some_and(|nonce|
-                self.turn_recovery.nonce() == Some(nonce)
-                && self.turn_recovery.teaching_scene_origin(&self.forget_owner()).is_some()))
+        matches!(self.view, AppView::Conversation | AppView::Voice)
+            || (self.view == AppView::Scene
+                && self.scene_teaching_nonce.as_deref().is_some_and(|nonce| {
+                    self.turn_recovery.nonce() == Some(nonce)
+                        && self
+                            .turn_recovery
+                            .teaching_scene_origin(&self.forget_owner())
+                            .is_some()
+                }))
     }
     fn automatic_speech_enabled(&self) -> bool {
         !hidden()
@@ -1287,8 +1070,8 @@ impl App {
     pub fn input_disabled(&self) -> bool {
         self.draft_edit_disabled()
             || self.submission_unresolved()
-            || self.answer_capture_active()
-            || matches!(self.answer_voice, AnswerVoice::Review(_))
+            || self.question_recorder.active()
+            || self.question_recorder.reviewing()
             || (!self.voice_loop.active()
                 && (self.recording || self.record_start_pending || self.transcribing))
     }
@@ -1357,7 +1140,7 @@ impl App {
     }
     fn invalidate_audio(&mut self) {
         self.stop_browser_audio();
-        self.cancel_question_capture();
+        self.question_recorder.cancel(&self.guard);
         let recording = self.recording_draft.active_binding();
         // The same actions also cancel/replace the current teaching request.
         // Revoke display receipts immediately, before the server call returns.
@@ -1373,6 +1156,9 @@ impl App {
     }
     fn clear_recording(&mut self) {
         self.recording = false;
+        self.record_start_pending = false;
+        self.release_pending = false;
+        self.loop_start_ticket = None;
         self.transcribing = false;
         self.record_timer = None;
         self.record_ticket = None;
@@ -1997,7 +1783,7 @@ impl App {
                 if !self.recording
                     && !self.record_start_pending
                     && !self.transcribing
-                    && !self.answer_capture_active()
+                    && !self.question_recorder.active()
                 {
                     self.guard.borrow_mut().invalidate();
                 }
@@ -2087,14 +1873,7 @@ impl Component for App {
             input: String::new(),
             selected_activity: None,
             activity_start: ActivityStart::default(),
-            motion_intent: MotionIntent::default(),
-            motion_session: MotionSession::default(),
-            motion_readiness: product_workflow::MotionReadiness::default(),
-            motion_node: NodeRef::default(),
-            motion_session_timer: None,
-            motion_mount: motion_adapter::new_request_id(),
-            motion_revision: Rc::new(Cell::new(0)),
-            motion_timer: None,
+            motion: PageMotion::default(),
             voice_captions_open: true,
             camera_id: String::new(),
             browser_audio: Rc::new(RefCell::new(BrowserAudio::default())),
@@ -2145,11 +1924,7 @@ impl Component for App {
             saved_submissions: Vec::new(),
             submission_attempts: HashMap::new(),
             recovery_checked_owner: None,
-            answer_voice: AnswerVoice::Idle,
-            answer_binding: None,
-            answer_ticket: None,
-            answer_timer: None,
-            answer_release_pending: false,
+            question_recorder: QuestionRecorder::default(),
             voice_loop: VoiceLoop::default(),
             loop_microphone: None,
             barge_in_requested: false,
@@ -2379,7 +2154,7 @@ impl Component for App {
                 self.state_timer = None;
                 self.state_loading = true;
                 self.state_seq += 1;
-                self.state_started_at_ms = Self::motion_now();
+                self.state_started_at_ms = motion::now();
                 let seq = self.state_seq;
                 ctx.link().send_future(async move {
                     Msg::StateResult(seq, api("/api/state", "GET", None).await)
@@ -2499,7 +2274,7 @@ impl Component for App {
                         {
                             ctx.link().send_message(Msg::CheckSubmission);
                         }
-                        let now = Self::motion_now();
+                        let now = motion::now();
                         if owner.valid()
                             && product_workflow::learning_refresh_due(
                                 self.learning_polled_at_ms,
@@ -2532,36 +2307,15 @@ impl Component for App {
                                 }
                             }
                         }
-                        if let Some(capture) = self.answer_voice.capture() {
-                            let media_retired =
-                                self.answer_binding.as_ref().is_some_and(|binding| {
-                                    self.data["audio"]["recording_generation"]
-                                        .as_u64()
-                                        .is_some_and(|generation| {
-                                            generation > binding.recording_generation
-                                                || (generation == binding.recording_generation
-                                                    && language != binding.language)
-                                        })
-                                });
-                            let expected_max = self
-                                .answer_binding
-                                .as_ref()
-                                .and_then(|binding| i64::try_from(binding.session_generation).ok())
-                                .unwrap_or_else(|| capture.owner.generation.saturating_add(1));
-                            if !self.question_capture_current(capture)
-                                || owner.generation > expected_max
-                                || media_retired
-                            {
-                                self.cancel_question_capture();
-                            }
-                        }
+                        self.question_recorder
+                            .observe(&owner, &self.data, &language, &self.guard);
                         if owner_changed
                             || sources_changed
                             || old_generation != self.data["session"]["generation"]
                             || self.data["session"]["status"] == "finished"
                         {
                             self.stop_motion(ctx, MotionCancelReason::Preempted);
-                            self.motion_mount = motion_adapter::new_request_id();
+                            self.motion.remount();
                             self.reset_browser_audio();
                         }
                         let stale_capture = self.recording_draft.observe(
@@ -2664,21 +2418,11 @@ impl Component for App {
                         }
                         if old_motion_scope != self.motion_scope() {
                             self.stop_motion(ctx, MotionCancelReason::Preempted);
-                            self.motion_mount = motion_adapter::new_request_id();
+                            self.motion.remount();
                         }
-                        self.rebind_motion(ctx);
-                        self.motion_session.observe_world(
-                            &self.data["companion"]["world"],
-                            self.state_started_at_ms,
-                            Self::motion_now(),
-                        );
-                        self.drive_motion_session(ctx);
-                        self.motion_readiness.observe_state(
-                            seq,
-                            &self.data["companion"]["world"],
-                            self.motion_session.motion_identity().as_ref(),
-                            Self::motion_now(),
-                        );
+                        let started_at = self.state_started_at_ms;
+                        let (motion, page) = self.motion_context(ctx);
+                        motion.observe_state(&page, seq, started_at);
                     }
                     Err(error) => {
                         self.online = false;
@@ -2842,11 +2586,11 @@ impl Component for App {
             }
             Msg::PageVisibility(page_hidden) => {
                 if page_hidden {
-                    if self.answer_capture_active() {
-                        self.cancel_question_capture();
+                    if self.question_recorder.active() {
+                        self.question_recorder.cancel(&self.guard);
                     }
                     self.stop_motion(ctx, MotionCancelReason::Hidden);
-                    self.motion_mount = motion_adapter::new_request_id();
+                    self.motion.remount();
                     self.rebind_motion(ctx);
                     self.stop_browser_audio();
                     self.pending_read = None;
@@ -2918,10 +2662,22 @@ impl Component for App {
                 self.navigate(ctx, AppView::Conversation, true);
                 self.focus_request = Some(FocusTarget::Composer);
             }
+            Msg::XrReview(intent) => {
+                let Some(action) = self.xr_review_action(&intent) else {
+                    return false;
+                };
+                self.perform(ctx, action);
+            }
             Msg::AskSceneTutor(identity, activity) => {
-                if self.view != AppView::Scene || self.scene_blocked() || self.input_disabled()
-                    || !self.input.trim().is_empty() || self.recording_draft.has_reviews()
-                    || !self.scene_scope().is_some_and(|scope| scope.identity.value()==identity && scope.activity_id==activity) {
+                if self.view != AppView::Scene
+                    || self.scene_blocked()
+                    || self.input_disabled()
+                    || !self.input.trim().is_empty()
+                    || self.recording_draft.has_reviews()
+                    || !self.scene_scope().is_some_and(|scope| {
+                        scope.identity.value() == identity && scope.activity_id == activity
+                    })
+                {
                     return false;
                 }
                 self.recording_draft.reset_composer_origin();
@@ -2929,9 +2685,9 @@ impl Component for App {
                     "Please walk up to the red block, face it, and wave. Then ask me which object you faced."
                 } else {"请小宇走到红积木前，面向它挥手，再让我说说它朝向哪件物体。"}.into());
                 let previous = self.action_seq;
-                self.perform(ctx,Action::Send);
+                self.perform(ctx, Action::Send);
                 if self.action_seq != previous {
-                    self.scene_teaching_nonce=self.turn_recovery.nonce().map(str::to_owned);
+                    self.scene_teaching_nonce = self.turn_recovery.nonce().map(str::to_owned);
                 }
             }
             Msg::FocusVoice => {
@@ -3003,117 +2759,12 @@ impl Component for App {
             Msg::DismissActivityDrafts => {
                 self.activity_start.dismiss_held(&self.data);
             }
-            Msg::PlanMotion => {
-                if !self.can_plan_motion() {
+            Msg::Motion(event) => {
+                if matches!(event, MotionEvent::Plan) && !self.can_plan_motion() {
                     return false;
                 }
-                if self.motion_session.enabled() {
-                    self.motion_session.start(
-                        "Plan a virtual wave while staying in place for 1200 milliseconds.",
-                        Self::motion_now(),
-                    );
-                    self.drive_motion_session(ctx);
-                    return true;
-                }
-                let (Some(scope), Some(request_id)) =
-                    (self.motion_scope(), motion_adapter::new_request_id())
-                else {
-                    return false;
-                };
-                let now = Self::motion_now();
-                if now == u64::MAX {
-                    return false;
-                }
-                let Some(ticket) = self.motion_intent.begin(
-                    scope,
-                    MotionProtocol::LegacyPlanOnly,
-                    request_id,
-                    now,
-                ) else {
-                    return false;
-                };
-                let Some(request) = ticket.plan_request(
-                    "Plan a virtual wave while staying in place for 1200 milliseconds.",
-                ) else {
-                    return false;
-                };
-                self.motion_revision
-                    .set(self.motion_revision.get().wrapping_add(1));
-                let revision = self.motion_revision.get();
-                let live = self.motion_revision.clone();
-                self.schedule_motion_deadline(ctx);
-                ctx.link().send_future(async move {
-                    let result = if live.get() == revision {
-                        api(request.path, "POST", Some(request.body)).await
-                    } else {
-                        Err(String::new())
-                    };
-                    Msg::MotionPlanned(ticket, result)
-                });
-            }
-            Msg::CancelMotion => self.stop_motion(ctx, MotionCancelReason::ExplicitCancel),
-            Msg::MotionPlanned(ticket, result) => {
-                self.rebind_motion(ctx);
-                let now = Self::motion_now();
-                if !self
-                    .motion_intent
-                    .plan_result(&ticket, result.as_ref().map_err(|_| ()), now)
-                {
-                    return false;
-                }
-                if let Some(cancellation) = self.motion_intent.expire(now) {
-                    self.dispatch_motion_cancel(ctx, cancellation);
-                }
-                self.schedule_motion_deadline(ctx);
-            }
-            Msg::MotionExpired(ticket) => {
-                if self.motion_intent.ticket() != Some(&ticket) {
-                    return false;
-                }
-                if let Some(cancellation) = self.motion_intent.expire(Self::motion_now()) {
-                    self.dispatch_motion_cancel(ctx, cancellation);
-                }
-                self.schedule_motion_deadline(ctx);
-            }
-            Msg::MotionCancelled(cancellation, confirmed) => {
-                return self.motion_intent.cancelled(&cancellation, confirmed);
-            }
-            Msg::MotionBridgeEvent(scope, event) => {
-                let now = Self::motion_now();
-                if event["kind"] == "binding" {
-                    let live = self.live_motion_binding();
-                    self.motion_session
-                        .binding_event(&scope, &event, live.as_ref(), now);
-                } else {
-                    self.motion_session.bridge_event(&scope, &event, now);
-                }
-                self.drive_motion_session(ctx);
-            }
-            Msg::MotionHttpResult(job, mutation, result) => {
-                if let Some(mutation) = mutation {
-                    self.motion_readiness.settle(
-                        mutation,
-                        result.is_some(),
-                        result.as_ref().and_then(|reply| reply.as_ref().ok()),
-                        self.state_seq,
-                        Self::motion_now(),
-                    );
-                }
-                if let Some(result) = result {
-                    self.motion_session.http_result(
-                        job,
-                        result.as_ref().map_err(|err| *err),
-                        Self::motion_now(),
-                    );
-                    self.drive_motion_session(ctx);
-                }
-                if self.motion_readiness.needs_refresh() {
-                    ctx.link().send_message(Msg::FetchState(true));
-                }
-            }
-            Msg::MotionTick => {
-                self.motion_session.tick(Self::motion_now());
-                self.drive_motion_session(ctx);
+                let (motion, page) = self.motion_context(ctx);
+                return motion.update(&page, event);
             }
             Msg::Module(id, checked) => {
                 self.inventory.set_module(&id, checked);
@@ -3621,182 +3272,8 @@ impl Component for App {
                 self.chat_viewport.set_history(false);
                 self.historical_activity = None;
             }
-            Msg::QuestionVoice(action) => match action {
-                AnswerVoiceAction::Start(capture) => {
-                    if !question_voice_supported(&self.data["capabilities"])
-                        || capture.owner != self.forget_owner()
-                        || !self.online
-                        || hidden()
-                        || !self.busy.is_empty()
-                        || self.activity_transition_pending()
-                        || self.recording
-                        || self.record_start_pending
-                        || self.transcribing
-                        || self.answer_capture_active()
-                        || matches!(self.answer_voice, AnswerVoice::Review(_))
-                        || self.sending_request()
-                        || self.submission_unresolved()
-                        || self.comparison_saving()
-                        || self.recording_draft.has_reviews()
-                        || self.data["session"]["status"] == "finished"
-                    {
-                        return false;
-                    }
-                    self.cancel_question_capture();
-                    self.pause_voice_loop(ctx, "user");
-                    self.stop_motion(ctx, MotionCancelReason::Preempted);
-                    self.close_segment_speech(ctx, "user");
-                    self.stop_browser_audio();
-                    self.recording_draft.revoke_receipts();
-                    self.guard.borrow_mut().invalidate();
-                    let ticket = self.guard.borrow().capture();
-                    self.answer_ticket = Some(ticket.clone());
-                    self.answer_voice = AnswerVoice::Starting(capture.clone());
-                    self.answer_release_pending = false;
-                    self.error.clear();
-                    let guard = self.guard.clone();
-                    let payload = capture.start_payload(self.microphone_id.parse::<u32>().ok());
-                    ctx.link().send_future(async move {
-                        let result = async {
-                            api("/api/audio/playback/stop", "POST", Some(json!({}))).await?;
-                            if !guard.borrow().valid(&ticket) {
-                                return Err(String::new());
-                            }
-                            api("/api/audio/record/start", "POST", Some(payload)).await
-                        }
-                        .await;
-                        Msg::QuestionRecordingStarted(capture, ticket, result)
-                    });
-                }
-                AnswerVoiceAction::Stop(capture) => {
-                    if self.answer_voice.capture() != Some(&capture) {
-                        return false;
-                    }
-                    if matches!(self.answer_voice, AnswerVoice::Starting(_)) {
-                        self.answer_release_pending = true;
-                        return false;
-                    }
-                    if !matches!(self.answer_voice, AnswerVoice::Recording(_)) {
-                        return false;
-                    }
-                    let (Some(ticket), Some(binding)) =
-                        (self.answer_ticket.clone(), self.answer_binding.clone())
-                    else {
-                        return false;
-                    };
-                    if !self.guard.borrow().valid(&ticket)
-                        || !self.question_capture_current(&capture)
-                    {
-                        self.cancel_question_capture();
-                        return true;
-                    }
-                    self.answer_voice = AnswerVoice::Finalizing(capture.clone());
-                    self.answer_timer = None;
-                    let Some(payload) = capture.bound_payload(&binding) else {
-                        self.cancel_question_capture();
-                        return true;
-                    };
-                    ctx.link().send_future(async move {
-                        let result = api("/api/audio/record/stop", "POST", Some(payload)).await;
-                        Msg::QuestionRecordingStopped(capture, ticket, binding, result)
-                    });
-                }
-                AnswerVoiceAction::Cancel(capture) => {
-                    if self.answer_voice.capture() != Some(&capture) {
-                        return false;
-                    }
-                    self.cancel_question_capture();
-                }
-            },
-            Msg::QuestionRecordingStarted(capture, ticket, result) => {
-                let same_capture = self.answer_ticket.as_ref() == Some(&ticket)
-                    && self.answer_voice == AnswerVoice::Starting(capture.clone());
-                if !same_capture
-                    || !self.guard.borrow().valid(&ticket)
-                    || !self.question_capture_current(&capture)
-                    || hidden()
-                {
-                    if let Ok(value) = result {
-                        if let Some(binding) = RecordingTicket::parse(&value) {
-                            Self::discard_question_recording(capture, binding);
-                        }
-                    }
-                    if same_capture {
-                        self.cancel_question_capture();
-                    }
-                    return same_capture;
-                }
-                match result {
-                    Ok(value) => {
-                        let binding = RecordingTicket::parse(&value);
-                        if !binding
-                            .as_ref()
-                            .is_some_and(|binding| capture.matches_start(binding, &value))
-                        {
-                            if let Some(binding) = binding {
-                                Self::discard_question_recording(capture.clone(), binding);
-                            }
-                            self.cancel_question_capture();
-                            self.answer_voice = AnswerVoice::Unavailable(capture);
-                            return true;
-                        }
-                        self.answer_binding = binding;
-                        self.answer_voice = AnswerVoice::Recording(capture.clone());
-                        let timeout_capture = capture.clone();
-                        let link = ctx.link().clone();
-                        self.answer_timer = Some(Timeout::new(20_000, move || {
-                            link.send_message(Msg::QuestionRecordingTimeout(timeout_capture))
-                        }));
-                        if self.answer_release_pending {
-                            ctx.link()
-                                .send_message(Msg::QuestionVoice(AnswerVoiceAction::Stop(capture)));
-                        }
-                        ctx.link().send_message(Msg::FetchState(true));
-                    }
-                    Err(error) => {
-                        self.cancel_question_capture();
-                        self.answer_voice = AnswerVoice::Unavailable(capture);
-                        self.error = error;
-                    }
-                }
-            }
-            Msg::QuestionRecordingTimeout(capture) => {
-                if self.answer_voice == AnswerVoice::Recording(capture.clone()) {
-                    ctx.link()
-                        .send_message(Msg::QuestionVoice(AnswerVoiceAction::Stop(capture)));
-                }
-                return false;
-            }
-            Msg::QuestionRecordingStopped(capture, ticket, binding, result) => {
-                let same_capture = self.answer_ticket.as_ref() == Some(&ticket)
-                    && self.answer_binding.as_ref() == Some(&binding)
-                    && self.answer_voice == AnswerVoice::Finalizing(capture.clone());
-                if !same_capture
-                    || !self.guard.borrow().valid(&ticket)
-                    || !self.question_capture_current(&capture)
-                    || hidden()
-                {
-                    if same_capture {
-                        self.cancel_question_capture();
-                    }
-                    return same_capture;
-                }
-                let review = result
-                    .as_ref()
-                    .ok()
-                    .and_then(|value| QuestionRecording::from_final(&capture, &binding, value));
-                if let Some(review) = review {
-                    self.answer_ticket = None;
-                    self.answer_voice = AnswerVoice::Review(review);
-                } else {
-                    self.cancel_question_capture();
-                    self.answer_voice = AnswerVoice::Unavailable(capture);
-                    self.error = result.err().filter(|message| !message.is_empty()).unwrap_or_else(|| if self.ui_language == "en" {
-                        "This recording could not be confirmed for the current question. Your text draft is kept."
-                    } else { "未能确认这段录音属于当前题目，文字草稿仍保留。" }.into());
-                }
-                ctx.link().send_message(Msg::FetchState(true));
-            }
+            Msg::QuestionVoice(action) => return self.question_voice_action(ctx, action),
+            Msg::QuestionRecording(event) => return self.question_event(ctx, event),
             msg @ (Msg::RecordStart | Msg::VoiceRecordStart) => {
                 let automatic = matches!(msg, Msg::VoiceRecordStart);
                 if !automatic {
@@ -3809,8 +3286,8 @@ impl Component for App {
                     || self.record_start_pending
                     || self.recording
                     || self.transcribing
-                    || self.answer_capture_active()
-                    || matches!(self.answer_voice, AnswerVoice::Review(_))
+                    || self.question_recorder.active()
+                    || self.question_recorder.reviewing()
                     || hidden()
                     || self
                         .recording_draft
@@ -3822,7 +3299,7 @@ impl Component for App {
                 }
                 self.stop_browser_audio();
                 self.stop_motion(ctx, MotionCancelReason::Preempted);
-                self.cancel_question_capture();
+                self.question_recorder.cancel(&self.guard);
                 let automatic_payload = if automatic {
                     let Some(payload) = self.voice_loop.start_payload() else {
                         return false;
@@ -3861,36 +3338,36 @@ impl Component for App {
                         }
                         api("/api/audio/record/start", "POST", Some(payload)).await
                     }
-                    .await;
+                    .await
+                    .and_then(|response| {
+                        PendingRecording::receive(
+                            response,
+                            guard.borrow().valid(&ticket),
+                            Callback::from(Self::discard_bound_recording),
+                        )
+                    });
                     Msg::RecordStarted(ticket, result)
                 });
             }
             Msg::RecordStarted(ticket, result) => {
+                if !self.recording_draft.waiting_for_start(&ticket) {
+                    return false;
+                }
                 let automatic = self.loop_start_ticket.as_ref() == Some(&ticket);
                 if automatic {
                     self.loop_start_ticket = None;
                 }
                 self.record_start_pending = false;
-                if !self.guard.borrow().valid(&ticket)
-                    || !self.recording_draft.is_start(&ticket)
-                    || hidden()
-                {
-                    if let Ok(value) = result {
-                        if let Some(binding) = RecordingTicket::parse(&value) {
-                            Self::discard_bound_recording(binding);
-                        }
-                    }
-                    if self.recording_draft.is_start(&ticket) {
-                        self.clear_recording();
-                    }
+                if !self.guard.borrow().valid(&ticket) || hidden() {
+                    self.clear_recording();
                     if automatic {
                         self.pause_voice_loop(ctx, "start_failed");
                     }
                     return true;
                 }
                 match result {
-                    Ok(value) => {
-                        let Some(binding) = RecordingTicket::parse(&value) else {
+                    Ok(pending) => {
+                        let Some((binding, value)) = pending.claim() else {
                             self.error = t(
                                 &self.ui_language,
                                 "录音响应缺少有效编号，请停止后重新录音。",
@@ -4380,7 +3857,7 @@ impl Component for App {
     fn destroy(&mut self, ctx: &Context<Self>) {
         self.stop_motion(ctx, MotionCancelReason::Unmounted);
         self.stop_browser_audio();
-        self.cancel_question_capture();
+        self.question_recorder.cancel(&self.guard);
         if let Some(binding) = self.recording_draft.active_binding() {
             Self::discard_bound_recording(binding);
         }

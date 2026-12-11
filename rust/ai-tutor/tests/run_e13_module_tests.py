@@ -55,7 +55,7 @@ def prepare(repo, root, selected):
     for entry in (product / "src").iterdir():
         if entry.name != "lib.rs":
             link(entry, src / entry.name)
-    for folder in ("prompts", "models", "scripts", "docs"):
+    for folder in ("prompts", "models", "scripts", "tests"):
         link(repo / folder, root / folder)
     link(product / "tests", src.parent / "tests")
     # For standalone .rs files, normal mod declarations preserve resolution of
@@ -105,9 +105,8 @@ def inventory(repo, selected):
             files.add((source.parent / target).resolve(strict=True))
     fixtures = product / "tests" / "support" / "e13_recovery_fixtures"
     files.update(fixtures.glob("*.sqlite3"))
-    files.update((fixtures / "expected.json", fixtures / ".gitattributes"))
+    files.update((fixtures / "expected.json", fixtures / "fixture-files.json", fixtures / ".gitattributes"))
     files.update([repo / "Cargo.toml", repo / "Cargo.lock", product / "Cargo.toml",
-                  repo / "docs/workstreams/e12_evidence/fixture-files.json",
                   repo / "prompts/memory_consolidation.md", repo / "scripts/final-asr/qwen-model.json",
                   repo / "models/qwen-omni/download-manifest.json", Path(__file__).resolve()])
     return {str(path.relative_to(repo)):sha(path) for path in sorted(files)}

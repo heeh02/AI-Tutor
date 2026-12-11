@@ -1,5 +1,6 @@
 //! Synthetic Store/HTTP/cancellation fixtures; never invoke a model or play audio.
 use super::*;
+use crate::tutor::validate_reply;
 use crate::kimi::tutor_segments::SegmentDecoder;
 
 struct Fixture {

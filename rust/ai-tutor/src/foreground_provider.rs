@@ -191,7 +191,7 @@ impl ForegroundRuntime {
     }
 }
 
-impl KimiProvider {
+impl ProviderHub {
     pub(crate) fn omni_reader(&self, voice: String) -> Option<crate::audio::OmniReader> {
         let service = self.foreground.omni.as_ref()?.clone();
         Some(Arc::new(move |text, speed| {

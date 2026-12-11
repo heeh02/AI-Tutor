@@ -1,9 +1,0 @@
-{
-  "test": "scene_product_yew_native_core",
-  "ui_source_commit": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
-  "ui_manifest_sha256": "868e650ede5c6811be7d19d3ef63a9a4c9032fee77cd3ec38ab691adb5f87a84",
-  "native_executable_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
-  "observed_proc_executable_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
-  "browser_report_sha256": "17a87c571a138a10ed46dd2a660821bee91f8de421a6e18e238f1a0eff8111ce",
-  "driver_exit": 0
-}

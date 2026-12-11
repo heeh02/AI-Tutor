@@ -1,8 +1,0 @@
-{
-  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
-  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
-  "wasm_bindgen": "wasm-bindgen 0.2.100",
-  "chromium": "Google Chrome for Testing 151.0.7922.34",
-  "python": "3.12.14",
-  "playwright": "1.62.0"
-}

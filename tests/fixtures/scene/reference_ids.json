@@ -1,0 +1,15 @@
+[
+  "reference/direct",
+  "reference/moved-same-id",
+  "reference/detour",
+  "reference/full-wall",
+  "reference/different-red-id",
+  "reference/arrived-await-face",
+  "reference/facing-await-wave",
+  "reference/self-tick-and-same-id-edit",
+  "reference/obstacle-moved-into-live-route",
+  "reference/stop-during-approach",
+  "reference/cancel-waiting-and-old-generation",
+  "reference/target-restored-during-wave",
+  "reference/scripted-receipt-required"
+]

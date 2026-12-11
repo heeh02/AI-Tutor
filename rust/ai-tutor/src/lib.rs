@@ -6,6 +6,7 @@ mod final_asr;
 pub mod frame_motion;
 mod gpu_resource_policy;
 pub mod kimi;
+pub use kimi::ProviderHub;
 mod local_asr;
 pub mod local_memory;
 pub mod local_speech;

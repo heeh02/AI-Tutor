@@ -15,7 +15,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const INPUT: &str = include_str!("../../../../docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json");
+const INPUT: &str = include_str!("../../../../tests/fixtures/scene/s1_scenes_v1.json");
 
 fn fixture() -> Value {
     let suite: Value = serde_json::from_str(INPUT).expect("shared scene fixture");
@@ -115,7 +115,7 @@ fn s1_shared_semantic_geometry_effects_and_dependencies() -> Result<()> {
 
 fn run_reference(data: &Value) -> Result<std::process::Output> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/workstreams/A_sim_contract_check.mjs");
+        .join("../../tests/support/scene_contract.mjs");
     let mut child = Command::new("node")
         .arg(script)
         .arg("--verify-rust-routes")

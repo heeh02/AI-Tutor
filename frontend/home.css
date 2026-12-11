@@ -482,3 +482,7 @@ main.home-view { min-height: calc(100svh - 84px); padding-top: 0; }
 .scene-entry button, .companion-scene-activity :is(button, select, summary) { min-height: var(--layout-touch-target); max-width: 100%; }
 .companion-scene-activity .scene-controls label { min-width: 0; max-width: 100%; }
 .companion-scene-activity :is(p, summary, li) { overflow-wrap: anywhere; }
+
+ai-tutor-xr-room:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; }
+ai-tutor-xr-room [role="status"] { flex-basis: 100%; font-size: .875rem; text-align: center; }
+html[data-xr-review-active] .voice-robot-scene { visibility: hidden; }

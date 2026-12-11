@@ -634,7 +634,7 @@ async fn final_request_inputs_revoke_an_inflight_tutor_before_its_first_reply() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "needs compiled tutor-ui and Playwright Chromium; see PM_DE_INTEGRATION_REVIEW.md"]
+#[ignore = "requires a built tutor-ui distribution and Playwright Chromium"]
 async fn browser_story_to_visible_receipt_and_selective_forget() -> Result<()> {
     use std::path::Path;
     fn copy_tree(from: &Path, to: &Path) -> Result<()> {

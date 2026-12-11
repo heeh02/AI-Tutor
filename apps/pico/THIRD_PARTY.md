@@ -1,0 +1,5 @@
+# Third-party notices
+
+- The Gradle wrapper scripts and JAR come from the [Gradle v8.13.0 source release](https://github.com/gradle/gradle/tree/v8.13.0) and use [Apache License 2.0](LICENSE-Apache-2.0.txt).
+- The spatial launch configuration and container wiring adapt [PICO WelcomeSpace, commit 367d52add11298d3533aad3b24ed04f289bbe8c3](https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-WelcomeSpace/tree/367d52add11298d3533aad3b24ed04f289bbe8c3). Copyright 2025–2026 PICO. All rights reserved. Licensed under [Apache License 2.0](LICENSE-Apache-2.0.txt). This application changes the launcher to a single Volumetric container and supplies its own content and media controls. PICO runtime libraries are resolved from the vendor's Maven repository at build time.
+- The release export bundles the original 小鲸鲸 · 幼年 model by Manny / ningfangtianwai-pixel under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The upstream [AI Girls 3D v1.0.0](https://github.com/ningfangtianwai-pixel/ai-girls-3d/releases/tag/v1.0.0) model is fitted to the window at runtime. The exported APK carries the source attribution alongside the model.

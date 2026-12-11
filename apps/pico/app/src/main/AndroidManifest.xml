@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch metadata adapted from PICO WelcomeSpace, Copyright 2025-2026 PICO.
+     Licensed under Apache-2.0; see THIRD_PARTY.md. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <application
+        android:name=".CompanionApplication"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
+        <activity
+            android:name=".CompanionActivity"
+            android:exported="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|uiMode|keyboardHidden|navigation|keyboard">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="Companion" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="2" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="640x640x480" />
+            <meta-data android:name="pico.spatial.windowcontainer.resizetype" android:value="2" />
+            <meta-data android:name="pico.spatial.windowcontainer.worldscaletype" android:value="2" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+        </activity>
+    </application>
+</manifest>

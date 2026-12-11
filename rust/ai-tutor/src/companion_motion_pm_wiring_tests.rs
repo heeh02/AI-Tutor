@@ -20,7 +20,7 @@ async fn post(app: &Arc<Workstation>, route: &str, body: &Value) -> Result<Value
 }
 
 #[tokio::test]
-#[ignore = "apply docs/workstreams/A_V12_PM_SEQUENCE_WIRING.patch on an isolated checkout"]
+#[ignore = "apply tests/support/patches/A_V12_PM_SEQUENCE_WIRING.patch on an isolated checkout"]
 async fn v12_pm_patch_routes_plan_claim_receipt_and_status_through_workstation() -> Result<()> {
     let (_dir, mut app, _, _) = fixture()?;
     let mut calls = transport!(app);

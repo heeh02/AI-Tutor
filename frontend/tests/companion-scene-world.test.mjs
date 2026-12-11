@@ -24,8 +24,8 @@ function world(options = {}) {
 const acquire = (scene, instanceId = 'controller-A') => scene.acquireAdvancer({ backend: 'kinematic', instanceId });
 const dependencies = scene => scene.planApproach('red').dependencies;
 
-// Low envelope from B_SIM_EVIDENCE/footprint-7b0ab22.json, including the
-// 0.01 margin for this neutral-foot configuration. Geometry below is a fixture.
+// Neutral-foot envelope plus 0.01 margin. Source measurement:
+// https://github.com/heeh02/AI-Tutor/blob/9d3f87894eaa5f6ec3fda8d3f6a5820064e8bc34/docs/workstreams/B_SIM_EVIDENCE/footprint-7b0ab22.json
 const ROOM_RADIUS = 1.0035693293413723 + 0.01;
 
 function measuredWorld(barrierZ, targetZ = 1.46) {

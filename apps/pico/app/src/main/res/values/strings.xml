@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">小澜 · 空间伙伴</string>
+    <string name="model_loading">正在加载小澜…</string>
+    <string name="model_failed">角色载入失败</string>
+    <string name="retry">重新加载</string>
+    <string name="mic_test">试录头显麦克风</string>
+    <string name="mic_idle">声音测试 · 最长 10 秒，仅本机回听</string>
+    <string name="mic_recording">正在录音…</string>
+    <string name="mic_ready">录音已就绪</string>
+    <string name="mic_preparing">正在准备回听…</string>
+    <string name="mic_playing">正在回听录音…</string>
+    <string name="mic_denied">录音需要麦克风权限，可在系统设置中开启。</string>
+    <string name="mic_error">录音失败，请检查麦克风并重试。</string>
+    <string name="audio_busy">声音输出暂不可用，稍后可再次回听。</string>
+    <string name="play_error">无法播放这段录音，请重新试录。</string>
+    <string name="finish">结束录音</string>
+    <string name="cancel">取消</string>
+    <string name="replay">回听</string>
+    <string name="discard">丢弃</string>
+    <string name="stop">停止回听</string>
+</resources>

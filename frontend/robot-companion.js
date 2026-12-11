@@ -27,8 +27,10 @@
  */
 import * as THREE from './vendor/three/three.module.min.js';
 import { applyRoomCamera } from './scene-camera.js';
-import { GLTFLoader } from './vendor/three/GLTFLoader.js';
+import { disposeModel, loadWhaleModel, loadWhaleTexture } from './companion-whale-assets.js';
 import './companion-scene-product.js';
+import './xr-room.js';
+import { PresentationReadiness } from './companion-presentation.js';
 import { CompanionRoaming } from './companion-roaming.js';
 import { MAX_PRESENTATION_GAP_MS, MotionExecutionController, normalizeIdentity } from './companion-motion-controller.js';
 import { MOTION_JOINTS, XIAOYU_UPPER_BODY_V2, XIAOYU_WAVE_V1, hasExactFields, isMotionId, motionCapabilities, ownedMotionJoints } from './companion-motion-plan.js';
@@ -45,8 +47,6 @@ const BARRIERS = ['stop', 'privacy', 'profile'];
 const OWNER_VERSION = 'b_motion_owner_v1';
 const OWNER_PHASES = ['registering', 'ready', 'planning', 'claimed', 'executing', 'terminal'];
 const OWNER_STATUS_FIELDS = ['phase', 'request_id', 'execution_id', 'outcome', 'reason'];
-const STABLE_PRESENTATION_MS = 1200;
-const SLOW_RENDERER_MS = 10000;
 const GPU_HEADROOM_MS = 150;
 const GRAPHICS_TIERS = [
   { name: 'standard', hz: 60, scale: 1, ratio: 1.75, pixels: Infinity, shadow: 1024 },
@@ -54,7 +54,6 @@ const GRAPHICS_TIERS = [
   { name: 'economy', hz: 20, scale: 0.55, ratio: 0.5, pixels: 80000, shadow: 0 },
   { name: 'minimal', hz: 16, scale: 0.4, ratio: 0.4, pixels: 40000, shadow: 0 },
 ];
-const GAP_HISTORY = 120;
 const MAX_VISIBILITY_ANCESTORS = 32;
 const CSS_VISIBILITY = { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true,
   checkOpacity: true, checkVisibilityCSS: true };
@@ -72,145 +71,6 @@ function newRendererInstance() {
   return words ? 'renderer-' + Array.from(words, n => n.toString(16).padStart(8, '0')).join('') : null;
 }
 
-// Poll a single WebGL2 fence on scheduled frames. No synchronous GPU waits,
-// per-frame event, growing timeline, or independent polling timer.
-class PresentationReadiness {
-  constructor(mountedAt) {
-    this.mountedAt = mountedAt;
-    this.count = 0;
-    this.completedDraws = 0;
-    this.firstDraw = null;
-    this.firstReady = null;
-    this.lastGap = null;
-    this.maxGap = 0;
-    this.longGaps = 0;
-    this.slowGpuSamples = 0;
-    this.lastGpuWait = null;
-    this.lastSubmitCost = null;
-    this.lastPresentationCost = null;
-    this.gaps = new Float64Array(GAP_HISTORY);
-    this.gapCount = 0;
-    this.reset();
-  }
-
-  reset() {
-    this.clearFence();
-    this.ready = false;
-    this.previousDraw = null;
-    this.warmingSince = null;
-    this.lastComplete = null;
-    this.stableSince = null;
-    this.stableDraws = 0;
-    this.budgetPressure = 0;
-    this.reason = 'gpu_pending';
-  }
-
-  clearFence() {
-    if (this.fence && !this.gl.isContextLost()) this.gl.deleteSync(this.fence);
-    this.fence = null;
-    this.gl = null;
-  }
-
-  stale(now) {
-    return this.ready && (now < this.previousDraw || now - this.previousDraw > MAX_PRESENTATION_GAP_MS);
-  }
-
-  restartWindow(now) {
-    if (this.ready) this.warmingSince = now;
-    this.ready = false;
-    this.stableSince = null;
-    this.stableDraws = 0;
-  }
-
-  updateReason(now) {
-    this.reason = this.ready ? null : this.warmingSince !== null && now - this.warmingSince >= SLOW_RENDERER_MS
-      ? 'slow_renderer' : this.stableDraws ? 'stabilizing' : 'gpu_pending';
-  }
-
-  // Poll BEFORE submitting more scene work, including during execution. A
-  // slow driver has at most one scene awaiting GPU acknowledgement. An empty
-  // RAF does not update the rig, its presentation timestamp, or any receipt.
-  poll(now) {
-    if (!this.fence) return true;
-    const gl = this.gl;
-    const result = gl.clientWaitSync(this.fence, 0, 0);
-    if (result === gl.WAIT_FAILED) throw new Error('WebGL scene fence failed');
-    const wait = now - this.fenceAt;
-    const late = wait < 0 || wait > MAX_PRESENTATION_GAP_MS;
-    if (late && !this.fenceLate) {
-      this.fenceLate = true;
-      this.slowGpuSamples++;
-      this.restartWindow(now);
-    }
-    const complete = result === gl.ALREADY_SIGNALED || result === gl.CONDITION_SATISFIED;
-    if (complete) {
-      this.clearFence();
-      this.lastGpuWait = wait;
-      const completionGap = this.fenceEligible && this.lastComplete !== null ? now - this.lastComplete : 0;
-      this.lastPresentationCost = Math.max(this.lastSubmitCost + wait, completionGap);
-      this.completedDraws++;
-      if (this.fenceEligible) {
-        if (this.lastComplete !== null && (now < this.lastComplete || now - this.lastComplete > MAX_PRESENTATION_GAP_MS)) {
-          this.restartWindow(now);
-        }
-        this.lastComplete = now;
-        if (!late) {
-          this.stableSince ??= now;
-          this.stableDraws++;
-          this.ready = this.stableDraws >= 6 && now - this.stableSince >= STABLE_PRESENTATION_MS;
-        }
-      }
-    }
-    this.updateReason(now);
-    return complete;
-  }
-
-  draw(now, renderer, pace, eligible, renderStarted) {
-    const previous = this.previousDraw;
-    const gap = previous === null ? null : now - previous;
-    const interrupted = this.stale(now);
-    if (gap !== null) {
-      this.lastGap = gap;
-      this.maxGap = Math.max(this.maxGap, gap);
-      this.gaps[this.gapCount++ % GAP_HISTORY] = gap;
-      if (eligible && (gap < 0 || gap > MAX_PRESENTATION_GAP_MS)) {
-        this.longGaps++;
-        this.restartWindow(now);
-        this.updateReason(now);
-      }
-    }
-    this.previousDraw = now;
-    this.lastSubmitCost = Math.max(0, now - renderStarted);
-    this.count++;
-    this.firstDraw ??= now - this.mountedAt;
-    if (pace) {
-      if (this.fence) throw new Error('Previous WebGL scene is still pending');
-      const gl = renderer.getContext();
-      this.gl = gl;
-      this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (!this.fence) throw new Error('WebGL could not fence the visible scene');
-      this.fenceAt = now;
-      this.fenceLate = false;
-      this.fenceEligible = eligible;
-      this.warmingSince ??= this.count === 1 ? this.mountedAt : now;
-      gl.flush();
-    }
-    return interrupted;
-  }
-
-  snapshot() {
-    const length = Math.min(GAP_HISTORY, this.gapCount);
-    const first = this.gapCount - length;
-    return {
-      frame_count: this.count, first_draw_ms: this.firstDraw, first_ready_ms: this.firstReady,
-      last_gap_ms: this.lastGap, max_gap_ms: this.maxGap, stable_draws: this.stableDraws,
-      stable_ms: this.stableSince === null ? 0 : this.lastComplete - this.stableSince, gpu_completed_draws: this.completedDraws,
-      long_draw_gaps: this.longGaps, gpu_wait_ms: this.lastGpuWait, slow_gpu_samples: this.slowGpuSamples,
-      render_submit_ms: this.lastSubmitCost, presentation_cost_ms: this.lastPresentationCost,
-      frame_gaps_ms: Array.from({ length }, (_, i) => this.gaps[(first + i) % GAP_HISTORY]),
-    };
-  }
-}
 const A11Y_COPY = Object.freeze({
   zh: {
     label: '奶白色 3D 机器人学习伙伴',
@@ -1853,31 +1713,7 @@ class AiTutorRobot extends HTMLElement {
     return this._characterRefs(root);
   }
 
-  _disposeObject(root, textures = new Set()) {
-    const geometries = new Set();
-    const materials = new Set();
-    const skeletons = new Set();
-    root.traverse(object => {
-      object.shadow?.dispose();
-      if (object.skeleton) skeletons.add(object.skeleton);
-      if (object.geometry) geometries.add(object.geometry);
-      if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
-    });
-    for (const material of materials) {
-      for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
-      material.dispose();
-    }
-    // GLTFLoader may decode embedded images as ImageBitmap, whose native
-    // pixels are owned independently of the Three.js texture/GPU allocation.
-    const bitmaps = new Set();
-    for (const texture of textures) {
-      if (texture.image?.close) bitmaps.add(texture.image);
-      texture.dispose();
-    }
-    for (const bitmap of bitmaps) bitmap.close();
-    for (const skeleton of skeletons) skeleton.dispose();
-    for (const geometry of geometries) geometry.dispose();
-  }
+  _disposeObject(root, textures) { disposeModel(root, textures); }
 
   _trackShadowMaterials(root) {
     // r180 creates the directional light's default depth material inside
@@ -1906,12 +1742,7 @@ class AiTutorRobot extends HTMLElement {
     const ownership = { installed: false };
     let model;
     try {
-      const response = await fetch('/assets/whale-child.glb', { signal: request.signal });
-      if (!response.ok) throw new Error(`Whale GLB returned HTTP ${response.status}`);
-      const bytes = await response.arrayBuffer();
-      if (!isCurrent()) return;
-      const gltf = await new GLTFLoader().parseAsync(bytes, '/assets/');
-      model = gltf.scene;
+      model = await loadWhaleModel(request.signal, isCurrent);
       if (!isCurrent()) return;
       this._installWhaleCharacter(model, request.signal, isCurrent, ownership);
     } catch (error) {
@@ -1930,43 +1761,9 @@ class AiTutorRobot extends HTMLElement {
     }));
   }
 
-  async _loadWhaleTexture(url, materials, signal, isCurrent, root) {
-    // Fetch with the same per-mount cancellation as the GLB. Decode through
-    // Three's regular image loader so the pinned textures keep their UV layout.
-    let blobUrl, texture;
-    try {
-      if (!isCurrent()) return;
-      const response = await fetch(url, { signal });
-      if (!response.ok) throw new Error(`Whale texture returned HTTP ${response.status}`);
-      const blob = await response.blob();
-      if (!isCurrent()) return;
-      blobUrl = URL.createObjectURL(blob);
-      texture = await new THREE.TextureLoader().loadAsync(blobUrl);
-      if (!isCurrent()) return;
-      const installed = new Set();
-      root.traverse(object => {
-        if (object.isMesh) for (const material of [].concat(object.material ?? [])) {
-          if (materials.has(material)) installed.add(material);
-        }
-      });
-      if (!installed.size) return;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.flipY = false;
-      texture.anisotropy = 4;
-      for (const material of installed) {
-        // The GLB may already own an embedded base-colour map.
-        if (material.map) this._replacedWhaleTextures.add(material.map);
-        material.map = texture;
-        material.needsUpdate = true;
-      }
-      texture = null; // The current model owns the assigned map.
-      this._requestFrame();
-    } catch (error) {
-      if (isCurrent()) this._whaleAssetError(error);
-    } finally {
-      if (texture) texture.dispose();
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    }
+  _loadWhaleTexture(url, materials, signal, isCurrent, root) {
+    return loadWhaleTexture(url, materials, signal, isCurrent, root, this._replacedWhaleTextures,
+      () => this._requestFrame(), error => this._whaleAssetError(error));
   }
 
   _installWhaleCharacter(model, signal, isCurrent, ownership) {

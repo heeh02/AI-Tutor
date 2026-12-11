@@ -1,7 +1,7 @@
 use crate::{
     activity_history::{ActivityHistory, ContinuationSource},
     activity_summary::{pending_needs_confirmation, ActivitySummary},
-    app::{Action, App, Field, Msg},
+    app::{Action, App, Field, MotionEvent, Msg},
     browser_audio::AudioPhase,
     camera::CameraPreview,
     confirm_forget::ConfirmForget,
@@ -336,8 +336,8 @@ impl App {
             {match self.view {
                 AppView::Home => html!{<>
                     <RobotHome ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={self.data["audio"].clone()} ui_language={self.ui_language.clone()} generating={matches!(session["status"].as_str(),Some("generating"|"running"))} has_session={self.has_session()} learner_name={name} simulator={simulator} on_chat={ctx.link().callback(|_|Msg::FocusVoice)} on_profile={ctx.link().callback(|_|Msg::ToggleTeacher)}
-                        motion_node={self.motion_node.clone()} motion_identity={self.motion_session.motion_identity()} motion_command={self.motion_session.motion_command()} on_motion_event={self.motion_bridge_callback(ctx)}/>
-                    {if self.motion_session.enabled() { self.render_motion_controls(ctx) } else {Html::default()}}
+                        motion_node={self.motion.node.clone()} motion_identity={self.motion.session.motion_identity()} motion_command={self.motion.session.motion_command()} on_motion_event={self.motion_bridge_callback(ctx)}/>
+                    {if self.motion.session.enabled() { self.render_motion_controls(ctx) } else {Html::default()}}
                     {self.render_scene_entry(ctx)}
                     {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
                 </>},
@@ -389,7 +389,7 @@ impl App {
         html! {<LearningQuestion key={format!("{}:{teacher}",self.gallery_owner())} owner={owner} teacher={teacher}
         on_evidence_revoked={ctx.link().callback(Msg::EvidenceRevoked)}
         invalidation={self.evidence_invalidation}
-        capabilities={self.data["capabilities"].clone()} voice={self.answer_voice.clone()}
+        capabilities={self.data["capabilities"].clone()} voice={self.question_recorder.voice().clone()}
         voice_ready={!self.sending_request() && !self.submission_unresolved() && !self.recording_draft.has_reviews()}
         on_voice={ctx.link().callback(Msg::QuestionVoice)} online={self.online}
         english={self.ui_language=="en"} refresh={self.learning_refresh} writable={self.online && self.data["session"]["status"]!="finished"
@@ -603,14 +603,15 @@ impl App {
         };
         html! {<section class="voice-companion" data-vision-audio={self.browser_audio.borrow().phase().as_str()} aria-label={if en{"Voice companion"}else{"语音陪伴"}}>
             <div class="voice-links"><a href="#/conversation" onclick={ctx.link().callback(|_|Msg::FocusComposer)}>{icon("study")}{if en{"Text conversation"}else{"文字对话"}}</a>{if self.has_session() {html!{<a href="#/records" onclick={navigate_click(ctx,AppView::Records)}>{icon("history")}{if en{"Continue a past activity"}else{"继续以前的活动"}}</a>}} else {Html::default()}}</div>
-            <div class="home-robot-scene voice-robot-scene has-room" ref={self.motion_node.clone()}><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}
-                motion_identity={self.motion_session.motion_identity()} motion_command={self.motion_session.motion_command()} on_motion_event={self.motion_bridge_callback(ctx)}/></div>
+            <div class="home-robot-scene voice-robot-scene has-room" ref={self.motion.node.clone()}><div class="home-room-layer" aria-hidden="true"><ai-tutor-room/></div><RobotCompanion ptz={self.data["ptz"].clone()} camera={self.data["camera"].clone()} audio={companion_audio} ui_language={self.ui_language.clone()} generating={generating}
+                motion_identity={self.motion.session.motion_identity()} motion_command={self.motion.session.motion_command()} on_motion_event={self.motion_bridge_callback(ctx)}/></div>
             {self.selected_activity.map(|kind| html!{<p class="voice-activity-label" data-activity-kind={kind.id()}>{kind.metadata().title(en)}</p>}).unwrap_or_default()}
             <p class="voice-status" role="status">{status}</p>
             {if !audio_status.is_empty() { html!{<p class="voice-audio-status" role="status">{audio_status}</p>} } else {Html::default()}}
             <label class="voice-auto-speak"><input type="checkbox" checked={self.auto_speak} onchange={ctx.link().callback(|_| Msg::ToggleSpeak)}/>{if en {"Read replies aloud"} else {"自动朗读回复"}}</label>
             {self.render_motion_controls(ctx)}
             {self.render_scene_entry(ctx)}
+            <crate::xr_room::XrReview state={self.xr_review_state()} on_action={ctx.link().callback(Msg::XrReview)}/>
             {controls}
             {latest_reply.unwrap_or_default()}
             {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}
@@ -832,31 +833,31 @@ impl App {
 
     fn render_motion_controls(&self, ctx: &Context<Self>) -> Html {
         let en = self.ui_language == "en";
-        let phase = self.motion_phase();
-        let motion_state = self.motion_session.state();
+        let phase = self.motion.phase();
+        let motion_state = self.motion.session.state();
         html! {<section class="motion-controls" data-motion-phase={phase.id()}
-            data-motion-core-phase={self.motion_session.enabled().then(|| motion_state["phase"].as_str().unwrap_or("retired").to_owned())}
+            data-motion-core-phase={self.motion.session.enabled().then(|| motion_state["phase"].as_str().unwrap_or("retired").to_owned())}
             data-motion-core-outcome={motion_state["outcome"].as_str().map(str::to_owned)}
-            data-motion-registered={self.motion_session.enabled().then(|| motion_state["registered"].as_bool().unwrap_or(false).to_string())}
+            data-motion-registered={self.motion.session.enabled().then(|| motion_state["registered"].as_bool().unwrap_or(false).to_string())}
             aria-label={if en {"Virtual motion"} else {"虚拟动作"}}>
             <button type="button" class="text-button" data-motion-start="true"
-                disabled={!self.can_plan_motion()} onclick={ctx.link().callback(|_|Msg::PlanMotion)}>
-                {if self.motion_session.enabled() {if en {"Ask Xiao Yu to wave"} else {"让小宇挥手"}} else if en {"Plan a virtual wave"} else {"规划虚拟挥手"}}</button>
-            {if self.motion_pending() {html!{<button type="button" class="text-button"
-                data-motion-cancel="true" onclick={ctx.link().callback(|_|Msg::CancelMotion)}>
+                disabled={!self.can_plan_motion()} onclick={ctx.link().callback(|_|Msg::Motion(MotionEvent::Plan))}>
+                {if self.motion.session.enabled() {if en {"Ask Xiao Yu to wave"} else {"让小宇挥手"}} else if en {"Plan a virtual wave"} else {"规划虚拟挥手"}}</button>
+            {if self.motion.pending() {html!{<button type="button" class="text-button"
+                data-motion-cancel="true" onclick={ctx.link().callback(|_|Msg::Motion(MotionEvent::Cancel))}>
                 {if en {"Cancel motion"} else {"取消动作"}}</button>}} else {Html::default()}}
             <p role="status">{if phase != crate::motion_intent::MotionPhase::Idle {phase.label(en)} else if !self.online {
                 if en {"Reconnect to the local service to move your companion."} else {"连接本机服务后，可以让伙伴做动作。"}
             } else if !self.has_session() {
                 if en {"Choose a learner and activity first."} else {"请先选择档案与活动。"}
-            } else if self.recording || self.record_start_pending || self.transcribing || self.answer_capture_active() {
+            } else if self.recording || self.record_start_pending || self.transcribing || self.question_recorder.active() {
                 if en {"Movement is paused while you are recording."} else {"录音期间暂停动作。"}
             } else if self.can_plan_motion() {
                 if en {"Ready for your next action."} else {"可以开始下一次动作。"}
             } else {
                 if en {"Waiting for the companion to be ready on this page."} else {"正在等待此页面的伙伴准备就绪。"}
             }}</p>
-            {if self.motion_lease_wait() && !self.motion_pending() {html!{
+            {if self.motion.lease_wait() && !self.motion.pending() {html!{
                 <p role="status" data-motion-lease-wait="true">{if en {
                     "The service is waiting for the previous motion's execution window to close. You can choose a new action when the button becomes available."
                 } else {
@@ -864,7 +865,7 @@ impl App {
                 }}</p>
             }} else {Html::default()}}
             <details class="motion-diagnostics"><summary>{if en {"Motion details"} else {"动作详情"}}</summary>
-                <p>{if self.motion_session.enabled() {if en {"This service supports a wave in place. Additional actions require a compatible service and renderer."} else {"当前服务支持原地挥手。更多动作需要兼容的服务与角色版本。"}} else if en {"This service provides motion planning only. A plan is not an executed movement."} else {"当前服务仅提供动作规划。规划成功不表示角色已经执行。"}}</p>
+                <p>{if self.motion.session.enabled() {if en {"This service supports a wave in place. Additional actions require a compatible service and renderer."} else {"当前服务支持原地挥手。更多动作需要兼容的服务与角色版本。"}} else if en {"This service provides motion planning only. A plan is not an executed movement."} else {"当前服务仅提供动作规划。规划成功不表示角色已经执行。"}}</p>
                 <dl><dt>{if en {"Protocol"} else {"协议"}}</dt><dd>{text(&self.data["capabilities"]["companion_motion"]["contract_version"])}</dd>
                     <dt>{if en {"Execution state"} else {"执行状态"}}</dt><dd>{phase.id()}</dd></dl>
             </details>

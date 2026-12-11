@@ -8,7 +8,7 @@ use crate::companion::motion::LITE_RIG_VERSION;
 use std::time::Duration;
 
 const WORLD: &str = "verified-scene-test-world";
-const VECTORS: &str = include_str!("../../../../docs/workstreams/A_SIM_FIXTURES/s1_scenes_v1.json");
+const VECTORS: &str = include_str!("../../../../tests/fixtures/scene/s1_scenes_v1.json");
 
 struct Fixture {
     runtime: SceneRuntime,

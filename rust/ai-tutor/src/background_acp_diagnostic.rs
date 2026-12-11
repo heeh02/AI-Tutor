@@ -89,6 +89,9 @@ fn verify_build(root: &Path, build_path: &Path) -> Result<Value> {
             "build source manifest incomplete"
         );
     }
+    for (name, _) in diagnostic_sources::WORKSTATION.iter().chain(diagnostic_sources::PROVIDER) {
+        ensure!(sources.contains_key(&format!("rust/ai-tutor/src/{name}")), "build source manifest incomplete");
+    }
     for (name, expected) in sources {
         let path = root.join(name).canonicalize()?;
         ensure!(

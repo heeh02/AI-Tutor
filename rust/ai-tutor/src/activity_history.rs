@@ -1,6 +1,8 @@
 //! Start a selected activity or continue one finished activity. Reading the catalog
 //! and replaying a committed selection leave current teaching/audio work intact.
 use super::*;
+use super::http::{api_error, success};
+use axum::{extract::{Path, Query, State}, response::Response};
 use crate::store::ActivityStartIntent;
 
 #[path = "activity_demonstration.rs"]
@@ -12,7 +14,7 @@ mod submissions;
 #[cfg(test)]
 pub(super) use submissions::tests::LiveHttp;
 
-#[derive(serde::Deserialize)]
+#[derive(Default, serde::Deserialize)]
 pub(super) struct CatalogQuery {
     before: Option<i64>,
     limit: Option<usize>,
@@ -23,7 +25,7 @@ pub(super) async fn catalog(
     Path(lid): Path<String>,
     Query(query): Query<CatalogQuery>,
 ) -> Response {
-    match app.activity_catalog(&lid, query.before, query.limit.unwrap_or(20)) {
+    match app.activity_catalog(&lid, query) {
         Ok(page) => success(page),
         Err(error) => api_error(error),
     }
@@ -86,12 +88,11 @@ impl Workstation {
     pub(super) fn activity_catalog(
         &self,
         lid: &str,
-        before: Option<i64>,
-        limit: usize,
+        query: CatalogQuery,
     ) -> Result<Value> {
         ensure!(!lid.is_empty() && lid.len() <= 80, "档案编号无效");
         let namespace = self.owner(lid)?;
-        self.stores.lock().unwrap()[&namespace].session_catalog(lid, before, limit)
+        self.stores.lock().unwrap()[&namespace].session_catalog(lid, query.before, query.limit.unwrap_or(20))
     }
 
     // Both selectors hold camera_control and control, and complete their read-only

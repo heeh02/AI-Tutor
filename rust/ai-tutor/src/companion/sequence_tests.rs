@@ -6,7 +6,7 @@ const WORLD: &str = "world-test";
 
 fn golden() -> Value {
     serde_json::from_str(include_str!(
-        "../../../../docs/workstreams/A_V12_FIXTURES/sequence_proposal_v1.json"
+        "../../../../tests/fixtures/motion/sequence_proposal_v1.json"
     ))
     .unwrap()
 }

@@ -1,8 +1,0 @@
-test_browser_children_are_serial_and_their_stdout_keeps_named_receipts (test_release_contract_checks.NamedChecks.test_browser_children_are_serial_and_their_stdout_keeps_named_receipts) ... ok
-test_checks_exact_named_rows_including_real_failures (test_release_contract_checks.NamedChecks.test_checks_exact_named_rows_including_real_failures) ... ok
-test_zero_ignored_duplicate_and_wrong_exit_never_supply_a_pass (test_release_contract_checks.NamedChecks.test_zero_ignored_duplicate_and_wrong_exit_never_supply_a_pass) ... ok
-
-----------------------------------------------------------------------
-Ran 3 tests in 0.001s
-
-OK

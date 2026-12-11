@@ -17,7 +17,7 @@ pub fn motion_system_prompt() -> &'static str {
         "When context.motion_execution_contract is present, use only the registered mount's actions or declared single-arm sides and honor its duration. ",
         "Match selected_intent exactly when supplied. For a single_arm intent, use only shoulder, elbow, or wrist targets on that selected side. ",
         "The starting_pose_hint is advisory. Core and renderer check the freshly measured start before execution. ",
-        "Keep movements gentle, brief and suitable for a child companion. Unmentioned joints remain under the host controller. Never add fields or instructions."
+        "Keep movements gentle, brief and suitable for a shared space. Unmentioned joints remain under the host controller. Never add fields or instructions."
     )
 }
 

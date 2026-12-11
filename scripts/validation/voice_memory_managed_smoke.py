@@ -14,7 +14,9 @@ import time
 
 from voice_loop_soak_resources import ResourceSampler
 from voice_loop_soak_model_smoke import protected, selected_camera
-from voice_model_chain_smoke import MODEL_REVISION, ProbeFailure, digest
+from voice_model_chain_smoke import (
+    CONTEXT_MODULES, MODEL_REVISION, PROVIDER_MODULE, WORKSTATION_MODULES, ProbeFailure, digest,
+)
 
 TEST = 'server::voice_memory_managed_diagnostic::real_managed_voice_camera_memory'
 METHOD = 'managed-workstation-camera-qwen-final-shadow-v1-20261106'
@@ -36,6 +38,7 @@ FINAL_REVISION = '7278e1e70fe206f11671096ffdd38061171dd6e5'
 FINAL_MODEL = 'models/speech/Qwen3-ASR-1.7B-7278e1e7'
 CPU_BUNDLE = ('managed_asr.py', 'asr_service.py', 'recognizer.py')
 SOURCES = (
+    *CONTEXT_MODULES, *WORKSTATION_MODULES, PROVIDER_MODULE,
     'rust/ai-tutor/src/server.rs', 'rust/ai-tutor/src/voice_memory_managed_diagnostic.rs',
     'rust/ai-tutor/src/voice_memory_managed_tests.rs',
     'rust/ai-tutor/src/voice_memory_managed_soak.rs',

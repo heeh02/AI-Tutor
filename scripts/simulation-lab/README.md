@@ -1,6 +1,6 @@
 # 小宇场景任务：运动学参考实验台
 
-这是可运行的离线参考实现：机器人根据同一份语义世界接近目标、转向目标，场景改变时重新规划。它为六组开发提前验证导航、场景版本和任务终态，**尚未接入产品页面、Core 执行许可、模型、真实 rig 或物理引擎**。产品接线与分工见 [仿真增补任务](../../docs/coordination/v1.2/12_SIMULATION_AGENT_EXTENSION.md)。
+这个离线实验台验证接近目标、转向、场景变更后的重新规划和任务终态。产品里的场景编译器与渲染器通过[共享场景夹具](../../tests/fixtures/scene/)做交叉检查。可查阅[最初的仿真任务书](https://github.com/heeh02/AI-Tutor/blob/9d3f87894eaa5f6ec3fda8d3f6a5820064e8bc34/docs/coordination/v1.2/12_SIMULATION_AGENT_EXTENSION.md)。
 
 ## 运行
 
