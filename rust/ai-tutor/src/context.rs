@@ -1,6 +1,9 @@
 //! Whole-record context selection with exact current input and source ownership.
 #[path = "context_comparison.rs"]
 mod comparison;
+mod history;
+mod recall;
+mod task;
 use crate::store::{CandidateRanking, QueryEmbedding, Store, model_source_projection, s, strings};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -429,6 +432,15 @@ pub fn build_context_with_semantic(
     })
 }
 
+/// Profile, session and live continuation ancestry shared by the assembly stages
+/// within the caller's Store transaction.
+struct ContextSources<'a> {
+    store: &'a Store,
+    lid: &'a str,
+    sid: &'a str,
+    session_depths: &'a HashMap<String, usize>,
+}
+
 fn build_context_inner(
     store: &Store,
     session: &Value,
@@ -464,124 +476,13 @@ fn build_context_inner(
     // Resolve once from live selection receipts. A summary's historical flag
     // does not establish ancestry (same-session slow memories are summaries too).
     let session_depths = store.selected_session_depths(sid)?;
-    let state = &session["state"];
-    let mut task = json!({});
-    for key in [
-        "goal",
-        "stage",
-        "reported_result",
-        "pending_step",
-        "modules",
-        "modules_source",
-        "requires_inventory_confirmation",
-        "session_preferences",
-        "last_delivered_hint",
-    ] {
-        if let Some(value) = state.get(key) {
-            task[key] = value.clone();
-        }
-    }
-    let hint_id = s(state, "last_delivered_turn_id");
-    let hint_available = store.delivered_context_hint_available(
+    let sources = ContextSources {
+        store,
         lid,
         sid,
-        hint_id,
-        s(state, "last_delivered_hint"),
-    )?;
-    if !hint_available {
-        task["last_delivered_hint"] = json!("");
-    } else if let Some(phase) = store.delivered_tutor_stream_phase(lid, hint_id)? {
-        task["last_delivered_reply_complete"] = json!(phase == "completed");
-        task["last_delivered_stream_phase"] = json!(phase);
-    }
-    if hint_available && !hint_id.is_empty() && !s(&task, "last_delivered_hint").is_empty() {
-        task["last_delivered_turn_id"] = json!(hint_id);
-    }
-    task["field_evidence"] = json!({});
-    if let Some(fields) = state["field_evidence"].as_object() {
-        for (field, value) in fields {
-            if [
-                "goal",
-                "stage",
-                "reported_result",
-                "pending_step",
-                "modules",
-            ]
-            .contains(&field.as_str())
-                && !strings(&value["source_event_ids"]).is_empty()
-            {
-                task["field_evidence"][field] = value.clone();
-            }
-        }
-    }
-    for field in ["goal", "stage", "reported_result", "pending_step"] {
-        let key = format!("{field}_source");
-        if let Some(value) = state.get(&key) {
-            task[&key] = value.clone();
-        }
-    }
-    // Older checkpoints could contain model wording without any retained
-    // source. Preserve the local record, but do not promote that text to a
-    // learner fact or use it as a recall query. Default UI workflow state is
-    // explicitly application state, never an observation of learning progress.
-    let defaults = crate::store::empty_state();
-    let mut unknown = Vec::new();
-    for field in [
-        "goal",
-        "stage",
-        "reported_result",
-        "pending_step",
-        "modules",
-    ] {
-        if task["field_evidence"][field].is_null() {
-            if task[field] != defaults[field] && !task[field].is_null() {
-                unknown.push(field);
-            }
-            task[field] = defaults[field].clone();
-            task.as_object_mut()
-                .unwrap()
-                .remove(&format!("{field}_source"));
-        }
-    }
-    if task["modules"].is_null() {
-        task["modules_source"] = json!("unknown");
-        task["requires_inventory_confirmation"] = json!(true);
-    }
-    if strings(&task["session_preferences"]["source_event_ids"]).is_empty() {
-        if task["session_preferences"]
-            .as_object()
-            .is_some_and(|p| !p.is_empty())
-        {
-            unknown.push("session_preferences");
-        }
-        task["session_preferences"] = json!({});
-    }
-    if !unknown.is_empty() {
-        task["unverified_legacy_fields"] = json!(unknown);
-    }
-    // Resolve against live sources, not caller-supplied display metadata. Keep
-    // the persisted original and dialogue intact; omit only the current claim.
-    if store.pending_step_needs_confirmation(session)? {
-        task.as_object_mut().unwrap().remove("pending_step");
-        task.as_object_mut().unwrap().remove("pending_step_source");
-        task["field_evidence"]
-            .as_object_mut()
-            .unwrap()
-            .remove("pending_step");
-        task["pending_step_needs_confirmation"] = json!(true);
-    }
-    task["attempts"] = json!([]);
-    let physical_or_untyped = matches!(kind.as_str(), "modular_rover" | "unknown");
-    if !physical_or_untyped {
-        task["requires_inventory_confirmation"] = json!(false);
-    }
-    let hardware_status = if !task["modules"].is_null() {
-        "reported_only"
-    } else if physical_or_untyped {
-        "unknown"
-    } else {
-        "not_applicable"
+        session_depths: &session_depths,
     };
+    let (task, hardware_status) = sources.project_task(session, &kind)?;
     let mut context = json!({
         "language": learner["language"],
         "help_style": task["session_preferences"].get("help_style").unwrap_or(&learner["help_style"]),
@@ -603,7 +504,6 @@ fn build_context_inner(
         "evidence_scope": {"activity_recall_scope":"current_and_explicitly_selected_ancestors","cross_session_exception":"separately_authorized_persistent_preferences_only","unprovided_activities":"未列出的活动是否存在均未知。若孩子询问上次而缺少内容，说明当前没有选中那项活动，可在成长记录的历史活动中选择继续；不能断言从未保存。","existing_required_state":"可能含 preexisting_outside_chain_sources，逐条核对 session_relation","session_relation_basis":"实际会话与有效续做链决定关系，historical 不表示祖先"},
         "context_selection": {"max_chars":MAX_CONTEXT_CHARS,"omitted_history":0,"omitted_evidence":0,"omitted_memories":0,"omitted_attempts":0,"omitted_continuation":0,"selection":"whole_records; current_facts_not_truncated"}
     });
-    let mut required = vec![];
     context["reading_level"] = learner
         .get("reading_level")
         .cloned()
@@ -611,424 +511,20 @@ fn build_context_inner(
     context["reading_guidance"] = json!(
         "plain用短句少术语，standard常规，technical解释必要术语。仅控制表达，不得据此推断年龄、能力、人格或掌握程度。教学语言独立于界面。"
     );
-    if let Some(fields) = context["task"]["field_evidence"].as_object() {
-        for value in fields.values() {
-            required.extend(strings(&value["source_event_ids"]));
-        }
-    }
-    required.extend(strings(
-        &context["task"]["session_preferences"]["source_event_ids"],
-    ));
-    let required_rows = fetch(store, lid, &required)?;
-    ensure!(
-        required.iter().all(|id| required_rows.contains_key(id)),
-        "活动状态引用了无效来源"
-    );
-    let required_comparisons = store.comparison_context_for_sources(
-        lid,
-        &required_rows.values().cloned().collect::<Vec<_>>(),
-    )?;
-    for (id, row) in required_rows {
-        let fields: Vec<_> = context["task"]["field_evidence"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .filter(|(_, value)| strings(&value["source_event_ids"]).contains(&id))
-            .map(|(field, _)| field.clone())
-            .collect();
-        append_evidence(
-            &mut context,
-            source(
-                &row,
-                Some(
-                    json!({"task_fields":fields,"verbatim":false,"meaning":"model-interpreted report; source retained locally"}),
-                ),
-                s(&row, "session_id") != sid,
-                &session_depths,
-            ),
-        );
-    }
-    let binding = comparison::attach(
-        store,
-        lid,
-        sid,
-        &mut context,
-        &required_comparisons,
-        &session_depths,
-    )?;
-    comparison::bind(&mut context["task"], &binding);
-    ensure!(
-        fits(&context),
-        "完整输入与必要事实超过本机上下文上限；未截断事实，请缩短输入或开始新活动"
-    );
-    if event["content"]["answer_record_version"] == 1 {
-        // Raw answer words are independent evidence. Conditions such as a
-        // shown hint come only from the currently valid relation graph.
-        let mut trial = context.clone();
-        let answer = match store.learner_answer_evidence(lid, sid, eid) {
-            Ok(mut fact) => {
-                // Reply citation validation reads evidence, including when the original
-                // question or answer has fallen outside both recent-history windows.
-                for (field, path) in [
-                    ("question", "learning_answer.question.text"),
-                    ("previous_answer", "learning_answer.previous_answer.text"),
-                ] {
-                    let Some(id) = fact[field]["event_id"].as_str() else {
-                        continue;
-                    };
-                    let row = store
-                        .source_events(lid, &[id.to_owned()])?
-                        .pop()
-                        .ok_or_else(|| anyhow::anyhow!("作答引用的来源已失效"))?;
-                    ensure!(
-                        row["session_id"] == sid
-                            && row["event_version"] == fact[field]["event_version"],
-                        "作答引用的来源或版本已变化"
-                    );
-                    append_evidence(
-                        &mut trial,
-                        source(
-                            &row,
-                            Some(json!({"path":path,"verbatim":true})),
-                            false,
-                            &session_depths,
-                        ),
-                    );
-                }
-                fact["status"] = json!("verified");
-                fact.as_object_mut().unwrap().remove("answer_text");
-                fact["answer_content_reference"] = json!({"path":"user_input","verbatim":true});
-                fact
-            }
-            Err(_) => json!({"status":"unavailable","event_id":eid,"assessment":"ungraded"}),
-        };
-        trial["learning_answer"] = answer;
-        if fits(&trial) {
-            context = trial;
-        } else {
-            context["learning_answer"] =
-                json!({"status":"omitted_budget","event_id":eid,"assessment":"ungraded"});
-        }
-    }
+    sources.add_required_evidence(&mut context)?;
+    sources.add_learning_answer(&mut context, event, eid)?;
     // The explicit choice is current; the selected goal and plan remain history.
     // Resolve again from Store rather than trusting a caller-supplied snapshot.
     add_activity_recall(store, &mut context, lid, eid, &session_depths)?;
-    let continuation = store.session_continuation(sid)?;
-    if !continuation.is_null() {
-        let mut trial = context.clone();
-        trial["continuation"] = continuation.clone();
-        let mut ids = vec![s(&continuation, "selection_event_id").to_owned()];
-        for field in ["goal", "pending_step", "pending_resolution"] {
-            ids.extend(strings(&continuation[field]["source_event_ids"]));
-        }
-        ids.sort();
-        ids.dedup();
-        let rows = fetch(store, lid, &ids)?;
-        ensure!(rows.len() == ids.len(), "续做历史来源已失效");
-        let resolution_ids: HashSet<_> =
-            strings(&continuation["pending_resolution"]["source_event_ids"])
-                .into_iter()
-                .collect();
-        for row in rows.values() {
-            let reference = if resolution_ids.contains(s(row, "event_id")) {
-                None
-            } else {
-                Some(json!({"path":"continuation","verbatim":false,
-                "meaning":"explicit selection and sourced historical goal/plan; not completed work or current hardware"}))
-            };
-            append_evidence(
-                &mut trial,
-                source(row, reference, s(row, "session_id") != sid, &session_depths),
-            );
-        }
-        let projection = store
-            .comparison_context_for_sources(lid, &rows.values().cloned().collect::<Vec<_>>())?;
-        let binding =
-            comparison::attach(store, lid, sid, &mut trial, &projection, &session_depths)?;
-        comparison::bind(&mut trial["continuation"], &binding);
-        if fits(&trial) {
-            context = trial;
-        } else {
-            // Keep the exact selected identity visible even if optional historical
-            // summaries cannot fit beside required current facts.
-            let mut compact = context.clone();
-            compact["continuation"] = json!({"client_submission_id":continuation["client_submission_id"],
-                "source_session_id":continuation["source_session_id"],"source_activity_id":continuation["source_activity_id"],
-                "source_activity_kind":continuation["source_activity_kind"],"historical":true,
-                "requires_inventory_confirmation":continuation["requires_inventory_confirmation"],"summaries_omitted_for_budget":true});
-            if fits(&compact) {
-                context = compact;
-            }
-            count(&mut context, "omitted_continuation", 1);
-        }
-        add_selected_learner_words(store, &mut context, lid, s(&continuation, "source_session_id"), &session_depths)?;
-    }
-    let recalled = match semantic {
-        Some((_, embedding, ranking)) => {
-            // Explicit teaching preferences are instructions from the learner,
-            // not topical facts to discard for a low cosine score. Keep their
-            // live-source authorization and the original shared whole-record budget.
-            let preferences = store.explicit_help_preferences_for_session(sid)?;
-            let dense =
-                store.recall_candidates_for_session_ranked(sid, &query, embedding, 5, ranking)?;
-            let mut selected = Vec::new();
-            let mut seen = HashSet::new();
-            let mut remaining = 2400;
-            for memory in preferences
-                .into_iter()
-                .chain(dense.into_iter().map(|candidate| candidate.memory))
-            {
-                if selected.len() == 5 {
-                    break;
-                }
-                let size = s(&memory, "content").chars().count();
-                let id = s(&memory, "memory_id").to_owned();
-                if size <= remaining && seen.insert(id) {
-                    remaining -= size;
-                    selected.push(memory);
-                }
-            }
-            selected
-        }
-        None => store.recall_for_session(sid, &query, 5)?,
-    };
-    let mut omitted_memories = 0;
-    for memory in recalled {
-        ensure!(s(&memory, "learner_id") == lid, "召回包含其他学习者记录");
-        let evidence = match store.memory_evidence(lid, s(&memory, "memory_id")) {
-            Ok(value) => value,
-            Err(_) => {
-                omitted_memories += 1;
-                continue;
-            }
-        };
-        if evidence["comparison_context"]["status"] == "unavailable" {
-            omitted_memories += 1;
-            continue;
-        }
-        let mut compact = json!({"historical":true});
-        for key in [
-            "memory_id",
-            "kind",
-            "content",
-            "source_type",
-            "source_event_ids",
-            "scope",
-            "status",
-            "activity_scope",
-        ] {
-            compact[key] = memory[key].clone();
-        }
-        compact["source_event_versions"] = json!({});
-        compact["activity_binding"] = evidence["activity_binding"].clone();
-        if evidence["education_metadata"].is_object() {
-            compact["education_metadata"] = evidence["education_metadata"].clone();
-        }
-        for link in evidence["source_links"].as_array().into_iter().flatten() {
-            compact["source_event_versions"][s(link, "event_id")] = link["event_version"].clone();
-        }
-        let ids = strings(&compact["source_event_ids"]);
-        let rows = fetch(store, lid, &ids)?;
-        if ids.is_empty() || rows.len() != ids.iter().collect::<HashSet<_>>().len() {
-            omitted_memories += 1;
-            continue;
-        }
-        let mut trial = context.clone();
-        let binding = comparison::attach(
-            store,
-            lid,
-            sid,
-            &mut trial,
-            &evidence["comparison_context"],
-            &session_depths,
-        )?;
-        comparison::bind(&mut compact, &binding);
-        trial["slow_memory"]
-            .as_array_mut()
-            .unwrap()
-            .push(compact.clone());
-        for row in rows.values() {
-            append_evidence(
-                &mut trial,
-                source(
-                    row,
-                    Some(
-                        json!({"memory_id":compact["memory_id"],"verbatim":false,"meaning":"historical summary, not current hardware"}),
-                    ),
-                    true,
-                    &session_depths,
-                ),
-            );
-        }
-        if fits(&trial) {
-            context = trial
-        } else {
-            omitted_memories += 1
-        }
-    }
-    count(&mut context, "omitted_memories", omitted_memories);
-    let attempts = state["attempts"].as_array().cloned().unwrap_or_default();
-    for attempt in attempts.iter().rev().take(3) {
-        let ids = strings(&attempt["source_event_ids"]);
-        let rows = fetch(store, lid, &ids)?;
-        if ids.is_empty() || rows.len() != ids.iter().collect::<HashSet<_>>().len() {
-            continue;
-        }
-        let mut trial = context.clone();
-        let mut value = attempt.clone();
-        let projection = store
-            .comparison_context_for_sources(lid, &rows.values().cloned().collect::<Vec<_>>())?;
-        if projection["status"] == "unavailable" {
-            continue;
-        }
-        let binding =
-            comparison::attach(store, lid, sid, &mut trial, &projection, &session_depths)?;
-        comparison::bind(&mut value, &binding);
-        if value["report"] == context["task"]["reported_result"] {
-            value.as_object_mut().unwrap().remove("report");
-            value["report_reference"] = json!("task.reported_result");
-        }
-        trial["task"]["attempts"]
-            .as_array_mut()
-            .unwrap()
-            .insert(0, value);
-        for row in rows.values() {
-            append_evidence(
-                &mut trial,
-                source(
-                    row,
-                    Some(json!({"attempt_source_ids":ids,"verbatim":false})),
-                    s(row, "session_id") != sid,
-                    &session_depths,
-                ),
-            );
-        }
-        if fits(&trial) { context = trial } else { break }
-    }
-    let attempts_included = context["task"]["attempts"].as_array().unwrap().len();
-    count(
+    sources.add_continuation(&mut context)?;
+    sources.add_memories(
         &mut context,
-        "omitted_attempts",
-        attempts.len() - attempts_included,
-    );
-    let turns: Vec<_> = session["turns"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|turn| {
-            [
-                "shown",
-                "speech_started",
-                "speech_completed",
-                "speech_interrupted",
-            ]
-            .contains(&s(turn, "status"))
-                && s(turn, "learner_id") == lid
-                && s(turn, "session_id") == sid
-                && !(s(turn, "role") == "user"
-                    && strings(&turn["evidence"]).contains(&eid.to_owned()))
-        })
-        .cloned()
-        .collect();
-    for turn in turns.iter().rev() {
-        if store.one(
-            "SELECT 1 FROM tutor_context_delivered_turns WHERE learner_id=? AND session_id=? AND turn_id=?
-             AND role=? AND content=? AND status IN('shown','speech_started','speech_completed','speech_interrupted')",
-            rusqlite::params![lid,sid,s(turn,"turn_id"),s(turn,"role"),s(turn,"content")],
-        )?.is_none() {
-            continue;
-        }
-        let mut value =
-            json!({"turn_id":turn["turn_id"],"role":turn["role"],"delivery":turn["status"]});
-        if turn["role"] == "assistant" && turn["teaching_route"]["thinking"] == "thinking_high"
-            && turn["teaching_route"]["provider"] == "deepseek_v4_pro" && turn["stream_phase"]=="completed" {
-            value["senior_teacher"] = json!(true);
-        }
-        if turn["delivery_mode"] == "segments" {
-            value["stream_phase"] = turn["stream_phase"].clone();
-            value["reply_complete"] = json!(turn["stream_phase"] == "completed");
-            value["delivery_scope"] =
-                json!("only_acknowledged_displayed_prefix; not_hardware_or_comprehension_evidence");
-        }
-        if s(turn, "role") == "assistant"
-            && turn["content"] == context["task"]["last_delivered_hint"]
-        {
-            value["text_reference"] = json!("task.last_delivered_hint")
-        } else {
-            value["text"] = turn["content"].clone()
-        }
-        let mut trial = context.clone();
-        trial["recent_delivered_dialogue"]
-            .as_array_mut()
-            .unwrap()
-            .insert(0, value);
-        if s(turn, "role") == "user" {
-            let mut rows = fetch(store, lid, &strings(&turn["evidence"]))?;
-            if kind != "unknown" {
-                rows.retain(|_, row| matches_input_source(row, sid, &kind, s(turn, "content")));
-                if rows.is_empty() {
-                    continue;
-                }
-            }
-            for row in rows.values() {
-                append_evidence(
-                    &mut trial,
-                    source(
-                        row,
-                        Some(
-                            json!({"turn_id":turn["turn_id"],"verbatim":row["content"]["text"]==turn["content"]}),
-                        ),
-                        s(row, "session_id") != sid,
-                        &session_depths,
-                    ),
-                );
-            }
-        }
-        if trial["recent_delivered_dialogue"].as_array().unwrap().len() > 8 || !fits(&trial) {
-            break;
-        }
-        context = trial;
-    }
-    let history_included = context["recent_delivered_dialogue"]
-        .as_array()
-        .unwrap()
-        .len();
-    count(
-        &mut context,
-        "omitted_history",
-        turns.len() - history_included,
-    );
-    let recent = store.recent_evidence(sid)?;
-    for row in recent.iter().rev() {
-        if s(row, "learner_id") != lid
-            || context["evidence"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|r| r["event_id"] == row["event_id"])
-        {
-            continue;
-        }
-        let mut trial = context.clone();
-        append_evidence(&mut trial, source(row, None, false, &session_depths));
-        if fits(&trial) {
-            context = trial
-        }
-    }
-    let included: HashSet<_> = context["evidence"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| s(r, "event_id").to_owned())
-        .collect();
-    count(
-        &mut context,
-        "omitted_evidence",
-        recent
-            .iter()
-            .filter(|r| s(r, "learner_id") == lid && !included.contains(s(r, "event_id")))
-            .count(),
-    );
+        &query,
+        semantic.map(|(_, embedding, ranking)| (embedding, ranking)),
+    )?;
+    sources.add_attempts(&mut context, &session["state"])?;
+    sources.add_dialogue(&mut context, session, eid, &kind)?;
+    sources.add_recent_evidence(&mut context)?;
     let chars = context.to_string().chars().count();
     count(&mut context, "chars", chars);
     // Selection already reserved room for the final counters. Enforce the
