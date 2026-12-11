@@ -360,7 +360,11 @@ async fn real_synthetic_voice_loop_camera_soak() -> Result<()> {
         let mut hashes=serde_json::Map::new();
         for file in ["audio.rs","audio/input_devices.rs","audio/voice_loop_source.rs","audio/voice_endpoint.rs","audio/capture_endpoint.rs",
             "voice_loop_model_diagnostic.rs","voice_loop_soak_diagnostic.rs","voice_loop.rs","recording.rs","segment_speech.rs","store/tutor_speech.rs","vision.rs","vision_test_worker.rs",
-            "context.rs","tutor.rs","tutor/citation.rs","tutor_segments.rs","tutor_delivery.rs","kimi.rs","kimi_acp_common.rs","kimi_acp_stream.rs","store.rs","server.rs"] {
+            "context.rs","tutor.rs","tutor/citation.rs","tutor_segments.rs","tutor_delivery.rs","kimi.rs","kimi_acp_common.rs","kimi_acp_stream.rs","store.rs","server.rs"]
+            .into_iter().chain(diagnostic_sources::WORKSTATION.iter()
+                .chain(diagnostic_sources::CONTEXT)
+                .chain(diagnostic_sources::PROVIDER)
+                .map(|(name, _)| *name)) {
             hashes.insert(file.into(),json!(hash(&root.join("rust/ai-tutor/src").join(file))?));
         }
         write_new(&out.join("method.json"),&json!({"version":1,"diagnostics_revision":2,"source_files":hashes,"asr_assets":asr_assets,"camera_assets":camera_assets,

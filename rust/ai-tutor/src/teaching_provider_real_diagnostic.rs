@@ -14,44 +14,45 @@ const PLAN_PATH: &str = "scripts/validation/teaching_provider_real_plan_v1.json"
 const MAX_CALLS: usize = 4;
 const CODE: &[(&str, &[u8])] = &[
     (
-        "rust/ai-tutor/src/teaching_provider_real_diagnostic.rs",
+        "teaching_provider_real_diagnostic.rs",
         include_bytes!("teaching_provider_real_diagnostic.rs"),
     ),
-    ("rust/ai-tutor/src/server.rs", include_bytes!("server.rs")),
-    ("rust/ai-tutor/src/kimi.rs", include_bytes!("kimi.rs")),
+    ("server.rs", include_bytes!("server.rs")),
+    ("server/diagnostic_sources.rs", include_bytes!("server/diagnostic_sources.rs")),
+    ("kimi.rs", include_bytes!("kimi.rs")),
     (
-        "rust/ai-tutor/src/kimi_acp_stream.rs",
+        "kimi_acp_stream.rs",
         include_bytes!("kimi_acp_stream.rs"),
     ),
     (
-        "rust/ai-tutor/src/foreground_provider.rs",
+        "foreground_provider.rs",
         include_bytes!("foreground_provider.rs"),
     ),
     (
-        "rust/ai-tutor/src/deepseek_client.rs",
+        "deepseek_client.rs",
         include_bytes!("deepseek_client.rs"),
     ),
     (
-        "rust/ai-tutor/src/deepseek_flash_sse.rs",
+        "deepseek_flash_sse.rs",
         include_bytes!("deepseek_flash_sse.rs"),
     ),
     (
-        "rust/ai-tutor/src/tutor_segments.rs",
+        "tutor_segments.rs",
         include_bytes!("tutor_segments.rs"),
     ),
     (
-        "rust/ai-tutor/src/tutor_delivery.rs",
+        "tutor_delivery.rs",
         include_bytes!("tutor_delivery.rs"),
     ),
-    ("rust/ai-tutor/src/tutor.rs", include_bytes!("tutor.rs")),
-    ("rust/ai-tutor/src/context.rs", include_bytes!("context.rs")),
-    ("rust/ai-tutor/src/store.rs", include_bytes!("store.rs")),
+    ("tutor.rs", include_bytes!("tutor.rs")),
+    ("context.rs", include_bytes!("context.rs")),
+    ("store.rs", include_bytes!("store.rs")),
     (
-        "rust/ai-tutor/src/store/tutor_delivery.rs",
+        "store/tutor_delivery.rs",
         include_bytes!("store/tutor_delivery.rs"),
     ),
     (
-        "rust/ai-tutor/src/voice_loop_model_diagnostic.rs",
+        "voice_loop_model_diagnostic.rs",
         include_bytes!("voice_loop_model_diagnostic.rs"),
     ),
 ];
@@ -600,12 +601,17 @@ async fn run(
         "compiled_plan_file_changed"
     );
     let mut bindings = json!({});
-    for (path, bytes) in CODE {
+    for (name, bytes) in CODE.iter()
+        .chain(diagnostic_sources::WORKSTATION)
+        .chain(diagnostic_sources::CONTEXT)
+        .chain(diagnostic_sources::PROVIDER)
+    {
+        let path = format!("rust/ai-tutor/src/{name}");
         ensure!(
-            hash_file(&root.join(path))? == digest(bytes),
+            hash_file(&root.join(&path))? == digest(bytes),
             "compiled_source_changed"
         );
-        bindings[*path] = json!(digest(bytes));
+        bindings[&path] = json!(digest(bytes));
     }
     let corpus_bytes = checked(
         root,

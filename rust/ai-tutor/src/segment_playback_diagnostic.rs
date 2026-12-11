@@ -374,7 +374,8 @@ async fn real_synthetic_production_segment_playback() -> Result<()> {
         let mut sources=serde_json::Map::new();
         for name in ["server.rs","segment_playback_diagnostic.rs","tutor_delivery.rs","segment_speech.rs",
             "speech_delivery.rs","audio.rs","audio/speech_output.rs","audio/pcm_output.rs",
-            "audio/streaming_tts.rs","audio/voice_model_chain_diagnostic.rs","store/tutor_speech.rs"] {
+            "audio/streaming_tts.rs","audio/voice_model_chain_diagnostic.rs","store/tutor_speech.rs"]
+            .into_iter().chain(diagnostic_sources::WORKSTATION.iter().map(|(name, _)| *name)) {
             sources.insert(name.into(),json!(hash(&root.join("rust/ai-tutor/src").join(name))?));
         }
         write_new(&out.join("method.json"),&json!({"version":1,"files":files,"sources":sources,

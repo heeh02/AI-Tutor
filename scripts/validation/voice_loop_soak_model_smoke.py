@@ -20,6 +20,7 @@ import uuid
 from camera_stream_smoke import ASSETS, PROTECTED as CAMERA_PROTECTED
 from voice_loop_soak_resources import ResourceSampler
 from voice_model_chain_smoke import (
+    CONTEXT_MODULES, PROVIDER_MODULE, WORKSTATION_MODULES,
     BUNDLE, GRAPH_SHA, MODEL_REVISION, PROTECTED, WARM, ProbeFailure,
     digest, require_running, save, stderr_reader, stdout_reader,
     stop_wrapper, wait_ready, warm, wsl_path,
@@ -90,6 +91,7 @@ def stage(root, output, executable, camera_worker, camera_sha):
         if digest(root / name) != expected:
             raise ProbeFailure('fixed_camera_asset_changed')
     source_names = [
+        *CONTEXT_MODULES, *WORKSTATION_MODULES, PROVIDER_MODULE,
         'rust/ai-tutor/src/voice_loop_soak_diagnostic.rs',
         'rust/ai-tutor/src/voice_loop_model_diagnostic.rs',
         'rust/ai-tutor/src/audio/voice_loop_source.rs', 'rust/ai-tutor/src/audio.rs',

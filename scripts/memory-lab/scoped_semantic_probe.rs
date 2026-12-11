@@ -80,11 +80,13 @@ fn source_hashes(root: &Path) -> Result<BTreeMap<String, String>> {
             paths.push(format!("rust/ai-tutor/src/{name}"));
         }
     }
-    for entry in fs::read_dir(root.join("rust/ai-tutor/src/store"))? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".rs") {
-            paths.push(format!("rust/ai-tutor/src/store/{name}"));
+    for directory in ["store", "context", "kimi"] {
+        for entry in fs::read_dir(root.join("rust/ai-tutor/src").join(directory))? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".rs") {
+                paths.push(format!("rust/ai-tutor/src/{directory}/{name}"));
+            }
         }
     }
     paths.sort();

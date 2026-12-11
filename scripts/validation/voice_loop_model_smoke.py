@@ -17,6 +17,7 @@ import time
 import uuid
 
 from voice_model_chain_smoke import (
+    CONTEXT_MODULES, PROVIDER_MODULE, WORKSTATION_MODULES,
     BUNDLE, GRAPH_SHA, LAB, MODEL_REVISION, WARM, ProbeFailure,
     digest, protected, require_running, save, stderr_reader, stdout_reader,
     stop_wrapper, wait_ready, warm, wsl_path,
@@ -69,6 +70,7 @@ def stage(root, output, executable):
     (fixture / relative).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(original / relative, fixture / relative)
     source_names = [
+        *CONTEXT_MODULES, *WORKSTATION_MODULES, PROVIDER_MODULE,
         'rust/ai-tutor/src/voice_loop_model_diagnostic.rs',
         'rust/ai-tutor/src/audio/voice_loop_source.rs',
         'rust/ai-tutor/src/audio.rs', 'rust/ai-tutor/src/audio/input_devices.rs',

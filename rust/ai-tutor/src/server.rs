@@ -1,5 +1,7 @@
 //! Loopback-only Rust application coordination, generation isolation and API.
 mod auth;
+#[cfg(all(test, windows))]
+mod diagnostic_sources;
 mod http;
 mod request;
 mod routes;
