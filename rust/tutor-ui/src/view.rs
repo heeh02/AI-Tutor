@@ -389,7 +389,7 @@ impl App {
         html! {<LearningQuestion key={format!("{}:{teacher}",self.gallery_owner())} owner={owner} teacher={teacher}
         on_evidence_revoked={ctx.link().callback(Msg::EvidenceRevoked)}
         invalidation={self.evidence_invalidation}
-        capabilities={self.data["capabilities"].clone()} voice={self.answer_voice.clone()}
+        capabilities={self.data["capabilities"].clone()} voice={self.question_recorder.voice().clone()}
         voice_ready={!self.sending_request() && !self.submission_unresolved() && !self.recording_draft.has_reviews()}
         on_voice={ctx.link().callback(Msg::QuestionVoice)} online={self.online}
         english={self.ui_language=="en"} refresh={self.learning_refresh} writable={self.online && self.data["session"]["status"]!="finished"
@@ -849,7 +849,7 @@ impl App {
                 if en {"Reconnect to the local service to move your companion."} else {"连接本机服务后，可以让伙伴做动作。"}
             } else if !self.has_session() {
                 if en {"Choose a learner and activity first."} else {"请先选择档案与活动。"}
-            } else if self.recording || self.record_start_pending || self.transcribing || self.answer_capture_active() {
+            } else if self.recording || self.record_start_pending || self.transcribing || self.question_recorder.active() {
                 if en {"Movement is paused while you are recording."} else {"录音期间暂停动作。"}
             } else if self.can_plan_motion() {
                 if en {"Ready for your next action."} else {"可以开始下一次动作。"}
