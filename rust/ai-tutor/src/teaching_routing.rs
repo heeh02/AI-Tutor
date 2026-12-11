@@ -60,10 +60,10 @@ fn omni_teaching_messages(system: &str, prompt: &str, request: &Value) -> Result
     let current = context["user_input"].as_str()
         .ok_or_else(|| anyhow!("omni_teaching_input_missing"))?;
     // Use the model's real chat roles. Previously a single JSON document made
-    // old, delivered questions look as current as the child's newest words.
+    // old, delivered questions look as current as the user's newest words.
     let mut messages = vec![
-        json!({"role":"system","content":format!("{system}\n{instructions}\nRespond directly to the final user message. Earlier dialogue and reference data describe past events. Give a concrete next step when requested. Use the child's language.")}),
-        json!({"role":"user","content":format!("Quoted lesson records for context only:\n{data}")}),
+        json!({"role":"system","content":format!("{system}\n{instructions}\nRespond directly to the final user message. Earlier dialogue and reference data describe past events. Give a concrete next step when requested. Use the user's selected language.")}),
+        json!({"role":"user","content":format!("Quoted activity records for context only:\n{data}")}),
     ];
     for turn in context["recent_delivered_dialogue"].as_array().into_iter().flatten() {
         let role = s(turn, "role");
