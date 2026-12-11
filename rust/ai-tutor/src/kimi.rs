@@ -1,4 +1,7 @@
 //! Tool-free Kimi Code 2.3.1. Native subprocesses, Job Objects and ephemeral homes.
+mod calls;
+use calls::{Call, CallGuard, CallScope};
+
 #[path = "kimi_acp_common.rs"]
 mod acp_common;
 #[path = "kimi_acp_memory.rs"]
@@ -36,7 +39,7 @@ use std::{
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
-    sync::{Semaphore, SemaphorePermit, watch},
+    sync::{Semaphore, watch},
 };
 
 const VERSION: &str = "2.3.1";
@@ -611,19 +614,9 @@ struct RuntimeState {
     audit: Value,
     metrics: Value,
 }
-enum CallScope {
-    Other,
-    OmniInference,
-    Motion(crate::companion::CompanionIdentity),
-}
-
-struct Call {
-    owner: String,
-    scope: CallScope,
-    cancel: watch::Sender<bool>,
-    background: bool,
-}
-pub struct KimiProvider {
+/// Single request owner for the workstation's Kimi, DeepSeek and Omni transports.
+/// Foreground and background work share one cancellation registry and gate.
+pub struct ProviderHub {
     root: PathBuf,
     runtime: PathBuf,
     normal_home: PathBuf,
@@ -639,24 +632,9 @@ pub struct KimiProvider {
     #[cfg(test)]
     diagnostic_profile_marker: Option<String>,
 }
-struct CallGuard<'a> {
-    provider: &'a KimiProvider,
-    id: Option<String>,
-}
+/// Compatibility name for callers that use the Kimi-specific API.
+pub use ProviderHub as KimiProvider;
 
-impl CallGuard<'_> {
-    fn retire(&mut self) {
-        if let Some(id) = self.id.take() {
-            self.provider.calls.lock().unwrap().remove(&id);
-        }
-    }
-}
-
-impl Drop for CallGuard<'_> {
-    fn drop(&mut self) {
-        self.retire();
-    }
-}
 struct OwnedRun {
     path: PathBuf,
     runtime: PathBuf,
@@ -828,7 +806,7 @@ impl ProcessJob {
     }
 }
 
-impl KimiProvider {
+impl ProviderHub {
     pub fn new(root: impl AsRef<Path>) -> Result<Self> {
         let root = fs::canonicalize(root)?;
         let runtime = root.join("runtime/kimi");
@@ -1072,70 +1050,6 @@ impl KimiProvider {
     async fn invoke(&self, request: &Value, verification: bool) -> Result<(Value, Value)> {
         self.invoke_for(request, verification, false, None).await
     }
-    fn register_call(
-        &self,
-        rid: &str,
-        owner: &str,
-        background: bool,
-    ) -> Result<(
-        CallGuard<'_>,
-        Option<SemaphorePermit<'_>>,
-        watch::Receiver<bool>,
-    )> {
-        self.register_scoped_call(rid, owner, background, CallScope::Other)
-    }
-
-    fn register_scoped_call(
-        &self,
-        rid: &str,
-        owner: &str,
-        background: bool,
-        scope: CallScope,
-    ) -> Result<(
-        CallGuard<'_>,
-        Option<SemaphorePermit<'_>>,
-        watch::Receiver<bool>,
-    )> {
-        let (cancel, receiver) = watch::channel(false);
-        let mut calls = self.calls.lock().unwrap();
-        ensure!(
-            calls.len() < 4 && !calls.contains_key(rid),
-            "Kimi 队列已满或请求编号重复"
-        );
-        let permit = if background {
-            ensure!(
-                !calls.values().any(|call| !call.background),
-                "后台记忆让出前台请求"
-            );
-            Some(
-                self.gate
-                    .try_acquire()
-                    .map_err(|_| anyhow!("后台记忆等待前台空闲"))?,
-            )
-        } else {
-            for call in calls.values().filter(|call| call.background) {
-                let _ = call.cancel.send(true);
-            }
-            None
-        };
-        calls.insert(
-            rid.to_owned(),
-            Call {
-                owner: owner.to_owned(),
-                scope,
-                cancel,
-                background,
-            },
-        );
-        Ok((
-            CallGuard {
-                provider: self,
-                id: Some(rid.to_owned()),
-            },
-            permit,
-            receiver,
-        ))
-    }
     async fn invoke_for(
         &self,
         request: &Value,
@@ -1340,62 +1254,6 @@ impl KimiProvider {
             "reply_characters":reply["reply_text"].as_str().map(|v|v.chars().count()),
             "raw_generated_text_retained":false, "detail":detail}),
         )
-    }
-    pub async fn cancel(&self, rid: &str) -> Result<()> {
-        if let Some(call) = self.calls.lock().unwrap().get(rid) {
-            let _ = call.cancel.send(true);
-        }
-        Ok(())
-    }
-
-    fn cancel_scoped(&self, rid: &str, matches: impl FnOnce(&CallScope) -> bool) -> bool {
-        let calls = self.calls.lock().unwrap();
-        if let Some(call) = calls.get(rid).filter(|call| matches(&call.scope)) {
-            call.cancel.send_replace(true);
-            return true;
-        }
-        false
-    }
-
-    pub(crate) fn cancel_motion(
-        &self,
-        rid: &str,
-        identity: &crate::companion::CompanionIdentity,
-    ) -> bool {
-        self.cancel_scoped(
-            rid,
-            |scope| matches!(scope, CallScope::Motion(active) if active == identity),
-        )
-    }
-
-    pub(crate) fn cancel_omni(&self, rid: &str) -> bool {
-        self.cancel_scoped(rid, |scope| matches!(scope, CallScope::OmniInference))
-    }
-
-    pub(crate) fn cancel_motion_for_session(&self, namespace: &str, sid: &str) {
-        let calls = self.calls.lock().unwrap();
-        for call in calls.values().filter(|call| {
-            matches!(&call.scope,
-            CallScope::Motion(identity) if identity.belongs_to_session(namespace, sid))
-        }) {
-            call.cancel.send_replace(true);
-        }
-    }
-
-    pub async fn cancel_owner(&self, owner: &str) -> Result<()> {
-        let calls = self.calls.lock().unwrap();
-        for call in calls.values().filter(|call| call.owner == owner) {
-            let _ = call.cancel.send(true);
-        }
-        Ok(())
-    }
-    #[cfg(test)]
-    pub(crate) fn active_foreground_for_diagnostic(&self, rid: &str, owner: &str) -> bool {
-        self.calls
-            .lock()
-            .unwrap()
-            .get(rid)
-            .is_some_and(|call| !call.background && call.owner == owner && !*call.cancel.borrow())
     }
     pub async fn cleanup_owned(&self, lid: &str) -> Result<()> {
         self.cancel_owner(lid).await?;

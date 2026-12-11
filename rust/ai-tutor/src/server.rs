@@ -65,7 +65,7 @@ mod voice_memory_managed_diagnostic;
 use crate::{
     audio::AudioService,
     context::build_context,
-    kimi::KimiProvider,
+    ProviderHub,
     memory_worker::{ForegroundGuard, MemoryWorker},
     preferences::UiPreferences,
     ptz::NativePTZ,
@@ -98,6 +98,8 @@ use tokio::{
     task::JoinHandle,
 };
 use tutor_delivery::DeliveryMode;
+#[cfg(test)]
+use crate::kimi::KimiProvider;
 
 struct Pending {
     sid: String,
@@ -136,7 +138,7 @@ pub struct Workstation {
     pub camera: Arc<CameraService>,
     pub audio: Arc<AudioService>,
     pub ptz: NativePTZ,
-    pub provider: Arc<KimiProvider>,
+    pub provider: Arc<ProviderHub>,
     memory_worker: MemoryWorker,
     local_memory: Arc<memory_retrieval::MemoryRetrievalRuntime>,
     memory_schedule_started: AtomicBool,
@@ -165,7 +167,7 @@ impl Workstation {
         let (events, _) = broadcast::channel(16);
         let camera = Arc::new(CameraService::new(root.clone()));
         let ui_preferences = UiPreferences::open(&root.join("runtime/data/workstation.sqlite3"))?;
-        let provider = Arc::new(KimiProvider::new_for_workstation(root.clone())?);
+        let provider = Arc::new(ProviderHub::new_for_workstation(root.clone())?);
         let reader = crate::local_speech::LocalSpeechPolicy::load(&root).ok()
             .and_then(|p| p.omni_voice).and_then(|v| provider.omni_reader(v));
         Ok(Arc::new(Self {

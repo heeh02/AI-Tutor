@@ -199,7 +199,7 @@ impl<T> Drop for TeachingOperation<T> {
     }
 }
 impl<T: Send + 'static> TeachingOperation<T> {
-    fn start(provider: Arc<KimiProvider>, rid: String, policy: Option<TeachingRoutePolicy>, operation: impl Future<Output = Result<T>> + Send + 'static) -> Self {
+    fn start(provider: Arc<ProviderHub>, rid: String, policy: Option<TeachingRoutePolicy>, operation: impl Future<Output = Result<T>> + Send + 'static) -> Self {
         let (stop, mut receiver) = tokio::sync::oneshot::channel();
         let owner = tokio::spawn(async move {
             if !matches!(receiver.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)) {
