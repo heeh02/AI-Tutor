@@ -16,14 +16,51 @@ use crate::{
 use gloo_timers::callback::Timeout;
 use serde_json::{json, Value};
 use std::{cell::RefCell, rc::Rc};
-use yew::{html::Scope, Context};
+use yew::{html::Scope, Callback, Context};
 
 pub enum QuestionEvent {
     Stop(QuestionCapture),
     Cancel(QuestionCapture),
-    Started(QuestionCapture, AudioTicket, ApiResult),
+    Started(
+        QuestionCapture,
+        AudioTicket,
+        Result<PendingRecording, String>,
+    ),
     Stopped(QuestionCapture, AudioTicket, RecordingTicket, ApiResult),
     Timeout(QuestionCapture),
+}
+
+/// A successful start owns the microphone even if its Yew message is never delivered.
+pub struct PendingRecording {
+    binding: Option<RecordingTicket>,
+    response: Value,
+    discard: Callback<RecordingTicket>,
+}
+
+impl PendingRecording {
+    fn new(response: Value, discard: Callback<RecordingTicket>) -> Self {
+        Self {
+            binding: RecordingTicket::parse(&response),
+            response,
+            discard,
+        }
+    }
+
+    fn accept(mut self, capture: &QuestionCapture) -> Option<RecordingTicket> {
+        if capture.matches_start(self.binding.as_ref()?, &self.response) {
+            self.binding.take()
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for PendingRecording {
+    fn drop(&mut self) {
+        if let Some(binding) = self.binding.take() {
+            self.discard.emit(binding);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -53,7 +90,7 @@ fn capture_current(capture: &QuestionCapture, current: &ForgetOwner, data: &Valu
         && data["session"]["status"] != "finished"
 }
 
-fn discard_question_recording(capture: QuestionCapture, binding: RecordingTicket) {
+fn discard_question_recording(capture: &QuestionCapture, binding: RecordingTicket) {
     let Some(payload) = capture.bound_payload(&binding) else {
         return;
     };
@@ -84,7 +121,7 @@ impl QuestionRecorder {
         self.release_pending = false;
         if let Some(binding) = self.binding.take() {
             if let Some(capture) = capture {
-                discard_question_recording(capture, binding);
+                discard_question_recording(&capture, binding);
             }
         }
         self.voice = AnswerVoice::Idle;
@@ -140,7 +177,21 @@ impl QuestionRecorder {
                 }
                 api("/api/audio/record/start", "POST", Some(payload)).await
             }
-            .await;
+            .await
+            .and_then(|response| {
+                let owner = capture.clone();
+                let pending = PendingRecording::new(
+                    response,
+                    Callback::from(move |binding| {
+                        discard_question_recording(&owner, binding);
+                    }),
+                );
+                if guard.borrow().valid(&ticket) {
+                    Ok(pending)
+                } else {
+                    Err(String::new())
+                }
+            });
             Msg::QuestionRecording(QuestionEvent::Started(capture, ticket, result))
         });
     }
@@ -192,31 +243,19 @@ impl QuestionRecorder {
                     || !capture_current(&capture, &page.owner, page.data)
                     || hidden()
                 {
-                    if let Ok(value) = result {
-                        if let Some(binding) = RecordingTicket::parse(&value) {
-                            discard_question_recording(capture, binding);
-                        }
-                    }
                     if same_capture {
                         self.cancel(page.guard);
                     }
                     return Ok(same_capture);
                 }
                 match result {
-                    Ok(value) => {
-                        let binding = RecordingTicket::parse(&value);
-                        if !binding
-                            .as_ref()
-                            .is_some_and(|binding| capture.matches_start(binding, &value))
-                        {
-                            if let Some(binding) = binding {
-                                discard_question_recording(capture.clone(), binding);
-                            }
+                    Ok(pending) => {
+                        let Some(binding) = pending.accept(&capture) else {
                             self.cancel(page.guard);
                             self.voice = AnswerVoice::Unavailable(capture);
                             return Ok(true);
-                        }
-                        self.binding = binding;
+                        };
+                        self.binding = Some(binding);
                         self.voice = AnswerVoice::Recording(capture.clone());
                         let timeout_capture = capture.clone();
                         let link = page.link.clone();
@@ -353,6 +392,54 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_undelivered_start_discards_its_recording_unless_the_question_claims_it() {
+        let capture = QuestionCapture {
+            owner: ForgetOwner {
+                namespace: "real".into(),
+                learner_id: "profile".into(),
+                learner_epoch: 2,
+                session_id: "session".into(),
+                activity_id: "activity".into(),
+                generation: 5,
+            },
+            question: json!({"event_id":"q","event_version":1}),
+            previous: None,
+            capture_id: "capture".into(),
+        };
+        let binding = RecordingTicket {
+            session_id: "session".into(),
+            session_generation: 6,
+            recording_generation: 8,
+            language: "en".into(),
+        };
+        let response = capture.bound_payload(&binding).unwrap();
+        let discarded = Rc::new(RefCell::new(Vec::new()));
+        let discard = Callback::from({
+            let discarded = discarded.clone();
+            move |ticket| discarded.borrow_mut().push(ticket)
+        });
+
+        let event = QuestionEvent::Started(
+            capture.clone(),
+            IntentGuard::default().capture(),
+            Ok(PendingRecording::new(response.clone(), discard.clone())),
+        );
+        drop(event);
+        assert_eq!(*discarded.borrow(), vec![binding.clone()]);
+
+        let accepted = PendingRecording::new(response.clone(), discard.clone()).accept(&capture);
+        assert_eq!(accepted, Some(binding.clone()));
+        assert_eq!(discarded.borrow().len(), 1);
+
+        let mut mismatched = response;
+        mismatched["answer_target"]["question"]["event_id"] = json!("different");
+        assert!(PendingRecording::new(mismatched, discard)
+            .accept(&capture)
+            .is_none());
+        assert_eq!(*discarded.borrow(), vec![binding.clone(), binding]);
+    }
 
     #[test]
     fn a_starting_capture_accepts_its_own_generation_and_retires_on_the_next_change() {
