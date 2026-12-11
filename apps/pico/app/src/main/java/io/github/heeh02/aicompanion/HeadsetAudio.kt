@@ -9,6 +9,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -65,6 +66,8 @@ internal class HeadsetAudio(private val context: Context) {
             state = State.Recording
             message = R.string.mic_recording
             handler.postDelayed(finishRecording, 10_000L)
+        } catch (_: SecurityException) {
+            fail(R.string.mic_denied)
         } catch (_: Exception) {
             fail(R.string.mic_error)
         }
@@ -75,8 +78,8 @@ internal class HeadsetAudio(private val context: Context) {
         handler.removeCallbacks(finishRecording)
         try {
             active.stop()
-            active.release()
             recorder = null
+            releaseResource("recorder") { active.release() }
             state = State.Ready
             message = R.string.mic_ready
         } catch (_: RuntimeException) {
@@ -99,7 +102,7 @@ internal class HeadsetAudio(private val context: Context) {
                 .build()
             if (audioManager?.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                 stopPlayback()
-                message = R.string.play_error
+                message = R.string.audio_busy
                 return
             }
             audioFocus = request
@@ -133,25 +136,41 @@ internal class HeadsetAudio(private val context: Context) {
     fun stopPlayback() {
         val active = player
         player = null
-        active?.release()
-        audioFocus?.let { audioManager?.abandonAudioFocusRequest(it) }
+        val focus = audioFocus
         audioFocus = null
+        releaseResource("player") { active?.release() }
+        releaseResource("audio focus") { focus?.let { audioManager?.abandonAudioFocusRequest(it) } }
         if (clip != null) {
             state = State.Ready
             message = R.string.mic_ready
         }
     }
 
+    fun onHidden() {
+        // Keep an idle permission/error message when the system dialog obscures the window.
+        if (state != State.Idle) discard()
+    }
+
     fun discard() {
         handler.removeCallbacks(finishRecording)
-        stopPlayback()
         val active = recorder
         recorder = null
-        active?.release()
-        clip?.close()
+        val recording = clip
         clip = null
+        stopPlayback()
+        releaseResource("recorder") { active?.release() }
+        releaseResource("clip") { recording?.close() }
         state = State.Idle
         message = R.string.mic_idle
+    }
+
+    private inline fun releaseResource(name: String, release: () -> Unit) {
+        try {
+            release()
+        } catch (error: Exception) {
+            // A disconnected media service must not prevent other owners from being released.
+            Log.w("HeadsetAudio", "Failed to release $name", error)
+        }
     }
 
     private fun fail(reason: Int) {

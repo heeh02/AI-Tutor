@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,22 +43,32 @@ internal fun WindowContainerScope.CompanionWindow() {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activityState by lifecycle.currentStateAsState()
-    val sighted by LocalSpatialContainerStateManager.current.isSighted
+    val windowState = LocalSpatialContainerStateManager.current
+    val sighted by windowState.isSighted
     val audio = remember { HeadsetAudio(context.applicationContext) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         // Permission UI can suspend the app. Starting always takes another explicit tap.
         audio.permissionResult(it)
     }
 
-    DisposableEffect(lifecycle, audio, sighted) {
-        if (!sighted) audio.discard()
+    LaunchedEffect(audio, sighted) {
+        if (!sighted) audio.onHidden()
+    }
+    DisposableEffect(lifecycle, audio) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) audio.discard()
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) audio.onHidden()
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
             audio.discard()
+        }
+    }
+
+    // A queued click may run before Compose disables a button after suspension.
+    fun whileVisible(action: () -> Unit) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && windowState.isSighted.value) {
+            action()
         }
     }
 
@@ -71,14 +82,17 @@ internal fun WindowContainerScope.CompanionWindow() {
                 audio = audio,
                 enabled = sighted && activityState.isAtLeast(Lifecycle.State.RESUMED),
                 start = {
-                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        audio.record()
-                    } else {
-                        permission.launch(Manifest.permission.RECORD_AUDIO)
+                    whileVisible {
+                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            audio.record()
+                        } else {
+                            permission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     }
                 },
+                replay = { whileVisible(audio::play) },
             )
         }
     }
@@ -107,7 +121,7 @@ private fun CompanionModel() {
 }
 
 @Composable
-private fun AudioControls(audio: HeadsetAudio, enabled: Boolean, start: () -> Unit) {
+private fun AudioControls(audio: HeadsetAudio, enabled: Boolean, start: () -> Unit, replay: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(audio.message))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,7 +133,7 @@ private fun AudioControls(audio: HeadsetAudio, enabled: Boolean, start: () -> Un
                     Button(onClick = audio::discard) { Text(stringResource(R.string.cancel)) }
                 }
                 HeadsetAudio.State.Ready -> {
-                    Button(onClick = audio::play, enabled = enabled) { Text(stringResource(R.string.replay)) }
+                    Button(onClick = replay, enabled = enabled) { Text(stringResource(R.string.replay)) }
                     Button(onClick = audio::discard) { Text(stringResource(R.string.discard)) }
                 }
                 HeadsetAudio.State.Preparing, HeadsetAudio.State.Playing ->

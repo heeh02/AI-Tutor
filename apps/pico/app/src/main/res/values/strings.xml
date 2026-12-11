@@ -11,6 +11,7 @@
     <string name="mic_playing">正在回听录音…</string>
     <string name="mic_denied">录音需要麦克风权限，可在系统设置中开启。</string>
     <string name="mic_error">录音失败，请检查麦克风并重试。</string>
+    <string name="audio_busy">声音输出暂不可用，稍后可再次回听。</string>
     <string name="play_error">无法播放这段录音，请重新试录。</string>
     <string name="finish">结束录音</string>
     <string name="cancel">取消</string>
