@@ -101,6 +101,7 @@ impl Action {
     }
 }
 pub enum Msg {
+    XrReview(crate::xr_room::RoomIntent),
     AskSceneTutor(Value, String),
     FetchState(bool),
     StateResult(u64, ApiResult),
@@ -2655,6 +2656,12 @@ impl Component for App {
             Msg::FocusComposer => {
                 self.navigate(ctx, AppView::Conversation, true);
                 self.focus_request = Some(FocusTarget::Composer);
+            }
+            Msg::XrReview(intent) => {
+                let Some(action) = self.xr_review_action(&intent) else {
+                    return false;
+                };
+                self.perform(ctx, action);
             }
             Msg::AskSceneTutor(identity, activity) => {
                 if self.view != AppView::Scene

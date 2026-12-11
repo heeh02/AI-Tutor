@@ -1,6 +1,6 @@
 //! Browser resources used only by CameraPreview; every resource has an owner.
 use crate::preview_stream::{MAX_JPEG, MAX_META};
-use wasm_bindgen::{JsCast, closure::Closure};
+use wasm_bindgen::{closure::Closure, JsCast};
 use web_sys::{
     BinaryType, Blob, BlobPropertyBag, Document, Event, HtmlImageElement, MessageEvent, Url,
     WebSocket,
@@ -123,10 +123,15 @@ pub fn now() -> f64 {
         .map(|p| p.now())
         .unwrap_or(f64::NAN)
 }
+/// An immersive review room owns the display even if the document stays visible.
 pub fn hidden() -> bool {
     web_sys::window()
         .and_then(|w| w.document())
-        .is_none_or(|d| d.hidden())
+        .is_none_or(|d| {
+            d.hidden()
+                || d.document_element()
+                    .is_some_and(|e| e.has_attribute("data-xr-review-active"))
+        })
 }
 pub struct VisibilityListener {
     document: Document,
@@ -141,11 +146,28 @@ impl VisibilityListener {
         document
             .add_event_listener_with_callback("visibilitychange", callback.as_ref().unchecked_ref())
             .ok()?;
+        if document
+            .add_event_listener_with_callback(
+                "ai-tutor-xr-visibility",
+                callback.as_ref().unchecked_ref(),
+            )
+            .is_err()
+        {
+            let _ = document.remove_event_listener_with_callback(
+                "visibilitychange",
+                callback.as_ref().unchecked_ref(),
+            );
+            return None;
+        }
         Some(Self { document, callback })
     }
 }
 impl Drop for VisibilityListener {
     fn drop(&mut self) {
+        let _ = self.document.remove_event_listener_with_callback(
+            "ai-tutor-xr-visibility",
+            self.callback.as_ref().unchecked_ref(),
+        );
         let _ = self.document.remove_event_listener_with_callback(
             "visibilitychange",
             self.callback.as_ref().unchecked_ref(),

@@ -611,6 +611,7 @@ impl App {
             <label class="voice-auto-speak"><input type="checkbox" checked={self.auto_speak} onchange={ctx.link().callback(|_| Msg::ToggleSpeak)}/>{if en {"Read replies aloud"} else {"自动朗读回复"}}</label>
             {self.render_motion_controls(ctx)}
             {self.render_scene_entry(ctx)}
+            <crate::xr_room::XrReview state={self.xr_review_state()} on_action={ctx.link().callback(Msg::XrReview)}/>
             {controls}
             {latest_reply.unwrap_or_default()}
             {if camera_open{html!{<aside class="home-active-camera" aria-label={if en{"Active camera controls"}else{"使用中的摄像头控制"}}>{self.render_camera_dock(ctx,true)}</aside>}}else{Html::default()}}

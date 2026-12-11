@@ -213,7 +213,8 @@ class ReleaseArtifactsTest(unittest.TestCase):
                  "companion-c1-transport.js", "companion-scene-world.js", "companion-scene-controller.js",
                  "companion-scene-host.js", "companion-scene-pointing.js", "companion-scene-product.js",
                  "companion-presentation.js", "companion-scene-contract.js", "companion-scene-http.js",
-                 "companion-scene-journal.js", "companion-scene-activity.js"}
+                 "companion-scene-journal.js", "companion-scene-activity.js", "companion-whale-assets.js",
+                 "xr-room.js", "xr-scene.js", "xr-companion.js", "xr-panel.js", "xr-environment.js"}
         self.assertEqual(set(group["files"]), names)
         self.assertEqual(len(self.candidate["files"]), 25)
         # Build the actual product entry and verify every registered renderer and scene module.
