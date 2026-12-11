@@ -117,7 +117,8 @@ function checkStandalone() {
     }
   });
   const captured = measuredArm();
-  assert.equal(bits(captured.joints.shoulder_left.axes.twist), '8000000000000000');
+  const negativeZero = f.numbers.find(row => row.id === 'negative-zero');
+  assert.equal(bits(captured.joints.shoulder_left.axes.twist), negativeZero.wire_bits);
   assert.deepEqual(JSON.parse(JSON.stringify(captured)), f.measured_pose);
   const binding = descriptor(f.identity);
   check('pose', f.pose_cases, row => {
