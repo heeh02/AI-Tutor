@@ -369,13 +369,15 @@ class BrowserEvidence(unittest.TestCase):
             watch.check()
         self.assertEqual(len(report["observed_assets"]["index.html"]["responses"]),2)
 
-    def test_optional_host_adapters_use_independent_browser_receipts(self):
+    def test_optional_adapters_and_lazy_xr_use_independent_browser_receipts(self):
         origin = "http://127.0.0.1:4321"
         bridge = "assets/companion-execution-bridge.js"
         transport = "assets/companion-c1-transport.js"
         bodies = {bridge: b"export default 'bridge';", transport: b"export default 'transport';"}
+        xr_files = ("xr-scene.js", "xr-companion.js", "xr-panel.js", "xr-environment.js")
+        bodies.update({"assets/" + name: name.encode() for name in xr_files})
         files = {name: digest(body) for name, body in bodies.items()}
-        for natural in (None, bridge, transport):
+        for natural in (None, *bodies):
             with self.subTest(natural=natural):
                 report = {"observed_assets": {}}
                 watch = probe.BrowserResponses(origin, files, report)
@@ -395,7 +397,7 @@ class BrowserEvidence(unittest.TestCase):
                 watch.check_distributed_adapters(page)
                 watch.check(complete=True)
                 watch.check_distributed_adapters(page)
-                self.assertEqual(page.evaluate.call_count, 2 if natural is None else 1)
+                self.assertEqual(page.evaluate.call_count, len(files) - int(natural is not None))
                 for name in files:
                     receipt, = report["observed_assets"][name]["responses"]
                     self.assertEqual(receipt["sha256"], files[name])
@@ -415,6 +417,15 @@ class BrowserEvidence(unittest.TestCase):
         with self.assertRaisesRegex(probe.ProbeIssue, "browser_asset_identity:" + transport) as caught:
             watch.check(complete=True)
         self.assertEqual(caught.exception.stage, "distributed_c1_transport")
+
+    def test_xr_room_entry_still_needs_an_application_load(self):
+        files = {"assets/xr-room.js": digest(b"room")}
+        watch = probe.BrowserResponses("http://127.0.0.1:4321", files, {"observed_assets": {}})
+        page = MagicMock()
+        watch.check_distributed_adapters(page)
+        page.evaluate.assert_not_called()
+        with self.assertRaisesRegex(probe.ProbeIssue, "required_browser_assets_not_loaded"):
+            watch.check(complete=True)
 
     def test_nonoptional_asset_cannot_use_a_distribution_receipt(self):
         def mislabeled(*args):

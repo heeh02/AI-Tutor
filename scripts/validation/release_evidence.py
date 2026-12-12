@@ -60,7 +60,7 @@ WEBGL_FAILURE_STAGES = frozenset("""
     whale_switch whale_textures whale_capture old_mount_handle activities_navigation old_mount_disposal
     remount_home_navigation remount_robot_visible remount_textures robot_switch_back robot_switch_recovery
     narrow_viewport narrow_robot_visible narrow_layout narrow_capture component_errors
-    distributed_execution_bridge distributed_c1_transport network_receipts scenario_receipts
+    distributed_execution_bridge distributed_c1_transport distributed_xr_scene network_receipts scenario_receipts
     candidate_reverification owned_cleanup window_preflight home_media_responses remount_media_responses
 """.split())
 

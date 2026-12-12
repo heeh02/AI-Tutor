@@ -32,9 +32,16 @@ CHECKS = ("desktop_webgl", "footsteps_shadow", "reduced_motion", "hidden_restore
           "release_whale", "character_remount", "narrow_viewport")
 ENUMERATION = ("/api/devices/cameras", "/api/audio/devices")
 SCREENSHOTS = ("left-support.png", "right-support.png", "desktop-walking.png", "desktop-whale.png", "narrow-robot.png")
-# These optional host adapters are distributed independently of the Yew entry point.
-DISTRIBUTED_ADAPTERS = {"assets/companion-execution-bridge.js": "distributed_execution_bridge",
-                         "assets/companion-c1-transport.js": "distributed_c1_transport"}
+# Desktop loads xr-room.js, but the scene graph is imported only after an XR
+# session starts. Check those shipped bytes without claiming headset execution.
+DISTRIBUTED_ADAPTERS = {
+    "assets/companion-execution-bridge.js": "distributed_execution_bridge",
+    "assets/companion-c1-transport.js": "distributed_c1_transport",
+    "assets/xr-scene.js": "distributed_xr_scene",
+    "assets/xr-companion.js": "distributed_xr_scene",
+    "assets/xr-panel.js": "distributed_xr_scene",
+    "assets/xr-environment.js": "distributed_xr_scene",
+}
 WHALE_MEDIA = ("assets/whale-child.glb", "assets/whale-full.png", "assets/whale-lips.png")
 MEDIA_VISITS = ("first_home", "returned_home")
 REGISTER_RENDERER = "/api/companion/renderer/register"
