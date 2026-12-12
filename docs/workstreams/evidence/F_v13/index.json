@@ -1,0 +1,519 @@
+{
+  "schema_version": 1,
+  "kind": "pro_f_v13_archived_evidence_index",
+  "created_at": "2026-11-30T22:42:09.263412+00:00",
+  "candidate_source_shas": [
+    "c06739fefadf56ef9084e53a24d9489eec732f43",
+    "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
+    "ac844a922adc705917b078c4ddb9bbbea009fb20",
+    "ad088d50ea63c6cb51f03a2f2c4c31d3bcb5a715",
+    "881c362d8f036406b4c609526deeebe4aff30ce8",
+    "b27273ac854698392334b879ed8a1f567dcdda0f",
+    "d605113694343348b479e2473ef622e3e6d377d1",
+    "5adcf298f2826da02bce2b158e12045ba611b931"
+  ],
+  "files": [
+    {
+      "path": "3483cad/delivery-identity.json",
+      "bytes": 771,
+      "sha256": "d4571e7fe8f43deb961fb26cb78a91f385b182c443dd49efa7c3c78959c9d717"
+    },
+    {
+      "path": "3483cad/linux-browser.json",
+      "bytes": 19000,
+      "sha256": "7e9f9ab0fd7f0db2ad38b1ce96dc7c34587ac22971d2b0b7b063ae77de75b9dc"
+    },
+    {
+      "path": "3483cad/linux-meta.json",
+      "bytes": 6996,
+      "sha256": "828e5acaa40977f994f50e571e2c1ca416bfcd6c74684c8295782b6edd9b4bdc"
+    },
+    {
+      "path": "3483cad/linux-native.json",
+      "bytes": 136172,
+      "sha256": "23fdb242285002768394a1ae58eba730b8391a2f123ba84ebd586ca1d54da827"
+    },
+    {
+      "path": "3483cad/linux-ui-build-manifest.json",
+      "bytes": 307461,
+      "sha256": "20f30538c0b16e8d62188d7554c0825f97f02da93283ffa8d364f75ec41c301d"
+    },
+    {
+      "path": "3483cad/linux-wasm.json",
+      "bytes": 4914,
+      "sha256": "33ffed861e66770ee01a390373e9fe2ac22ffc4709e3b419afa8fc1f2b10e7a6"
+    },
+    {
+      "path": "3483cad/windows-cases.json",
+      "bytes": 2005,
+      "sha256": "dbf8653a88fc4fcacd95ec632691e40be93c2c372a9aad2d75d1c5f890413e5c"
+    },
+    {
+      "path": "3483cad/windows-central-full-release.json",
+      "bytes": 2198,
+      "sha256": "73098979e6664f074a36c66d8ffcac15d76c1d342d03e25418f7e055e8b555d8"
+    },
+    {
+      "path": "3483cad/windows-central-index.json",
+      "bytes": 34203,
+      "sha256": "014d5b19bd00b5701e2d5f01e4959e71cde17a975d42533ac53b9b71803ae3a8"
+    },
+    {
+      "path": "3483cad/windows-central-internal-software-trial.json",
+      "bytes": 1496,
+      "sha256": "8fabdd6c4f638e92f3e558cc8b3af2969ee7af1efbddda1e1c5540fda0f01022"
+    },
+    {
+      "path": "3483cad/windows-central-meta.json",
+      "bytes": 10043,
+      "sha256": "20255cc0034172364428738f9dcd13a928943e2081e0efe97ae2c656b90b566e"
+    },
+    {
+      "path": "3483cad/windows-central-status.json",
+      "bytes": 856,
+      "sha256": "0fb9c5c2fcecb3b27fa845a896035b6f41d95d7f5eac9e16a8f6abe008ddb76a"
+    },
+    {
+      "path": "3483cad/windows-current-build.json",
+      "bytes": 2226,
+      "sha256": "29d49c3282c863b90a69980bce54cd27db3becbef21c17b07ebeb9564ea04b3f"
+    },
+    {
+      "path": "3483cad/windows-database.json",
+      "bytes": 1366,
+      "sha256": "4329b9df61576d636050118f7677d283fff24541d2324553417afecb579cc7e1"
+    },
+    {
+      "path": "3483cad/windows-fixtures.json",
+      "bytes": 2165,
+      "sha256": "b53f7dcc04362848d490ad305666fd97c230623836284cebe0774d31d771ba70"
+    },
+    {
+      "path": "3483cad/windows-fixtures.txt",
+      "bytes": 141356,
+      "sha256": "92d1da025b4152f7a9052c544b9e3de2f6961484247e045078f19223eba572e9"
+    },
+    {
+      "path": "3483cad/windows-installed.json",
+      "bytes": 1225,
+      "sha256": "9e6db018250297ddd5cb6cb442d82299f2e7cd738b5964f01d41ee66edb711cc"
+    },
+    {
+      "path": "3483cad/windows-lifecycle-meta.json",
+      "bytes": 2106,
+      "sha256": "03cb4e0fb50d69ce1543777f7fc7fde600cab16b13db54f4ae8b74ebf1629959"
+    },
+    {
+      "path": "3483cad/windows-native-artifact.json",
+      "bytes": 358,
+      "sha256": "980a0861ab74887006e21486363d18a04f1a9e22043b52ee855ee26f0cf969fa"
+    },
+    {
+      "path": "3483cad/windows-native.json",
+      "bytes": 126629,
+      "sha256": "cd4d48363f2c8322192a19d762be0e1d1767179067be111dc927acf0be5ed44c"
+    },
+    {
+      "path": "3483cad/windows-previous-build.json",
+      "bytes": 1610,
+      "sha256": "aaaac268f69eff5ddae00cf2c480553e29109f233d074ced2a8155d1031b2b68"
+    },
+    {
+      "path": "3483cad/windows-scene-index.json",
+      "bytes": 7849,
+      "sha256": "f3e74e2b82680815af88ea00acaed99232b4585cc03c0c2ca2cc9c0af65ddeb6"
+    },
+    {
+      "path": "3483cad/windows-scene-meta.json",
+      "bytes": 8679,
+      "sha256": "431a58ebc8bae493502400e3468487216b342ea4b38f86e1a18d93bb207a35c8"
+    },
+    {
+      "path": "3483cad/windows-scene-status.json",
+      "bytes": 741,
+      "sha256": "4847c74862a8f21eed1002163e088646ac22196b58ad6e35867e7454d672ba23"
+    },
+    {
+      "path": "3483cad/windows-uninstall.json",
+      "bytes": 1951,
+      "sha256": "2e58d3de4e5b6b15b255b31de51144a741303d07ebb9f5e4c4607b518fd4648b"
+    },
+    {
+      "path": "5adcf29/download-retention-regression.json",
+      "bytes": 1692,
+      "sha256": "85c09fb95037777a96debf60b75f2f4f636c987c703426baf38d33023f5554fc"
+    },
+    {
+      "path": "5adcf29/download-retention-regression.txt",
+      "bytes": 7277,
+      "sha256": "83adfcb24e8ad570990e40a1c7253a3e3a85ef02bf9a87b7111663345edddda2"
+    },
+    {
+      "path": "5adcf29/windows-fixture-excerpt.txt",
+      "bytes": 7755,
+      "sha256": "18179b4da227860fa9f918c2b0d388624e5d5df0142f108438e3a782771dd9bf"
+    },
+    {
+      "path": "5adcf29/windows-fixture-result.json",
+      "bytes": 1516,
+      "sha256": "7cf9547eb10fa418f1068172408d65a3aa1b00f984338ffc13cba2344eabbf77"
+    },
+    {
+      "path": "881c362/archive-regression.json",
+      "bytes": 1226,
+      "sha256": "95f266524e7bd2fe26537682433f817666ec24fd36f4982b58bd8b837be3f9bc"
+    },
+    {
+      "path": "881c362/archive-regression.txt",
+      "bytes": 4965,
+      "sha256": "46fd8d3e11013a26da7fed7d665cbd6ff9d3df28cd2a6b49d7c1b9cf67c3a276"
+    },
+    {
+      "path": "881c362/linux-browser.json",
+      "bytes": 19000,
+      "sha256": "1eb4b4367c5abb0a77aa803c818dc4a6ec3cd4095ab6bf0f46cb3edb09f72d26"
+    },
+    {
+      "path": "881c362/windows-fixture-error-excerpt.txt",
+      "bytes": 1512,
+      "sha256": "7f839ec409c49e76d2ae075a9df283f4d3a2b095fded35b4d974bddf8023e1d8"
+    },
+    {
+      "path": "881c362/windows-fixture-error.json",
+      "bytes": 1399,
+      "sha256": "2c998c3f0f5833bc5aa9993fb4d03ff3594eb4864223808d9ce923a5988ec1c5"
+    },
+    {
+      "path": "ac844a9/build-source-replay.json",
+      "bytes": 3297,
+      "sha256": "577f301a0fa421a6de73e902f9b235d10c4b4969c68c78f2780af842aed40fc3"
+    },
+    {
+      "path": "ac844a9/catalog-audit.json",
+      "bytes": 95746,
+      "sha256": "1573ebe7a295ee24ce865d1bea3466e1c25e1f9d3bce4093cf5eeab08e66e3c9"
+    },
+    {
+      "path": "ac844a9/ci-run-metadata.json",
+      "bytes": 7189,
+      "sha256": "1a2bfd9e03a1fb216f031ebde6ec16fbe18ea51741e31d26e194c7fdde31f2e2"
+    },
+    {
+      "path": "ac844a9/linux-browser.json",
+      "bytes": 19217,
+      "sha256": "8901d0a2d6cb74a8c28fe76a36cee6fdf28b59cdc85cd8b986297dca76d46115"
+    },
+    {
+      "path": "ac844a9/linux-native.json",
+      "bytes": 136156,
+      "sha256": "047ae54766ab4ca797e217088da298210280fd945fa6fa646f9f6313cbf96286"
+    },
+    {
+      "path": "ac844a9/linux-ui-build-manifest.json",
+      "bytes": 313087,
+      "sha256": "7520c40b3f749916f1c431a663ce72dc5e8ac4c1709a670faecb0e75451cbe43"
+    },
+    {
+      "path": "ac844a9/linux-wasm.json",
+      "bytes": 4914,
+      "sha256": "67c5af1091ac53d4faa5cdc5cb363a45249d911a1418fbcc3c60e42260153ad7"
+    },
+    {
+      "path": "ac844a9/local-integration-tests.json",
+      "bytes": 1393,
+      "sha256": "ba095746fdc67fe4db07165847026948722d90224081bd54492e4278c033e45c"
+    },
+    {
+      "path": "ac844a9/local-integration-tests.txt",
+      "bytes": 6106,
+      "sha256": "c5bb462b8b88fabf6b3c8523e9b9eb671761eb8e7524f3b37a9a6e2796aae038"
+    },
+    {
+      "path": "ac844a9/windows-cases.json",
+      "bytes": 2005,
+      "sha256": "c178e5cf271d6ef2a0c27d8c4d77e27dfef27803510091e6c083ef47cc7b5436"
+    },
+    {
+      "path": "ac844a9/windows-central-full-release.json",
+      "bytes": 2198,
+      "sha256": "9d232f530e62ca94d9a027bd3e9133657655547cd716148dec8301c401779d80"
+    },
+    {
+      "path": "ac844a9/windows-central-index.json",
+      "bytes": 34450,
+      "sha256": "3e0ada84a7ca359d9239153e77cab2f564d8d44e9b3760c76c8b21d117531d62"
+    },
+    {
+      "path": "ac844a9/windows-central-internal-software-trial.json",
+      "bytes": 1496,
+      "sha256": "14241b55c119be8fc436b765579c4d998d35f98dae3519e172d1d32d61525347"
+    },
+    {
+      "path": "ac844a9/windows-central-status.json",
+      "bytes": 856,
+      "sha256": "a744b9386755297a8eff7d9a0f21356ba99b822fc6f3972f4338bd405741870f"
+    },
+    {
+      "path": "ac844a9/windows-database.json",
+      "bytes": 1366,
+      "sha256": "a713157192890183d25ccd252d21ef65bd56221fa835ee0c3d66f585f04b5a82"
+    },
+    {
+      "path": "ac844a9/windows-installed.json",
+      "bytes": 1225,
+      "sha256": "315ef54d4b69d009191b29e42d386a63b63b4c4394b99999cd205e4bcbccc1ea"
+    },
+    {
+      "path": "ac844a9/windows-native.json",
+      "bytes": 126629,
+      "sha256": "528b13359cbd5cb3197d1d8a9cd053efab2c9be116c88ceaed31ef95a4260f96"
+    },
+    {
+      "path": "ac844a9/windows-preflight.json",
+      "bytes": 14228,
+      "sha256": "db926437d0f4615895cb0265385269ed557c05f2dd13e5ccc2e3e5c3b9accd3b"
+    },
+    {
+      "path": "ac844a9/windows-scene-index.json",
+      "bytes": 8229,
+      "sha256": "81fe656e9f0b58952ff1d2ecc99b564499dc3ec4ad269a00e9503c4559cf76d6"
+    },
+    {
+      "path": "ac844a9/windows-scene-status.json",
+      "bytes": 745,
+      "sha256": "6d966a4bb1a55cf69ff332566d4bff1633f4d940d6289f10dcb3183d9252bef8"
+    },
+    {
+      "path": "ac844a9/windows-uninstall.json",
+      "bytes": 1951,
+      "sha256": "a92fdf5f83a943012fb98e30c90cc81cfbf998865adc0ee00c6a295591b42876"
+    },
+    {
+      "path": "ad088d5/linux-browser.json",
+      "bytes": 19471,
+      "sha256": "3a137f32c958b2ff5e343a2952ddcb1cc5083a1505ec432653f86b9481b41c51"
+    },
+    {
+      "path": "ad088d5/local-integration-tests.json",
+      "bytes": 1045,
+      "sha256": "5a8922746e494ff59570bcc0d41a9056daa3fadd8d9031198c72c5623cbc6e3f"
+    },
+    {
+      "path": "ad088d5/local-integration-tests.txt",
+      "bytes": 33787,
+      "sha256": "d82de2db88dda2647e5e2bf326b58880c9a4f16fdd8b5447723e4971256bd4b6"
+    },
+    {
+      "path": "ad088d5/windows-fixture-error-excerpt.txt",
+      "bytes": 4438,
+      "sha256": "e3972ca974db09ac12a1f23141aede0591de85fc47ac1fbc91281dbfa4968470"
+    },
+    {
+      "path": "ad088d5/windows-fixture-error.json",
+      "bytes": 1646,
+      "sha256": "6c1b067ad30f78e5e112c3acbb6e8fa2fe1203617699e8e873198bc2394a5803"
+    },
+    {
+      "path": "b27273a/archive-regression.json",
+      "bytes": 1087,
+      "sha256": "afd54bc2ee20a3ab807ae358089d1e78dba03eb169b226d27cb7a568f5707dcb"
+    },
+    {
+      "path": "b27273a/archive-regression.txt",
+      "bytes": 2956,
+      "sha256": "e0d76b4d03a446898a3d4a64770dd018fe959d774e95678d3d028657d5b504e6"
+    },
+    {
+      "path": "c06739f/catalog-audit.json",
+      "bytes": 94580,
+      "sha256": "4bcd1732b54f8013560503c6dcdb22173b08becc233f6e8333cdf94667874a0a"
+    },
+    {
+      "path": "c06739f/delivery-identity.json",
+      "bytes": 2952,
+      "sha256": "4b3bec9b5a14a740ec81540d1f8f1ccb366b94279879660d27517372d780c047"
+    },
+    {
+      "path": "c06739f/linux-browser.json",
+      "bytes": 19247,
+      "sha256": "1d82fe9a44e64384132d7e030457217f5980983997ee3aaca4841d4af7325a6e"
+    },
+    {
+      "path": "c06739f/linux-meta.json",
+      "bytes": 6532,
+      "sha256": "90ec08514f5f6dda4c58668b765a19bc58b373b6128f485697bebc91a6812b73"
+    },
+    {
+      "path": "c06739f/linux-native.json",
+      "bytes": 136172,
+      "sha256": "73101b66c442d3db4f9d2888f0884e22fb65443e71890d73d544c440ed853070"
+    },
+    {
+      "path": "c06739f/linux-ui-build-manifest.json",
+      "bytes": 307461,
+      "sha256": "886e1d1183c369a0ce6557637b906c7c0bea857abb7542f2fb312ab075a9c6da"
+    },
+    {
+      "path": "c06739f/linux-wasm.json",
+      "bytes": 4914,
+      "sha256": "131076455fa8815c1c92c3fac28ed757ee7103db21415a6731d016309f137c50"
+    },
+    {
+      "path": "c06739f/local-python.txt",
+      "bytes": 62815,
+      "sha256": "71db728acdd0adeef08cea81c667e82699c738efd48f79dd0396f512a9cffa2d"
+    },
+    {
+      "path": "c06739f/local-software.json",
+      "bytes": 3913,
+      "sha256": "99514ce74eab0c04238dfbb03dc6f2b1208732693fccb04b410549c3dbb92518"
+    },
+    {
+      "path": "c06739f/windows-cases.json",
+      "bytes": 2005,
+      "sha256": "f7ffab92712e97b69d6b90c8835fa67ba1d020adcf15142ae0e2609c9e101ffa"
+    },
+    {
+      "path": "c06739f/windows-central-full-release.json",
+      "bytes": 2264,
+      "sha256": "945225320ec01adb6b9ab551c6f53c147853ff11cca4c8b36c6d996a7bc47539"
+    },
+    {
+      "path": "c06739f/windows-central-index.json",
+      "bytes": 34478,
+      "sha256": "6a2fe77d1f98ac9274238b3d33c691ae2ab50922bd7e4be48dee45eb3ec3ce87"
+    },
+    {
+      "path": "c06739f/windows-central-internal-software-trial.json",
+      "bytes": 1562,
+      "sha256": "4e5fc24838cf6a5f99f5f04d88ce26386724e953880da5a628726b885a7bc47c"
+    },
+    {
+      "path": "c06739f/windows-central-meta.json",
+      "bytes": 11865,
+      "sha256": "6ac23b06554519176e314f333e0179a8bee14750e74702734d9b14f708c9ba94"
+    },
+    {
+      "path": "c06739f/windows-central-status.json",
+      "bytes": 856,
+      "sha256": "1a87c0bb35c4da16bdaab3b07efd3784800c2f1bf7eed12549fcfa4aad8847b8"
+    },
+    {
+      "path": "c06739f/windows-current-build.json",
+      "bytes": 2226,
+      "sha256": "1c06210dd8fae1522b1ae13ea6170ded1a1daa8d35998113d72d0e7a7494f339"
+    },
+    {
+      "path": "c06739f/windows-database.json",
+      "bytes": 1366,
+      "sha256": "fb6308206db74a5ee0e5925340839d971ec7c0d72e06e795a5f92b8a0b155fdb"
+    },
+    {
+      "path": "c06739f/windows-fixtures-failed.json",
+      "bytes": 2252,
+      "sha256": "cf772486efdc69eb5a361ee9dd108b19d2019dd35f2c240e395e2a9b0270b89a"
+    },
+    {
+      "path": "c06739f/windows-fixtures-failed.txt",
+      "bytes": 149199,
+      "sha256": "02aa572cf3fac3a6e03e12e43c2b38799e83d1df2d885d5dde6f5ae6d6370eeb"
+    },
+    {
+      "path": "c06739f/windows-installed.json",
+      "bytes": 1225,
+      "sha256": "a7e6a6a29c3accfe338ea96333c2fadb8ccb5ee4c63fbf94198bc5c720d53641"
+    },
+    {
+      "path": "c06739f/windows-lifecycle-meta.json",
+      "bytes": 2106,
+      "sha256": "79b8cee6abc60f69bdfb7355da8a14545963a98f4372c8b7c2b8d078dc2f603b"
+    },
+    {
+      "path": "c06739f/windows-native-artifact.json",
+      "bytes": 358,
+      "sha256": "3f56b5106086de37700870e52eb7e93bc521dd927579910ea26ce7e8f7c93ce2"
+    },
+    {
+      "path": "c06739f/windows-native.json",
+      "bytes": 126629,
+      "sha256": "4bbeb2e216e1bc14a4fda65366cc45337b954ef78d9c881f68277bb195ad032e"
+    },
+    {
+      "path": "c06739f/windows-previous-build.json",
+      "bytes": 1610,
+      "sha256": "eaf81f67f5ccfc693bb110d81c56b00a48ecb38f524b581696c4b838ca01831c"
+    },
+    {
+      "path": "c06739f/windows-scene-index.json",
+      "bytes": 7792,
+      "sha256": "a894ab01b7e42e101ab8d974b7d4d48d4dc58f8cdc0436f87b1e9f6a18b689a3"
+    },
+    {
+      "path": "c06739f/windows-scene-meta.json",
+      "bytes": 10396,
+      "sha256": "eea33f8694b3f1e740a8e37f45f2c9676f821e9bc8616c23e7d26c6d89a65369"
+    },
+    {
+      "path": "c06739f/windows-scene-status.json",
+      "bytes": 745,
+      "sha256": "20064fbd6230359b8f8e40a35afde781aaecb175c00ada6561e70b9b1dace062"
+    },
+    {
+      "path": "c06739f/windows-uninstall.json",
+      "bytes": 1951,
+      "sha256": "32b95d908cbaacc8be15cdd043588b19402b959f78f0f1910987f028c5fae777"
+    },
+    {
+      "path": "c06739f/workflow-static.json",
+      "bytes": 878,
+      "sha256": "ace2c6e96ea6ee8370ba59f401e088aff8068d80cd7c7d21f4d9643995f572c0"
+    },
+    {
+      "path": "d605113/ci-trigger-comparison.json",
+      "bytes": 1039,
+      "sha256": "9b7718fd6b70937e5fe0d1b538f71790ba3b4e29bd066b8134795223fcbdbcb3"
+    },
+    {
+      "path": "d605113/linux-browser.json",
+      "bytes": 19076,
+      "sha256": "a84ce96a3353ca380e6a07124274339e8a74f99d88445d7a1b2ce88bb00e9276"
+    },
+    {
+      "path": "d605113/linux-native.json",
+      "bytes": 136156,
+      "sha256": "20d84dc2e5c10c213e90b18ea7592006dc100525f83bb193d43864166005eaa7"
+    },
+    {
+      "path": "d605113/windows-build-download-error-excerpt.txt",
+      "bytes": 699,
+      "sha256": "aa035727319b23c2c2f5738e73eafc34914d625704b6746538a6f43074d56644"
+    },
+    {
+      "path": "d605113/windows-build-download-error.json",
+      "bytes": 1877,
+      "sha256": "64339f09a8ebbb5011a32f0fc6d5ff5e2ba75114a038be8b1e5720f0b818eac1"
+    },
+    {
+      "path": "d605113/windows-fixture-excerpt.txt",
+      "bytes": 5053,
+      "sha256": "89d2cea310c4cbdfb132e80b1f024a6b8fbaef04094cf50c36dc820d52fa7089"
+    },
+    {
+      "path": "d605113/windows-fixture-result.json",
+      "bytes": 1539,
+      "sha256": "a14ec87483ffdf524fa816526ea73b5bd04f944ce921ffbb03ace9f86ea72012"
+    },
+    {
+      "path": "d605113/windows-native.json",
+      "bytes": 126587,
+      "sha256": "5050895c3214a2035af1342a0d3e1da41ca562a53e1ef4fb5bf64d178e3b8113"
+    },
+    {
+      "path": "linux-product-comparison.json",
+      "bytes": 7018,
+      "sha256": "847cd80eae6cf9954e6557d9ad87cc53e87f26ff67c7437f848bdd2f427d2962"
+    }
+  ],
+  "scope": "Observed results only; archive commits do not inherit candidate acceptance. CI job-log copies contain hosted-runner software/synthetic-fixture output. Product raw media, credentials and learner bodies are not part of this index.",
+  "updated_at": "2026-12-01T09:20:44.226857+00:00"
+}

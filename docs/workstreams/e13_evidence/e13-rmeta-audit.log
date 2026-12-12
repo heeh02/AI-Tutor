@@ -1,0 +1,11 @@
+error[E0786]: found invalid metadata files for crate `ai_tutor`
+ --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v13/rust/ai-tutor/tests/e13_status_http.rs:4:5
+  |
+4 | use ai_tutor::{
+  |     ^^^^^^^^
+  |
+  = note: corrupt metadata encountered in /workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor/31e7796c13b3a4f9/out/rmetaEKdyFi/full.rmeta
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0786`.

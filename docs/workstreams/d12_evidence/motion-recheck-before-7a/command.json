@@ -1,0 +1,18 @@
+{
+  "command": [
+    "bash",
+    "/workspace/scratch/ec36e808e301/d12-tools/run-official.sh",
+    "--case",
+    "motion",
+    "--case",
+    "motion-preempt",
+    "--fixture-workspace",
+    "/tmp/d12-motion-recheck-b1p3d2qt/src",
+    "--output",
+    "/tmp/d12-motion-recheck-b1p3d2qt/results"
+  ],
+  "start_utc": "2026-11-30T12:25:22.278572+00:00",
+  "end_utc": "2026-11-30T12:27:08.141728+00:00",
+  "exit_code": 0,
+  "browser_script_sha256": "e9ad220e7909740fae30804a02c1dce0597a6b8c44247601f760304cae58ac8c"
+}

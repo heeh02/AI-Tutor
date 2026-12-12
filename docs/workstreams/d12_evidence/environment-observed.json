@@ -1,0 +1,11 @@
+{
+  "os": "Linux",
+  "machine": "x86_64",
+  "display_configured": false,
+  "wayland_display_configured": false,
+  "audio_device_directory_present": false,
+  "gpu_device_directory_present": false,
+  "nvidia_management_tool_on_path": false,
+  "candidate_model_weight_files": [],
+  "scope": "Read-only inspection of this Linux runtime and this candidate models directory; no devices or model services were started."
+}

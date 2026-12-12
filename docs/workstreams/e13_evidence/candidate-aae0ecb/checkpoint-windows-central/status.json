@@ -1,0 +1,22 @@
+{
+  "build_report_sha256": "9ae4d07af624d6aaacfe8a358a0717d0707e0ed8cddbc622d4b8a5793a444620",
+  "candidate_manifest_sha256": "604ac82904a2967b3816aa6f5b458f1becf2d070f3a0b56ad1c6d495f142778c",
+  "case_count": 31,
+  "counts": {
+    "FAIL": 0,
+    "NOT_RUN": 13,
+    "PASS": 18
+  },
+  "decisions": {
+    "full-release": "BLOCKED_INCOMPLETE",
+    "internal-software-trial": "BLOCKED_INCOMPLETE"
+  },
+  "exit_code": 2,
+  "freeze_sha256": "2d5db68e7670ee40d1ded6e21afd286dab35ef444a77a2ff2904a7443dffb2e0",
+  "index_sha256": "34133c2fcca1f64c60294eddf8ec02c98eb39aba6c6b50cbb1be4a3c30de6fa9",
+  "kind": "release_ci_batch",
+  "outcome": "INCOMPLETE",
+  "run_sha256": "6e853f307ebbd8760a94345eeceb588906c4beef520e42e8f81d9c2b0e042483",
+  "schema_version": 1,
+  "source_sha": "c02b6e218a6512da76e15bf4f81482dbccf758fd"
+}

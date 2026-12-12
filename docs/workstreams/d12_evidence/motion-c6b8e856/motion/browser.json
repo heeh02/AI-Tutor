@@ -1,0 +1,31 @@
+{
+  "case": "motion",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "graphics": {
+    "renderer": "WebKit WebGL"
+  },
+  "ui_before_second_action": {
+    "phase": "interrupted",
+    "text": "The character reported that the motion was interrupted."
+  },
+  "recovery_graphics": {
+    "renderer": "WebKit WebGL"
+  },
+  "explicit_cancel_http": 200,
+  "interruption_receipt_http": 200,
+  "cancel_authority": "revoked_unconfirmed",
+  "first_core_source": "browser_renderer_report",
+  "first_core_reason": "explicit_cancel",
+  "first_core_result": "interrupted",
+  "first_execution": "wave-3977572720536574-wave-3dff37b24ff2df7a496d343aa7e71999",
+  "new_core_result": "completed",
+  "new_execution": "wave-3977572720536575-wave-09f0223d79d82215ae3d1b708734deff",
+  "unchanged_learning_counts": {
+    "user_turns": 0,
+    "answers": 0,
+    "teaching_streams": 0,
+    "provider_runs": 0
+  },
+  "actuator_execution": false
+}

@@ -699,12 +699,12 @@ impl Workstation {
                 return;
             };
             let endpoint = &response["recording_endpoint"];
-            let text = s(response, "text").trim();
+            let text = s(response, "text");
             if endpoint["recording_generation"] == token
                 && endpoint["reason"] == "speech_end"
                 && endpoint["input_closed"] == true
                 && response["error"].is_null()
-                && !text.is_empty()
+                && !text.trim().is_empty()
                 && text.chars().count() <= 4000
             {
                 lease.final_text = Some(text.into());

@@ -1,0 +1,4479 @@
+{
+  "environment_excluded_tests": [
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::preparation_rejects_changed_query_text_instead_of_using_an_old_vector"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen_semantic_pairs_keep_five_positive_one_negative_and_dense_then_hybrid"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::six_real_stores_import_32_plus_16_and_build_same_snapshot_scoped_context_pairs"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::only_selected_snapshot_content_and_versions_enter_teacher_context"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen36_preserves_original_labels_and_distinguishes_retrieval_misses"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::preparation_is_local_and_refuses_to_overwrite_evidence"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::valid_in_request_citations_are_not_automatically_semantic_success"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::all_twelve_actual_store_contexts_keep_real_sources_and_unmodified_question"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::citation_coverage_includes_continuation_but_never_hidden_source"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::frozen_order_is_five_original_positive_one_negative_and_six_distinct_boundaries"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::leakage_guard_rejects_fixture_metadata_without_rejecting_natural_source_language"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/typed48_projection_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::declared_mapping_never_relabels_constraints_plans_or_temporary_requests"
+    },
+    {
+      "group": "historical",
+      "owner": "E",
+      "source": "scripts/memory-lab/typed48_projection_probe.rs",
+      "status": "WAIT_ENV",
+      "test": "tests::actual_48_promotions_preserve_old_inputs_without_claiming_new_coverage_success"
+    },
+    {
+      "group": "native_face",
+      "owner": "F",
+      "source": "rust/ai-tutor/src/lib.rs",
+      "status": "WAIT_ENV",
+      "test": "vision::tests::native_face_model_contract_and_blank_inference"
+    }
+  ],
+  "exit_code": 0,
+  "finished_at": "2026-11-30T18:30:45.905323+00:00",
+  "kind": "portable_software_gate",
+  "logs": [
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-build/machine.log",
+      "log_bytes": 403455,
+      "log_sha256": "1816f45bc3ae796f3ee994d7bcb412b2c7ed1357c0affb691013cdd2206c8829",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-000-list/machine.log",
+      "log_bytes": 332,
+      "log_sha256": "1fbddae6c31644e25dc5f6d1a12be73932249f09f521952e1986e9efa00d7538",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-000-tests/machine.log",
+      "log_bytes": 469,
+      "log_sha256": "3d9569fbe95b38d2952815b5fc1a5ba4e718b682ef4ed618fcf45a0e1a3a6147",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-001-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-001-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-002-list/machine.log",
+      "log_bytes": 459,
+      "log_sha256": "a89a327548ab260ee9f72b28f649095ac5610e89cbaa1baa943cd14d1d841e16",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-002-tests/machine.log",
+      "log_bytes": 602,
+      "log_sha256": "bb12c96f169a915369fb6f55217be6d4825b42cf20aa8663d05753713a59a5c9",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-003-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-003-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-004-list/machine.log",
+      "log_bytes": 1159,
+      "log_sha256": "52c4b000d53ddea4270f6688c03fc5d8e977e96afbb0c8f2ce77e6ec5e8a7532",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-004-tests/machine.log",
+      "log_bytes": 1352,
+      "log_sha256": "04c91a0d782fdb83f2f4624e101eac6a342450ddb9689badd0ee5ca0dfdaba71",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-005-list/machine.log",
+      "log_bytes": 1118,
+      "log_sha256": "861f627b3c3e7e6efa06a3fcbc9af7b899fc5c4b077f59a2f39aaa292fa2c5a2",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-005-tests/machine.log",
+      "log_bytes": 1317,
+      "log_sha256": "e44fb67057b2b183bcb2335edab388c3c94b17341a8be30edb331a4a4c844105",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-006-list/machine.log",
+      "log_bytes": 388,
+      "log_sha256": "696542d63c4eb859790c6ab04de96e4e59c9b1516aad7c4348a15f7dc3f48fc7",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-006-tests/machine.log",
+      "log_bytes": 531,
+      "log_sha256": "c0d273db5f703c3d8405baf92ba22635f5d1949e096205ab7be14fb7380080f6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-007-list/machine.log",
+      "log_bytes": 839,
+      "log_sha256": "1e3fdf19875afe33c8595452d6c7e57861d7884edfd301c0506892928c983944",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-007-tests/machine.log",
+      "log_bytes": 1014,
+      "log_sha256": "d4dc64681027a3670098ce4ada67a8d1b7646c94d7652a56eedcfe0781123e4d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-008-list/machine.log",
+      "log_bytes": 147,
+      "log_sha256": "b2bffc1a59692d90c9eaf64c09c5510e803935387793cd4e7f84ffab6e8544fb",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-008-tests/machine.log",
+      "log_bytes": 272,
+      "log_sha256": "2686d7e105438c069a764bd04f6275ee8d6593bf865be11310b4a2851ddf152f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-009-list/machine.log",
+      "log_bytes": 732,
+      "log_sha256": "3f0858c357f374a9c2bd96eb33ab7d5723817cee7a482ee14fbe1439a9fee7e1",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-009-tests/machine.log",
+      "log_bytes": 907,
+      "log_sha256": "145e97204ccf7cf62949acebdd40bdbd070d522f6d0b4e6be488012c0138b82b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-010-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-010-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-011-list/machine.log",
+      "log_bytes": 434,
+      "log_sha256": "37ac4587463bc0aabe28be77272fb92b2d212e2d34761e67836c03e819086d66",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-011-tests/machine.log",
+      "log_bytes": 589,
+      "log_sha256": "a6b62a7f080c9217d289db1b4cc6b1b9e5926b5d05a9f177b8ad12e1763b1c8d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-012-list/machine.log",
+      "log_bytes": 263,
+      "log_sha256": "0f5ca8e2eebaee01f02e13c3a2a78b2a0aecd5749d383d8bd85c8b781e650c38",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-012-tests/machine.log",
+      "log_bytes": 394,
+      "log_sha256": "e8ce12b463c0f0c0408569c92c547b4f1d324d4ae08b8235148a2e466045536c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-013-list/machine.log",
+      "log_bytes": 502,
+      "log_sha256": "fa87d106721c9968be1e4436d8f7a7b0f4595df5a5b587cfc932588ee4589bde",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-013-tests/machine.log",
+      "log_bytes": 651,
+      "log_sha256": "da99ca3fff1e01918dbd6afb568efb9ba5831f0c4867bb3b431104b2f209c6da",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-014-list/machine.log",
+      "log_bytes": 394,
+      "log_sha256": "29d8bb3a37d6f43660dc0a5ebe048bedd9ad2c96d80a3bf836da75e34c8e1b7c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-014-tests/machine.log",
+      "log_bytes": 537,
+      "log_sha256": "94af018afe1b60fa4a46b47773ad3529467ae5a5c1b7e1183587f956aff1bc1f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-015-list/machine.log",
+      "log_bytes": 464,
+      "log_sha256": "463625e8603416e511cbe843b5bc6d2fad754043c14ee324fad92df5e06f268e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-015-tests/machine.log",
+      "log_bytes": 607,
+      "log_sha256": "34c9d52797fd581efab0ee196330c0b8d57ca1c3e3c8152c51997704ee295ac5",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-016-list/machine.log",
+      "log_bytes": 370,
+      "log_sha256": "3e3d4e1f441856c853935aec1f77e5c50a3e95dcbdd860c704f503010d843afa",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-016-tests/machine.log",
+      "log_bytes": 507,
+      "log_sha256": "750cc0735f4d865219ea75b7bf2d95bb2f567d3f880f38faa5f8dec77ef6312c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-017-list/machine.log",
+      "log_bytes": 81,
+      "log_sha256": "667196caa5788586a35f06e1217346b9a772edcff8a279ce76b26e272d9bccf6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-017-tests/machine.log",
+      "log_bytes": 199,
+      "log_sha256": "b8304fb9aed45fa622db1f71130b951f6e3cf35f39bf5000063e21e81982e7dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-018-list/machine.log",
+      "log_bytes": 247,
+      "log_sha256": "f3f03600d3f033913e41304cfe13f9e7aa29633945f6e750970f64fdce95b21b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-018-tests/machine.log",
+      "log_bytes": 384,
+      "log_sha256": "290577bc1f1ad13d9fa4688781543d2539a7f1fba6b0fd8104244395bdd35e03",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-019-list/machine.log",
+      "log_bytes": 603,
+      "log_sha256": "1a63c80693007acf8b58da9fde67e45eb0f6265a4ab77272d07d3163a85b15e6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-019-tests/machine.log",
+      "log_bytes": 758,
+      "log_sha256": "f730c3b03e0f551fd94d33741d5d379b1eef2bdd7dac03b54e3235be04e6ad03",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-020-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-020-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-021-list/machine.log",
+      "log_bytes": 362,
+      "log_sha256": "25581e793783d360e4bb7df9172ec0c840e1c9f0e4f954ade5d73f4de8e7309f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-021-tests/machine.log",
+      "log_bytes": 216,
+      "log_sha256": "175f22fb3e853a245cc1422444c380aedbba1f527494f098826fb68e2c97699d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-022-list/machine.log",
+      "log_bytes": 240,
+      "log_sha256": "cb296d212947b2ef5c80c42043c9926033514f0b6f2e53f5ca477f84cc7bef58",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-022-tests/machine.log",
+      "log_bytes": 371,
+      "log_sha256": "82dbba11473b91a0020697b536f0e3d273746b65197b732df62b755411d11dc5",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-023-list/machine.log",
+      "log_bytes": 148,
+      "log_sha256": "453cef49063210312bdc29fcd5c663668c0301badf439750979ea860f1831e42",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-023-tests/machine.log",
+      "log_bytes": 273,
+      "log_sha256": "1e661b676e597e80f246957bdc9834107dc04e87623629ee06d681b497296a8c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-024-list/machine.log",
+      "log_bytes": 304,
+      "log_sha256": "516832dd0cffac7a97033a55ff199ee46f6dbbc75fcd0629098796c8538fc1b3",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-024-tests/machine.log",
+      "log_bytes": 441,
+      "log_sha256": "537bb266d9b2d1eb53a65ff22a50f57af99d6033025594b93982bafe25b4241e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-025-list/machine.log",
+      "log_bytes": 950,
+      "log_sha256": "1bd93e1d25ed060d454fd1dfe53191f4218817d859f04fc4c46b61a521928189",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-025-tests/machine.log",
+      "log_bytes": 1131,
+      "log_sha256": "8e85780355c4e7dcc838824f3b4a9c9ec8ad532fcfb26e0078917a80f0fbe8f8",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-026-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-026-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-027-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-027-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-028-list/machine.log",
+      "log_bytes": 433,
+      "log_sha256": "381b46e4073e8fa9d2b66163631ee28b40e01f42afa994a88bf99d3fda7c1209",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-028-tests/machine.log",
+      "log_bytes": 199,
+      "log_sha256": "e4a523a05d77f38de88de80715492fd8ff24c9e721dc11549386e3189c26e3cc",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-029-list/machine.log",
+      "log_bytes": 76,
+      "log_sha256": "aa860b8059ff8b64d444eae59a1f0083d551c55ce99ebc3d03c1bede19c73c1e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-029-tests/machine.log",
+      "log_bytes": 194,
+      "log_sha256": "08f1065bd30ae416d0d3a5e7ea909f29a93025da7975f34f4dd7969435197cc6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-030-list/machine.log",
+      "log_bytes": 506,
+      "log_sha256": "0d06f659d7efd62751e113fec6317b0638a5e400dd7653b6064ec2fe2e7d5ac0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-030-tests/machine.log",
+      "log_bytes": 655,
+      "log_sha256": "6d135cf662515a1106ce664e66cdf3d58d4bc50384d01297e2bbc25a614b2d22",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-031-list/machine.log",
+      "log_bytes": 98814,
+      "log_sha256": "fc058f6af3b972f145dce2d490472f9f7556c871da7dbfe72361f2cce8583dea",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 1,
+          "samples": [
+            {
+              "name": "python3",
+              "pid": 9693,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-031-tests/machine.log",
+      "log_bytes": 105829,
+      "log_sha256": "995fb45eab55b904a4a60d1ec8fbb0d00a630f877992b0b1faa095ba17a56a94",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-032-list/machine.log",
+      "log_bytes": 260,
+      "log_sha256": "1ad95b4eea3ebc8c8aa0f6f86c636a1b96d8f031b7fcf410f74d8e5d73eaa856",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-032-tests/machine.log",
+      "log_bytes": 201,
+      "log_sha256": "bd34dc4f36cb67c011e63033a88b90b3d73edf79b7aaf742820d074aaa064e1d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-033-list/machine.log",
+      "log_bytes": 270,
+      "log_sha256": "e7d0a3bfff68a671f4649c63696cda22960d0d0e5bdd38787cc6d2d5f22c6b30",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-033-tests/machine.log",
+      "log_bytes": 401,
+      "log_sha256": "b17bd716a07a636f8e0a8d1717954d5e5af5c46c5ee08139367c3c0a7a07bdc5",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-034-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-034-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-035-list/machine.log",
+      "log_bytes": 719,
+      "log_sha256": "554e955b873424ba2cb73447288b8c3c7954d2e29164a215e5fe81b7f33db02d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-035-tests/machine.log",
+      "log_bytes": 880,
+      "log_sha256": "ac7fd309b18f594b294ccceaa1372ce9692c302808e7b21f6b4e234ac920bcd1",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-036-list/machine.log",
+      "log_bytes": 200,
+      "log_sha256": "60ffcd1d06ce41383ed4eb6b2fa78e530e364537eeca749bd27f938a6de85480",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-036-tests/machine.log",
+      "log_bytes": 331,
+      "log_sha256": "ce87ee7e0ec1de4e868edbb664461a8da079c0181aed817e7e750ec4943f9c10",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-037-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-037-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-038-list/machine.log",
+      "log_bytes": 552,
+      "log_sha256": "73540841ac81dba7e5337b6226644803a93d6c8f20ccc0211916d571f221c0b5",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-038-tests/machine.log",
+      "log_bytes": 707,
+      "log_sha256": "b01099481274e837aabcfce73f4a0f6c44f064531252f0eb410e088a1579ebfa",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-039-list/machine.log",
+      "log_bytes": 433,
+      "log_sha256": "0e99af91c3f34d8439d5ef91d66c17e87abfed16410bfb9d55602fc557e1530e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-039-tests/machine.log",
+      "log_bytes": 588,
+      "log_sha256": "c874ef5ada020d2317eb9a811adc6bf6d26adf2059312da090bda27442eb46d6",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-040-list/machine.log",
+      "log_bytes": 538,
+      "log_sha256": "b0e3387e9d4c641c3e2484cd3c7e6b8bba77aca6da213489896f45ca629d9491",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-040-tests/machine.log",
+      "log_bytes": 687,
+      "log_sha256": "7cbe53e0a49cc9219e36bc5f8cd4a979ddf17c348af78f773ae2358f5c044f99",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-041-list/machine.log",
+      "log_bytes": 864,
+      "log_sha256": "a60a11f7aa3982a77238388f67256f931d7beb3ecc5e88a58660d284de81c936",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-041-tests/machine.log",
+      "log_bytes": 1045,
+      "log_sha256": "82a37154adb104607179cb8d7fdf1e48035476b52b0bb3cbff16a8679d1eba17",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-042-list/machine.log",
+      "log_bytes": 367,
+      "log_sha256": "c8ae62e2bf74524f8a30bead2362b647dc3f2e8b4aa48dec156f4acdfa85e652",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-042-tests/machine.log",
+      "log_bytes": 510,
+      "log_sha256": "6572aeadf00a52ca171c193a3e760cf1e52841c7f43dccc326f18b697127c834",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-043-list/machine.log",
+      "log_bytes": 417,
+      "log_sha256": "223557f4cce9dfa24f36a8ce9462aedb9f82d434e1518e1604ac90d24420a06f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-043-tests/machine.log",
+      "log_bytes": 566,
+      "log_sha256": "5adc30548f25cca317776a92794eea058d3125f9361f3638c4a3fd304a328d15",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-044-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-044-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-045-list/machine.log",
+      "log_bytes": 153,
+      "log_sha256": "124b6435c06b9c4f5a6751d1250ddb90e0a851cbb53f30f8aa2d59af8ac2a8c8",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-045-tests/machine.log",
+      "log_bytes": 374,
+      "log_sha256": "75008aa0767cb01ca38d0caa6894f67d44daa04d5627225828965fee1b40762f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-046-list/machine.log",
+      "log_bytes": 594,
+      "log_sha256": "ef86aa9a4323e724a839ccebaea96c252c0aa423eb1dff4e1916a105aff6524f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-046-tests/machine.log",
+      "log_bytes": 842,
+      "log_sha256": "7c31c2677101d4642343e14f290c4220f79d9480d6d66949dfcb6cc368c23104",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-047-list/machine.log",
+      "log_bytes": 947,
+      "log_sha256": "b425a240f5e02ccc6e94d070b1fc2f17fcb3d5baedca7012154c52e8abc04e8b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-047-tests/machine.log",
+      "log_bytes": 1140,
+      "log_sha256": "18c7299a2c03bfcfd892877bc0100ad86322555d7d139ba974e3daf60b5b29d9",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-048-list/machine.log",
+      "log_bytes": 828,
+      "log_sha256": "5b2d5aee3022acb331630ce910c466a2b46ee63fa6d15609a9d3933c42ddb6b0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-048-tests/machine.log",
+      "log_bytes": 1003,
+      "log_sha256": "9121d1fd3ee14058ac76fb4df63a697f59a85a2c1d93a7c518c34f734df0246f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-049-list/machine.log",
+      "log_bytes": 367,
+      "log_sha256": "3dd46f0a7641922807d0ad0df2fb3da1bf69875895300746cc135e18321047d7",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-049-tests/machine.log",
+      "log_bytes": 593,
+      "log_sha256": "a6ce9e384aaf4d2487c8b889978e53e3dc4cef15aa3745fafe2b45d95b208a0e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-050-list/machine.log",
+      "log_bytes": 1096,
+      "log_sha256": "c8cbbcce2e5d05f2ca7412ac876267d07e98e74767dbddf5e3199be1b9f55b36",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-050-tests/machine.log",
+      "log_bytes": 1307,
+      "log_sha256": "2e75b4a551ca2fa7e87c4d2bf787090fcb79d52a002c7e3e7fd5a78574a532fb",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-051-list/machine.log",
+      "log_bytes": 259,
+      "log_sha256": "bc697a920248cdfe9443daff5748e0ac6b98e696acb8b731f4bf08fdb4170e3f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-051-tests/machine.log",
+      "log_bytes": 390,
+      "log_sha256": "e6b7ba4cd32f40372139d882e36853bd7ba043a98074af0b417c2d3b15427f45",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-052-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-052-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-053-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-053-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-054-list/machine.log",
+      "log_bytes": 389,
+      "log_sha256": "1eb97b7887e263cab1bac4cfa16fdba4042b3881da09716c7f49ab3508f6f666",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-054-tests/machine.log",
+      "log_bytes": 532,
+      "log_sha256": "867a7ad130df690fd223ee3dc5e5a21e81723bf31b2c72bbeec9f1e6ca2489c7",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-055-list/machine.log",
+      "log_bytes": 1483,
+      "log_sha256": "b687ba7ba7e34969769f0fa34e41a1fcf9348e9f937cca4bb034e819d11aaa34",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-055-tests/machine.log",
+      "log_bytes": 1890,
+      "log_sha256": "c0a162fe234f84b50320e66b2fdeec92bd2ad2023f4c41eee1228b6d96a575fa",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-056-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-056-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-057-list/machine.log",
+      "log_bytes": 75,
+      "log_sha256": "bdf2eead130558d30bf4051abb774e104ebcf089de208705668ec326703faa4c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-057-tests/machine.log",
+      "log_bytes": 193,
+      "log_sha256": "1424bc11bc1a0f58556df783184b2393fc01a2f79cf36bc10fe1063a7575ea7a",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-058-list/machine.log",
+      "log_bytes": 866,
+      "log_sha256": "1c101314ef45c75a671d702f55c2395e91ab226f2c97942f76e100c37fe60af0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-058-tests/machine.log",
+      "log_bytes": 1047,
+      "log_sha256": "89e92df67e1fe48e310fa7c2abcee849a44022f616aa65a625e64fd86963e41a",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-059-list/machine.log",
+      "log_bytes": 371,
+      "log_sha256": "1d323aa2eb34c43f81dd39d40273373678dee36359473f7438533a40f7367948",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-059-tests/machine.log",
+      "log_bytes": 514,
+      "log_sha256": "871121b7cf686e47e4af57e53ff28fe947a1cd8715eab0c889edac38e470b215",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-060-list/machine.log",
+      "log_bytes": 380,
+      "log_sha256": "6e9a478c72a786b7a63c4200bfa7ff1a24c297312061b8dccd3349793e89d509",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-060-tests/machine.log",
+      "log_bytes": 523,
+      "log_sha256": "96e6aff2dfafc567d40f3d9cbcd8e2d02d81bf58e148613120e3161a2e62cdf0",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-061-list/machine.log",
+      "log_bytes": 128,
+      "log_sha256": "29281bcd0c16163e7bc13a767655819d90d5c73646519b26fa5f36e74f574b22",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-061-tests/machine.log",
+      "log_bytes": 253,
+      "log_sha256": "a6815b026745f25bd586823d9c09212467fcbbfb3d1190c2532785ed7c82d01d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-062-list/machine.log",
+      "log_bytes": 290,
+      "log_sha256": "9b6d925a51826cfa0068d4ffbcf665d6bac577cf36ceb8fa212739c23ee3a42e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-062-tests/machine.log",
+      "log_bytes": 427,
+      "log_sha256": "4ca7cc44487a1778a4d09c25b03779a98e51f1547023ed3a861099194e253ab3",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-063-list/machine.log",
+      "log_bytes": 479,
+      "log_sha256": "0330caee93ea72f7a72384c80beeee7c76c4cd11e388aeafbdcdb00f8dda1c1a",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-063-tests/machine.log",
+      "log_bytes": 628,
+      "log_sha256": "5db4dbeb313659f5c7a0727ad9b7b3e8e974bf2464e189c6652a358a444013fb",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-064-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-064-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-065-list/machine.log",
+      "log_bytes": 326,
+      "log_sha256": "9182825745aba6fc74cea0f256188fc80e7dc601700cecee7be967483d82350f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-065-tests/machine.log",
+      "log_bytes": 463,
+      "log_sha256": "782558820ceca20f3513180a5ca256d8d2ff94c9932fd58e71fc75837c0f9a95",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-066-list/machine.log",
+      "log_bytes": 593,
+      "log_sha256": "5fa49ed3a07307af2c854bc7c34efd565cd5224a5ddd4ceeb1514ac00748b769",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-066-tests/machine.log",
+      "log_bytes": 754,
+      "log_sha256": "9cd04df0148b88cb78c00f0116ddca63e7eaa87ad1c7abf2ba3c29d56865da16",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-067-list/machine.log",
+      "log_bytes": 522,
+      "log_sha256": "73bc39a3040fafd1a737033c54c95d115ef179c3f2203f9b26fe7938d76e046b",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-067-tests/machine.log",
+      "log_bytes": 671,
+      "log_sha256": "66a50f7196aced00b7de93ef15aa23f125993927c49271f33a2ba81ce4e47f40",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-068-list/machine.log",
+      "log_bytes": 362,
+      "log_sha256": "396a4c1611f1ee3db5fbf644fedd451b0556499e3c0b1b6151917044830730fe",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-068-tests/machine.log",
+      "log_bytes": 499,
+      "log_sha256": "14830056f038b1e48720d4dc873920f40ef8f787aecdc839f896a3bdda7d135e",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-069-list/machine.log",
+      "log_bytes": 380,
+      "log_sha256": "3bf087e53cf88031a0dcd75c298f2c33c7befc0dc748b59fa1cb2840ee730673",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-069-tests/machine.log",
+      "log_bytes": 189,
+      "log_sha256": "19a1879b563ec1c28140684cd20130d86815f3eadd058714c88d7f70bbc4487d",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-070-list/machine.log",
+      "log_bytes": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/backend-070-tests/machine.log",
+      "log_bytes": 113,
+      "log_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/ui-build/machine.log",
+      "log_bytes": 99717,
+      "log_sha256": "b8e8b3b05a24c603526c2ff3aaca2520f312bf7f924b5fc6b66fb69e42d73f3f",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/ui-000-list/machine.log",
+      "log_bytes": 34133,
+      "log_sha256": "6a472b26c57384364321898215b0aab96409ff73fcdfe1d06267a7e49b42f413",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/ui-000-tests/machine.log",
+      "log_bytes": 36374,
+      "log_sha256": "d626b70153ee183443a99128bd0f74a91aa40f2265f0b0f296a1328166b07e9c",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/node-tests/machine.log",
+      "log_bytes": 75803,
+      "log_sha256": "25ccb9d62dd0fb79185c8d9e698cd78bfee77c69c8abea6aaf996e5b2f9489b2",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 104,
+          "samples": [
+            {
+              "name": "git",
+              "pid": 12741,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 12840,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 12980,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13053,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13095,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13153,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13167,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13191,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13249,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13316,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13383,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13450,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13526,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13578,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13599,
+              "state": "exited_reaped"
+            },
+            {
+              "name": "git",
+              "pid": 13651,
+              "state": "exited_reaped"
+            }
+          ],
+          "samples_truncated": true,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/python-tests/machine.log",
+      "log_bytes": 53917,
+      "log_sha256": "318cd29ef59f471b2d1ae7c9a71f7ab4f62621b20ec3f5d0c1003ee7f28aa759",
+      "supervisor_error": null
+    },
+    {
+      "cleanup": {
+        "confirmed": true,
+        "forced": false,
+        "owned_tree": {
+          "live_at_grace_start": 0,
+          "method": "linux_subreaper",
+          "naturally_reaped": 0,
+          "samples": [],
+          "samples_truncated": false,
+          "scope": "adopted_descendants",
+          "settle_grace_ms": 400,
+          "sigkill_attempts": 0,
+          "sigkill_reaped": 0
+        }
+      },
+      "exit_code": 0,
+      "log": "commands/simulation-replay/machine.log",
+      "log_bytes": 93,
+      "log_sha256": "d2700c970fe652c9c70e7636a5e569b860574b09a8f5a9cc0e32ef0af1ed9974",
+      "supervisor_error": null
+    }
+  ],
+  "release_acceptance": false,
+  "report_sha256": "09fbfb46fcbfd1f26784251abcc2161c46b246d9bd228a5c75ea98110ae89f8c",
+  "results": {
+    "backend": {
+      "counts": {
+        "failed": 0,
+        "filtered": 14,
+        "ignored": 20,
+        "passed": 1259
+      },
+      "groups": [
+        {
+          "artifact_sha256": "6a188293043a128736bce9f6bdbfd717e23c54c99ad3b96eadf3f7603688f209",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_embedding_coverage.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "b41d46181093b4dc79d35cb2a9857a8ee9e32afc072a1a40e8eb37f8cfb2cd2e",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/audio-endpoint-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "94846551942fef96a159bfb8a64fd28fa43ef2c67b3ed067b5b05c8991ec68fe",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/request_context.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "5c8ae8682a51e77ba82d119c1556407697799f822f727e4ebd0d3357c3e2838b",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/tracker-compare.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "fd74eee0b524726378ce61d2104e798c80cf9eee59115dd1cec81b951987b215",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 13
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/selective_forget.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "475f1bc8e5ea58a6d944a5f94c8cc1d4aed0587d61a33f309bf143180d6d211b",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 14
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_jobs.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "dc5dd305b9b6fc00789cf7aa3cbcade02f8a522a0a8fe66374da5297f9e08255",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/context_session_relations.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "37deb714124c90dabef1160406e2b6e45a23ff1a61a97cdc256b1c0437bf1502",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 10
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/lexical-recall-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9c6cc670a4f67e8a6fde2068dd01062498f544713356c1ed642d25f2643dc118",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 2
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/conversation_history.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "be4e69bab6c45e600de93e798fd5ecf430abf6c0b1097046962571c40631ab4c",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 10
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_worker.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "fad8959157d4e1155165b16b880e1b713bad0fb0aa15aefca3d72a0b6cf89b4f",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/audio-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "f2f44f996bd0e1d6389190896679ef40f9d77b08b1f4ad2fb0109fa0799961a0",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/main.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "0b17cc3d5363db92e9898f7b4715c1e7c532008bcf81940d1cc1022314f2c826",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/validation/answer_fidelity_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "a459beb1a2907820ecdbd155bc9ebcef317d867d1245e23e6dc3415306a31e68",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/product_workflow.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "221077df1b9efbbf73b208fbcd341b3b49ddc40031a935a2181b93ce7a08948d",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/context_constraints.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9f1f35e2f4efbe49ee19f4a7b4efae68cb1238236dd8c9cc6caef99f263cc87d",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_pending_grounding.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "0b9e2387c2a9fe59ad7a8de052322c71ecd8066560d6cef14418aa41fa62b749",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/question_lifecycle.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "45f4bd22c50329ca0d9e1d21b87c6be2884eb9d481a80b5958ac07da957df5fc",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed48_store_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "3b831965dac5a6db037abc68c569b0a07a2d93721466d8f1b31f3e372a7323ab",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed_store_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "ba9d48cf43a68c8fbbfe812fa68075ca5571b547ae1ef67dfc4efe8f0c985076",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/task_pending_grounding.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "111492292dc74c2fcfbd5af699f6472bab8f7fe7631da7cd5e92aaef8d43f2e3",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/kimi-acp-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "ba548ea567fb215cc9c93790f40fe16fb7d6051d70a520c356aec59bc90f3aae",
+          "counts": {
+            "failed": 0,
+            "filtered": 3,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/scoped_semantic_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "5a821a6a757f1ce96d4928aa57535f0662b853b3e48123940173e065d9f47170",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/tutor_stage_contract.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "5cc22f7d818b249332a2618d783887254128d1cafcd8d7d07710476d47105ded",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 2
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/voice-endpoint-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "a6b31b2c9ca578871982c8c85b2840a37b1ed646895103387a8fbbae6655d99b",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/e12_context_consistency.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "6a51ef016944d63c450205407498ebc5541c3c0496a5383367bf238e9d16f41b",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 11
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/withdrawal_races.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "b0c3e439112a6766754215959fe5ae07fdf1d26cabf85feb2086eda24ebe22ae",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/io-fixture.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "01be99b7bd1e42c478a3d4f99752b62cf727b974b1490165d4f47cd860a0b455",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/ai-tutor-voice-bridge.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "45d7d707c08db9f77ad82e3fa30ed0419e4d77d35684057a58cd9f1b3b38329f",
+          "counts": {
+            "failed": 0,
+            "filtered": 4,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/tutor_store_context_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9cc84b5f21abb70b421886b2d811b609c27d14acb33f4081044f5b23716ec950",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/tts-stream-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "00d57c1674b2f0dfab0b40a97421add32b9566a08493372564b31cac4b439ec7",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/comparison_memory_context.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9d11c301e9dff0f68365a6421c66ea6f0b0dc0db6aa15d12679d9fbb346986ff",
+          "counts": {
+            "failed": 0,
+            "filtered": 1,
+            "ignored": 15,
+            "passed": 938
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/lib.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "280d54c81ba28b548875720171bc76d7d5b031f2ec7af452688cbb772e557bea",
+          "counts": {
+            "failed": 0,
+            "filtered": 2,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed48_projection_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "e2c41288994e3e75d2cb5e3b64bc95adfe1635d907e7c97302b9f8f4a6ad5435",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/validation/physical_instruction_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "6d2a2c2e565ba08a939e566beab8578ff82ae20a7fbd301f11cdcd8bcef57c54",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/speech-corpus.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "0c1c883956e4ffd4dcf58f85a9e4150761a5db32dc68290bbfa9058acd1b1883",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 8
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/submission_receipts.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "53dd5b47697cb3921600c56c5bf6043ccec99f96ea535ba72ccb975634765a6e",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/server_contract.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "90ac350a268e56ac75f0c982597bcb7342571d1e51e7636eb0283bd27b17b8ea",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/osc-read-sample.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "7daf3cdbfe3ba6122f0671684aba4aa6120bda41cc414119d83d1a131365bbd1",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/scoped_semantic_context.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "77e602470bd4e049844815be790d3e90ac6f9ebb9c053f7a70c3346f30c96a64",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 7
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_support_levels.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "54ca9411a16348cafb910a67b23af7ebe5d366f8c9ea89ba3138108c99c65abb",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/memory-education-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "faab7e5d7f887ab84c5678c203943f100b75d387b32ed2f6ea6e0dad76b7b380",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 11
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/education_provenance.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "c7ffe8cc154409191fd0b862302d675bd0039f8d59c1ff1aa5926f0f9b716aba",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/launcher_cli.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "78c6ea86e9a9ab2b48e59727ad606c90ec76569594d13e7411c6a90998a5da79",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/cli_contract.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9c55ce6d70f27126ec0af6c18539c440628d6ad9f3088d79a8d7dccabfc0cd05",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/background-preflight-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "17d599c765b1cabc86ac740c6ba6d9c99b0d9c28c075c9e2909cd80113427367",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 1,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/e12_scale.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "3bb49cba15e562d2901a2c65fc01faabb805ab9be05052dd0aa9024c9fdbaba1",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 1,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/learning_projection_v2.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d4c6aa9119b9829714a3dde56d17c63d1b07eb32f5bccc78d1c012ec1e6f9926",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 13
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_embeddings.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "db63bc35653d14c836af7ce8b20221e7755000010ee28225c34e288aebf9b5cb",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 10
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/activity_continuation.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "e81ffeb147b975300eddc09bdbdf434704f24e9ecb6d75ece0f5e1b708b641a3",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 1,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/e12_migration.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "48e729ab4a643603670aad6c51cb54886814596862f1a8b97fd0ccf89a038bb2",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 16
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/tutorctl.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "83c298f044782e92eb5ab95ffb8200cb219003d33c4aca7b875c17c083be8511",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 3
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/semantic_preference_priority.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "8527fe52e20828b5bbe152a2009c200cd94c4b11169a2a03a3cfda16737680f2",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/e2e-real.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "15331c674d8cdf96d36d289111788dbb2267451694ec15341cd7b0ef5ba3e2c3",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/frame-motion-diagnose.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "b52e52e84e930b7f6b7222dcf22df58aea1b9dfbbbad061e9d55f04e825fa56a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/e5-embedding-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "d96a5a99fa0a172a820e3f0d803ff37ebcc4da888c61d80b3f34e5141bc523ee",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 2,
+            "passed": 15
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/aec-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "107c8aa9a3026a85343586e9cabb3fe9a2b8e5d3e13d98a23d21d2a2fe59b7e4",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/memory-shadow-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "9dfef1f4f2420b329c9fcad1608c92192a37236251efb5028d126f1f6f5f736d",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/kimi-segments-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "84bdac89bcedd239e3244a221352a6c546e9916a43c523cbea7d51b39303ca6f",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 11
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_discovery.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "e7cd9d01d9d8aebb25fb8399a6f4ed95465978e34b78315a2f4ba23189cb54d2",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/learner_answer.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "91726d339eb4b5e3ca348e9ca682aeefe4c60fbab52ebbf508cf285c01aaf0aa",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 5
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/context_retrieval.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "bf400896f26f092ce9ea0951e5ced64b1b5b3e8025ec3ee667559b678f327886",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 2
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/resource-monitor.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "10056d39840c99a6a7c05e81c1135a463580ab25b5ee06c3588b4ec20cd51ed6",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/typed_projection_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "f51ad00ab980ac3fc1a02890ba0ce9c3aaed23407bfaa9cadb411fd4f1bd495a",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/task_pending_projection.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "2af149e1ad0006ac9ddaada844b5a5974ddb8c928973c36e4503730fcdcb4ab6",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/osc-read-probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "5a3015597f68edb1b6af68befdb67cddd9ee49d83c23cff13073478cd66e9c2f",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/forget_receipts.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "089d34e8166464a180e6742c0173e8bb9ee91bc3f9ae8f94ec5fd8ecd230f914",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 8
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/education_memory.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "cff3c76ae4d418b5e8d3a5c9edce5c9914dafee4e76ca89b7dcecb06b164f9ee",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 6
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/memory_activity.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "ff00bbbef704baa3675e580e8f1c6ddc355f43d66115033d67cff919951e4792",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 4
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/tests/answer_sources_v2.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "0e7906becadbe7a2e27e4abbf9698d71d035f1f36baf51956bd8b0261b73fb7e",
+          "counts": {
+            "failed": 0,
+            "filtered": 4,
+            "ignored": 0,
+            "passed": 1
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "scripts/memory-lab/tutor_evidence_probe.rs",
+          "unpublished_failure_names": 0
+        },
+        {
+          "artifact_sha256": "13daaeacd5e55a65c78bf6f346ce20e8cd025be3279cfe9d68df100282c6ccaa",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 0
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/ai-tutor/src/bin/kimi-timing-probe.rs",
+          "unpublished_failure_names": 0
+        }
+      ],
+      "status": "PASS"
+    },
+    "node": {
+      "counts": {
+        "failed": 0,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 304,
+        "unknown": 0
+      },
+      "status": "PASS"
+    },
+    "python": {
+      "counts": {
+        "failed": 0,
+        "filtered": 0,
+        "ignored": 9,
+        "passed": 284,
+        "unknown": 0
+      },
+      "status": "PASS"
+    },
+    "simulation": {
+      "counts": {
+        "failed": 0,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 20
+      },
+      "execution_layer": "headless_reference_lab",
+      "replay": {
+        "fixtures_sha256": "2324a31ef3590bc189f89d10863b514d1a69f752acae257fb910687f8d7b6654",
+        "node_sha256": "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
+        "replay_sha256": "f6ec8fb3403408098a50620ef9c539df5d1d511416b8c3b94e3816b408e12968",
+        "trace_sha256": "6fb75c57940222fa93468166ad4d38bb87b2ef9d5d8762016a3a062a952ac83d"
+      },
+      "report_sha256": "668bd5976cdc5f465e091dc4b615ffebdfb9e7c34224d727a08267ec033898b5",
+      "scenarios": 7,
+      "status": "PASS"
+    },
+    "ui": {
+      "counts": {
+        "failed": 0,
+        "filtered": 0,
+        "ignored": 0,
+        "passed": 354
+      },
+      "groups": [
+        {
+          "artifact_sha256": "cc028710dfd906ff8d61b1b5fb4404a9747f09b96076132e0d90dfe89409ace0",
+          "counts": {
+            "failed": 0,
+            "filtered": 0,
+            "ignored": 0,
+            "passed": 354
+          },
+          "failed_tests": [],
+          "failure_locations": [],
+          "source": "rust/tutor-ui/src/main.rs",
+          "unpublished_failure_names": 0
+        }
+      ],
+      "status": "PASS"
+    }
+  },
+  "run_id": "c2525791eabf461e99f1f5e735aafc15",
+  "schema_version": 1,
+  "source_dirty": false,
+  "source_input_sha256": "f6a5a228ec1d44461ef91bc1ddbc9355b4f5afd998b0e66cb9d17ed282bee344",
+  "source_sha": "2687ed9eb696cc1791ec3935230caa3cf8c3995d",
+  "started_at": "2026-11-30T18:22:41.235468+00:00",
+  "status": "SOFTWARE_PASS_WITH_EXCLUSIONS"
+}

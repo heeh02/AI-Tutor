@@ -1,3 +1,8 @@
+#[path = "capabilities_assets.rs"]
+mod assets;
+
+use assets::Assets;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -14,16 +19,37 @@ fn selected_teaching(teaching: &Value, provider: &str) -> bool {
     teaching["provider"] == provider
 }
 
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RuntimeState {
+    Unobserved,
+    NotReady,
+    Ready,
+    LocalPreflightPassed,
+    LocalPreflightFailed,
+}
+
+impl RuntimeState {
+    fn observed(ready: bool) -> Self {
+        if ready { Self::Ready } else { Self::NotReady }
+    }
+}
+
+struct Status {
+    assets: Assets,
+    selected: bool,
+    runtime: RuntimeState,
+    inference: &'static str,
+    basis: &'static str,
+}
+
 fn model(
     id: &str,
     tasks: &[&str],
     locality: &str,
     input: &[&str],
     output: &[&str],
-    installed: Option<bool>,
-    selected: bool,
-    ready: bool,
-    readiness_basis: &str,
+    status: Status,
 ) -> Value {
     json!({
         "id":id,
@@ -32,12 +58,163 @@ fn model(
         "input_modalities":input,
         "output_modalities":output,
         "adapter_registered":true,
-        "weights_installed":installed,
-        "selected":selected,
-        "ready":ready,
-        "readiness_basis":readiness_basis,
+        "weights_installed":status.assets.installed(),
+        "selected":status.selected,
+        "ready":status.runtime == RuntimeState::Ready,
+        "readiness_basis":status.basis,
+        "evidence":{
+            "version":1,
+            "assets":status.assets,
+            "runtime":status.runtime,
+            "inference":status.inference,
+        },
         "motion_planning":"not_connected",
     })
+}
+
+fn kimi_status(teaching: &Value) -> Status {
+    let selected = selected_teaching(teaching, "kimi");
+    let verified = selected && teaching["verified"] == true;
+    Status {
+        assets: Assets::not_applicable(),
+        selected,
+        runtime: if selected {
+            RuntimeState::observed(verified && teaching["available"] == true)
+        } else {
+            RuntimeState::Unobserved
+        },
+        inference: if verified {
+            "verified_profile_canary"
+        } else {
+            "not_observed"
+        },
+        basis: "existing_kimi_profile_verification",
+    }
+}
+
+fn deepseek_status(teaching: &Value) -> Status {
+    let selected = selected_teaching(teaching, "deepseek_flash");
+    let last = &teaching["last_request"];
+    let success = selected
+        && last["succeeded"] == true
+        && last["metrics"]["transport"] == "deepseek_http"
+        && last["metrics"]["reported_model"] == "deepseek-flash";
+    Status {
+        assets: Assets::not_applicable(),
+        selected,
+        runtime: if !selected {
+            RuntimeState::Unobserved
+        } else {
+            match teaching["available"].as_bool() {
+                Some(true) => RuntimeState::LocalPreflightPassed,
+                Some(false) => RuntimeState::LocalPreflightFailed,
+                None => RuntimeState::Unobserved,
+            }
+        },
+        inference: if success {
+            "last_request_succeeded"
+        } else {
+            "not_observed"
+        },
+        basis: "client_and_credential_preflight_not_remote_success",
+    }
+}
+
+fn omni_model(assets: Assets, teaching: &Value) -> Value {
+    let selected = selected_teaching(teaching, "qwen_omni");
+    let service = &teaching["service"];
+    // These fields are captured by the owner after health reports successful
+    // text AND speech warmup. Polling this catalog never contacts the sidecar.
+    let ready = selected
+        && teaching["available"] == true
+        && service["ready"] == true
+        && service["phase"] == "ready"
+        && service["model"] == crate::kimi::OMNI_MODEL
+        && service["local"] == true;
+    model(
+        "qwen_omni",
+        &[
+            "tutor_turn",
+            "motion_plan",
+            "vision_description",
+            "speech_recognition",
+            "speech_synthesis",
+        ],
+        "local",
+        &["text", "image", "audio"],
+        &["text", "audio"],
+        Status {
+            assets,
+            selected,
+            runtime: if selected {
+                RuntimeState::observed(ready)
+            } else {
+                RuntimeState::Unobserved
+            },
+            inference: if ready {
+                "startup_text_and_speech_warmup"
+            } else {
+                "not_observed"
+            },
+            basis: "local_model_health_and_text_speech_warmup",
+        },
+    )
+}
+
+fn whisper_status(assets: Assets, audio: &Value) -> Status {
+    // The generic asr_ready/asr_ms fields can describe a different engine.
+    let owner = &audio["whisper_runtime"];
+    let loaded = owner["model_loaded"].as_bool();
+    let runtime = match (loaded, owner["ready"].as_bool()) {
+        (Some(loaded), Some(ready)) => RuntimeState::observed(loaded && ready),
+        _ => RuntimeState::Unobserved,
+    };
+    Status {
+        assets,
+        selected: audio["asr_provider"]
+            .as_str()
+            .is_some_and(|p| p.contains("whisper.cpp")),
+        runtime,
+        inference: if loaded == Some(true) && owner["inference"] == "last_request_succeeded" {
+            "last_request_succeeded"
+        } else {
+            "not_observed"
+        },
+        basis: "whisper_context_owner",
+    }
+}
+
+fn managed_status(
+    assets: Assets,
+    snapshot: &Value,
+    policy_matches: bool,
+    runtime_matches: bool,
+) -> Status {
+    let selected = policy_matches
+        && snapshot["phase"] != "configuration_error"
+        && (snapshot["active"] == true
+            || matches!(snapshot["mode"].as_str(), Some("managed" | "external")));
+    let warmed = runtime_matches && snapshot["warmup_completed"] == true;
+    let ready = warmed
+        && snapshot["active"] == true
+        && snapshot["ready"] == true
+        && snapshot["phase"] == "active"
+        && snapshot["shutting_down"] != true;
+    Status {
+        assets,
+        selected,
+        runtime: if (runtime_matches || selected) && snapshot["ready"].is_boolean() {
+            RuntimeState::observed(ready)
+        } else {
+            RuntimeState::Unobserved
+        },
+        inference: if warmed {
+            "synthetic_warmup"
+        } else {
+            "not_observed"
+        },
+        basis: "managed_runtime_readiness",
+    }
 }
 
 pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
@@ -49,16 +226,17 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
         final_asr,
         local_memory,
     } = runtime;
-    let whisper_installed = root.join("models/ggml-base.bin").is_file();
-    let omni_installed = root
-        .join("models/qwen-omni/download-manifest.json")
-        .is_file();
-    let qwen_asr_installed = root
-        .join("models/speech/Qwen3-ASR-1.7B-7278e1e7/config.json")
-        .is_file();
-    let qwen_tts_installed = root
-        .join("models/speech/Qwen3-TTS-12Hz-0.6B-CustomVoice/config.json")
-        .is_file();
+    // A managed policy identifies the selection before a GPU slot or health
+    // check. External descriptors identify an engine only after validation.
+    let configured_engine = if local_speech["mode"] == "managed" {
+        local_speech["configured_engine"].as_str()
+    } else {
+        None
+    };
+    let qwen_voice = local_speech["engine_kind"] == "qwen_pcm"
+        && local_speech["model"] == "tutor-qwen-tts"
+        && configured_engine.is_none_or(|engine| engine == "qwen");
+    let qwen_selected = configured_engine.map_or(qwen_voice, |engine| engine == "qwen");
     let mut models = vec![
         model(
             "kimi",
@@ -66,10 +244,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "remote",
             &["text"],
             &["text"],
-            None,
-            selected_teaching(teaching, "kimi"),
-            selected_teaching(teaching, "kimi") && teaching["available"] == true,
-            "existing_kimi_profile_verification",
+            kimi_status(teaching),
         ),
         model(
             "deepseek_flash",
@@ -77,27 +252,11 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "remote",
             &["text"],
             &["text"],
-            None,
-            selected_teaching(teaching, "deepseek_flash"),
-            selected_teaching(teaching, "deepseek_flash") && teaching["available"] == true,
-            "client_and_credential_preflight_not_remote_success",
+            deepseek_status(teaching),
         ),
-        model(
-            "qwen_omni",
-            &[
-                "tutor_turn",
-                "motion_plan",
-                "vision_description",
-                "speech_recognition",
-                "speech_synthesis",
-            ],
-            "local",
-            &["text", "image", "audio"],
-            &["text", "audio"],
-            Some(omni_installed),
-            selected_teaching(teaching, "qwen_omni"),
-            selected_teaching(teaching, "qwen_omni") && teaching["available"] == true,
-            "local_model_health_and_text_speech_warmup",
+        omni_model(
+            assets::omni_assets(&root.join(assets::OMNI_DIR), &assets::OMNI_FILES),
+            teaching,
         ),
         model(
             "whisper_base",
@@ -105,12 +264,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "local",
             &["audio"],
             &["text"],
-            Some(whisper_installed),
-            audio["asr_provider"]
-                .as_str()
-                .is_some_and(|provider| provider.contains("whisper.cpp")),
-            whisper_installed,
-            "weight_file_presence_until_inference",
+            whisper_status(assets::whisper(root), audio),
         ),
         model(
             "zipformer_streaming",
@@ -118,10 +272,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "local",
             &["audio"],
             &["text"],
-            None,
-            local_asr["active"] == true,
-            local_asr["ready"] == true,
-            "managed_runtime_readiness",
+            managed_status(assets::zipformer(root), local_asr, true, true),
         ),
         model(
             "qwen3_asr_1_7b",
@@ -129,10 +280,7 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "local",
             &["audio"],
             &["text"],
-            Some(qwen_asr_installed),
-            final_asr["active"] == true,
-            final_asr["ready"] == true,
-            "managed_runtime_readiness",
+            managed_status(assets::qwen_asr(root), final_asr, true, true),
         ),
         model(
             "windows_sapi",
@@ -140,12 +288,17 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "local",
             &["text"],
             &["audio"],
-            None,
-            audio["tts_provider"]
-                .as_str()
-                .is_some_and(|provider| provider.contains("SAPI")),
-            audio["sapi_available"] == true,
-            "speech_owner_sapi_initialization",
+            Status {
+                assets: Assets::not_applicable(),
+                selected: audio["tts_provider"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("SAPI")),
+                runtime: audio["sapi_available"]
+                    .as_bool()
+                    .map_or(RuntimeState::Unobserved, RuntimeState::observed),
+                inference: "not_observed",
+                basis: "speech_owner_sapi_initialization",
+            },
         ),
         model(
             "qwen3_tts_0_6b",
@@ -153,10 +306,12 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
             "local",
             &["text"],
             &["audio"],
-            Some(qwen_tts_installed),
-            local_speech["active"] == true,
-            local_speech["ready"] == true,
-            "managed_runtime_readiness",
+            managed_status(
+                assets::qwen_tts(root),
+                local_speech,
+                qwen_selected,
+                qwen_voice,
+            ),
         ),
     ];
     for entry in &mut models {
@@ -196,6 +351,8 @@ pub fn catalog(root: &Path, runtime: RuntimeCapabilities<'_>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    include!("capabilities_tests.rs");
 
     #[test]
     fn catalog_distinguishes_registration_installation_selection_and_readiness() {

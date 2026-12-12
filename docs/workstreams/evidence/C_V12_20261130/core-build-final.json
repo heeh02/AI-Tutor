@@ -1,0 +1,15 @@
+{
+  "command": [
+    "/workspace/scratch/1483dbc38674/c12-cargo",
+    "test",
+    "--locked",
+    "-p",
+    "ai-tutor",
+    "--lib",
+    "--no-run"
+  ],
+  "MALLOC_ARENA_MAX": "2",
+  "exit_code": 0,
+  "elapsed_seconds": 71.157,
+  "max_rss_kib_rusage_children": 2067944
+}

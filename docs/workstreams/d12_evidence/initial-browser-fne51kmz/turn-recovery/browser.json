@@ -1,0 +1,13 @@
+{
+  "case": "turn-recovery",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "durable_receipt_readback": "WAIT_DEP",
+  "scope_session": "session_a147ab6bc97444eb8df0ab082fa2a617",
+  "stored_turn_id": "turn_3cec3a77351c4a4cb57001b6d1090462",
+  "accepted_input": "  Keep my message 一次。\n",
+  "real_forwarded_posts": 1,
+  "automatic_resubmissions": 0,
+  "status_reads": 0,
+  "after_reload": "unknown"
+}

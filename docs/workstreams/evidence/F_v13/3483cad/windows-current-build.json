@@ -1,0 +1,56 @@
+{
+  "build_path_checks": {
+    "bindgen": {
+      "spaces": true,
+      "unicode": true
+    },
+    "published_bundle": {
+      "spaces": true,
+      "unicode": true
+    },
+    "source": {
+      "spaces": true,
+      "unicode": true
+    }
+  },
+  "build_report_sha256": "9bad5292beb6d32bb9521928702d6045d8507c139daa99eb33335cfad7f59537",
+  "candidate_build_command_started_at": "2026-11-30T21:50:42.7802006Z",
+  "candidate_manifest_sha256": "b9676e43a35a419da07adc7aedb4f2e2404f110fd254906d1d330965deabeedc",
+  "candidate_retained_at": "2026-11-30T22:10:15.1412141Z",
+  "decoded_job_log_bytes": 134035,
+  "decoded_job_log_sha256": "16ec744dd6523ed0bae75fb5d7f549cff45e7162538068b76dd775fb1caf13a6",
+  "executable_sha256": "e06a3a78100bec6d96f7df51cce8dd744bcdd8868f78299fa87a349e6374466a",
+  "installed_http_verified_ui_count": 37,
+  "installed_owned_process_exited_normally": true,
+  "job_conclusion": "success",
+  "job_id": 142196791022,
+  "observed_candidate_build_seconds": 1172.361,
+  "package_role": "current",
+  "product_source_sha": "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
+  "program_artifact_id": 15429430128,
+  "program_artifact_zip_sha256": "aa734b892d93be74ab54750ca7259b259206f8c324e1c21a1279e8a55a606318",
+  "public_fresh_install": {
+    "artifact_id": 15429235689,
+    "clean_machine_observed": false,
+    "cleanup_confirmed": true,
+    "file_sha256": "9e6db018250297ddd5cb6cb442d82299f2e7cd738b5964f01d41ee66edb711cc",
+    "source_input_attestation": "MATCHED",
+    "ui_manifest_sha256": "620a21bcd61f2bbcafd1813151aa17544459228b6743a1f3061f14f873adc32d",
+    "zip_sha256": "5ea01d7368cf26c93a3d40c085148e12818c6d02efa26b7aa46518d1e876e707"
+  },
+  "source_inputs_count": 1827,
+  "source_inputs_sha256": "49f835139b4a7e541a47692e9a66b3b23b8133d9d21e714c8009ac78b56111b0",
+  "tool_versions_from_job_log": {
+    "cmake_installed": "4.4.5",
+    "libclang_installed": "18.1.1",
+    "msvc_toolset": "14.44.35207",
+    "node": "v22.23.5",
+    "python": "3.12.10",
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)",
+    "wasm_bindgen_crate": "0.2.100",
+    "windows_sdk": "10.0.26100.0"
+  },
+  "ui_asset_count": 37,
+  "workflow_run_id": 46517441882,
+  "workflow_source_sha": "3483cad89a921eabe0cd14d3ba0fa03877bab1a1"
+}

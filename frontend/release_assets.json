@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "static": [
+    "index.html",
+    "style.css",
+    "home.css",
+    "activity-gallery.css",
+    "parent-center.css",
+    "home-environment.css",
+    "layout.css",
+    "bootstrap.js",
+    "robot-companion.js",
+    "home-environment.js",
+    "scene-camera.js",
+    "companion-roaming.js",
+    "app-icon.svg",
+    "manifest.webmanifest",
+    "vendor/three/three.module.min.js",
+    "vendor/three/three.core.min.js",
+    "vendor/three/GLTFLoader.js",
+    "vendor/three/BufferGeometryUtils.js",
+    "vendor/three/LICENSE",
+    "vendor/three/SOURCE.md"
+  ],
+  "renderer_modules": {
+    "entry": "robot-companion.js",
+    "files": [
+      "companion-execution-bridge.js",
+      "companion-motion-controller.js",
+      "companion-motion-plan.js",
+      "companion-pose-guard.js",
+      "companion-c1-transport.js",
+      "companion-upper-body-rig.js",
+      "companion-wave-rig.js",
+      "companion-scene-world.js",
+      "companion-scene-controller.js",
+      "companion-scene-host.js",
+      "companion-scene-pointing.js",
+      "companion-scene-product.js"
+    ]
+  },
+  "vendor_sha256": {
+    "vendor/three/three.module.min.js": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6",
+    "vendor/three/three.core.min.js": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de",
+    "vendor/three/GLTFLoader.js": "30531ae54b775554ef082d5e7621db4b04511c05b95b7aa5c539db5cbb7698ad",
+    "vendor/three/BufferGeometryUtils.js": "018b6ec0dcbbaea7d68b02d8d1162ab37783b9dbd4cc85fdbc35506690a993ea",
+    "vendor/three/LICENSE": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601"
+  },
+  "companion": ["whale-child.glb", "whale-full.png", "whale-lips.png"],
+  "generated": ["tutor_ui.js", "tutor_ui_bg.wasm"]
+}

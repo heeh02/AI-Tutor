@@ -1,3 +1,4 @@
+# ai-tutor-managed-omni-bundle=2
 torch==2.7.1+cu128
 torchvision==0.22.1+cu128
 torchaudio==2.7.1+cu128
@@ -9,3 +10,5 @@ qwen-omni-utils==0.0.9
 soundfile==0.13.1
 fastapi==0.115.12
 uvicorn==0.34.2
+cryptography==50.0.2
+xgrammar==0.2.9

@@ -1,0 +1,50 @@
+{
+  "cases": {
+    "activity": "PASS",
+    "turn-recovery": "PASS",
+    "recording": "PASS",
+    "question": "PASS",
+    "question-voice": "WAIT_DEP",
+    "forget": "PASS",
+    "motion": "FAIL",
+    "motion-preempt": "PASS",
+    "accessibility": "PASS"
+  },
+  "boundaries": {
+    "model": "scripted transport",
+    "microphone": "synthetic PCM at the capture owner",
+    "asr": "fixed local recognizer transport",
+    "graphics": "Chromium WebGL2 / SwiftShader",
+    "business_api": "authenticated production Axum router",
+    "database": "temporary SQLite, browser assertions use mode=ro"
+  },
+  "distribution": {
+    "git": {
+      "sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+      "dirty": false
+    },
+    "build_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+    "file_count": 32
+  },
+  "ui_checkout_sources_sha256": "eeba7ef989fb21c78deb8a303d9d55fc3471bc1c39a750b052dd13fc91130a05",
+  "browser": "151.0.7922.34",
+  "rust_checkout_sha256": "c24a5281b37be636217b6041d7d0b3e00959a73acd6993cec0b358f81999d1b4",
+  "tested_rust_sources_sha256": "c24a5281b37be636217b6041d7d0b3e00959a73acd6993cec0b358f81999d1b4",
+  "test_source_sha256": {
+    "rust/ai-tutor/src/d12_browser_tests.rs": "031c6a6db529333decb0fdadb9cc319506a3582991a1991606d1693d882568d0",
+    "scripts/workstreams/d12-browser-cases.py": "bf6e9f258c94a47054e36bede446f6da44b992b9a7a3d3c4ccf81d4caabbd117",
+    "scripts/workstreams/d12-product-browser.py": "eaa69887871708f62183f0c40633871a66632c1dbe12e13874f621f9ac7104b1",
+    "scripts/workstreams/pm-story-browser.py": "9c1f5d7f304513dd01a481a553c8a697d3c9b5940b317adac8228b764e5a6238"
+  },
+  "test_overlay": {
+    "d12_browser_test_registration.patch": {
+      "patch_sha256": "336a73c275639b5f88172d762953fea67d8a0dcf8f191cc182908cb65c46a30f",
+      "compiled_source_sha256": "5d5147a53c4f47c50b25c88bd2309edfd22a7409130221a69fcded4caa1516d2"
+    },
+    "d12_browser_audio_fixture.patch": {
+      "patch_sha256": "b1ccad625238cd3c6f4ac5c02a2353856174986db523705bbec7d799595b16d0",
+      "compiled_source_sha256": "cdd28e6d8274c665cb0f46f4411f2d4166e2706a766317ca2c506bdec4615a5f"
+    }
+  },
+  "rust_executable_sha256": "52d00d5c33c9bb67cab5f9180f0851544f6e8ebf1727933758085dfe14399dd6"
+}

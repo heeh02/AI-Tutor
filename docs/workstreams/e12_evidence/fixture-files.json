@@ -1,0 +1,46 @@
+{
+  "candidate": "ceae791a61ac87eed9eb6ef779e4c8e6c378b85b",
+  "synthetic": true,
+  "files": [
+    {
+      "path": "parent/parent-evidence.json",
+      "bytes": 11192,
+      "sha256": "f0ef6ba21de04cff5f4f964560160233ac1fd60d59acd35545b42fe5731c5023"
+    },
+    {
+      "path": "parent/parent-evidence.sqlite3",
+      "bytes": 544768,
+      "sha256": "f7bdd9f0d8c3f66836d81397905cf9bca3d8d19d9331c8b7c1fd8d7d909d80c6"
+    },
+    {
+      "path": "restore/after-withdrawal.sqlite3",
+      "bytes": 544768,
+      "sha256": "b078f0021c9fd377ab28306bc5f931cc421a4e25c4c741a1a55ab284509576e3"
+    },
+    {
+      "path": "restore/before-withdrawal.sqlite3",
+      "bytes": 544768,
+      "sha256": "5b7c5781506a3fd8b9ba2ac4cdf6ee135b97c2423feeb7bb31e318adb962d6cf"
+    },
+    {
+      "path": "restore/empty.sqlite3",
+      "bytes": 544768,
+      "sha256": "f3dab978026f44fc6673cdcef1e20ea542e4d6e9d56bb7416978d5d7ac77b9a5"
+    },
+    {
+      "path": "restore/expected.json",
+      "bytes": 1165,
+      "sha256": "d7342bbae600533c5851592972f1a55daadf156bb3fe76ce462e5a948f8cebcd"
+    },
+    {
+      "path": "restore/legacy.sqlite3",
+      "bytes": 77824,
+      "sha256": "d2a5dd1ca54b99da2a9bbd941b044e9a0ab6f4f766e50d033b661e0ff1248401"
+    },
+    {
+      "path": "restore/live.sqlite3",
+      "bytes": 544768,
+      "sha256": "903c34acaf4d94a5408a71effb40c26804ad9cd0e4f81ecad4db0d7ba6949a80"
+    }
+  ]
+}

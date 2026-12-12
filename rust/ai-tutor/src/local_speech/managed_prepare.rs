@@ -63,9 +63,9 @@ pub(crate) async fn prepare_owned_managed(
     local.update_lifecycle(
         json!({"phase":"starting","ready":false,"active":false,"instance_id":instance}),
     );
-    *owned =
-        Some(OwnedManagedTts::launch(root, config, &token, &instance, cancellation, epoch).await?);
+    *owned = Some(OwnedManagedTts::launch(root, config, &instance, cancellation, epoch).await?);
     let service = owned.as_mut().unwrap();
+    service.bootstrap(&token, cancellation, epoch).await?;
     service
         .wait_for_starting(cancellation, epoch, |event| {
             local.update_lifecycle(json!({"phase":if event["state"] == "waiting_gpu" {

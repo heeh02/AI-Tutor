@@ -95,6 +95,32 @@ fn text_stream_requires_explicit_bounded_configuration() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn active_and_retired_policy_evidence_identifies_the_exact_same_generation_request() -> Result<()> {
+    let routes = TeachingRoutes::from_setting(None);
+    let begin = |rid: &str, sid: &str| {
+        routes.begin("simulator", &json!({"request_id":rid,"session_id":sid,"generation":7}), 7)
+    };
+    let a = begin("request-a", "session-a")?;
+    let b = begin("request-b", "session-b")?;
+    let a_digest = "80d51bb829a6e379a6f43309aa6b28d206ff39953816b748267b16bed58be497";
+    let b_digest = "fbd41fd757b2b7fe504a036d4b62743ca38b10aa59ffb41d223b4dba39a935c0";
+    let active = routes.status()["active_requests"].as_array().unwrap().clone();
+    assert_eq!(active.len(), 2);
+    for (digest, snapshot) in [(a_digest, a.policy.snapshot_id()), (b_digest, b.policy.snapshot_id())] {
+        assert!(active.iter().any(|item| item["request_id_sha256"] == digest
+            && item["snapshot_id"] == snapshot && item["generation"] == 7));
+    }
+    drop(b);
+    let status = routes.status();
+    assert_eq!(status["last_request"]["request_id_sha256"], b_digest);
+    assert_eq!(status["active_requests"][0]["request_id_sha256"], a_digest);
+    assert!(!status.to_string().contains("request-a"));
+    drop(a);
+    assert_eq!(routes.status()["last_request"]["request_id_sha256"], a_digest);
+    Ok(())
+}
+
 #[tokio::test]
 async fn invalid_foreground_policy_does_not_prevent_workstation_construction() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -171,6 +197,112 @@ async fn selected_flash_late_generation_cannot_apply_candidates_or_renew_deliver
     }
     assert_eq!(f.app.provider.foreground_status()["running"], 0);
     f.app.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn workstation_operator_permission_controls_whole_and_segment_fallback_without_early_shown()
+-> Result<()> {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for mode in [DeliveryMode::WholeReply, DeliveryMode::Segments] {
+        for setting in [None, Some("yes"), Some("true")] {
+            let enabled = setting == Some("true");
+            let mut f = Fixture::new()?;
+            let app = Arc::get_mut(&mut f.app).unwrap();
+            app.teaching_routes = TeachingRoutes::from_setting(setting);
+            app.delivery_mode = mode;
+            let mut remote = Arc::get_mut(&mut app.provider)
+                .unwrap()
+                .scripted_unavailable_omni_for_test();
+            for name in [
+                "prompts/tutor_core.md",
+                "prompts/tutor-agent.md",
+                "implementation-package/AI_Tutor_Codex_Implementation_Package/schemas/tutor_reply.schema.json",
+            ] {
+                let dest = f._dir.path().join(name);
+                std::fs::create_dir_all(dest.parent().unwrap())?;
+                std::fs::copy(repo.join(name), dest)?;
+            }
+            let generation = {
+                let stores = f.app.stores.lock().unwrap();
+                stores["real"].bump(&f.sid, "generating")?
+            };
+            let rid = uid("teaching-route");
+            f.request["request_id"] = json!(rid);
+            f.request["generation"] = json!(generation);
+            f.request["context"]["allow_remote_fallback"] = json!(true);
+            if mode.segments() {
+                f.app.stores.lock().unwrap()["real"]
+                    .create_tutor_stream(&f.sid, &rid, generation, f.epoch)?;
+            }
+            let (_stop, mut cancelled) = watch::channel(false);
+            let generate = async {
+                if mode.segments() {
+                    f.app
+                        .generate_stream(
+                            "real",
+                            &f.sid,
+                            &f.request,
+                            f.epoch,
+                            f.app.memory_worker.foreground(),
+                            &mut cancelled,
+                        )
+                        .await
+                } else {
+                    let reply = f
+                        .app
+                        .generate_whole_cancellable(&f.request, &mut cancelled)
+                        .await?;
+                    ensure!(reply["reply_text"] == "Look again.");
+                    Ok(())
+                }
+            };
+            let answer = async {
+                if enabled {
+                    let attempt = remote
+                        .recv()
+                        .await
+                        .ok_or_else(|| anyhow!("missing teaching fallback"))?;
+                    let records = [
+                        json!({"schema_version":"1.0","type":"segment","request_id":rid,"sequence":0,"text":"Look again.","used_evidence_ids":[]}),
+                        json!({"schema_version":"1.0","type":"final_metadata","request_id":rid,"segment_count":1,"reply":
+                            {"schema_version":"1.0","request_id":rid,"teaching_move":"give_hint","task_update_candidates":[],
+                                "memory_candidates":[],"used_evidence_ids":[],"needs_clarification":false}}),
+                    ];
+                    attempt.answer_fallback(format!("{}\n{}\n", records[0], records[1]))?;
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            let (result, response) = tokio::time::timeout(Duration::from_secs(4), async {
+                tokio::join!(generate, answer)
+            })
+            .await?;
+            response?;
+            if enabled {
+                result?;
+            } else {
+                assert!(result.is_err());
+            }
+            assert!(remote.try_recv().is_err());
+            assert!(f.app.teaching_routes.active.lock().unwrap().is_empty());
+            if mode.segments() {
+                let snapshot = f.app.tutor_stream(&f.sid, &rid).await?;
+                assert!(snapshot["shown_through"].is_null());
+                if enabled {
+                    let measurements=crate::gpu_resource_policy::observations::snapshot(&f.app.root);
+                    assert!(measurements["groups"].as_array().unwrap().iter().any(|g|
+                        g["metric"]=="first_segment" && g["endpoint"]=="deep_seek" && g["observed"]==1));
+                    let delivered = f.app.display_segment(&f.sid, &rid, generation, 0).await?;
+                    assert_eq!(delivered["shown_through"], 0);
+                    assert_eq!(
+                        f.app.display_segment(&f.sid, &rid, generation, 0).await?["shown_through"],
+                        0
+                    );
+                }
+            }
+            f.app.close().await;
+        }
+    }
     Ok(())
 }
 
@@ -574,3 +706,6 @@ async fn real_loopback_poll_and_display_require_auth_origin_and_current_generati
     f.app.close().await;
     Ok(())
 }
+
+#[path = "teaching_workstation_matrix.rs"]
+mod teaching_matrix;

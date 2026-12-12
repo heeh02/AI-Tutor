@@ -1,0 +1,17 @@
+{
+  "version": "pro_a13_clock_cases_v1",
+  "unit": "nanoseconds",
+  "origin": "first_host_capture",
+  "pose": [
+    {"id":"future_1ns", "age_ns":-1, "error":"motion_start_pose_future"},
+    {"id":"same_instant", "age_ns":0, "error":null},
+    {"id":"inside_last_ns", "age_ns":249999999, "error":null},
+    {"id":"exact_250ms", "age_ns":250000000, "error":null},
+    {"id":"expired_1ns", "age_ns":250000001, "error":"motion_start_pose_stale"}
+  ],
+  "scene_step": [
+    {"id":"last_live_ns", "from_deadline_ns":-1, "status":"awaiting_result"},
+    {"id":"at_deadline", "from_deadline_ns":0, "status":"unknown"},
+    {"id":"after_deadline", "from_deadline_ns":1, "status":"unknown"}
+  ]
+}

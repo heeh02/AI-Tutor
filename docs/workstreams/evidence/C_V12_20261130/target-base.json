@@ -1,0 +1,10 @@
+{
+  "target_branch": "integration/companion-next",
+  "observed_target_sha": "12cbdb3fb5e0c69e8c7c98a89fc31d5d7cffe5c7",
+  "fixed_development_base_sha": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "merge_base_sha": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "merge_tree_exit_code": 0,
+  "merged_tree": "15cf778c7a94b9d3264e14e927da5eebd31ad080",
+  "target_increment": "simulation reference lab and future six-team extension; no C runtime overlap",
+  "merged_product_tests": "NOT_RUN; this check is conflict detection only"
+}

@@ -1,0 +1,117 @@
+{
+  "schema_version": "a13_native_restart_v1",
+  "candidate": "86c3f387440f81cc3bb0bbee1803d4ad7b354c56",
+  "driver_sha256": "c2ea4153bb0998ef8a6f913466268406aa207b1821cb6ba80febea8ef7aa0716",
+  "fixture_sha256": "6a07583451f6f5aba6a13d82292efe78736868b8a602d3c3bc177dcdec630c47",
+  "expected_core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "live_image_sha256_checks": 2,
+  "events": [
+    {
+      "boot": 1,
+      "operation": "learners",
+      "http": 200,
+      "elapsed_us": 2235
+    },
+    {
+      "boot": 1,
+      "operation": "sessions",
+      "http": 200,
+      "elapsed_us": 7212
+    },
+    {
+      "boot": 1,
+      "operation": "world",
+      "http": 200,
+      "elapsed_us": 6787
+    },
+    {
+      "boot": 1,
+      "operation": "register",
+      "http": 200,
+      "elapsed_us": 3920
+    },
+    {
+      "boot": 1,
+      "operation": "bind",
+      "http": 200,
+      "elapsed_us": 3580
+    },
+    {
+      "boot": 1,
+      "operation": "observe",
+      "http": 200,
+      "elapsed_us": 3971
+    },
+    {
+      "boot": 1,
+      "operation": "create",
+      "http": 200,
+      "elapsed_us": 5025
+    },
+    {
+      "boot": 1,
+      "operation": "claim",
+      "http": 200,
+      "elapsed_us": 9904
+    },
+    {
+      "boot": 1,
+      "operation": "observe",
+      "http": 200,
+      "elapsed_us": 93389
+    },
+    {
+      "boot": 1,
+      "operation": "finish",
+      "http": 200,
+      "elapsed_us": 6848
+    },
+    {
+      "boot": 1,
+      "operation": "claim",
+      "http": 200,
+      "elapsed_us": 11685
+    },
+    {
+      "boot": 1,
+      "operation": "observe",
+      "http": 200,
+      "elapsed_us": 5763
+    },
+    {
+      "boot": 1,
+      "operation": "claim",
+      "http": 200,
+      "elapsed_us": 5594
+    },
+    {
+      "boot": 1,
+      "operation": "receipt",
+      "http": 200,
+      "elapsed_us": 6094
+    },
+    {
+      "boot": 1,
+      "operation": "kill_and_wait",
+      "issued_steps": 2,
+      "prefix_length": 1,
+      "c1_receipt_seq": 1
+    },
+    {
+      "boot": 2,
+      "operation": "sessions",
+      "http": 200,
+      "elapsed_us": 9974
+    },
+    {
+      "boot": 2,
+      "operation": "world",
+      "http": 200,
+      "elapsed_us": 6790
+    }
+  ],
+  "verified_cases": [],
+  "core_sha256": "061685e81b79ba667f31bbccced725224d32615cb6959f4940e6452a6dc3fbd2",
+  "result": "FAIL",
+  "reason": "KeyError"
+}

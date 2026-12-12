@@ -91,14 +91,15 @@ impl Store {
                 if queued>=limits.max_pending as i64 {full=true;break;}
                 inspected+=1;
                 let sid=s(&row,"session_id");let lid=s(&row,"learner_id");
-                let session=self.session(sid)?;
-                let epoch=self.learner(lid)?["epoch"].as_i64();
+                let session=self.memory_review_context(lid,sid)?;
+                let epoch=session["epoch"].as_i64();
                 let sources=self.rows("SELECT e.event_id FROM events e JOIN education_event_meta m
                     ON m.event_id=e.event_id AND m.learner_id=e.learner_id AND m.session_id=e.session_id
                     WHERE e.session_id=? AND e.learner_id=? AND m.namespace=? AND m.status='active'
                     AND m.kind IN('learner_statement','learner_answer','observation','plan','teacher_setting','correction')
                     AND e.source_type IN('learner_report','operator_confirmed','simulated')
                     AND (? OR e.source_type!='simulated') AND (NOT ? OR json_extract(e.content,'$.synthetic_fixture')=1)
+                    AND (m.namespace='simulator' OR COALESCE(json_extract(e.content,'$.synthetic_fixture'),0)!=1)
                     AND NOT EXISTS(SELECT 1 FROM memory_jobs j,json_each(j.source_snapshot) binding
                         WHERE j.namespace=m.namespace AND j.learner_id=e.learner_id AND j.session_id=e.session_id
                         AND j.generation=? AND j.state_revision=? AND j.epoch=? AND j.prompt_version=?

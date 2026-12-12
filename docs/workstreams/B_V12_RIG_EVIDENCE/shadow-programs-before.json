@@ -1,0 +1,100 @@
+{
+  "scene": "production ai-tutor-robot; 700x400 CSS pixels at deviceScaleFactor 1, 1024x1000 viewport",
+  "browser": "Chrome Headless Shell 158.0.8127.0, ANGLE SwiftShader via Chromium --use-gl=angle --use-angle=swiftshader",
+  "source": "07ae3fd (before)",
+  "method": "Save every WebGLProgram handle and shader cache key before detaching the element. At the renderer disposal and context-loss edges, read info.programs, call gl.isProgram(originalHandle) on all eight handles and gl.isContextLost().",
+  "evidence": {
+    "before": {
+      "cache": [
+        "depth",
+        "physical",
+        "basic",
+        "basic",
+        "shadow",
+        "basic",
+        "basic",
+        "basic"
+      ],
+      "live": [
+        "depth",
+        "physical",
+        "basic",
+        "basic",
+        "shadow",
+        "basic",
+        "basic",
+        "basic"
+      ],
+      "lost": false
+    },
+    "edges": [
+      [
+        "dispose",
+        "before",
+        {
+          "cache": [
+            "depth"
+          ],
+          "live": [
+            "depth",
+            "basic"
+          ],
+          "lost": false
+        }
+      ],
+      [
+        "dispose",
+        "after",
+        {
+          "cache": [
+            "depth"
+          ],
+          "live": [
+            "depth",
+            "basic"
+          ],
+          "lost": false
+        }
+      ],
+      [
+        "forceContextLoss",
+        "before",
+        {
+          "cache": [
+            "depth"
+          ],
+          "live": [
+            "depth",
+            "basic"
+          ],
+          "lost": false
+        }
+      ],
+      [
+        "forceContextLoss",
+        "after",
+        {
+          "cache": [
+            "depth"
+          ],
+          "live": [],
+          "lost": true
+        }
+      ]
+    ],
+    "after": {
+      "cache": [
+        "depth"
+      ],
+      "live": [],
+      "lost": true
+    },
+    "diagnostics": {
+      "geometries": 0,
+      "textures": 0,
+      "programs": 1,
+      "context_lost": true
+    }
+  },
+  "renderer_git_blob": "06c1adfdc00dffd868b69dd61be9cd1d69f7b72d"
+}

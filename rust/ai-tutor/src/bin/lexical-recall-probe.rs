@@ -129,7 +129,9 @@ fn create_documents(
 ) -> Result<(String, Vec<SourceDocument>, HashMap<String, String>)> {
     let learner = store.create_learner("SYNTHETIC_LEXICAL_SHADOW", "en", "guided")?;
     let lid = s(&learner, "learner_id");
-    let session = store.create_session(lid)?;
+    // This frozen diagnostic is explicitly the modular-rover domain. A generic
+    // session now remains unknown; source text must never infer its activity.
+    let session = store.create_session_with_kind(lid, "modular_rover")?;
     let sid = s(&session, "session_id");
     let mut documents = Vec::new();
     let mut memory_ids = HashMap::new();

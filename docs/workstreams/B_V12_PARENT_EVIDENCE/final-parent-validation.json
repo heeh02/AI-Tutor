@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "common_base": "011ae88cba0b880bcb41c6d48bdb3986037d6953",
+  "pr": "https://github.com/heeh02/AI-Tutor/pull/6",
+  "branch": "work/v1.2-b-renderer-product",
+  "target": "integration/companion-next",
+  "b_candidate": {
+    "source": "7b0ab22710fba54d5281bddb59e87cbfc24c0ec4",
+    "manifest_sha256": "9519a436f2e680a243a07eef88b6466b15c352fb49e44ae003036f15da5c4003",
+    "files": 32,
+    "clean": true
+  },
+  "composite_trial": {
+    "source": "80bf94dceaf809ddc76076252f79f7fc0160a02f",
+    "manifest_sha256": "f06767c5be57f9f1f57b8fb71c2827f97226858cc81776160f29d15fa3462fd0",
+    "files": 32,
+    "clean": true,
+    "source_delta": "frontend/home.css: +17 lines, D / PM proposal only",
+    "asset_delta": [
+      "assets/home.css"
+    ],
+    "not_merged_into_b_branch": true
+  },
+  "identical_wasm_sha256": "12e395e50e0e4f759e0c82184e145661f573494ff769c55d361d54b4926f1876",
+  "parent_verification": [
+    {
+      "command": "node --test --test-reporter=tap frontend/tests/companion-*.test.mjs frontend/tests/robot-companion.test.mjs",
+      "exit_code": 0,
+      "passed": 234,
+      "failed": 0,
+      "log": "node-final-7b0ab22.log",
+      "scope": "real production JS and Three.js scene with controlled clocks/HTTP/draw sink; no hardware GPU claim"
+    },
+    {
+      "command": "cargo test --locked -p tutor-ui",
+      "exit_code": 0,
+      "passed": 292,
+      "failed": 0,
+      "log": "rust-ui-final-7b0ab22.log",
+      "scope": "native UI protocol/lifecycle tests, including actual JS binary64 fixture roundtrip"
+    },
+    {
+      "command": "python frontend/build.py --output <separate-output>",
+      "sources": [
+        "7b0ab22710fba54d5281bddb59e87cbfc24c0ec4",
+        "80bf94dceaf809ddc76076252f79f7fc0160a02f"
+      ],
+      "exit_codes": [
+        0,
+        0
+      ],
+      "scope": "separate clean worktrees, production WASM and 32 byte-verified assets each"
+    }
+  ],
+  "tools": {
+    "rust": "1.100.1",
+    "wasm_bindgen": "0.2.100",
+    "node": "24.22.3"
+  },
+  "raw_logs": "Byte-preserved stdout/stderr; three earlier logs intentionally retain final blank lines. Source/document diff checks exclude raw .log artifacts."
+}

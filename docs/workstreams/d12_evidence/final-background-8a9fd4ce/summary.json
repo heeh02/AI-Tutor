@@ -1,0 +1,23 @@
+{
+  "cases": {
+    "background-visibility": "WAIT_ENV"
+  },
+  "boundaries": {
+    "model": "scripted transport",
+    "microphone": "synthetic PCM at the capture owner",
+    "asr": "fixed local recognizer transport",
+    "graphics": "Chromium WebGL2 / SwiftShader",
+    "business_api": "authenticated production Axum router",
+    "database": "temporary SQLite, browser assertions use mode=ro"
+  },
+  "distribution": {
+    "git": {
+      "sha": "8a9fd4ce4ee04fe608954ace5f65e6880501f3be",
+      "dirty": false
+    },
+    "build_manifest_sha256": "05ddc19d33814127ff1a39edbbb44194ec19637e955a586707d8382f127d6f2a",
+    "file_count": 32
+  },
+  "ui_checkout_sources_sha256": "eeba7ef989fb21c78deb8a303d9d55fc3471bc1c39a750b052dd13fc91130a05",
+  "error": "A Linux desktop display is required for trusted foreground/background tab transitions (DISPLAY or WAYLAND_DISPLAY)."
+}

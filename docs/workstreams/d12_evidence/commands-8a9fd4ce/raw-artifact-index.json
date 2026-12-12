@@ -1,0 +1,41 @@
+{
+  "source_root": "/workspace/scratch/ec36e808e301/d12-tools/official-8a9fd4ce-n5lt1mfa",
+  "files": [
+    {
+      "relative_path": "default-nine.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-8a9fd4ce-n5lt1mfa/default-nine.json",
+      "bytes": 1496,
+      "sha256": "4d54ea8397a89e6dc2c5ce1d3bcbecf145bc65ccf774921e7789eba47c4eaffa"
+    },
+    {
+      "relative_path": "default-nine.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-8a9fd4ce-n5lt1mfa/default-nine.log",
+      "bytes": 263,
+      "sha256": "1a8037908fb87dd71c59aec572f14985bfcc46bd0854231abd23e2cf17590bd5"
+    },
+    {
+      "relative_path": "headed-background.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-8a9fd4ce-n5lt1mfa/headed-background.json",
+      "bytes": 1341,
+      "sha256": "6f76ba854d5b7dc31ecbc32e43aff3060cd3e8b0ebe7f14adc13d79de0d8bc76"
+    },
+    {
+      "relative_path": "headed-background.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-8a9fd4ce-n5lt1mfa/headed-background.log",
+      "bytes": 231,
+      "sha256": "b9cf0b987ed4ccebb465c3106b02e75293c8360222464182cf4bcf36c0c34feb"
+    },
+    {
+      "relative_path": "terminal-after-replacement.json",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-8a9fd4ce-n5lt1mfa/terminal-after-replacement.json",
+      "bytes": 1363,
+      "sha256": "117e5efc4f07bf38a05bfc5feffe47e9ee9ac724fd26856e34c0827100150d2d"
+    },
+    {
+      "relative_path": "terminal-after-replacement.log",
+      "source_path": "/workspace/scratch/ec36e808e301/d12-tools/official-8a9fd4ce-n5lt1mfa/terminal-after-replacement.log",
+      "bytes": 118,
+      "sha256": "f3a90bc98e6c0387b77ac168e965233718d547e610149a4e363c9e61cc226a76"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+--- a/rust/ai-tutor/src/companion/trajectory.rs
++++ b/rust/ai-tutor/src/companion/trajectory.rs
+@@ -254,6 +254,7 @@
+         binding == &sample.binding && binding.rig_version == rig.rig_version(),
+         "motion_start_pose_binding"
+     );
++    ensure!(sample.received_at <= now, "motion_start_pose_future");
+     let age = now
+         .checked_duration_since(sample.received_at)
+         .ok_or_else(|| anyhow!("motion_start_pose_future"))?;

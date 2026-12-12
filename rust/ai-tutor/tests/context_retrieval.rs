@@ -104,7 +104,7 @@ fn concrete_questions_are_verbatim_even_when_they_contain_resume_words() {
 }
 
 #[test]
-fn only_complete_continuation_commands_borrow_goal_or_existing_activity_fallback() {
+fn only_complete_continuation_commands_borrow_goal_or_neutral_fallback() {
     for text in [
         "继续",
         "上次。",
@@ -114,7 +114,7 @@ fn only_complete_continuation_commands_borrow_goal_or_existing_activity_fallback
         "Last   time...",
     ] {
         assert_eq!(memory_recall_query(text, "原目标"), Some("原目标"));
-        assert_eq!(memory_recall_query(text, " \t "), Some("小车活动"));
+        assert_eq!(memory_recall_query(text, " \t "), Some("本次活动"));
     }
     for text in ["", " \t\n ", "　"] {
         assert_eq!(memory_recall_query(text, "不能隐式借此目标搜旧记忆"), None);

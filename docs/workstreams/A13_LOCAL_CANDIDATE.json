@@ -1,0 +1,60 @@
+{
+  "schema_version": "pro_a13_local_candidate_evidence_v1",
+  "base": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "code_commit": "34854bbf03c5d7818ccef1c22a699e1c3e8c3887",
+  "code_tree": "0c527a34415a9b12696dc2159d463754429c7395",
+  "kernel": [
+    {
+      "name": "a13-kernel-recovery-hold-06.json",
+      "sha256": "77a001ed19ee237b74f22b2e31a7089a61f25cec4d67c1dbadf4cf4610a2613b",
+      "source_files": 50,
+      "all_inputs_match_commit": true,
+      "result": "PASS",
+      "passed": 149,
+      "failed": 0,
+      "ignored": 1,
+      "log_sha256": "9f1adcd389c44a2128a126827fbd3378a5f8f32b2e5e1aafa8a254dc8739bbaf"
+    },
+    {
+      "name": "a13-rust-node-final-07.json",
+      "sha256": "fe18caa0db53158d2bbc277547bd712ff7e18896037563bd284d6a6232c6cb7b",
+      "source_files": 50,
+      "all_inputs_match_commit": true,
+      "result": "PASS",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "4755f2951c4885c41a7f0daca58684d6b559b2cbe091907392e07dd8de41c95e"
+    }
+  ],
+  "production_check": {
+    "command": "cargo check --offline --locked -p ai-tutor --lib",
+    "exit_code": 0,
+    "log_sha256": "ea34366445c524edcdaf10a3d3bbaeccb7589e7580c35c55d25620476e553583",
+    "elapsed_seconds": 42.32,
+    "warnings": 30,
+    "scope": "normal production library type-check; not a native executable build"
+  },
+  "driver_tests": {
+    "command": "python3 -m unittest discover -s docs/workstreams/A13_FIXTURES -p test_evidence.py",
+    "passed": 3,
+    "failed": 0
+  },
+  "bounded_diagnostic_tests": {
+    "command": "python3 -B -m unittest discover -s docs/workstreams/A13_FIXTURES -p test_wave_diagnostic.py -v",
+    "passed": 4,
+    "failed": 0,
+    "substitution": "synthetic reports, not a reproduced product failure"
+  },
+  "reference_vectors": {
+    "command": "node docs/workstreams/A_sim_contract_check.mjs",
+    "passed": 13,
+    "real_gpu": false,
+    "model_invocations": 0
+  },
+  "checks": {
+    "git_diff_check": "PASS",
+    "pm_wiring_patch_apply_check": "PASS",
+    "f_wave_diagnostic_patch_apply_check": "PASS"
+  }
+}

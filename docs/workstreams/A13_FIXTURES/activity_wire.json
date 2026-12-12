@@ -1,0 +1,20 @@
+{
+  "fixture_version": "pro_a13_activity_http_v1",
+  "source_boundary": "accepted_typed_turn_v2",
+  "selection_boundary": "one_scripted_activity_policy_choice",
+  "intent_version": "companion_activity_scene_intent_v1",
+  "expected_target": {"entity_id":"red-block","revision":1},
+  "proposal": {
+    "schema_version": "companion_scene_proposal_v1",
+    "skill": "approach_face_wave",
+    "target": {"entity_id":"red-block"},
+    "budget": {"max_steps":16,"max_replans":2,"timeout_ms":20000}
+  },
+  "initial_pose": {"x":-1.18,"z":1,"yaw":0},
+  "target": {
+    "id":"red-block", "kind":"target", "x":1.2, "z":1.16, "halfX":0.08, "halfZ":0.08,
+    "height":0.4, "collidable":true, "interactions":["approach_entity","face_entity"]
+  },
+  "required_step_kinds": ["approach_entity","face_entity","wave"],
+  "receipt_order": [{"sequence":1,"status":"started"},{"sequence":2,"status":"completed"}]
+}

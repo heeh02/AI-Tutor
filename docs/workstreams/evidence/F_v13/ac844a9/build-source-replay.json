@@ -1,0 +1,73 @@
+{
+  "candidate": "ac844a922adc705917b078c4ddb9bbbea009fb20",
+  "initial": {
+    "status": "BUILD_REPORT_LINKED",
+    "sha256": "4785b992ed897bb12c6c4d9c4283db4b60fe30a54b37bb4a8f1e0f50b7537418",
+    "source_input_attestation": "MATCHED",
+    "compiler_receipts": {
+      "native": "ff7af9bbdbe025d5e0fd2d4659586e2abce757d238c0974e887a6205fc7b0797",
+      "ui": "46b82f32cefb815559a3d2133833c39424250e89d9b53077e321f8a0110d9a40"
+    },
+    "source_inputs_sha256": "edc3dfcda1e2525b9c0d92bc51da61733d70c9fab55b6e4c628d212e3ea020d8"
+  },
+  "controls": [
+    {
+      "kind": "input",
+      "file": "scripts/validation/release_simulation_cases_v1.json",
+      "original_sha256": "ff7ff0434f6ce7bb8a965228eb116fe0090684b63a5540a564ec353abb146895",
+      "changed_sha256": "b7d51a37919cc15ffdc4af5f6a579a8177f415f55f91a0568bec724aaa8fd4c2",
+      "original_bytes": 13341,
+      "changed_bytes": 13341,
+      "git_clean": true,
+      "outcome": "REJECTED",
+      "message": "release input differs from its committed Git blob: scripts/validation/release_simulation_cases_v1.json"
+    },
+    {
+      "kind": "driver",
+      "file": "scripts/validation/release_scene_probe.py",
+      "original_sha256": "8bdf8a64ed68cfa94f251bd120cd607b9556e898d671452ec0e53d0e6e9b7475",
+      "changed_sha256": "f0aa9b9d7159d757178985f370d1c241d95538119993c0c0d3d7289732b52589",
+      "original_bytes": 22683,
+      "changed_bytes": 22683,
+      "git_clean": true,
+      "outcome": "REJECTED",
+      "message": "release input differs from its committed Git blob: scripts/validation/release_scene_probe.py"
+    },
+    {
+      "kind": "UI",
+      "file": "ui/assets/bootstrap.js",
+      "original_sha256": "5307efd2a4da6ba7097b89b928905d1a414f47023b10e8e4a645334b168b0f40",
+      "changed_sha256": "c40966dcc438d361ea6e9b2c9f1b4a94e024568b86a628abe0601be63437bc42",
+      "original_bytes": 193,
+      "changed_bytes": 193,
+      "git_clean": true,
+      "outcome": "REJECTED",
+      "message": "SHA-256 mismatch for assets/bootstrap.js: expected 5307efd2a4da6ba7097b89b928905d1a414f47023b10e8e4a645334b168b0f40, observed c40966dcc438d361ea6e9b2c9f1b4a94e024568b86a628abe0601be63437bc42"
+    },
+    {
+      "kind": "paired_previous_Core",
+      "file": "bin/ai-tutor.exe",
+      "original_sha256": "4cfcd209411c67b1c57259dd3fd3d0b4ba173cad607f5d0c4ee3ec84025a5eea",
+      "changed_sha256": "2f91deb92b1d723846c089442ed76bc166c186982df7e53a85e2965122ab1dba",
+      "original_bytes": 22385152,
+      "changed_bytes": 20812800,
+      "git_clean": true,
+      "outcome": "REJECTED",
+      "message": "SHA-256 mismatch for ai-tutor.exe: expected 4cfcd209411c67b1c57259dd3fd3d0b4ba173cad607f5d0c4ee3ec84025a5eea, observed 2f91deb92b1d723846c089442ed76bc166c186982df7e53a85e2965122ab1dba"
+    }
+  ],
+  "restored": {
+    "status": "BUILD_REPORT_LINKED",
+    "sha256": "4785b992ed897bb12c6c4d9c4283db4b60fe30a54b37bb4a8f1e0f50b7537418",
+    "source_input_attestation": "MATCHED",
+    "compiler_receipts": {
+      "native": "ff7af9bbdbe025d5e0fd2d4659586e2abce757d238c0974e887a6205fc7b0797",
+      "ui": "46b82f32cefb815559a3d2133833c39424250e89d9b53077e321f8a0110d9a40"
+    },
+    "source_inputs_sha256": "edc3dfcda1e2525b9c0d92bc51da61733d70c9fab55b6e4c628d212e3ea020d8"
+  },
+  "module_graph": {
+    "nodes": 23,
+    "edges": 47
+  }
+}

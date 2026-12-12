@@ -1,0 +1,625 @@
+{
+  "note": "Integration working-tree checkpoint; keep raw failing result. Do not equate with complete release acceptance.",
+  "raw_exit_code": 101,
+  "targets": [
+    {
+      "target": "Running unittests src/lib.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/e9f97768a9aa7a15/out/ai_tutor-e9f97768a9aa7a15)",
+      "status": "ok",
+      "passed": 810,
+      "failed": 0,
+      "ignored": 9,
+      "measured": 0,
+      "filtered": 1
+    },
+    {
+      "target": "Running unittests src/bin/aec-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/cf9b61fe8ed49a8d/out/aec_probe-cf9b61fe8ed49a8d)",
+      "status": "ok",
+      "passed": 15,
+      "failed": 0,
+      "ignored": 2,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/main.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/d787396e0e31cd3e/out/ai_tutor-d787396e0e31cd3e)",
+      "status": "ok",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/ai-tutor-voice-bridge.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/5566924f2efc0999/out/ai_tutor_voice_bridge-5566924f2efc0999)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/validation/answer_fidelity_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/ae1a5338bb48022d/out/answer_fidelity_probe-ae1a5338bb48022d)",
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/audio-endpoint-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/9bb73e39e9d58836/out/audio_endpoint_probe-9bb73e39e9d58836)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/audio-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/93595ff2093957c2/out/audio_probe-93595ff2093957c2)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/background-preflight-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/d1587ad162d8d0fe/out/background_preflight_probe-d1587ad162d8d0fe)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/e2e-real.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/169b1ec72f3d3b7f/out/e2e_real-169b1ec72f3d3b7f)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/e5-embedding-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/2e24fb1441ce515a/out/e5_embedding_probe-2e24fb1441ce515a)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/frame-motion-diagnose.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/130ef961aceca07a/out/frame_motion_diagnose-130ef961aceca07a)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/io-fixture.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/dc8cf05e41432dc5/out/io_fixture-dc8cf05e41432dc5)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/kimi-acp-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/0e399d3ec6e12566/out/kimi_acp_probe-0e399d3ec6e12566)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/kimi-segments-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/3780f925f50300d7/out/kimi_segments_probe-3780f925f50300d7)",
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/kimi-timing-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/32c3da7543984d34/out/kimi_timing_probe-32c3da7543984d34)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/lexical-recall-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/cf102351d29e13b0/out/lexical_recall_probe-cf102351d29e13b0)",
+      "status": "ok",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/memory-education-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/989de86da31b2f96/out/memory_education_probe-989de86da31b2f96)",
+      "status": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/memory-shadow-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/e8059bc61957264f/out/memory_shadow_probe-e8059bc61957264f)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/osc-read-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/ef07fc1bf20e8d76/out/osc_read_probe-ef07fc1bf20e8d76)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/osc-read-sample.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/51baedef5b617c33/out/osc_read_sample-51baedef5b617c33)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/validation/physical_instruction_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/d743ff5de6da3c80/out/physical_instruction_probe-d743ff5de6da3c80)",
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/resource-monitor.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/54a996a9812d3f4d/out/resource_monitor-54a996a9812d3f4d)",
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/scoped_semantic_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/c2c4b84f229be0dd/out/scoped_semantic_probe-c2c4b84f229be0dd)",
+      "status": "FAILED",
+      "passed": 1,
+      "failed": 3,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/speech-corpus.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/7c336205972fcd0f/out/speech_corpus-7c336205972fcd0f)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/tracker-compare.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/31d8ddab0ccf4f91/out/tracker_compare-31d8ddab0ccf4f91)",
+      "status": "ok",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/tts-stream-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/fae5f460b9cd73dd/out/tts_stream_probe-fae5f460b9cd73dd)",
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_evidence_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/1af866d3a542ce62/out/tutor_evidence_probe-1af866d3a542ce62)",
+      "status": "FAILED",
+      "passed": 1,
+      "failed": 4,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_store_context_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/874e11ab76fbe1b9/out/tutor_store_context_probe-874e11ab76fbe1b9)",
+      "status": "FAILED",
+      "passed": 1,
+      "failed": 4,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/tutorctl.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/e7335f56f6460fbd/out/tutorctl-e7335f56f6460fbd)",
+      "status": "ok",
+      "passed": 16,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/typed_projection_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/53a71cf35c10014b/out/typed_projection_probe-53a71cf35c10014b)",
+      "status": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/typed_store_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/808898d5d437f677/out/typed_store_probe-808898d5d437f677)",
+      "status": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/typed48_projection_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/2c47c27cdc9507f5/out/typed48_projection_probe-2c47c27cdc9507f5)",
+      "status": "FAILED",
+      "passed": 1,
+      "failed": 2,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/typed48_store_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/bcc9984985472997/out/typed48_store_probe-bcc9984985472997)",
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running unittests src/bin/voice-endpoint-probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/949efe9d4bc7a18c/out/voice_endpoint_probe-949efe9d4bc7a18c)",
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/activity_continuation.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/7c388f35a17e0e3e/out/activity_continuation-7c388f35a17e0e3e)",
+      "status": "ok",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/cli_contract.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/1ec4c510ac5701d4/out/cli_contract-1ec4c510ac5701d4)",
+      "status": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/comparison_memory_context.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/7e924b9f9bd56084/out/comparison_memory_context-7e924b9f9bd56084)",
+      "status": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/context_constraints.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/1c1cc4d3f3328caa/out/context_constraints-1c1cc4d3f3328caa)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/context_retrieval.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/cb5c7f9478f027ef/out/context_retrieval-cb5c7f9478f027ef)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/context_session_relations.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/0ff5b99d749e6f69/out/context_session_relations-0ff5b99d749e6f69)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/conversation_history.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/bf8b1b8b91bd6583/out/conversation_history-bf8b1b8b91bd6583)",
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/education_memory.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/f4b3ba7526a62c00/out/education_memory-f4b3ba7526a62c00)",
+      "status": "ok",
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/education_provenance.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/3a5afa21595eff01/out/education_provenance-3a5afa21595eff01)",
+      "status": "ok",
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/launcher_cli.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/3be558e66cd7241a/out/launcher_cli-3be558e66cd7241a)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/learner_answer.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/a810a522b0533747/out/learner_answer-a810a522b0533747)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_activity.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/89603250bd168b20/out/memory_activity-89603250bd168b20)",
+      "status": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_discovery.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/0e39435fc714b9bb/out/memory_discovery-0e39435fc714b9bb)",
+      "status": "ok",
+      "passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_embedding_coverage.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/b4db99d2addae8a0/out/memory_embedding_coverage-b4db99d2addae8a0)",
+      "status": "ok",
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_embeddings.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/2419c2277c372f29/out/memory_embeddings-2419c2277c372f29)",
+      "status": "ok",
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_jobs.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/8aa8e820daff250e/out/memory_jobs-8aa8e820daff250e)",
+      "status": "ok",
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_pending_grounding.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/06117a3219eacb5b/out/memory_pending_grounding-06117a3219eacb5b)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_support_levels.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/7bd2d30ac13b12ec/out/memory_support_levels-7bd2d30ac13b12ec)",
+      "status": "ok",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/memory_worker.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/bec948dfcd49e4ba/out/memory_worker-bec948dfcd49e4ba)",
+      "status": "ok",
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/product_workflow.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/eb7ca52c0413912a/out/product_workflow-eb7ca52c0413912a)",
+      "status": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/request_context.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/009897f760b71e91/out/request_context-009897f760b71e91)",
+      "status": "ok",
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/scoped_semantic_context.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/e0ba4b92d82c2c4f/out/scoped_semantic_context-e0ba4b92d82c2c4f)",
+      "status": "ok",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/selective_forget.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/d095b9f591c0703e/out/selective_forget-d095b9f591c0703e)",
+      "status": "ok",
+      "passed": 13,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/semantic_preference_priority.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/30f3404573d16371/out/semantic_preference_priority-30f3404573d16371)",
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/server_contract.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/60483c1474b77122/out/server_contract-60483c1474b77122)",
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/task_pending_grounding.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/abccf4c0b8f4e0e5/out/task_pending_grounding-abccf4c0b8f4e0e5)",
+      "status": "ok",
+      "passed": 7,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/task_pending_projection.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/d64e50f77a768003/out/task_pending_projection-d64e50f77a768003)",
+      "status": "ok",
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    },
+    {
+      "target": "Running tests/tutor_stage_contract.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/7952f0c19fd0ae8f/out/tutor_stage_contract-7952f0c19fd0ae8f)",
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0,
+      "measured": 0,
+      "filtered": 0
+    }
+  ],
+  "failed_tests": [
+    {
+      "target": "Running unittests ../../scripts/memory-lab/scoped_semantic_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/c2c4b84f229be0dd/out/scoped_semantic_probe-c2c4b84f229be0dd)",
+      "test": "tests::preparation_rejects_changed_query_text_instead_of_using_an_old_vector"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/scoped_semantic_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/c2c4b84f229be0dd/out/scoped_semantic_probe-c2c4b84f229be0dd)",
+      "test": "tests::frozen_semantic_pairs_keep_five_positive_one_negative_and_dense_then_hybrid"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/scoped_semantic_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/c2c4b84f229be0dd/out/scoped_semantic_probe-c2c4b84f229be0dd)",
+      "test": "tests::six_real_stores_import_32_plus_16_and_build_same_snapshot_scoped_context_pairs"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_evidence_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/1af866d3a542ce62/out/tutor_evidence_probe-1af866d3a542ce62)",
+      "test": "tests::only_selected_snapshot_content_and_versions_enter_teacher_context"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_evidence_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/1af866d3a542ce62/out/tutor_evidence_probe-1af866d3a542ce62)",
+      "test": "tests::frozen36_preserves_original_labels_and_distinguishes_retrieval_misses"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_evidence_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/1af866d3a542ce62/out/tutor_evidence_probe-1af866d3a542ce62)",
+      "test": "tests::preparation_is_local_and_refuses_to_overwrite_evidence"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_evidence_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/1af866d3a542ce62/out/tutor_evidence_probe-1af866d3a542ce62)",
+      "test": "tests::valid_in_request_citations_are_not_automatically_semantic_success"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_store_context_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/874e11ab76fbe1b9/out/tutor_store_context_probe-874e11ab76fbe1b9)",
+      "test": "tests::all_twelve_actual_store_contexts_keep_real_sources_and_unmodified_question"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_store_context_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/874e11ab76fbe1b9/out/tutor_store_context_probe-874e11ab76fbe1b9)",
+      "test": "tests::citation_coverage_includes_continuation_but_never_hidden_source"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_store_context_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/874e11ab76fbe1b9/out/tutor_store_context_probe-874e11ab76fbe1b9)",
+      "test": "tests::frozen_order_is_five_original_positive_one_negative_and_six_distinct_boundaries"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/tutor_store_context_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/874e11ab76fbe1b9/out/tutor_store_context_probe-874e11ab76fbe1b9)",
+      "test": "tests::leakage_guard_rejects_fixture_metadata_without_rejecting_natural_source_language"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/typed48_projection_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/2c47c27cdc9507f5/out/typed48_projection_probe-2c47c27cdc9507f5)",
+      "test": "tests::declared_mapping_never_relabels_constraints_plans_or_temporary_requests"
+    },
+    {
+      "target": "Running unittests ../../scripts/memory-lab/typed48_projection_probe.rs (/tmp/ai-tutor-target/debug/build/ai-tutor/2c47c27cdc9507f5/out/typed48_projection_probe-2c47c27cdc9507f5)",
+      "test": "tests::actual_48_promotions_preserve_old_inputs_without_claiming_new_coverage_success"
+    }
+  ],
+  "totals": {
+    "passed": 1085,
+    "failed": 13,
+    "ignored": 11,
+    "measured": 0,
+    "filtered": 1
+  }
+}

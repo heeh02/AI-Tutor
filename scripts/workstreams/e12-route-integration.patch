@@ -1,0 +1,110 @@
+--- a/rust/ai-tutor/src/server.rs
++++ b/rust/ai-tutor/src/server.rs
+@@ -142,10 +142,11 @@
+         let delivery_mode = DeliveryMode::load(&root)?;
+         let mut stores = HashMap::new();
+         for ns in ["real", "simulator"] {
+-            stores.insert(
+-                ns.into(),
+-                Store::open(root.join(format!("runtime/data/{ns}.sqlite3")), ns)?,
+-            );
++            let store = Store::open(root.join(format!("runtime/data/{ns}.sqlite3")), ns)?;
++            // Production main already holds the project instance lock here.
++            // Do this once at exclusive startup, never on another DB connection.
++            store.recover_teaching_outbox()?;
++            stores.insert(ns.into(), store);
+         }
+         let (events, _) = broadcast::channel(16);
+         let camera = Arc::new(CameraService::new(root.clone()));
+@@ -303,7 +304,7 @@
+             None => crate::companion::world_snapshot(None, &camera, "lite"),
+         };
+         Ok(
+-            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"teaching_remote_fallback":self.teaching_routes.status(),"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"capabilities":{"learning_answers":{"available":true,"contract_version":"learning_answers_v1"},"activity_start":{"available":true,"contract_version":"c2_activity_start_v1"},"selective_forget":{"available":true,"contract_version":"selective_forget_v1"},"confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"},"companion_motion":{"available":true,"contract_version":"companion_motion_c1_v1","contract_revision":"1bc9998b301e8b92f8dd75f3c5e967f8395df936","renderer_version":"b_renderer_v1"},"model_evidence":{"available":true,"contract_version":"model_evidence_v1","contract_revision":"ef88b8ee20a1015640db6923bbe5675971d6c755"}}}),
++            json!({"learners":learners,"session":session,"parent_digest":parent_digest,"tutor_delivery":self.delivery_mode.status(),"voice_loop":self.voice_loop_status(),"ui_preferences":self.ui_preferences.lock().unwrap().get()?,"camera":camera,"kimi":self.provider.status(),"teaching":teaching,"teaching_remote_fallback":self.teaching_routes.status(),"audio":audio,"local_speech":local_speech,"local_asr":local_asr,"final_asr":final_asr,"local_memory":local_memory,"metrics":metrics,"errors":self.errors.lock().unwrap().clone(),"ptz":ptz,"emotion":{"enabled":false},"actuator_execution":false,"implementation":"Rust native + Rust WebAssembly","companion":{"capabilities":capabilities,"world":world},"capabilities":{"submission_recovery":{"available":true,"contract_version":"learning_submission_v2"},"question_lifecycle":{"available":true,"contract_version":"question_lifecycle_v2"},"forget_confirmation":{"available":true,"contract_version":"forget_confirmation_v2"},"learning_evidence":{"available":true,"contract_version":"learning_evidence_v2"},"learning_answers":{"available":true,"contract_version":"learning_answers_v1"},"activity_start":{"available":true,"contract_version":"c2_activity_start_v1"},"selective_forget":{"available":true,"contract_version":"selective_forget_v1"},"confirmed_input":{"available":true,"contract_version":"confirmed_input_v1"},"companion_motion":{"available":true,"contract_version":"companion_motion_c1_v1","contract_revision":"1bc9998b301e8b92f8dd75f3c5e967f8395df936","renderer_version":"b_renderer_v1"},"model_evidence":{"available":true,"contract_version":"model_evidence_v1","contract_revision":"ef88b8ee20a1015640db6923bbe5675971d6c755"}}}),
+         )
+     }
+     async fn cancel(&self) -> Result<()> {
+@@ -880,8 +881,8 @@
+     Ok(result)
+ }
+ fn api_error(error: anyhow::Error) -> Response {
+-    if let Some(conflict) = Store::selective_forget_repreview(&error) {
+-        return (StatusCode::CONFLICT, axum::Json(conflict.clone())).into_response();
++    if let Some(conflict) = Workstation::learning_recovery_conflict(&error) {
++        return (StatusCode::CONFLICT, axum::Json(conflict)).into_response();
+     }
+     (
+         StatusCode::BAD_REQUEST,
+@@ -1077,6 +1078,10 @@
+     match (method.as_str(), parts.as_slice()) {
+         ("POST", ["api", "activities", "start"]) => app.start_activity(data).await,
+         ("POST", ["api", "learning", "questions"]) => {
++            if data.get("schema_version").is_some() {
++                let intent = serde_json::from_value::<crate::store::QuestionLifecycleV2>(data.clone())?;
++                return app.apply_question_lifecycle_v2(&intent).await;
++            }
+             let intent = serde_json::from_value::<crate::store::QuestionIntent>(data.clone())?;
+             app.record_learning_question(&intent).await
+         }
+@@ -1085,6 +1090,10 @@
+             app.current_learning_question(&intent.identity).await
+         }
+         ("POST", ["api", "learning", "answers"]) => {
++            if data.get("schema_version").is_some() {
++                let intent = serde_json::from_value::<crate::store::AnswerSubmissionV2>(data.clone())?;
++                return app.submit_answer_v2(&intent).await;
++            }
+             let intent = serde_json::from_value::<crate::store::AnswerIntent>(data.clone())?;
+             ensure!(
+                 matches!(intent.input, crate::store::AnswerInput::Typed {}),
+@@ -1098,6 +1107,10 @@
+                 .await
+         }
+         ("POST", ["api", "learning", "forget", "commit"]) => {
++            if data.get("schema_version").is_some() {
++                let intent = serde_json::from_value::<crate::store::ForgetConfirmationIntentV2>(data.clone())?;
++                return app.commit_forget_confirmation_v2(&intent).await;
++            }
+             let intent = serde_json::from_value::<ForgetCommitV1>(data.clone())?;
+             app.commit_selective_forget(
+                 &intent.identity,
+@@ -1107,6 +1120,26 @@
+                 &intent.preview_digest,
+             )
+             .await
++        }
++        ("POST", ["api", "learning", "submissions", "status"]) => {
++            let query = serde_json::from_value::<crate::store::SubmissionLookupV2>(data.clone())?;
++            app.submission_status_v2(&query).await
++        }
++        ("POST", ["api", "learning", "forget", "status"]) => {
++            let intent = serde_json::from_value::<crate::store::ForgetConfirmationIntentV2>(data.clone())?;
++            app.forget_confirmation_status_v2(&intent).await
++        }
++        ("POST", ["api", "learning", "questions", "history"]) => {
++            let query = serde_json::from_value::<crate::store::QuestionHistoryV2>(data.clone())?;
++            app.question_history_v2(&query).await
++        }
++        ("POST", ["api", "learning", "questions", "detail"]) => {
++            let query = serde_json::from_value::<crate::store::QuestionDetailV2>(data.clone())?;
++            app.question_detail_v2(&query).await
++        }
++        ("POST", ["api", "learning", "evidence"]) => {
++            let query = serde_json::from_value::<crate::store::LearningEvidenceQueryV2>(data.clone())?;
++            app.learning_evidence_v2(&query).await
+         }
+         ("POST", ["api", "companion", "motion", "plan"]) => {
+             app.plan_companion_motion_with_execution(&app.motion_execution, data)
+@@ -1301,6 +1334,11 @@
+             app.continue_activity(lid, source_sid, data).await
+         }
+         ("POST", ["api", "sessions", sid, "turns"]) => {
++            if data.get("schema_version").is_some() {
++                let intent = serde_json::from_value::<crate::store::TurnSubmissionV2>(data.clone())?;
++                ensure!(intent.identity.session_id == *sid, "提交会话与路径不一致");
++                return app.submit_turn_v2(&intent).await;
++            }
+             allowed_keys(
+                 data,
+                 &[

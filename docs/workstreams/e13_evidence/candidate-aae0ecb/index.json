@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "code_head": "aae0ecb366429d3b68c5210fdd7d113cdc7641b1",
+  "code_tree": "3d67b289c3cdb8b93f4e03a6afdc979d02894210",
+  "fixed_base": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "pr": "https://github.com/heeh02/AI-Tutor/pull/15",
+  "candidate_ci": "https://github.com/heeh02/AI-Tutor/actions/runs/46519196298",
+  "checkpoint_ci": "https://github.com/heeh02/AI-Tutor/actions/runs/46514159651",
+  "publication_mapping": {
+    "base": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+    "pr": "https://github.com/heeh02/AI-Tutor/pull/15",
+    "commits": [
+      {
+        "local": "f8b149165d1afdb4cafcb0211c3c48565827ae05",
+        "remote": "025b239801582ed7a03c6ffa1a7726ac48379bc3",
+        "tree": "2de22f8281a6ea045243a6e843be095839ea72c3"
+      },
+      {
+        "local": "4084404a0aeece8bcdcc7a24a1aaf4205fb9cab4",
+        "remote": "16ccf09528a986acd716a80ad634fb2581c5d933",
+        "tree": "9b13289f6cdd78830a71c4f2c23fbd0c904ed95a"
+      },
+      {
+        "local": "dbeb8d5adb5ebaca06183454f9e4152192ed35e4",
+        "remote": "7e010d0ce2f0db7420370f8dea0e442a40714521",
+        "tree": "f1487364420bb1e1200a6cb090048ba32a614676"
+      },
+      {
+        "local": "7f5049e52cc37b2df4fddc2c6c15ea5298f233d8",
+        "remote": "c02b6e218a6512da76e15bf4f81482dbccf758fd",
+        "tree": "a753a02fa8cbc166f9f615abfa7d8df5e27f57b6"
+      },
+      {
+        "local": "91c433f2179b5fe28ee9d706bb356b1b7ff54549",
+        "remote": "ca96f915d4bf3e65d7db6b22b5c8668f291c58b4",
+        "tree": "9932172528eeec5bad3d5cc551cc4f001172037b"
+      },
+      {
+        "local": "9f35b3612798cee4d5e7e829a75281ab4ff7a527",
+        "remote": "aae0ecb366429d3b68c5210fdd7d113cdc7641b1",
+        "tree": "3d67b289c3cdb8b93f4e03a6afdc979d02894210"
+      }
+    ]
+  },
+  "code_test_status": "SOFTWARE_PASS_WITH_EXCLUSIONS",
+  "local_d_patch": {
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "filtered": 351,
+    "patch_sha256": "b8f0d036b28541128c6e593c26957ade011d33f64ac25f86c633a97a99e8c5d9",
+    "scope": "Patched isolated native UI binary only. The main code candidate still needs D/PM to apply this patch."
+  },
+  "limitations": [
+    "This archive commit is evidence for the explicit code_head; it is not a separately tested release candidate.",
+    "Real model quality, physical devices, missing research originals and unapplied cross-owner wiring remain independently tracked."
+  ],
+  "linux": {
+    "backend": {
+      "passed": 1293,
+      "failed": 0,
+      "ignored": 20,
+      "filtered": 14
+    },
+    "e13_integration": {
+      "passed": 33,
+      "failed": 0
+    },
+    "ui": {
+      "passed": 354,
+      "failed": 0
+    },
+    "node": {
+      "passed": 304,
+      "failed": 0
+    },
+    "python": {
+      "passed": 285,
+      "failed": 0,
+      "skipped": 9
+    },
+    "wasm": "PASS",
+    "browser_cases": {
+      "passed": 6,
+      "failed": 0
+    },
+    "artifact_id": 15427897079
+  },
+  "windows": {
+    "fixtures": "PASS",
+    "native": "PASS",
+    "backend": {
+      "passed": 1332,
+      "failed": 0,
+      "ignored": 46,
+      "filtered": 15
+    },
+    "e13_integration": {
+      "passed": 33,
+      "failed": 0
+    },
+    "ui": {
+      "passed": 354,
+      "failed": 0
+    },
+    "simulation": {
+      "passed": 20,
+      "failed": 0
+    },
+    "release": "IN_PROGRESS_AT_COLLECTION",
+    "job_id": 142203015608,
+    "native_artifact_id": 15427523289
+  },
+  "release_acceptance": "NOT_CONCLUDED"
+}

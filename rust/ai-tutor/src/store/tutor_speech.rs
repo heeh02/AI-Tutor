@@ -98,7 +98,7 @@ fn validate_persisted_speech(row: &Value, stream: &Value) -> Result<()> {
                 && start["epoch"] == row["speech_audio_epoch"]
                 && matches!(
                     (s(start, "engine_kind"), s(start, "milestone")),
-                    ("qwen_pcm" | "cosy_pcm", "first_callback_submission")
+                    ("qwen_pcm" | "cosy_pcm" | "omni_pcm", "first_callback_submission")
                         | ("sapi", "sapi_speak_accepted")
                 ),
             "持久开始回执无效"
@@ -109,7 +109,7 @@ fn validate_persisted_speech(row: &Value, stream: &Value) -> Result<()> {
             !s(end, "playback_id").is_empty()
                 && end["epoch"] == row["speech_audio_epoch"]
                 && end["speaker_output_measured"] == false
-                && ["qwen_pcm", "cosy_pcm", "sapi", "none"].contains(&s(end, "engine_kind")),
+                && ["qwen_pcm", "cosy_pcm", "omni_pcm", "sapi", "none"].contains(&s(end, "engine_kind")),
             "持久终态回执无效"
         );
         if let Some(start) = &start {
@@ -141,7 +141,7 @@ fn validate_persisted_speech(row: &Value, stream: &Value) -> Result<()> {
                 "完成片段缺少真实开始或owner终态"
             );
             ensure!(
-                !["qwen_pcm", "cosy_pcm"].contains(&s(end, "engine_kind"))
+                !["qwen_pcm", "cosy_pcm", "omni_pcm"].contains(&s(end, "engine_kind"))
                     || (end["predicted_output_drained"] == true
                         && end["callback_submitted_frames"]
                             .as_u64()
@@ -397,7 +397,7 @@ impl Store {
         ensure!(
             matches!(
                 (receipt.engine_kind, receipt.milestone),
-                ("qwen_pcm" | "cosy_pcm", "first_callback_submission")
+                ("qwen_pcm" | "cosy_pcm" | "omni_pcm", "first_callback_submission")
                     | ("sapi", "sapi_speak_accepted")
             ),
             "音频开始里程碑无效"
@@ -430,7 +430,7 @@ impl Store {
             "音频结束回执身份无效"
         );
         ensure!(
-            ["qwen_pcm", "cosy_pcm", "sapi", "none"].contains(&outcome.engine_kind)
+            ["qwen_pcm", "cosy_pcm", "omni_pcm", "sapi", "none"].contains(&outcome.engine_kind)
                 && !outcome.speaker_output_measured,
             "音频结束证据类型无效"
         );
@@ -459,7 +459,7 @@ impl Store {
                 ensure!(row["speech_state"] == "reserved" && outcome.state == SpeechEnd::Interrupted,"未收到真实开始不能确认完成");
                 ledger.close_speech();
             }
-            if outcome.state == SpeechEnd::Completed && ["qwen_pcm", "cosy_pcm"].contains(&outcome.engine_kind) {
+            if outcome.state == SpeechEnd::Completed && ["qwen_pcm", "cosy_pcm", "omni_pcm"].contains(&outcome.engine_kind) {
                 ensure!(outcome.callback_submitted_frames > 0 && outcome.predicted_output_drained,"PCM尚未提交或预计排空，不能确认完成");
             }
             self.db.execute("UPDATE tutor_segments SET speech_state=?,speech_terminal_receipt=?,speech_end_origin='owner_receipt',speech_end_reason=? WHERE request_id=? AND sequence=?",

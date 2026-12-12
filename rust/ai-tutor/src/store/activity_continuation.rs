@@ -61,7 +61,7 @@ impl Store {
         Ok(Some(row))
     }
 
-    fn continuation_chain(&self, sid: &str) -> Result<Vec<Value>> {
+    pub(super) fn continuation_chain(&self, sid: &str) -> Result<Vec<Value>> {
         let (lid, _) = self.session_memory_activity(sid)?;
         let mut next = sid.to_owned();
         let mut links = Vec::new();
@@ -248,23 +248,30 @@ impl Store {
         let Some(link) = self.valid_continuation_link(sid, &lid)? else {
             return Ok(Value::Null);
         };
-        let summary = self.historical_summary(s(&link, "source_session_id"))?;
+        let source_sid = s(&link, "source_session_id");
+        let source_kind = self.session_activity_kind(source_sid)?;
+        let summary = self.historical_summary(source_sid)?;
         let ancestor_count = summary["ancestor_count"].as_u64().unwrap_or(0) + 1;
         Ok(
             json!({"client_submission_id":link["client_submission_id"],"source_session_id":link["source_session_id"],
-            "source_activity_id":link["source_activity_id"],"selection_event_id":link["selection_event_id"],
+            "source_activity_id":link["source_activity_id"],"source_activity_kind":source_kind,"selection_event_id":link["selection_event_id"],
             "selection_event_version":link["selection_event_version"],"historical":true,"hardware_verified":false,
-            "requires_inventory_confirmation":true,"ancestor_count":ancestor_count,"goal":summary["goal"],"pending_step":summary["pending_step"],"pending_resolution":summary["pending_resolution"]}),
+            "requires_inventory_confirmation":matches!(source_kind.as_str(), "unknown" | "modular_rover"),
+            "ancestor_count":ancestor_count,"goal":summary["goal"],"pending_step":summary["pending_step"],"pending_resolution":summary["pending_resolution"]}),
         )
     }
 
     pub(super) fn annotate_activity_continuation(&self, session: &mut Value) -> Result<()> {
-        let continuation = self.session_continuation(s(session, "session_id"))?;
+        let sid = s(session, "session_id");
+        let kind = self.session_activity_kind(sid)?;
+        let continuation = self.session_continuation(sid)?;
+        session["activity_kind"] = json!(kind);
         session["continued_from"] = if continuation.is_null() {
             Value::Null
         } else {
             json!({"session_id":continuation["source_session_id"],
-            "activity_id":continuation["source_activity_id"],"goal":s(&continuation["goal"],"text")})
+            "activity_id":continuation["source_activity_id"],"activity_kind":continuation["source_activity_kind"],
+            "goal":s(&continuation["goal"],"text")})
         };
         session["continuation"] = continuation;
         Ok(())
@@ -378,7 +385,7 @@ impl Store {
         let session = self.session(sid)?;
         Ok(
             json!({"learner_id":session["learner_id"],"session_id":session["session_id"],"activity_id":session["activity_id"],
-            "client_submission_id":nonce,"replayed":replayed,"session":session}),
+            "activity_kind":session["activity_kind"],"client_submission_id":nonce,"replayed":replayed,"session":session}),
         )
     }
 
@@ -429,8 +436,10 @@ impl Store {
             ensure!(expected_generation.checked_add(1)==Some(current_generation_after_cancel),"续做取消代次不匹配");
             self.validate_continuation_current(lid,expected_current_sid,current_generation_after_cancel)?;
             let (_,source_activity)=self.session_memory_activity(source_sid)?;
+            let source_kind = self.session_activity_kind(source_sid)?;
             let session=self.create_session(lid)?;
             let sid=s(&session,"session_id");
+            self.bind_session_activity_kind(sid, &source_kind)?;
             let event=self.record_education_event(lid,sid,"operator_confirmed","learner_statement",&json!({"action":"continue_finished_activity","source_session_id":source_sid,"source_activity_id":source_activity,"hardware_verified":false}))?;
             self.db.execute("INSERT INTO session_continuations VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",params![sid,s(&session,"activity_id"),lid,self.namespace,source_sid,source_activity,nonce,expected_current_sid,expected_generation,s(&event,"event_id"),event["event_version"].as_i64().unwrap(),now()])?;
             self.continuation_response(sid,nonce,false)

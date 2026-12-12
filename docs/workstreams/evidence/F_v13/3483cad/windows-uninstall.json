@@ -1,0 +1,53 @@
+{
+  "build_report_sha256": "9bad5292beb6d32bb9521928702d6045d8507c139daa99eb33335cfad7f59537",
+  "candidate_manifest_sha256": "b9676e43a35a419da07adc7aedb4f2e2404f110fd254906d1d330965deabeedc",
+  "case_id": "manual_install_uninstall",
+  "clean_machine_observed": false,
+  "cleanup_confirmed": true,
+  "executable_sha256": "e06a3a78100bec6d96f7df51cce8dd744bcdd8868f78299fa87a349e6374466a",
+  "kind": "public_program_uninstall",
+  "managed_inventory_sha256": "52c46fffcb0496b239979f039db86aaac078326c0de4e4a60453d3f1699c2fe3",
+  "protected_files_verified": 8,
+  "run_id": "b8aedcd3c3e844ccb553882e5e1c090e",
+  "scenario": "uninstall",
+  "schema_version": 1,
+  "source_input_attestation": "MATCHED",
+  "source_inputs_sha256": "49f835139b4a7e541a47692e9a66b3b23b8133d9d21e714c8009ac78b56111b0",
+  "source_sha": "3483cad89a921eabe0cd14d3ba0fa03877bab1a1",
+  "stages": [
+    {
+      "interrupted_after_files": 1,
+      "operation": "recover_uncommitted_removal",
+      "restored_files": 73,
+      "status": "rolled_back"
+    },
+    {
+      "backup_files_verified": 73,
+      "operation": "recover_committed_removal",
+      "remaining_files": 0,
+      "status": "committed"
+    },
+    {
+      "operation": "repeat_uninstall",
+      "removed_files": 0,
+      "status": "already_absent"
+    },
+    {
+      "backup_files_verified": 73,
+      "operation": "live_uninstall",
+      "other_instances_still_serving": 1,
+      "owned_instances_stopped": 1,
+      "removed_files": 73,
+      "status": "removed"
+    }
+  ],
+  "status": "PASS",
+  "ui_manifest_sha256": "620a21bcd61f2bbcafd1813151aa17544459228b6743a1f3061f14f873adc32d",
+  "uninstall_report_sha256": "ce91da720815379fd0e0ae0dcbcbdc7a6e36a9d75ad3b9f735a41e94046e76a5",
+  "v13_checks": {
+    "interruption_backups_verified": 2,
+    "inventory_refusals_verified": 2,
+    "protected_checkpoints_verified": 6,
+    "protected_files_per_checkpoint": 8
+  }
+}

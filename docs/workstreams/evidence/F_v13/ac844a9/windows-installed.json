@@ -1,0 +1,32 @@
+{
+  "build_report_sha256": "4785b992ed897bb12c6c4d9c4283db4b60fe30a54b37bb4a8f1e0f50b7537418",
+  "candidate_manifest_sha256": "0983cf86a841bcbf4730f4d22c6fbedef1fd391dc27bfc251df490062fe861fa",
+  "case_id": "manual_install_fresh",
+  "clean_machine_observed": false,
+  "cleanup_confirmed": true,
+  "executable_sha256": "4cfcd209411c67b1c57259dd3fd3d0b4ba173cad607f5d0c4ee3ec84025a5eea",
+  "install_report_sha256": "3e42d140c727f738b72a7ea87b44a08d6e074cea6e95341b92006de64b2e9b79",
+  "kind": "public_fresh_install",
+  "run_id": "654f30f205b149bead57f63d871134d6",
+  "scenario": "fresh",
+  "schema_version": 1,
+  "source_input_attestation": "MATCHED",
+  "source_inputs_sha256": "edc3dfcda1e2525b9c0d92bc51da61733d70c9fab55b6e4c628d212e3ea020d8",
+  "source_sha": "ac844a922adc705917b078c4ddb9bbbea009fb20",
+  "stages": [
+    {
+      "bundle": "current",
+      "installed_files": 73,
+      "operation": "install",
+      "status": "published"
+    },
+    {
+      "bundle": "current",
+      "operation": "installed_http",
+      "status": "PASS",
+      "verified_ui_files": 37
+    }
+  ],
+  "status": "PASS",
+  "ui_manifest_sha256": "dd07b1eae1960461d398879b167d03cd9406a74b73854956ae7492eeb1ec3f02"
+}

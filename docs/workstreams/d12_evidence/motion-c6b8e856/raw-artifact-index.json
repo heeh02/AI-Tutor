@@ -1,0 +1,53 @@
+{
+  "source_root": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8",
+  "files": [
+    {
+      "relative_path": "compile.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/compile.log",
+      "bytes": 2431,
+      "sha256": "a0163da0cb49f304b5f955835d1b48d9418dea36636b091a28b98773c4e3c100"
+    },
+    {
+      "relative_path": "motion/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/motion/browser.json",
+      "bytes": 920,
+      "sha256": "feb759c2a5eca2936a111ffdac117e6ff497c5d8b93ffee7eec7207c29b45f4d"
+    },
+    {
+      "relative_path": "motion/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/motion/case.log",
+      "bytes": 202,
+      "sha256": "e949ddf3edb1538d2cb6f176b19ed7c837c70dc076d9cba9b792f781dd85a0be"
+    },
+    {
+      "relative_path": "motion/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/motion/rust.json",
+      "bytes": 240,
+      "sha256": "2a298bead959dfec814b8545cc7587fdda86e08029cdc44f316d3d4fcd374ac3"
+    },
+    {
+      "relative_path": "motion-preempt/browser.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/motion-preempt/browser.json",
+      "bytes": 544,
+      "sha256": "bd932914c3c2b4369f4c1552b586370dbf5c456eccdc97dee59a014c8c9601f6"
+    },
+    {
+      "relative_path": "motion-preempt/case.log",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/motion-preempt/case.log",
+      "bytes": 202,
+      "sha256": "ffed223ed9fd6d053c5e25cf769dcb62d3cfe0b69bdfdace3ba91c14331cb21a"
+    },
+    {
+      "relative_path": "motion-preempt/rust.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/motion-preempt/rust.json",
+      "bytes": 248,
+      "sha256": "a9c6040d4fd4e6a728c9d80892ce9194e586ae2464576e26bbbdcc6df91e5f9a"
+    },
+    {
+      "relative_path": "summary.json",
+      "source_path": "/workspace/scratch/ec36e808e301/ai-tutor-d-v12/target/d12-browser/20261130T130352Z-ov_hw5q8/summary.json",
+      "bytes": 2065,
+      "sha256": "42000e458a7375e5a3c571aa7024478a322d193ee7508716730edaf13f1a0143"
+    }
+  ]
+}

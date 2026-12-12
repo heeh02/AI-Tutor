@@ -7,23 +7,47 @@ use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path};
 use uuid::Uuid;
 mod activity_continuation;
+mod activity_selection;
 mod consolidation;
+mod demonstration;
 mod education;
 mod embeddings;
 mod experiments;
+mod forget_receipts;
 mod help_preference;
 mod history;
+mod learner_answer;
+mod learning_projection;
 mod memory_activity;
 mod memory_comparison;
 mod memory_discovery;
 mod memory_policy;
 mod memory_review;
+mod question_lifecycle;
+mod request_context;
+mod restore;
+mod selective_forget;
+mod submission_receipts;
 mod tutor_delivery;
 mod tutor_speech;
+pub use activity_selection::{ActivityStartIntent, ConfirmedInputSource};
 pub use consolidation::MemoryJobLimits;
+pub use demonstration::SceneQuestionBinding;
 pub use embeddings::{
     CandidateRanking, EligibleMemoryEmbedding, EmbeddingCoverage, EmbeddingExclusion,
     MemoryEmbeddingSnapshot, QueryEmbedding, RecallCandidate,
+};
+pub use forget_receipts::ForgetConfirmationIntentV2;
+pub use learner_answer::{
+    AnswerIdentity, AnswerInput, AnswerIntent, AnswerRevision, AnswerSourceRef, HintReceiptRef,
+    QuestionIntent,
+};
+pub use learning_projection::LearningEvidenceQueryV2;
+pub use question_lifecycle::{
+    QuestionDetailV2, QuestionHistoryV2, QuestionLifecycleV2, QuestionOperationV2,
+};
+pub use submission_receipts::{
+    AnswerSubmissionV2, SubmissionLookupV2, SubmissionOriginV2, TurnSubmissionV2,
 };
 pub(crate) use tutor_speech::TutorSpeechWork;
 
@@ -49,6 +73,35 @@ pub fn strings(value: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Model inputs use accepted words. Raw ASR text stays local for correction
+/// lineage and must not become another learner statement during summarization.
+pub(crate) fn model_evidence_content(content: &Value) -> Value {
+    let mut projected = content.clone();
+    if let Some(object) = projected.as_object_mut() {
+        object.remove("asr_transcript");
+        // This condition is derived from a live question/answer/receipt graph.
+        // Raw source history can outlive those dependencies after withdrawal.
+        if object.get("answer_record_version") == Some(&json!(1)) {
+            object.remove("support_level");
+        }
+    }
+    projected
+}
+
+/// The common source envelope for both teaching and background consolidation.
+/// Only accepted words are projected; caller-specific references and budgets
+/// can omit the content without changing the source kind or version.
+pub(crate) fn model_source_projection(source: &Value) -> Value {
+    let content = if s(source, "event_kind") == "companion_demonstration" {
+        Store::demonstration_context_fact(source).unwrap_or(Value::Null)
+    } else {
+        model_evidence_content(&source["content"])
+    };
+    json!({"event_id":source["event_id"],"event_version":source["event_version"],
+        "event_kind":source["event_kind"],"source_type":source["source_type"],
+        "content":content})
 }
 
 pub struct Store {
@@ -85,15 +138,23 @@ impl Store {
         CREATE INDEX IF NOT EXISTS events_session ON events(session_id);
         UPDATE turns SET status='cancelled' WHERE status IN('generated','generating');
         UPDATE turns SET status='speech_interrupted' WHERE status='speech_started';
-        UPDATE sessions SET status='idle',generation=generation+1 WHERE status='generating';
         UPDATE provider_runs SET status='interrupted' WHERE status='running';")?;
         store.migrate_education()?;
+        store.migrate_activity_selection()?;
         store.migrate_memory_activity()?;
         store.migrate_activity_continuations()?;
         store.migrate_learner_preferences()?;
         store.migrate_memory_jobs()?;
         store.migrate_memory_embeddings()?;
         store.migrate_tutor_delivery()?;
+        store.migrate_learner_answers()?;
+        store.migrate_question_lifecycle()?;
+        store.migrate_submission_receipts()?;
+        store.recover_interrupted_session_generations()?;
+        store.migrate_selective_forget()?;
+        store.migrate_tutor_request_contexts()?;
+        store.migrate_forget_confirmation_receipts_v2()?;
+        store.migrate_demonstrations()?;
         store.migrate_experiments()?;
         store.migrate_help_preference_receipts()?;
         Ok(())
@@ -127,6 +188,21 @@ impl Store {
     }
     pub fn one(&self, sql: &str, args: impl Params) -> Result<Option<Value>> {
         Ok(self.rows(sql, args)?.into_iter().next())
+    }
+    /// A coherent read view without taking SQLite's writer reservation. Recovery
+    /// status can therefore read the last committed receipt while a different
+    /// connection holds an unrelated write transaction.
+    pub(crate) fn read_snapshot<T>(&self, action: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.db.is_autocommit() {
+            return action();
+        }
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Deferred,
+        )?;
+        let value = action()?;
+        transaction.commit()?;
+        Ok(value)
     }
     pub(crate) fn tx<T>(&self, action: impl FnOnce() -> Result<T>) -> Result<T> {
         let outer = self.db.is_autocommit();
@@ -227,6 +303,9 @@ impl Store {
         result["pending_step_needs_confirmation"] =
             json!(self.pending_step_needs_confirmation(&result)?);
         result["namespace"] = json!(self.namespace);
+        if result["status"] == "finished" {
+            result["recap"] = self.activity_recap(s(&result, "learner_id"), id)?;
+        }
         result["state_revision"] = json!(self.state_revision(id)?);
         let mut turns = self.rows(
             "SELECT rowid AS history_cursor,* FROM turns WHERE session_id=? ORDER BY rowid DESC LIMIT 24",
@@ -245,15 +324,12 @@ impl Store {
         self.annotate_tutor_delivery(&mut result)?;
         self.annotate_activity_continuation(&mut result)?;
         let goal = s(&result["state"], "goal");
-        result["recalled_memories"] = json!(self.recall_for_session(
-            id,
-            if goal.is_empty() {
-                "小车 停车 墙 距离 灯"
-            } else {
-                goal
-            },
-            5
-        )?);
+        let query = if goal.is_empty() {
+            self.activity_default_query(id)?
+        } else {
+            goal.to_owned()
+        };
+        result["recalled_memories"] = json!(self.recall_for_session(id, &query, 5)?);
         Ok(result)
     }
     pub(crate) fn pending_step_needs_confirmation(&self, session: &Value) -> Result<bool> {
@@ -286,6 +362,13 @@ impl Store {
         ))
     }
     pub fn checkpoint(&self, sid: &str, state: &Value) -> Result<()> {
+        let mut state = state.clone();
+        let kind = self.session_activity_kind(sid)?;
+        // Compatibility resume callers reset inventory unconditionally. A
+        // selected non-rover activity must not acquire a rover requirement.
+        if kind != "unknown" && kind != "modular_rover" {
+            state["requires_inventory_confirmation"] = json!(false);
+        }
         self.db.execute(
             "UPDATE sessions SET state=? WHERE session_id=?",
             params![state.to_string(), sid],
@@ -316,10 +399,12 @@ impl Store {
             let session = self.session(sid)?;
             let mut state = session["state"].clone();
             if s(&session, "status") == "finished" {
-                return Ok(json!({"ok":true,"already_finished":true,"consolidated_memory_ids":state.get("finish_memory_ids").cloned().unwrap_or(json!([]))}));
+                return Ok(json!({"ok":true,"already_finished":true,"consolidated_memory_ids":state.get("finish_memory_ids").cloned().unwrap_or(json!([])),
+                    "recap":self.activity_recap(s(&session,"learner_id"),sid)?}));
             }
             let lid = s(&session, "learner_id");
             let epoch = self.learner(lid)?["epoch"].as_i64().unwrap_or_default();
+            let activity_kind = self.session_activity_kind(sid)?;
             let mut saved = Vec::<String>::new();
             let mut seen_sources = HashSet::new();
             let mut omitted = 0usize;
@@ -358,7 +443,11 @@ impl Store {
                     if saved.len()+chunks.len()>8 { omitted += 1; continue; }
                     for (index, chunk) in chunks.iter().enumerate() {
                         let label = if field=="pending_step" { "来源明确陈述的待做步骤原文" } else { "结束时报告原文" };
-                        let content = format!("小车活动{label}（{}/{}，仅报告，未硬件验证）：{chunk}", index+1, chunks.len());
+                        let content = if activity_kind == "modular_rover" {
+                            format!("小车活动{label}（{}/{}，仅报告，未硬件验证）：{chunk}", index+1, chunks.len())
+                        } else {
+                            format!("本次活动{label}（{}/{}，来源原话）：{chunk}", index+1, chunks.len())
+                        };
                         let candidate=json!({"kind":kind,"scope":"current_activity","content":content,"source_event_ids":[source["event_id"]]});
                         // This exact-source gate above has already authorized
                         // the verbatim text; its server-generated label/chunks
@@ -372,7 +461,8 @@ impl Store {
             state["finished_at"]=json!(now());
             self.checkpoint(sid,&state)?;
             self.bump(sid,"finished")?;
-            Ok(json!({"ok":true,"already_finished":false,"consolidated_memory_ids":saved,"consolidation":state["finish_consolidation"]}))
+            Ok(json!({"ok":true,"already_finished":false,"consolidated_memory_ids":saved,"consolidation":state["finish_consolidation"],
+                "recap":self.activity_recap(lid,sid)?}))
         })
     }
     pub fn event(&self, lid: &str, sid: &str, source: &str, content: &Value) -> Result<String> {
@@ -492,7 +582,8 @@ impl Store {
                 ]
                 .contains(&s(&turn, "status"))
             {
-                return Ok(());
+                self.acknowledge_existing_whole_display(&session, &turn)?;
+                return self.link_displayed_scene_demonstrations(sid, tid, None);
             }
             self.db.execute(
                 "UPDATE turns SET status=? WHERE turn_id=?",
@@ -503,6 +594,9 @@ impl Store {
                 state["last_delivered_hint"] = turn["content"].clone();
                 state["last_delivered_turn_id"] = json!(tid);
                 self.checkpoint(sid, &state)?;
+            }
+            if status == "shown" {
+                self.link_displayed_scene_demonstrations(sid, tid, None)?;
             }
             Ok(())
         })
@@ -562,28 +656,47 @@ impl Store {
         limit: usize,
     ) -> Result<(Vec<Value>, Option<i64>)> {
         ensure!((1..=100).contains(&limit), "记忆分页数量必须为1至100");
-        self.learner(lid)?;
-        let mut rows = match before {
-            Some(cursor) => self.rows(
-                "SELECT rowid AS page_cursor,* FROM memories WHERE learner_id=? AND status='active' AND rowid<? ORDER BY rowid DESC LIMIT ?",
-                params![lid, cursor, (limit + 1) as i64],
-            )?,
-            None => self.rows(
-                "SELECT rowid AS page_cursor,* FROM memories WHERE learner_id=? AND status='active' ORDER BY rowid DESC LIMIT ?",
-                params![lid, (limit + 1) as i64],
-            )?,
-        };
-        let has_more = rows.len() > limit;
-        rows.truncate(limit);
-        let next = if has_more {
-            rows.last().and_then(|row| row["page_cursor"].as_i64())
-        } else {
-            None
-        };
-        for row in &mut rows {
-            row.as_object_mut().unwrap().remove("page_cursor");
-        }
-        Ok((Self::decode_memories(rows)?, next))
+        self.tx(|| {
+            self.learner(lid)?;
+            let mut rows = Vec::new();
+            let mut cursor = before;
+            // Answer sources may remain after a question or hint is withdrawn.
+            // Keep scanning past unavailable derivatives so a filtered row does
+            // not hide an older, still valid page.
+            while rows.len() <= limit {
+                let batch = self.rows(
+                    "SELECT rowid AS page_cursor,* FROM memories WHERE learner_id=?1 AND status='active'
+                     AND (?2 IS NULL OR rowid<?2) ORDER BY rowid DESC LIMIT ?3",
+                    params![lid, cursor, (limit + 1) as i64],
+                )?;
+                if batch.is_empty() {
+                    break;
+                }
+                for row in batch {
+                    cursor = row["page_cursor"].as_i64();
+                    let ids = strings(&serde_json::from_str::<Value>(s(&row, "source_event_ids"))?);
+                    let sources = self.source_events(lid, &ids)?;
+                    if self.structured_answer_sources_current(&sources)?
+                        && self.summary_dependencies_current(lid, s(&row, "memory_id"))? {
+                        rows.push(row);
+                        if rows.len() > limit {
+                            break;
+                        }
+                    }
+                }
+            }
+            let has_more = rows.len() > limit;
+            rows.truncate(limit);
+            let next = if has_more {
+                rows.last().and_then(|row| row["page_cursor"].as_i64())
+            } else {
+                None
+            };
+            for row in &mut rows {
+                row.as_object_mut().unwrap().remove("page_cursor");
+            }
+            Ok((Self::decode_memories(rows)?, next))
+        })
     }
     fn active_memories(&self, lid: &str) -> Result<Vec<Value>> {
         self.learner(lid)?;
@@ -605,11 +718,28 @@ impl Store {
         let mut eligible = Vec::new();
         for memory in memories {
             let sources = self.source_events(lid, &strings(&memory["source_event_ids"]))?;
-            if self.comparison_context_for_sources(lid, &sources)?["status"] != "unavailable" {
+            if self.structured_answer_sources_current(&sources)?
+                && self.summary_dependencies_current(lid, s(&memory, "memory_id"))?
+                && self.comparison_context_for_sources(lid, &sources)?["status"] != "unavailable"
+            {
                 eligible.push(memory);
             }
         }
         Ok(eligible)
+    }
+    pub(crate) fn visible_memory_count(&self, lid: &str) -> Result<usize> {
+        self.tx(|| {
+            let mut total = 0;
+            let mut before = None;
+            loop {
+                let (page, next) = self.memory_page(lid, before, 100)?;
+                total += page.len();
+                if next.is_none() {
+                    return Ok(total);
+                }
+                before = next;
+            }
+        })
     }
     fn decode_memories(mut rows: Vec<Value>) -> Result<Vec<Value>> {
         for row in &mut rows {
@@ -651,10 +781,11 @@ impl Store {
         let activity_query = query.to_lowercase();
         let activity_match = activity_query.contains("小车")
             || Regex::new(r"(?i)\b(?:modular[\s_-]+rover|rover)\b")?.is_match(&activity_query);
+        let original_query = query;
         let query = grams(query);
         let mut scored = vec![];
         for memory in self.active_memories(lid)? {
-            if s(&memory, "activity_scope") != "modular_rover" {
+            if !Self::supported_memory_activity_scope(s(&memory, "activity_scope")) {
                 continue;
             }
             if let Some(activity) = activity {
@@ -662,8 +793,20 @@ impl Store {
                     continue;
                 }
             }
+            // A no-goal continuation uses the selected domain's default query.
+            // Apply that affinity only inside the already authorized instance
+            // set, using trusted lineage rather than the legacy scope label.
+            let binding = self.memory_activity_binding(lid, s(&memory, "memory_id"))?;
+            let scoped_default_match = activity.is_some()
+                && binding["status"] == "bound"
+                && original_query
+                    == Self::activity_kind_default_query(s(&binding, "activity_kind"));
             let overlap = query.intersection(&grams(s(&memory, "content"))).count();
-            if s(&memory, "kind") == "help_preference" || overlap > 0 || activity_match {
+            if s(&memory, "kind") == "help_preference"
+                || overlap > 0
+                || scoped_default_match
+                || (activity_match && binding["activity_kind"] == "modular_rover")
+            {
                 scored.push((
                     overlap
                         + if s(&memory, "kind") == "pending_experiment" {
@@ -708,7 +851,12 @@ impl Store {
         let mut ids=strings(&candidate["source_event_ids"]);if ids.is_empty()||ids.len()>8{return Ok(None)}
         let mut record_epoch=epoch;
         let sources=self.source_events(lid,&ids)?;let unique:HashSet<_>=ids.iter().collect();if sources.len()!=unique.len(){return Ok(None)}
+        // A virtual companion's execution is not a learner report, including in
+        // simulator fixtures where both otherwise share source_type=simulated.
+        if sources.iter().any(|row|s(row,"event_kind")=="companion_demonstration") {return Ok(None)}
         if !self.candidate_versions_match(candidate, &sources)? { return Ok(None); }
+        if self.validate_structured_answer_candidate(candidate, &sources).is_err() { return Ok(None); }
+        if self.summary_is_suppressed(lid,s(candidate,"kind"),s(candidate,"scope"),s(candidate,"content"),&ids)? { return Ok(None); }
         if s(candidate,"kind")=="reported_progress" && sources.iter().any(|row|s(row,"event_kind")=="plan") {return Ok(None)}
         if s(candidate,"kind")=="pending_experiment" && sources.iter().any(|row|s(row,"event_kind")=="plan" && row["content"]["accepted"]!=true) {return Ok(None)}
         if sources.iter().any(|r|!["learner_report","operator_confirmed","simulated"].contains(&s(r,"source_type"))||(self.namespace=="real"&&s(r,"source_type")=="simulated")){return Ok(None)}
@@ -734,10 +882,13 @@ impl Store {
             let latest=self.one("SELECT event_id FROM events WHERE learner_id=? AND session_id=? ORDER BY rowid DESC LIMIT 1",params![lid,s(current,"session_id")])?;
             if !explicit||latest.as_ref().map(|r|s(r,"event_id"))!=Some(s(current,"event_id")){return Ok(None)}
             let older:HashSet<_>=ordered[..ordered.len()-1].iter().map(|r|s(r,"event_id").to_owned()).collect();
-            for memory in self.active_memories(lid)? {if s(&memory,"activity_scope")=="modular_rover"&&strings(&memory["source_event_ids"]).iter().any(|id|older.contains(id)){supersedes.push(s(&memory,"memory_id").to_owned());}}
+            for memory in self.active_memories(lid)? {if Self::supported_memory_activity_scope(s(&memory,"activity_scope"))&&strings(&memory["source_event_ids"]).iter().any(|id|older.contains(id)){supersedes.push(s(&memory,"memory_id").to_owned());}}
             if supersedes.is_empty(){return Ok(None)}
             if !self.memories_share_activity(lid,&supersedes)? { return Ok(None); }
             let current_id=s(current,"event_id").to_owned();
+            // Corrections retain only the new source. Check that final shape
+            // before invalidating any of the older evidence.
+            if self.summary_is_suppressed(lid,s(candidate,"kind"),s(candidate,"scope"),s(candidate,"content"),&[current_id.clone()])? { return Ok(None); }
             let (new_epoch,affected_memories)=self.invalidate_correction_sources(lid,&older.into_iter().collect::<Vec<_>>(),&[current_id.clone()])?;
             supersedes=affected_memories;
             record_epoch=new_epoch;
@@ -747,7 +898,8 @@ impl Store {
         } else if s(candidate,"kind")=="help_preference" {for row in self.rows("SELECT memory_id FROM memories WHERE learner_id=? AND status='active' AND kind='help_preference'",[lid])?{supersedes.push(s(&row,"memory_id").to_owned());}}
         for old in &supersedes {self.db.execute("UPDATE memories SET status='superseded' WHERE learner_id=? AND memory_id=?",params![lid,old])?;}
         let source=if self.namespace=="simulator"{"simulated"}else if sources.iter().any(|r|ids.iter().any(|id|id==s(r,"event_id"))&&s(r,"source_type")=="learner_report"){"learner_report"}else{"operator_confirmed"};
-        let id=uid("memory");let timestamp=now();self.db.execute("INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",params![id,lid,"modular_rover",s(candidate,"kind"),s(candidate,"content"),json!(ids).to_string(),source,s(candidate,"scope"),timestamp,timestamp,"active",json!(supersedes).to_string(),record_epoch])?;self.link_memory_sources(&id)?;self.link_memory_activity(&id)?;Ok(Some(id))})
+        let activity_scope=self.memory_scope_for_write(lid,s(candidate,"kind"),&ids,&supersedes)?;
+        let id=uid("memory");let timestamp=now();self.db.execute("INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",params![id,lid,activity_scope,s(candidate,"kind"),s(candidate,"content"),json!(ids).to_string(),source,s(candidate,"scope"),timestamp,timestamp,"active",json!(supersedes).to_string(),record_epoch])?;self.link_memory_sources(&id)?;self.link_memory_activity(&id)?;Ok(Some(id))})
     }
     pub fn forget(&self, lid: &str, mid: Option<&str>) -> Result<i64> {
         let epoch=self.tx(||{
@@ -769,7 +921,17 @@ impl Store {
             self.db.execute("DELETE FROM turns WHERE learner_id=?",[lid])?;
             self.db.execute("DELETE FROM events WHERE learner_id=?",[lid])?;
             self.db.execute("DELETE FROM provider_runs WHERE learner_id=?",[lid])?;
-            self.db.execute("UPDATE sessions SET state=?,generation=generation+1,status=CASE WHEN status='finished' THEN 'finished' ELSE 'idle' END WHERE learner_id=?",params![empty_state().to_string(),lid])?;
+            self.clear_tutor_request_contexts(lid)?;
+            self.clear_submission_receipts(lid)?;
+            self.db.execute("DELETE FROM forget_confirmation_receipts_v2 WHERE learner_id=?",[lid])?;
+            // Erasure cannot depend on readable historical bindings. Keep only
+            // a live selection's valid kind; erase archived choices/old intents.
+            self.db.execute("DELETE FROM activity_start_receipts WHERE learner_id=?",[lid])?;
+            self.db.execute("DELETE FROM selective_forget_decisions WHERE learner_id=?",[lid])?;
+            self.db.execute("DELETE FROM memory_summary_dependencies WHERE learner_id=?",[lid])?;
+            self.db.execute("DELETE FROM session_activity_kinds WHERE learner_id=? AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.session_id=session_activity_kinds.session_id AND s.learner_id=session_activity_kinds.learner_id AND s.activity_id=session_activity_kinds.activity_id AND s.status!='finished' AND session_activity_kinds.namespace=?)",params![lid,self.namespace])?;
+            let mut non_rover=empty_state();non_rover["requires_inventory_confirmation"]=json!(false);
+            self.db.execute("UPDATE sessions SET state=CASE WHEN EXISTS(SELECT 1 FROM session_activity_kinds k WHERE k.session_id=sessions.session_id AND k.learner_id=sessions.learner_id AND k.activity_id=sessions.activity_id AND k.namespace=? AND k.activity_kind!='modular_rover') THEN ? ELSE ? END,generation=generation+1,status=CASE WHEN status='finished' THEN 'finished' ELSE 'idle' END WHERE learner_id=?",params![self.namespace,non_rover.to_string(),empty_state().to_string(),lid])?;
             self.db.execute("DELETE FROM education_event_meta WHERE learner_id=? AND event_id NOT IN (SELECT event_id FROM events WHERE learner_id=?)",params![lid,lid])?;
             Ok(epoch)})?;
         if self.db.is_autocommit() {
@@ -869,6 +1031,14 @@ impl Store {
     pub fn correct_memory(&self, lid: &str, mid: &str, content: &str) -> Result<String> {
         let id = self.tx(|| {
             ensure!(
+                self.summary_dependencies_current(lid, mid)?,
+                "派生摘要的输入已失效"
+            );
+            ensure!(
+                !self.summary_contains_structured_answer(lid, mid)?,
+                "作答证据须通过明确的答案或转写订正更新；自由编辑不能替换孩子原答"
+            );
+            ensure!(
                 !content.trim().is_empty() && content.chars().count() <= 800,
                 "更正内容长度无效"
             );
@@ -919,12 +1089,18 @@ impl Store {
             } else {
                 "operator_confirmed"
             };
+            let activity_scope = self.memory_scope_for_write(
+                lid,
+                s(&original, "kind"),
+                std::slice::from_ref(&event),
+                &superseded,
+            )?;
             self.db.execute(
                 "INSERT INTO memories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 params![
                     id,
                     lid,
-                    "modular_rover",
+                    activity_scope,
                     s(&original, "kind"),
                     content,
                     json!([event]).to_string(),
@@ -960,11 +1136,23 @@ impl Store {
         Ok(())
     }
     pub fn end_run(&self, rid: &str, status: &str, latency_ms: u64) -> Result<()> {
-        self.db.execute(
-            "UPDATE provider_runs SET status=?,latency_ms=? WHERE request_id=?",
-            params![status, latency_ms as i64, rid],
-        )?;
-        Ok(())
+        ensure!(
+            matches!(status, "completed" | "cancelled" | "failed" | "interrupted"),
+            "教学请求终态无效"
+        );
+        self.tx(|| {
+            let changed = self.db.execute(
+                "UPDATE provider_runs SET status=?,latency_ms=? WHERE request_id=? AND status='running'",
+                params![status, latency_ms as i64, rid],
+            )?;
+            // Repeating the same terminal observation is harmless; a late
+            // provider callback cannot replace cancellation or revive erasure.
+            ensure!(changed == 1 || self.one(
+                "SELECT 1 FROM provider_runs WHERE request_id=? AND status=?",
+                params![rid, status],
+            )?.is_some(), "教学请求已失效或终态已确定");
+            Ok(())
+        })
     }
     pub fn set_run_payload_chars(&self, rid: &str, chars: usize) -> Result<()> {
         ensure!(
@@ -1380,7 +1568,7 @@ mod tests {
         let store = Store::open(dir.path().join("scope-recall.db"), "simulator")?;
         let learner = store.create_learner("A", "zh", "one_step")?;
         let lid = s(&learner, "learner_id");
-        let session = store.create_session(lid)?;
+        let session = store.create_session_with_kind(lid, "modular_rover")?;
         let event = store.event(
             lid,
             s(&session, "session_id"),
@@ -1422,7 +1610,7 @@ mod tests {
         let a = store.create_learner("A", "zh", "one_step")?;
         let b = store.create_learner("B", "zh", "one_step")?;
         let lid = s(&a, "learner_id");
-        let session = store.create_session(lid)?;
+        let session = store.create_session_with_kind(lid, "modular_rover")?;
         let event = store.event(
             lid,
             s(&session, "session_id"),

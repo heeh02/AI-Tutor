@@ -3,6 +3,11 @@ name = "ai-tutor"
 version = "0.2.0"
 edition = "2024"
 
+[features]
+# These standalone diagnostics use Windows process and device APIs. Keeping them
+# opt-in lets portable integration tests build the library and other binaries.
+windows-diagnostics = []
+
 [dependencies]
 anyhow = "1"
 axum = { version = "=0.8.9", features = ["ws", "macros"] }
@@ -20,7 +25,7 @@ regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 sonora = { version = "=0.2.0", default-features = false }
 sonora-agc2 = "=0.2.0"
@@ -37,12 +42,22 @@ whisper-rs = { version = "=0.16.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_Ole", "Win32_Media_Speech", "Win32_Media_Audio", "Win32_System_Threading", "Win32_Media_Audio_Endpoints", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_Devices_FunctionDiscovery", "Win32_Media_DirectShow"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading", "Win32_System_JobObjects"] }
 windows-core = "=0.61.2"
 
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
+
+[[bin]]
+name = "ptz-read-probe"
+path = "src/bin/ptz-read-probe.rs"
+required-features = ["windows-diagnostics"]
+
+[[bin]]
+name = "ptz-calibrate-probe"
+path = "src/bin/ptz-calibrate-probe.rs"
+required-features = ["windows-diagnostics"]
 
 [[bin]]
 name = "lexical-challenge-adapter"

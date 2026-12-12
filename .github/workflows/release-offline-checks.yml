@@ -1,0 +1,321 @@
+name: Release offline checks
+
+on:
+  workflow_dispatch:
+  push:
+    # Work branches are checked on their pull requests. Verify the integrated
+    # revision again when it reaches the default branch.
+    branches: [main]
+  pull_request:
+concurrency:
+  # A new source revision must not cancel evidence collection for a frozen
+  # candidate. Push/PR duplicates of the same branch and SHA still deduplicate.
+  group: release-checks-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fixture-checks:
+    # This job checks software fixtures. It does not build or certify a release,
+    # contact teaching providers, open a browser, or access physical devices.
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit registered commands without executing product or device paths
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          python -B scripts/validation/release_catalog_audit.py --root . --output target/catalog-audit.json
+          $code = $LASTEXITCODE
+          if ($code -eq 2) { Write-Host 'Declared scene dependencies remain unbound; no pass is claimed.'; exit 0 }
+          exit $code
+      - name: Toolchain discovery fixtures on Windows PowerShell
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-build-rust.ps1
+      - name: Discover the runner MSVC and SDK without building the product
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 --version
+      - name: Temporary installation transactions and provider selection
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-install-rust.ps1
+      - name: Release evidence, lifecycle and acceptance runner fixtures
+        run: python -m unittest discover -s scripts/validation -p "test_release*.py" -v
+      - name: Renderer module checks
+        if: ${{ !cancelled() }}
+        run: node --test --test-reporter=tap frontend/tests/robot-companion.test.mjs
+      - name: Record read-only acceptance prerequisites on this Windows host
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          python -B scripts/validation/release_acceptance.py preflight --root . --catalog scripts/validation/release_cases_v1.json --output target/windows-acceptance-preflight.json > target/windows-preflight-console.json
+          $preflightCode = $LASTEXITCODE
+          if ($preflightCode -notin @(0, 2)) {
+            Get-Content target/windows-preflight-console.json
+            exit $preflightCode
+          }
+          $preflight = Get-Content target/windows-acceptance-preflight.json -Raw | ConvertFrom-Json
+          $eligible = @($preflight.cases | Where-Object { $_.available }).Count
+          Write-Host ("Read-only preflight: " + $eligible + " eligible of " + $preflight.cases.Count + "; no acceptance cases were executed.")
+          exit 0
+      - name: Retain the Windows environment evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-acceptance-preflight
+          path: |
+            target/windows-acceptance-preflight.json
+            target/catalog-audit.json
+          if-no-files-found: error
+          retention-days: 14
+
+  portable-software:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare native audio development packages and pinned compiler
+        id: native_tools
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.100.1
+          python3 - <<'PYCODE'
+          import os
+          from pathlib import Path
+          managed = Path("scripts/omni-service/requirements-win32.txt").read_text().splitlines()
+          pins = {line.partition("==")[0]: line for line in managed if "==" in line}
+          names = ("cryptography", "fastapi", "uvicorn")
+          target = Path(os.environ["RUNNER_TEMP"]) / "managed-omni-test-requirements.txt"
+          target.write_text("\n".join(pins[name] for name in names) + "\n", encoding="utf-8")
+          PYCODE
+          python3 -m pip install cmake==4.4.5 libclang==18.1.1 playwright==1.62.0 -r "$RUNNER_TEMP/managed-omni-test-requirements.txt"
+          python -c 'import clang, pathlib, os; p=pathlib.Path(clang.__file__).parent/"native"; pathlib.Path(os.environ["GITHUB_ENV"]).open("a").write("LIBCLANG_PATH="+str(p)+"\n")'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+          key: portable-${{ runner.os }}-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust/**/Cargo.toml', 'vendor/**') }}
+      - name: Fetch locked dependencies before offline tests
+        id: locked_dependencies
+        run: |
+          mkdir -p target
+          cargo fetch --locked
+      - name: Library, all Store and normal binary tests plus UI and Node
+        run: python -B scripts/validation/release_portable.py --output target/portable-native --mode backend --mode ui --mode node --mode python --mode simulation
+      - name: Verify the managed Omni TLS bootstrap and real ASGI readiness
+        if: ${{ !cancelled() && steps.native_tools.outcome == 'success' }}
+        run: python3 -B -m unittest discover -s scripts/omni-service -p test_managed_owner.py -v
+      - name: Build actual WASM target independently of native UI tests
+        if: ${{ !cancelled() && steps.locked_dependencies.outcome == 'success' }}
+        run: python -B scripts/validation/release_portable.py --output target/portable-wasm --mode wasm
+      - name: Prepare pinned UI assets and bindgen executable
+        id: ui_assets
+        if: ${{ !cancelled() && steps.native_tools.outcome == 'success' && steps.locked_dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          python -B scripts/validation/release_download_assets.py --download
+          python -B scripts/validation/release_prepare_tools.py --directory target/pinned-tools > target/tool-setup.json
+          python -c 'import json,os,pathlib; d=json.load(open("target/tool-setup.json")); pathlib.Path(os.environ["GITHUB_PATH"]).open("a").write(d["bin_dir"]+"\n")'
+      - name: Build content-identified release UI
+        id: release_ui
+        if: ${{ !cancelled() && steps.ui_assets.outcome == 'success' }}
+        run: python -B frontend/build.py --release --output target/release-ui
+      - name: Prepare isolated Chromium
+        id: chromium
+        if: ${{ !cancelled() && steps.native_tools.outcome == 'success' }}
+        shell: bash
+        run: |
+          python -m playwright install --with-deps chromium
+          python - <<'PY'
+          import os, pathlib, playwright
+          from playwright.sync_api import sync_playwright
+          module = pathlib.Path(playwright.__file__).parent/'driver/package/index.mjs'
+          assert module.is_file(), 'Pinned Python wheel is missing its Node driver entry point'
+          with sync_playwright() as p:
+              pathlib.Path(os.environ['GITHUB_ENV']).open('a').write('F_CHROMIUM='+p.chromium.executable_path+'\nPLAYWRIGHT_MODULE_PATH='+str(module)+'\n')
+          PY
+      - name: Real Core, Yew, SQLite and WebGL product paths with scripted model transport
+        if: ${{ !cancelled() && steps.release_ui.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: python -B scripts/validation/release_portable.py --output target/portable-browser --mode browser --ui target/release-ui --chromium "$F_CHROMIUM"
+      - name: Upload only bounded count and hash summaries
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-software-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            target/portable-native/public-summary.json
+            target/portable-wasm/public-summary.json
+            target/portable-browser/public-summary.json
+            target/release-ui/build-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-previous:
+    uses: ./.github/workflows/release-upgrade-checks.yml
+    with:
+      operation: previous
+      current_source: ${{ github.event.pull_request.head.sha || github.sha }}
+      previous_source: 17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216
+
+  windows-product:
+    outputs:
+      current_pins: ${{ steps.upload_candidate.outcome == 'success' && steps.export_candidate.outputs.pins || '' }}
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: source with spaces 学习
+    timeout-minutes: 90
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: source with spaces 学习
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned compiler, CMake and libclang
+        id: product_tools
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default 1.100.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install cmake==4.4.5 libclang==18.1.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $clangDirectory = python -c "import clang,pathlib;print(pathlib.Path(clang.__file__).parent/'native')"
+          "LIBCLANG_PATH=$clangDirectory" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+          key: portable-${{ runner.os }}-rust-1.100.1-${{ hashFiles('source with spaces 学习/Cargo.lock', 'source with spaces 学习/Cargo.toml', 'source with spaces 学习/rust/**/Cargo.toml', 'source with spaces 学习/vendor/**') }}
+      - name: Fetch dependencies before explicit offline regressions
+        id: product_dependencies
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          cargo fetch --locked
+      - name: Full portable native target set with explicit model and historical exclusions
+        run: python -B scripts/validation/release_portable.py --output target/windows-native --mode backend --mode ui --mode simulation
+      - name: Retain the bounded native-check summary before the release build
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-software-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: source with spaces 学习/target/windows-native/public-summary.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare pinned assets and bindgen
+        id: product_assets
+        if: ${{ !cancelled() && steps.product_tools.outcome == 'success' && steps.product_dependencies.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          python -B scripts/validation/release_download_assets.py --download
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tool = python -B scripts/validation/release_prepare_tools.py --directory "$env:RUNNER_TEMP/F1 固定工具 with spaces" | ConvertFrom-Json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tool.bin_dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build exact Windows candidate in a Unicode path
+        id: build_candidate
+        if: ${{ !cancelled() && steps.product_assets.outcome == 'success' }}
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-candidate.ps1 -OutputDirectory "target/候选 发布/windows-rc"
+      - name: Install the frozen candidate into an independent temporary directory
+        id: install_candidate
+        if: ${{ !cancelled() && steps.build_candidate.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $bundle = "target/候选 发布/windows-rc"
+          $manifest = (Get-FileHash "$bundle/candidate-manifest.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $build = (Get-FileHash "$bundle/release-build.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Independent CI candidate manifest SHA256=$manifest build-report SHA256=$build"
+          "manifest=$manifest" >> $env:GITHUB_OUTPUT
+          "build=$build" >> $env:GITHUB_OUTPUT
+          python -B scripts/validation/release_install_smoke.py --root . --exe "$bundle/bin/ai-tutor.exe" --ui "$bundle/ui" --manifest "$bundle/candidate-manifest.json" --manifest-sha256 $manifest --build-report "$bundle/release-build.json" --build-report-sha256 $build --output target/windows-frozen-install --report target/windows-frozen-install-report.json --powershell (Get-Command powershell.exe).Source --scenario fresh
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $receipt = (Get-FileHash target/windows-frozen-install-report.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          "receipt=$receipt" >> $env:GITHUB_OUTPUT
+      - name: Export only a reverified package with successful installed-process evidence
+        id: export_candidate
+        if: ${{ !cancelled() && steps.install_candidate.outcome == 'success' }}
+        shell: pwsh
+        env:
+          CANDIDATE_PIN: ${{ steps.install_candidate.outputs.manifest }}
+          BUILD_PIN: ${{ steps.install_candidate.outputs.build }}
+          INSTALL_RECEIPT_PIN: ${{ steps.install_candidate.outputs.receipt }}
+        run: |
+          python -B scripts/validation/release_ci_export.py --root . --bundle "target/候选 发布/windows-rc" --manifest-sha256 $env:CANDIDATE_PIN --build-report-sha256 $env:BUILD_PIN --install-report target/windows-frozen-install-report.json --receipt-sha256 $env:INSTALL_RECEIPT_PIN --output target/windows-export
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $pins = @{git=(git rev-parse HEAD); artifact="windows-candidate-${{ github.event.pull_request.head.sha || github.sha }}"; manifest=$env:CANDIDATE_PIN; build=$env:BUILD_PIN; exe=(Get-FileHash "target/windows-export/distributable/bin/ai-tutor.exe" -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json -Compress
+          "pins=$pins" >> $env:GITHUB_OUTPUT
+      - name: Retain the verified distributable and public install receipt
+        id: upload_candidate
+        if: ${{ !cancelled() && steps.export_candidate.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-candidate-${{ github.event.pull_request.head.sha || github.sha }}
+          path: source with spaces 学习/target/windows-export/distributable
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain the independent current-package install summary
+        if: ${{ !cancelled() && steps.export_candidate.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-install-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: source with spaces 学习/target/windows-export/public-install.json
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-candidate-lifecycle:
+    needs: [windows-product, windows-previous]
+    if: ${{ !cancelled() && needs.windows-product.outputs.current_pins != '' && needs.windows-previous.result == 'success' }}
+    uses: ./.github/workflows/release-upgrade-checks.yml
+    with:
+      operation: lifecycle
+      current_source: ${{ github.event.pull_request.head.sha || github.sha }}
+      previous_source: 17f1514f6e638e2e1b5003fe9c7e4c8e3d8ae216
+      current_pins: ${{ needs.windows-product.outputs.current_pins }}
+      previous_pins: ${{ needs.windows-previous.outputs.previous_pins }}
+      run_central: true

@@ -1,0 +1,28 @@
+2026-12-01T08:37:11.8495781Z test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup (test_release_acceptance.AcceptanceRunnerTests.test_adopted_zombie_delayed_exit_and_live_leak_have_distinct_cleanup) ... skipped 'Linux child subreaper'
+2026-12-01T08:37:20.7833465Z test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases (test_release_acceptance.AcceptanceRunnerTests.test_cli_cancellation_stops_owned_detached_child_and_skips_later_cases) ... skipped 'SIGTERM and Linux subreaper'
+2026-12-01T08:40:11.5525827Z test_short_alias_cannot_hide_an_overlong_native_target (test_release_candidate_builder.CandidateBuildTransaction.test_short_alias_cannot_hide_an_overlong_native_target) ... skipped 'this volume has no suitable short spelling for the overlong parent'
+2026-12-01T08:42:41.0909812Z test_changed_or_missing_policy_conclusions_cannot_be_sealed (test_release_evidence_archive.ArchiveTests.test_changed_or_missing_policy_conclusions_cannot_be_sealed) ... ok
+2026-12-01T08:42:44.1737063Z test_copied_payload_is_audited_before_manifest_publication (test_release_evidence_archive.ArchiveTests.test_copied_payload_is_audited_before_manifest_publication) ... ok
+2026-12-01T08:42:45.0981015Z test_existing_output_overlap_and_bool_schema_do_not_mutate_inputs (test_release_evidence_archive.ArchiveTests.test_existing_output_overlap_and_bool_schema_do_not_mutate_inputs) ... ok
+2026-12-01T08:42:45.2319630Z test_links_and_entry_limits_refused_without_following_other_files (test_release_evidence_archive.ArchiveTests.test_links_and_entry_limits_refused_without_following_other_files) ... ok
+2026-12-01T08:42:46.8371148Z test_mutation_during_copy_never_publishes_an_archive_manifest (test_release_evidence_archive.ArchiveTests.test_mutation_during_copy_never_publishes_an_archive_manifest) ... ok
+2026-12-01T08:42:46.8462248Z test_public_index_cannot_stand_in_for_missing_private_originals (test_release_evidence_archive.ArchiveTests.test_public_index_cannot_stand_in_for_missing_private_originals) ... ok
+2026-12-01T08:42:48.0297626Z test_real_failed_probe_remains_failed_in_cli_after_relocation (test_release_evidence_archive.ArchiveTests.test_real_failed_probe_remains_failed_in_cli_after_relocation) ... ok
+2026-12-01T08:42:49.7094941Z test_relocate_original_batch_and_source_preserves_incomplete_conclusion (test_release_evidence_archive.ArchiveTests.test_relocate_original_batch_and_source_preserves_incomplete_conclusion) ... ok
+2026-12-01T08:42:49.7173721Z test_replaced_copy_directory_keeps_foreign_files_untouched (test_release_evidence_archive.ArchiveTests.test_replaced_copy_directory_keeps_foreign_files_untouched) ... ok
+2026-12-01T08:42:50.7563934Z test_resealing_altered_case_does_not_replace_the_original_run_pin (test_release_evidence_archive.ArchiveTests.test_resealing_altered_case_does_not_replace_the_original_run_pin) ... ok
+2026-12-01T08:42:51.3879619Z test_same_length_changed_bytes_extra_missing_and_wrong_manifest_pin_refused (test_release_evidence_archive.ArchiveTests.test_same_length_changed_bytes_extra_missing_and_wrong_manifest_pin_refused) ... ok
+2026-12-01T08:42:51.5917662Z test_changed_opened_identity_size_time_or_link_count_is_refused (test_release_evidence_archive.FileRecordTests.test_changed_opened_identity_size_time_or_link_count_is_refused) ... ok
+2026-12-01T08:42:51.6055920Z test_different_path_and_handle_ctime_preserves_exact_copy (test_release_evidence_archive.FileRecordTests.test_different_path_and_handle_ctime_preserves_exact_copy) ... ok
+2026-12-01T08:42:51.6100207Z test_each_api_still_refuses_its_own_changed_ctime (test_release_evidence_archive.FileRecordTests.test_each_api_still_refuses_its_own_changed_ctime) ... ok
+2026-12-01T08:42:51.6630004Z test_native_modified_file_checks_path_and_handle_separately (test_release_evidence_archive.FileRecordTests.test_native_modified_file_checks_path_and_handle_separately) ... ok
+2026-12-01T08:42:51.6649502Z test_posix_changed_ctime_is_refused_before_creating_the_copy (test_release_evidence_archive.FileRecordTests.test_posix_changed_ctime_is_refused_before_creating_the_copy) ... ok
+2026-12-01T08:44:25.4185806Z test_real_enospc_discards_partial_staged_file_on_private_tmpfs (test_release_install_smoke.InstallSmokeTests.test_real_enospc_discards_partial_staged_file_on_private_tmpfs) ... skipped 'Requires a private Linux mount namespace and tmpfs'
+2026-12-01T08:46:10.5291939Z test_rustup_proxy_evidence_hashes_the_selected_real_compiler (test_release_source.SourceInventoryTests.test_rustup_proxy_evidence_hashes_the_selected_real_compiler) ... skipped 'Unix hardlink dispatch fixture'
+2026-12-01T08:46:11.1467203Z Ran 370 tests in 543.151s
+2026-12-01T08:46:11.1467582Z OK (skipped=5)
+2026-12-01T08:46:11.1468566Z {"different_fields": ["st_ctime_ns"], "kind": "archive_native_stat_observation", "python": "3.12.10", "same_file": true}
+2026-12-01T08:46:16.0082089Z # tests 88
+2026-12-01T08:46:16.0083917Z # pass 88
+2026-12-01T08:46:16.0084322Z # fail 0
+2026-12-01T08:46:16.0085876Z # skipped 0

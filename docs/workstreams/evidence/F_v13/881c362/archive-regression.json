@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "kind": "local_targeted_regression",
+  "source_sha": "881c362d8f036406b4c609526deeebe4aff30ce8",
+  "source_tree": "55e1c280e7906908a1928d4d6846fcd1633df081",
+  "same_tree_local_commit": "9ed566c881c9a8eeecc533c48cb6db0803cba7e9",
+  "command": "PYTHONPATH=scripts/validation python3 -B -W error::ResourceWarning -m unittest test_release_evidence_archive test_release_ci_batch test_release_admission -v",
+  "exit_code": 0,
+  "passed": 28,
+  "skipped": 0,
+  "failures": 0,
+  "duration_seconds": 26.363,
+  "log": {
+    "path": "archive-regression.txt",
+    "bytes": 4965,
+    "sha256": "46fd8d3e11013a26da7fed7d665cbd6ff9d3df28cd2a6b49d7c1b9cf67c3a276"
+  },
+  "modules": {
+    "scripts/validation/release_evidence_archive.py": {
+      "bytes": 18640,
+      "sha256": "b81ec046820413ea1f4144693dd66ab201276a27bfbe94e434aa226b9d7347f7"
+    },
+    "scripts/validation/test_release_evidence_archive.py": {
+      "bytes": 16571,
+      "sha256": "7468b8fdcbda6eca040694c09ac86ba8bbd95243da58e680ee07ff37a160741c"
+    }
+  },
+  "scope": "Linux execution with controlled stat-difference fixtures plus real file, Git, subprocess and archived-policy operations. Native Windows result is recorded independently."
+}

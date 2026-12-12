@@ -78,141 +78,53 @@ function roundedRect(context, x, y, width, height, radius) {
   context.closePath();
 }
 
-class AiTutorRoom extends HTMLElement {
-  constructor() {
-    super();
-    this.attachShadow({ mode: 'open' });
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage"><div class="fallback" aria-hidden="true"><div class="fallback-wall"></div><div class="fallback-floor"></div><div class="fallback-window"></div><div class="fallback-curtain"></div><div class="fallback-curtain right"></div><div class="fallback-shelf"><div class="fallback-books"></div></div><div class="fallback-sofa"></div><div class="fallback-rug"></div><div class="fallback-toys"></div><div class="fallback-blocks"></div></div></div>`;
-    this._stage = this.shadowRoot.querySelector('.stage');
-    this._fallback = this.shadowRoot.querySelector('.fallback');
-    this._connected = false;
-    this._contextLost = false;
-    this._reducedMotion = false;
-    this._inView = true;
-    this._frame = 0;
-    this._lastFrame = 0;
-    this._elapsed = 0;
-    this._listeners = [];
+// Reusable room geometry. It never allocates a canvas, camera, RAF or world.
+// An explicit shared-scene host can attach this group to the character scene.
+export class CompanionRoomGeometry {
+  constructor({ renderer, lighting = false, decorations = true, floorToys = true } = {}) {
+    this._renderer = renderer;
+    this._scene = this.root = new THREE.Group();
+    this.root.name = 'companion_room_geometry';
     this._geometries = new Set();
     this._materials = new Set();
     this._textures = new Set();
     this._curtains = [];
-    this._renderer = null;
-    this._scene = null;
-    this._camera = null;
-    this._view = { azimuth: 0, elevation: 0 };
-    this._boundTick = timestamp => this._tick(timestamp);
-  }
-
-  connectedCallback() {
-    if (this._connected) return;
-    this.setAttribute('aria-hidden', 'true');
-    this._connected = true;
-    this._contextLost = false;
-    this._fallback.hidden = false;
-    this.dataset.renderState = 'loading';
-    delete this.dataset.fallbackReason;
-    this._motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    this._reducedMotion = this._motionQuery.matches;
-    this._listen(this._motionQuery, 'change', event => {
-      this._reducedMotion = event.matches;
-      this._lastFrame = 0;
-      if (this._reducedMotion) this._restCurtains();
-      this._syncPlayback();
-    });
-    this._listen(document, 'visibilitychange', () => {
-      this._lastFrame = 0;
-      this._syncPlayback();
-    });
-    this._listen(window, 'resize', () => this._resize(), { passive: true });
-    const companionScene = this.closest('.home-robot-scene');
-    if (companionScene) {
-      this._listen(companionScene, 'robot-viewchange', event => {
-        this._view = {
-          azimuth: Number(event.detail?.azimuth) || 0,
-          elevation: Number(event.detail?.elevation) || 0,
-        };
-        this._resize();
-      });
-    }
-    if ('ResizeObserver' in window) {
-      this._resizeObserver = new ResizeObserver(() => this._resize());
-      this._resizeObserver.observe(this);
-    }
-    if ('IntersectionObserver' in window) {
-      this._intersectionObserver = new IntersectionObserver(entries => {
-        this._inView = entries[0]?.isIntersecting ?? true;
-        this._lastFrame = 0;
-        this._syncPlayback();
-      }, { threshold: 0 });
-      this._intersectionObserver.observe(this);
-    }
+    this.disposed = false;
     try {
-      this._createRenderer();
-      this._buildRoom();
-      this._resize();
-      this._render();
-      this._markReady();
-    } catch {
-      this._activateFallback('webgl-unavailable');
-      this._disposeGraphics();
-    }
-    this._syncPlayback();
-  }
-
-  disconnectedCallback() {
-    this._connected = false;
-    this._stopAnimation();
-    this._resizeObserver?.disconnect();
-    this._intersectionObserver?.disconnect();
-    this._resizeObserver = null;
-    this._intersectionObserver = null;
-    for (const remove of this._listeners.splice(0)) remove();
-    this._motionQuery = null;
-    this._disposeGraphics();
-  }
-
-  _listen(target, name, handler, options) {
-    target.addEventListener(name, handler, options);
-    this._listeners.push(() => target.removeEventListener(name, handler, options));
-  }
-
-  _createRenderer() {
-    this._renderer = new THREE.WebGLRenderer({
-      alpha: true, antialias: true, powerPreference: 'low-power', premultipliedAlpha: true,
-    });
-    this._renderer.setClearColor(0x000000, 0);
-    this._renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this._renderer.toneMappingExposure = 1.03;
-    this._renderer.shadowMap.enabled = true;
-    this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    const canvas = this._renderer.domElement;
-    canvas.className = 'room-canvas';
-    canvas.setAttribute('aria-hidden', 'true');
-    this._stage.prepend(canvas);
-    this._listen(canvas, 'webglcontextlost', event => {
-      event.preventDefault();
-      if (!this._connected || this._contextLost) return;
-      this._contextLost = true;
-      this._stopAnimation();
-      canvas.style.visibility = 'hidden';
-      this._activateFallback('context-lost');
-    });
-    this._listen(canvas, 'webglcontextrestored', () => {
-      if (!this._connected || !this._renderer) return;
-      try {
-        this._contextLost = false;
-        canvas.style.visibility = '';
-        this._resize();
-        this._render();
-        this._markReady();
-        this._syncPlayback();
-      } catch {
-        this._activateFallback('context-restore-failed');
-        this._disposeGraphics();
+      if (lighting) this._buildLighting();
+      this._buildArchitecture();
+      this._buildRug();
+      if (decorations) {
+        this._buildWindow();
+        this._buildBookcase();
+        this._buildSofa();
+        if (floorToys) this._buildToys();
       }
-    });
+    } catch (error) { this.dispose(); throw error; }
+  }
+
+  getWalkableBounds() {
+    if (this.disposed || !this.rug) return null;
+    this.root.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(this.rug);
+    return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z };
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    const materials = [...this._materials], textures = [...this._textures], geometries = [...this._geometries];
+    this._materials.clear(); this._textures.clear(); this._geometries.clear();
+    this._curtains = []; this.rug = null; this._renderer = null;
+    let firstError = null;
+    const release = action => { try { action(); } catch (error) { firstError ??= error; } };
+    release(() => this.root.removeFromParent());
+    release(() => this.root.traverse(object => release(() => object.shadow?.dispose())));
+    for (const material of materials) release(() => material.dispose());
+    for (const texture of textures) release(() => texture.dispose());
+    for (const geometry of geometries) release(() => geometry.dispose());
+    release(() => this.root.clear());
+    this._disposeError = firstError;
   }
 
   _geometry(geometry) {
@@ -255,26 +167,13 @@ class AiTutorRoom extends HTMLElement {
     draw(context, width, height);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = Math.min(this._renderer.capabilities.getMaxAnisotropy(), 4);
+    texture.anisotropy = Math.min(this._renderer?.capabilities?.getMaxAnisotropy?.() ?? 1, 4);
     if (repeat) {
       texture.wrapS = THREE.RepeatWrapping;
       texture.wrapT = THREE.RepeatWrapping;
     }
     this._textures.add(texture);
     return texture;
-  }
-
-  _buildRoom() {
-    this._scene = new THREE.Scene();
-    this._scene.fog = new THREE.Fog(0xf2ede4, 17, 31);
-    this._camera = new THREE.PerspectiveCamera(36, 1, 0.1, 60);
-    this._buildLighting();
-    this._buildArchitecture();
-    this._buildWindow();
-    this._buildBookcase();
-    this._buildSofa();
-    this._buildRug();
-    this._buildToys();
   }
 
   _buildLighting() {
@@ -479,6 +378,8 @@ class AiTutorRoom extends HTMLElement {
       map: texture, transparent: true, alphaTest: 0.02, roughness: 1, depthWrite: false,
     });
     const rug = this._mesh(this._scene, new THREE.PlaneGeometry(4.9, 3.2), material, 0, 0.018, 0.85);
+    rug.name = 'companion_rug';
+    this.rug = rug;
     rug.rotation.x = -Math.PI / 2;
     rug.castShadow = false;
     rug.renderOrder = 1;
@@ -508,19 +409,197 @@ class AiTutorRoom extends HTMLElement {
     ball.rotation.z = 0.2;
   }
 
+}
+
+class AiTutorRoom extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage"><div class="fallback" aria-hidden="true"><div class="fallback-wall"></div><div class="fallback-floor"></div><div class="fallback-window"></div><div class="fallback-curtain"></div><div class="fallback-curtain right"></div><div class="fallback-shelf"><div class="fallback-books"></div></div><div class="fallback-sofa"></div><div class="fallback-rug"></div><div class="fallback-toys"></div><div class="fallback-blocks"></div></div></div>`;
+    this._stage = this.shadowRoot.querySelector('.stage');
+    this._fallback = this.shadowRoot.querySelector('.fallback');
+    this._connected = false;
+    this._contextLost = false;
+    this._reducedMotion = false;
+    this._inView = true;
+    this._frame = 0;
+    this._lastFrame = 0;
+    this._elapsed = 0;
+    this._listeners = [];
+    this._geometries = new Set();
+    this._materials = new Set();
+    this._textures = new Set();
+    this._curtains = [];
+    this._renderer = null;
+    this._scene = null;
+    this._camera = null;
+    this._view = { azimuth: 0, elevation: 0 };
+    this._viewport = null;
+    this._mountGeneration = 0;
+    this._releasingGraphics = false;
+    this._reconnectRequested = false;
+    this._boundTick = null;
+  }
+
+  connectedCallback() {
+    if (this._releasingGraphics) { this._reconnectRequested = true; return; }
+    if (this._connected) return;
+    const generation = ++this._mountGeneration;
+    const current = () => this._connected && this._mountGeneration === generation;
+    this.setAttribute('aria-hidden', 'true');
+    this._connected = true;
+    this._contextLost = false;
+    this._inView = true;
+    this._view = { azimuth: 0, elevation: 0 };
+    this._boundTick = timestamp => { if (current()) this._tick(timestamp); };
+    this._fallback.hidden = false;
+    this.dataset.renderState = 'loading';
+    delete this.dataset.fallbackReason;
+    this._motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this._reducedMotion = this._motionQuery.matches;
+    this._listen(this._motionQuery, 'change', event => {
+      if (!current()) return;
+      this._reducedMotion = event.matches;
+      this._lastFrame = 0;
+      if (this._reducedMotion) this._restCurtains();
+      this._syncPlayback();
+    });
+    this._listen(document, 'visibilitychange', () => {
+      if (!current()) return;
+      this._lastFrame = 0;
+      this._syncPlayback();
+    });
+    this._listen(window, 'resize', () => { if (current()) this._resize(); }, { passive: true });
+    const companionScene = this.closest('.home-robot-scene');
+    if (companionScene) {
+      this._listen(companionScene, 'robot-viewchange', event => {
+        if (!current()) return;
+        const azimuth = Number(event.detail?.azimuth) || 0;
+        const elevation = Number(event.detail?.elevation) || 0;
+        if (azimuth === this._view.azimuth && elevation === this._view.elevation) return;
+        this._view = { azimuth, elevation };
+        if (!this._viewport || !this._camera || this._contextLost) return;
+        applyRoomCamera(this._camera, this._camera.aspect < 0.85, azimuth, elevation);
+        this._syncPlayback();
+      });
+    }
+    if ('ResizeObserver' in window) {
+      this._resizeObserver = new ResizeObserver(() => { if (current()) this._resize(); });
+      this._resizeObserver.observe(this);
+    }
+    if ('IntersectionObserver' in window) {
+      this._intersectionObserver = new IntersectionObserver(entries => {
+        if (!current() || !entries.length) return;
+        const inView = entries[entries.length - 1].isIntersecting;
+        if (inView === this._inView) return;
+        this._inView = inView;
+        this._lastFrame = 0;
+        this._syncPlayback();
+      }, { threshold: 0 });
+      this._intersectionObserver.observe(this);
+    }
+    try {
+      this._createRenderer();
+      if (!current()) return;
+      this._buildRoom();
+      if (!current()) return;
+      this._resize();
+    } catch {
+      if (!current()) return;
+      this._disposeGraphics();
+      if (current()) this._activateFallback('webgl-unavailable');
+    }
+  }
+
+  disconnectedCallback() {
+    this._reconnectRequested = false;
+    if (!this._connected) return;
+    ++this._mountGeneration;
+    this._connected = false;
+    this._stopAnimation();
+    this._resizeObserver?.disconnect();
+    this._intersectionObserver?.disconnect();
+    this._resizeObserver = null;
+    this._intersectionObserver = null;
+    for (const remove of this._listeners.splice(0)) remove();
+    this._motionQuery = null;
+    this._boundTick = null;
+    this._disposeGraphics();
+  }
+
+  _listen(target, name, handler, options) {
+    target.addEventListener(name, handler, options);
+    this._listeners.push(() => target.removeEventListener(name, handler, options));
+  }
+
+  _createRenderer() {
+    this._renderer = new THREE.WebGLRenderer({
+      alpha: true, antialias: true, powerPreference: 'low-power', premultipliedAlpha: true,
+    });
+    this._renderer.setClearColor(0x000000, 0);
+    this._renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this._renderer.toneMappingExposure = 1.03;
+    this._renderer.shadowMap.enabled = true;
+    this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const renderer = this._renderer, generation = this._mountGeneration;
+    const current = () => this._connected && this._renderer === renderer && this._mountGeneration === generation;
+    const canvas = renderer.domElement;
+    canvas.className = 'room-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    this._stage.prepend(canvas);
+    this._listen(canvas, 'webglcontextlost', event => {
+      event.preventDefault();
+      if (!current() || this._contextLost) return;
+      this._contextLost = true;
+      this._stopAnimation();
+      canvas.style.visibility = 'hidden';
+      this._activateFallback('context-lost');
+    });
+    this._listen(canvas, 'webglcontextrestored', () => {
+      if (!current()) return;
+      try {
+        this._contextLost = false;
+        this._viewport = null;
+        canvas.style.visibility = '';
+        this._resize();
+      } catch {
+        if (!current()) return;
+        this._disposeGraphics();
+        if (this._connected && this._mountGeneration === generation) this._activateFallback('context-restore-failed');
+      }
+    });
+  }
+
+  _buildRoom() {
+    this._scene = new THREE.Scene();
+    this._scene.fog = new THREE.Fog(0xf2ede4, 17, 31);
+    this._camera = new THREE.PerspectiveCamera(36, 1, 0.1, 60);
+    this._roomGeometry = new CompanionRoomGeometry({ renderer: this._renderer, lighting: true });
+    this._scene.add(this._roomGeometry.root);
+    this._curtains = this._roomGeometry._curtains;
+  }
+
   _resize() {
     if (!this._connected || !this._renderer || !this._camera || this._contextLost) return;
     const width = Math.round(this.clientWidth);
     const height = Math.round(this.clientHeight);
-    if (width < 1 || height < 1) return;
+    if (width < 1 || height < 1) {
+      this._viewport = null;
+      this._stopAnimation();
+      return;
+    }
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, width < 600 ? 1.5 : 1.75);
+    if (this._viewport?.width === width && this._viewport.height === height
+        && this._viewport.pixelRatio === pixelRatio) return;
     const aspect = width / height;
     const narrow = aspect < 0.85;
     this._camera.aspect = aspect;
     this._camera.fov = narrow ? 45 : 36;
     applyRoomCamera(this._camera, narrow, this._view.azimuth, this._view.elevation);
     this._camera.updateProjectionMatrix();
-    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, width < 600 ? 1.5 : 1.75));
-    this._renderer.setSize(width, height, false);
+    this._renderer.setDrawingBufferSize(width, height, pixelRatio);
+    this._viewport = { width, height, pixelRatio };
     this._lastFrame = 0;
     this._syncPlayback();
   }
@@ -530,20 +609,31 @@ class AiTutorRoom extends HTMLElement {
   }
 
   _render() {
-    if (!this._renderer || !this._scene || !this._camera || this._contextLost || document.hidden) return;
+    if (!this._connected || !this._viewport || !this._inView || !this._renderer || !this._scene
+        || !this._camera || this._contextLost || document.hidden) return false;
     this._renderer.render(this._scene, this._camera);
+    return true;
   }
 
   _renderSafely() {
+    const generation = this._mountGeneration, renderer = this._renderer;
+    const current = () => this._connected && this._mountGeneration === generation && this._renderer === renderer;
+    const visible = () => current() && this._viewport && this.clientWidth > 0 && this.clientHeight > 0
+      && this._inView && !document.hidden && !this._contextLost && !renderer?.getContext?.()?.isContextLost?.();
     try {
-      this._render();
+      if (!visible() || !this._render() || !visible()) return false;
+      this._markReady();
+      return Boolean(visible());
     } catch {
-      this._activateFallback('render-failed');
+      if (!current()) return false;
       this._disposeGraphics();
+      if (this._connected && this._mountGeneration === generation) this._activateFallback('render-failed');
+      return false;
     }
   }
 
   _markReady() {
+    if (this.dataset.renderState === 'ready' && this._fallback.hidden) return;
     this._fallback.hidden = true;
     delete this.dataset.fallbackReason;
     this.dataset.renderState = 'ready';
@@ -564,7 +654,7 @@ class AiTutorRoom extends HTMLElement {
 
   _shouldAnimate() {
     return this._connected && !this._reducedMotion && !document.hidden && this._inView
-      && Boolean(this._renderer) && !this._contextLost;
+      && Boolean(this._renderer) && Boolean(this._viewport) && !this._contextLost;
   }
 
   _syncPlayback() {
@@ -579,6 +669,7 @@ class AiTutorRoom extends HTMLElement {
   }
 
   _tick(timestamp) {
+    const generation = this._mountGeneration;
     this._frame = 0;
     if (!this._shouldAnimate()) return;
     if (this._lastFrame && timestamp - this._lastFrame < 32) {
@@ -591,39 +682,51 @@ class AiTutorRoom extends HTMLElement {
     for (const { pivot, side } of this._curtains) {
       pivot.rotation.z = side * (0.015 + Math.sin(this._elapsed * 0.42) * 0.012);
     }
-    try {
-      this._renderer.render(this._scene, this._camera);
-    } catch {
-      this._activateFallback('render-failed');
-      this._disposeGraphics();
-      return;
-    }
+    if (!this._renderSafely() || generation !== this._mountGeneration || !this._shouldAnimate()) return;
     this._frame = requestAnimationFrame(this._boundTick);
   }
 
   _disposeGraphics() {
+    if (this._releasingGraphics) return;
+    this._releasingGraphics = true;
     this._stopAnimation();
     this._contextLost = true;
-    this._scene?.traverse(object => object.shadow?.dispose());
-    for (const material of this._materials) material.dispose();
-    for (const texture of this._textures) texture.dispose();
-    for (const geometry of this._geometries) geometry.dispose();
-    this._materials.clear();
-    this._textures.clear();
-    this._geometries.clear();
-    if (this._renderer) {
-      const canvas = this._renderer.domElement;
-      this._renderer.dispose();
-      this._renderer.forceContextLoss();
-      canvas.remove();
-    }
-    this._scene?.clear();
+    // Drop the old references before dispose events can synchronously request
+    // another mount. That request is serviced after every old resource retires.
+    const room = this._roomGeometry, scene = this._scene, renderer = this._renderer;
+    const materials = [...this._materials], textures = [...this._textures], geometries = [...this._geometries];
+    this._materials.clear(); this._textures.clear(); this._geometries.clear();
+    this._roomGeometry = null;
     this._renderer = null;
     this._scene = null;
     this._camera = null;
+    this._viewport = null;
     this._curtains = [];
     this._lastFrame = 0;
     this._elapsed = 0;
+    let firstError = null;
+    const release = action => { try { action(); } catch (error) { firstError ??= error; } };
+    try {
+      release(() => room?.dispose());
+      firstError ??= room?._disposeError ?? null;
+      release(() => scene?.traverse(object => release(() => object.shadow?.dispose())));
+      for (const material of materials) release(() => material.dispose());
+      for (const texture of textures) release(() => texture.dispose());
+      for (const geometry of geometries) release(() => geometry.dispose());
+      if (renderer) {
+        release(() => { if (!renderer.getContext?.()?.isContextLost?.()) renderer.resetState?.(); });
+        release(() => renderer.dispose());
+        release(() => renderer.forceContextLoss());
+        release(() => renderer.domElement.remove());
+      }
+      release(() => scene?.clear());
+    } finally {
+      this._lastDisposeError = firstError;
+      this._releasingGraphics = false;
+      const reconnect = this._reconnectRequested;
+      this._reconnectRequested = false;
+      if (reconnect && !this._connected && this.isConnected !== false) this.connectedCallback();
+    }
   }
 }
 

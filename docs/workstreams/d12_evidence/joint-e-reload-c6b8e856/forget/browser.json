@@ -1,0 +1,82 @@
+{
+  "case": "forget",
+  "browser": "151.0.7922.34",
+  "status": "PASS",
+  "durable_readback": "PASS",
+  "recovery_surface": "records_after_same_tab_reload",
+  "extra_previews_after_reload": 0,
+  "original_target_missing_before_reload": true,
+  "confirmation_id": "forget-b784f5f9f0650678c9e3c868827b82fa",
+  "confirmation_status_reads": 1,
+  "automatically_repeated_commits": 0,
+  "initial_impact": {
+    "active_job_attempts": [],
+    "affected_provider_requests": [],
+    "affected_turns": [],
+    "answer_event_ids_losing_context": [],
+    "candidate_ids": [],
+    "comparison_ids": [],
+    "continuation_session_ids": [],
+    "embedding_indexes": [],
+    "hint_receipts": [],
+    "job_ids": [],
+    "memories": [
+      {
+        "id": "memory_50455a606c8d42908d09206772f7addf",
+        "reason": "cites_source"
+      },
+      {
+        "id": "memory_997f8eb275fe41cc903361f1334fdfb8",
+        "reason": "cites_source"
+      }
+    ],
+    "provider_request_ids": [],
+    "request_inputs": [],
+    "sessions_cancelling_pending_work": [],
+    "source_event_ids": [
+      "event_fa39a738c9934fbc91c383d75e10eade"
+    ],
+    "state_fields": [],
+    "submission_receipts": [],
+    "summary_dependencies": [],
+    "teaching_outbox": [],
+    "turn_ids": [],
+    "tutor_segments": [],
+    "tutor_streams": []
+  },
+  "competing_commit": "51bc64201874cd332a65d495c1f604688278e02f9d8044a5206e4f9beccbb157",
+  "conflict": "stale_preview",
+  "fresh_impact": {
+    "active_job_attempts": [],
+    "affected_provider_requests": [],
+    "affected_turns": [],
+    "answer_event_ids_losing_context": [],
+    "candidate_ids": [],
+    "comparison_ids": [],
+    "continuation_session_ids": [],
+    "embedding_indexes": [],
+    "hint_receipts": [],
+    "job_ids": [],
+    "memories": [
+      {
+        "id": "memory_50455a606c8d42908d09206772f7addf",
+        "reason": "cites_source"
+      }
+    ],
+    "provider_request_ids": [],
+    "request_inputs": [],
+    "sessions_cancelling_pending_work": [],
+    "source_event_ids": [
+      "event_fa39a738c9934fbc91c383d75e10eade"
+    ],
+    "state_fields": [],
+    "submission_receipts": [],
+    "summary_dependencies": [],
+    "teaching_outbox": [],
+    "turn_ids": [],
+    "tutor_segments": [],
+    "tutor_streams": []
+  },
+  "accepted_digest": "207a4eb2d362b053ae009c35b5c9a32c909091fed674873bf498706dfd8a3ced",
+  "surviving_summary": "D12 whale"
+}

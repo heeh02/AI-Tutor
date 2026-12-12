@@ -1,0 +1,639 @@
+{
+  "scope": "Controlled temporary distributions using the authentic Yew/WASM app, pointer activation of Voice wave, authenticated simulator Core, real WebGL and a fixed model reply. These are development compositions.",
+  "base_commit": "d36e3039f3f2feb1aa0aaac6769d726bb0bf938f",
+  "unchanged_across_three_cases": {
+    "robot_js_sha256": "4bf7dae0a23a2083ec0e0416346d628b63c57b1e6c59139c84caaabb65bbc5e5",
+    "viewport_css_px": [
+      1024,
+      1000
+    ],
+    "device_scale_factor": 0.65,
+    "robot_css_px": [
+      1024,
+      594
+    ],
+    "motion_frame_gap_and_pose_window_ms": 250
+  },
+  "source_css_sha256": "bde8a58886ec68c234eb6e7a5f64453b6ddfd9690a048096bc4b27a3619bf8ab",
+  "scoped_patch_result_css_sha256": "dedcbb0aa609f0152f611d276893261d00a2299228863cc3df3d43785cc88542",
+  "unmodified_d36e303_voice_census": {
+    "source_sha256": "81407d42cbb294609643f294063879e7ef8ae9e40776ab4243e17c75cfc2a871",
+    "samples": [
+      {
+        "t": 16517.600000000093,
+        "surface": "#/voice",
+        "elements": [
+          {
+            "id": 0,
+            "element": "ai-tutor-room",
+            "attached": false,
+            "raf": false,
+            "buffer": null,
+            "css": null
+          },
+          {
+            "id": 1,
+            "element": "ai-tutor-robot",
+            "attached": false,
+            "raf": false,
+            "buffer": null,
+            "css": null,
+            "state": "unavailable",
+            "quality": "standard",
+            "submissions": 2,
+            "completions": 1
+          },
+          {
+            "id": 2,
+            "element": "ai-tutor-room",
+            "attached": true,
+            "frame": 9,
+            "draws": 63,
+            "tris": 25310,
+            "raf": false,
+            "buffer": [
+              665,
+              402
+            ],
+            "css": [
+              1024,
+              620
+            ]
+          },
+          {
+            "id": 3,
+            "element": "ai-tutor-robot",
+            "attached": true,
+            "frame": 35,
+            "draws": 85,
+            "tris": 44964,
+            "raf": true,
+            "buffer": [
+              665,
+              386
+            ],
+            "css": [
+              1024,
+              594
+            ],
+            "state": "warming",
+            "quality": "low",
+            "submissions": 3,
+            "completions": 2
+          }
+        ]
+      },
+      {
+        "t": 28517.899999999907,
+        "surface": "#/voice",
+        "elements": [
+          {
+            "id": 0,
+            "element": "ai-tutor-room",
+            "attached": false,
+            "raf": false,
+            "buffer": null,
+            "css": null
+          },
+          {
+            "id": 1,
+            "element": "ai-tutor-robot",
+            "attached": false,
+            "raf": false,
+            "buffer": null,
+            "css": null,
+            "state": "unavailable",
+            "quality": "standard",
+            "submissions": 2,
+            "completions": 1
+          },
+          {
+            "id": 2,
+            "element": "ai-tutor-room",
+            "attached": true,
+            "frame": 9,
+            "draws": 63,
+            "tris": 25310,
+            "raf": false,
+            "buffer": [
+              665,
+              402
+            ],
+            "css": [
+              1024,
+              620
+            ]
+          },
+          {
+            "id": 3,
+            "element": "ai-tutor-robot",
+            "attached": true,
+            "frame": 41,
+            "draws": 85,
+            "tris": 44964,
+            "raf": true,
+            "buffer": [
+              665,
+              386
+            ],
+            "css": [
+              1024,
+              594
+            ],
+            "state": "unavailable",
+            "quality": "low",
+            "submissions": 9,
+            "completions": 8
+          }
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "case": "original_host_styles",
+      "original_report": "quality-v1/product-complete-2026-11-30T11-58-40.137Z-9/report.json",
+      "original_report_sha256": "2f3f1eb73e6d01a6755771259389d595c468aac62eebec4e4401c1d118e0daf8",
+      "manifest_sha256": "ad837c2c2f5b8aaec8b73b7e848b80acc7614927a191e1bc78dbdc5e143c89f3",
+      "manifest_git": {
+        "sha": "d36e3039f3f2feb1aa0aaac6769d726bb0bf938f",
+        "dirty": true
+      },
+      "browser": "158.0.8127.0",
+      "result": "FAIL",
+      "real_canvas_css_px": [
+        1024,
+        594
+      ],
+      "drawing_buffer_px": [
+        262,
+        152
+      ],
+      "room": {
+        "id": 2,
+        "element": "ai-tutor-room",
+        "attached": true,
+        "frame": 5,
+        "draws": 63,
+        "tris": 25310,
+        "raf": false,
+        "buffer": [
+          665,
+          402
+        ],
+        "css": [
+          1024,
+          620
+        ]
+      },
+      "sample_point": "admission timeout",
+      "readiness_diagnostics": {
+        "version": "b_renderer_diagnostics_v1",
+        "state": "unavailable",
+        "reason": "slow_renderer",
+        "frame_count": 8,
+        "first_draw_ms": 3335.2000000001863,
+        "first_ready_ms": null,
+        "last_gap_ms": 1926.2999999998137,
+        "max_gap_ms": 2625.4000000003725,
+        "stable_draws": 0,
+        "stable_ms": 0,
+        "gpu_completed_draws": 7,
+        "long_draw_gaps": 7,
+        "gpu_wait_ms": 1921.2000000001863,
+        "slow_gpu_samples": 8,
+        "frame_gaps_ms": [
+          2625.4000000003725,
+          2090.7999999998137,
+          1910.0999999996275,
+          1899.7000000001863,
+          1910.2999999998137,
+          1685.4000000003725,
+          1926.2999999998137
+        ],
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "buffer_width": 262,
+        "buffer_height": 152,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 8,
+          "draw_calls": 84,
+          "gpu_fences": 1
+        }
+      },
+      "requests": [],
+      "plans": 0,
+      "claims": 0,
+      "receipts": [],
+      "core_terminal": null,
+      "removed_home_elements": [
+        {
+          "element": "ai-tutor-room",
+          "attached": false,
+          "raf": false,
+          "buffer": null
+        },
+        {
+          "element": "ai-tutor-robot",
+          "attached": false,
+          "raf": false,
+          "buffer": null
+        }
+      ],
+      "browser_processes_and_targets": {
+        "closeProcessTypes": [
+          "browser",
+          "renderer",
+          "GPU",
+          "network.mojom.NetworkService"
+        ],
+        "targets": [
+          "page"
+        ]
+      }
+    },
+    {
+      "case": "broad_css_diagnostic",
+      "original_report": "quality-v1-css/product-complete-2026-11-30T12-00-22.071Z-10/report.json",
+      "original_report_sha256": "91994d0a0a4ee0e333267a538431bb9c8e3babfcd009f6b548d8ef7924533033",
+      "manifest_sha256": "2eb24167f90f0a450f51a0f1277a44833d61fd4cf02ece8c00d2d30b534c4732",
+      "manifest_git": {
+        "sha": "d36e3039f3f2feb1aa0aaac6769d726bb0bf938f",
+        "dirty": true
+      },
+      "browser": "158.0.8127.0",
+      "result": "PASS",
+      "real_canvas_css_px": [
+        1024,
+        594
+      ],
+      "drawing_buffer_px": [
+        366,
+        212
+      ],
+      "room": {
+        "id": 2,
+        "element": "ai-tutor-room",
+        "attached": true,
+        "frame": 5,
+        "draws": 63,
+        "tris": 25310,
+        "raf": false,
+        "buffer": [
+          665,
+          402
+        ],
+        "css": [
+          1024,
+          620
+        ]
+      },
+      "sample_point": "ready immediately before action",
+      "readiness_diagnostics": {
+        "version": "b_renderer_diagnostics_v1",
+        "state": "ready",
+        "reason": null,
+        "frame_count": 27,
+        "first_draw_ms": 241.90000000037253,
+        "first_ready_ms": 2750.4000000003725,
+        "last_gap_ms": 83.70000000018626,
+        "max_gap_ms": 781.0999999996275,
+        "stable_draws": 24,
+        "stable_ms": 1247.7000000001863,
+        "gpu_completed_draws": 26,
+        "long_draw_gaps": 2,
+        "gpu_wait_ms": 32.40000000037253,
+        "slow_gpu_samples": 2,
+        "frame_gaps_ms": [
+          781.0999999996275,
+          406,
+          75.40000000037253,
+          46.700000000186265,
+          50.5,
+          53.89999999944121,
+          112,
+          39.40000000037253,
+          70.79999999981374,
+          87.70000000018626,
+          42.89999999944121,
+          42.90000000037253,
+          49.799999999813735,
+          50.799999999813735,
+          49.40000000037253,
+          49.90000000037253,
+          49.89999999944121,
+          50.200000000186265,
+          50.200000000186265,
+          49.700000000186265,
+          49.89999999944121,
+          50.700000000186265,
+          56.5,
+          45.90000000037253,
+          63.69999999925494,
+          83.70000000018626
+        ],
+        "graphics_quality": "economy",
+        "motion_target_hz": 20,
+        "pixel_ratio": 0.3574999868869782,
+        "shadow_map_size": 0,
+        "buffer_width": 366,
+        "buffer_height": 212,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 8,
+          "draw_calls": 84,
+          "gpu_fences": 1
+        }
+      },
+      "requests": [
+        [
+          "POST",
+          "/api/companion/renderer/register",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/plan",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/renderer/observe",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/claim",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/receipt",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/receipt",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/execution/status",
+          200
+        ]
+      ],
+      "plans": 1,
+      "claims": 1,
+      "receipts": [
+        [
+          1,
+          "started"
+        ],
+        [
+          2,
+          "completed"
+        ]
+      ],
+      "core_terminal": {
+        "http": 200,
+        "state": "completed"
+      },
+      "removed_home_elements": [
+        {
+          "element": "ai-tutor-room",
+          "attached": false,
+          "raf": false,
+          "buffer": null
+        },
+        {
+          "element": "ai-tutor-robot",
+          "attached": false,
+          "raf": false,
+          "buffer": null
+        }
+      ],
+      "browser_processes_and_targets": {
+        "closeProcessTypes": [
+          "browser",
+          "renderer",
+          "GPU",
+          "network.mojom.NetworkService"
+        ],
+        "targets": [
+          "page"
+        ]
+      },
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          366,
+          212
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      }
+    },
+    {
+      "case": "conditional_d_patch",
+      "original_report": "quality-v1-conditional/product-complete-2026-11-30T12-04-41.756Z-9/report.json",
+      "original_report_sha256": "ccb0c89c7b496d17e9f38f8f0a2b52562cbc5970f854534f8ea3aaa4c151b96d",
+      "manifest_sha256": "a93ea5633ce1e929d71d987c4080909df69f3846c201f55830d8122fcc6bc6cd",
+      "manifest_git": {
+        "sha": "d36e3039f3f2feb1aa0aaac6769d726bb0bf938f",
+        "dirty": true
+      },
+      "browser": "158.0.8127.0",
+      "result": "PASS",
+      "real_canvas_css_px": [
+        1024,
+        594
+      ],
+      "drawing_buffer_px": [
+        262,
+        152
+      ],
+      "room": {
+        "id": 2,
+        "element": "ai-tutor-room",
+        "attached": true,
+        "frame": 5,
+        "draws": 63,
+        "tris": 25310,
+        "raf": false,
+        "buffer": [
+          665,
+          402
+        ],
+        "css": [
+          1024,
+          620
+        ]
+      },
+      "sample_point": "ready immediately before action",
+      "readiness_diagnostics": {
+        "version": "b_renderer_diagnostics_v1",
+        "state": "ready",
+        "reason": null,
+        "frame_count": 21,
+        "first_draw_ms": 276.79999999981374,
+        "first_ready_ms": 4578.799999999814,
+        "last_gap_ms": 66.5,
+        "max_gap_ms": 1573.5,
+        "stable_draws": 19,
+        "stable_ms": 1216.5999999996275,
+        "gpu_completed_draws": 21,
+        "long_draw_gaps": 2,
+        "gpu_wait_ms": 15.799999999813735,
+        "slow_gpu_samples": 2,
+        "frame_gaps_ms": [
+          1371.300000000745,
+          1573.5,
+          142.3999999994412,
+          65.90000000037253,
+          66.79999999981374,
+          66.20000000018626,
+          66.70000000018626,
+          67,
+          79.19999999925494,
+          128.1000000005588,
+          59.5,
+          66.29999999981374,
+          67,
+          67.79999999981374,
+          66,
+          66.79999999981374,
+          65.90000000037253,
+          66.70000000018626,
+          66.5,
+          66.5
+        ],
+        "graphics_quality": "minimal",
+        "motion_target_hz": 16,
+        "pixel_ratio": 0.2564406062069432,
+        "shadow_map_size": 0,
+        "buffer_width": 262,
+        "buffer_height": 152,
+        "last_release": null,
+        "resources": {
+          "listeners": 15,
+          "observers": 3,
+          "timers": 0,
+          "raf_pending": 1,
+          "geometries": 85,
+          "textures": 3,
+          "programs": 8,
+          "draw_calls": 84,
+          "gpu_fences": 0
+        }
+      },
+      "requests": [
+        [
+          "POST",
+          "/api/companion/renderer/register",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/plan",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/renderer/observe",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/claim",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/receipt",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/receipt",
+          200
+        ],
+        [
+          "POST",
+          "/api/companion/motion/execution/status",
+          200
+        ]
+      ],
+      "plans": 1,
+      "claims": 1,
+      "receipts": [
+        [
+          1,
+          "started"
+        ],
+        [
+          2,
+          "completed"
+        ]
+      ],
+      "core_terminal": {
+        "http": 200,
+        "state": "completed"
+      },
+      "removed_home_elements": [
+        {
+          "element": "ai-tutor-room",
+          "attached": false,
+          "raf": false,
+          "buffer": null
+        },
+        {
+          "element": "ai-tutor-robot",
+          "attached": false,
+          "raf": false,
+          "buffer": null
+        }
+      ],
+      "browser_processes_and_targets": {
+        "closeProcessTypes": [
+          "browser",
+          "renderer",
+          "GPU",
+          "network.mojom.NetworkService"
+        ],
+        "targets": [
+          "page"
+        ]
+      },
+      "webgl": {
+        "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "WebKit WebGL",
+        "device_pixel_ratio": 0.6499999761581421,
+        "buffer": [
+          262,
+          152
+        ],
+        "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "vendor": "Google Inc. (Google)",
+        "classification": "software"
+      }
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xiao Yu shared scene browser fixture</title>
+<style>
+  html, body { margin: 0; background: #edf1f3; }
+  #scene-stage { width: 500px; height: 350px; }
+  #scene-stage ai-tutor-robot { display: block; width: 100%; height: 100%; }
+</style>
+<main class="home-robot-scene has-room" id="scene-stage"></main>
+<script type="module" src="/assets/robot-companion.js"></script>
+<script type="module">
+  import * as THREE from '/assets/vendor/three/three.module.min.js';
+
+  const start = { x: -1.18, z: 1, yaw: 0 };
+  const target = { id: 'red-block', kind: 'target', x: 1.2, z: 1.16, halfX: 0.08, halfZ: 0.08,
+    height: 0.4, collidable: true, interactions: ['approach_entity', 'face_entity'] };
+  const post = { id: 'low-post', kind: 'obstacle', x: 0, z: 1.46, halfX: 0.025, halfZ: 0.025,
+    height: 0.35, collidable: true, interactions: [] };
+  const identity = { namespace: 'simulator', learner_id: 'scene-fixture-child', learner_epoch: 1,
+    session_id: 'scene-fixture-session', generation: 3 };
+  const copy = value => structuredClone(value);
+  function authority() {
+    const calls = { authorize: [], report: [], cancel: [] }, pending = new Map(), grants = new Map();
+    let deferNext = false;
+    function ack(goal, execution_id) {
+      return { status: 'accepted', task_id: goal.task_id, step_id: goal.step_id, execution_id };
+    }
+    const port = {
+      authorize(goal) {
+        calls.authorize.push(copy(goal));
+        const grant = { status: 'granted', version: 'b_scene_step_local_v1', goal: copy(goal),
+          execution_id: 'scripted-' + goal.step_id, deadline_ms: goal.deadline_ms };
+        grants.set(goal.step_id, grant);
+        if (!deferNext) return grant;
+        deferNext = false;
+        return new Promise(resolve => pending.set(goal.step_id, () => resolve(grant)));
+      },
+      isCurrent(goal, grant) {
+        const original = grants.get(goal.step_id);
+        return original?.execution_id === grant.execution_id && JSON.stringify(original.goal) === JSON.stringify(goal);
+      },
+      report(result) { calls.report.push(copy(result)); return ack(result.goal, result.execution_id); },
+      cancel(tuple) { calls.cancel.push(copy(tuple)); grants.delete(tuple.step_id); return ack(tuple, tuple.execution_id); },
+    };
+    return { calls, port, defer() { deferNext = true; }, deliver(step) {
+      const release = pending.get(step);
+      if (!release) throw Error('No deferred grant for ' + step);
+      pending.delete(step); release();
+    } };
+  }
+  function matrixPose(root) {
+    root.updateWorldMatrix(true, false);
+    const m = root.matrixWorld.elements;
+    return { x: m[12], y: m[13], z: m[14], yaw: Math.atan2(m[8], m[10]) };
+  }
+  function canvases(node, found = []) {
+    for (const element of node.querySelectorAll('*')) {
+      if (element instanceof HTMLCanvasElement) found.push(element);
+      if (element.shadowRoot) canvases(element.shadowRoot, found);
+    }
+    return found;
+  }
+  window.sceneFixture = { THREE, start, target, post, identity, authority, matrixPose, canvases,
+    robot() {
+      const robot = document.createElement('ai-tutor-robot');
+      robot.setAttribute('character', 'robot');
+      robot.setAttribute('mood', 'idle');
+      document.querySelector('#scene-stage').append(robot);
+      return robot;
+    } };
+
+  window.sceneFixture.mount = async function (name, options = {}) {
+    const { CompanionSceneHost } = await import('/assets/companion-scene-host.js');
+    const robot = this.robot(), auth = authority(), states = [];
+    const entities = options.entities ?? [target];
+    const host = new CompanionSceneHost({ element: robot, runtimeId: 'fixture-' + name,
+      initialPose: options.start ?? start, entities, authority: auth.port,
+      onState: state => states.push({ at: performance.now(), status: state.status, reason: state.reason, step: state.goal?.step_id }) });
+    const root = robot._scene.getObjectByName('xiaoyu_root');
+    function sample() {
+      const s = host.snapshot(), w = s.world, d = robot.getRendererDiagnostics();
+      return { at: performance.now(), tick: w.tick, observation_seq: w.observation_seq, status: s.controller.status,
+        actual: matrixPose(root), world: w.robot, frame: d.frame_count, gpu_draws: d.gpu_completed_draws };
+    }
+    function goal(step, kind = 'approach_entity', targetId = target.id) {
+      const w = host.snapshot().world, e = w.entities.find(e => e.id === targetId);
+      return { task_id: 'scripted-task-' + name, step_id: step, activity_scope: 'fixture-activity',
+        expected_identity: copy(identity), generation: identity.generation, kind, target_id: targetId,
+        max_distance: 0.12, deadline_ms: performance.now() + 16000,
+        dependencies: { runtime_id: w.runtime_id, target_id: targetId, target_revision: e.revision,
+          collision_revision: w.collision_revision } };
+    }
+    function graph() {
+      const scene = robot._scene, room = scene.getObjectByName('companion_room_geometry'),
+        group = scene.getObjectByName('companion_semantic_world'), renderer = robot._renderer;
+      scene.updateMatrixWorld(true);
+      const world = host.snapshot().world;
+      const meshes = world.entities.map(e => {
+        const mesh = group.getObjectByName('scene_entity_' + e.id), box = new THREE.Box3().setFromObject(mesh);
+        return { id: mesh.userData.entityId, revision: mesh.userData.entityRevision, parent: mesh.parent === group,
+          centre: box.getCenter(new THREE.Vector3()).toArray(), size: box.getSize(new THREE.Vector3()).toArray(),
+          depthTest: mesh.material.depthTest, depthWrite: mesh.material.depthWrite };
+      });
+      const surface = canvases(document), gl = renderer.getContext(), attrs = gl.getContextAttributes();
+      return { canvases: surface.length, renderer_owns_canvas: surface[0] === renderer.domElement && gl.canvas === surface[0],
+        depth: attrs.depth, depth_bits: gl.getParameter(gl.DEPTH_BITS), room_shared: Boolean(room && room.parent === group && group.parent === scene),
+        root_shared: root.parent === scene, camera: robot._camera.type, meshes, footprint: world.footprint,
+        support: world.walkable_bounds, collisions: world.collision_revision };
+    }
+    async function observe(before, first, step) {
+      const samples = [first];
+      const end = performance.now() + 18000;
+      while (['running', 'reporting', 'authorizing'].includes(host.snapshot().controller.status)) {
+        if (performance.now() >= end) throw Error('Fixture observation deadline');
+        await new Promise(requestAnimationFrame);
+        if (samples.length < 1600) samples.push(sample()); else throw Error('Trace exceeded its bound');
+      }
+      const s = host.snapshot();
+      return { before, terminal: s.controller, presentation: s.last_presentation, samples,
+        handoff: host.gestureHandoff(), reports: copy(auth.calls.report.filter(r => r.goal.step_id === step)) };
+    }
+    function execute(step, kind) {
+      const first = sample();
+      return observe(host.start(goal(step, kind)), first, step);
+    }
+    function occlusionRays() {
+      const { _scene: scene, _camera: camera, _renderer: renderer } = robot;
+      scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+      const screen = renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
+      const prop = scene.getObjectByName('scene_entity_visual-screen');
+      function visible(mesh) {
+        for (let obj = mesh; obj; obj = obj.parent) if (!obj.visible) return false;
+        return mesh.isMesh && mesh.material.visible !== false && mesh.material.depthTest !== false
+          && !(mesh.material.transparent && mesh.material.opacity < 0.99);
+      }
+      function under(mesh, parent) { for (let m = mesh; m; m = m.parent) if (m === parent) return true; return false; }
+      const feet = robot._characters.robot._feet;
+      const rays = [];
+      for (const foot of feet) {
+        const box = new THREE.Box3().setFromObject(foot), xs = [], ys = [];
+        for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+          const ndc = new THREE.Vector3(x, y, z).project(camera);
+          xs.push(screen.x + (ndc.x + 1) / 2 * screen.width); ys.push(screen.y + (1 - ndc.y) / 2 * screen.height);
+        }
+        for (let y = Math.ceil(Math.min(...ys)); y <= Math.max(...ys); y += 3) {
+          for (let x = Math.ceil(Math.min(...xs)); x <= Math.max(...xs); x += 3) {
+            ray.setFromCamera(new THREE.Vector2(2 * (x + 0.5 - screen.x) / screen.width - 1,
+              1 - 2 * (y + 0.5 - screen.y) / screen.height), camera);
+            const quick = ray.intersectObjects([prop, foot], true).filter(h => visible(h.object));
+            if (quick[0]?.object !== prop || !quick.some(h => under(h.object, foot))) continue;
+            const hits = ray.intersectObjects(scene.children, true).filter(h => visible(h.object));
+            const behind = hits.find(h => h.object !== prop);
+            if (hits[0]?.object === prop && behind && under(behind.object, root)) {
+              rays.push({ x, y, surface_distance: hits[0].distance, actor_distance: behind.distance,
+                actor_surface: behind.object.geometry.type });
+              if (rays.length === 30) return rays;
+            }
+          }
+        }
+      }
+      return rays;
+    }
+    async function wave() {
+      const { CompanionExecutionBridge } = await import('/assets/companion-execution-bridge.js');
+      const { normalizeBinding } = await import('/assets/companion-motion-controller.js');
+      const calls = { plan: [], claim: [], local: [], delivered: [] }, arm = robot._characters.robot._arms.find(a => a.userData.side === 1);
+      const read = () => ({ at: performance.now(), root: matrixPose(root), shoulder_z: arm.rotation.z,
+        frame: robot.getRendererDiagnostics().frame_count, gpu_draws: robot.getRendererDiagnostics().gpu_completed_draws });
+      const onReceipt = event => calls.local.push({ ...copy(event.detail), read: read() });
+      robot.addEventListener('motion-receipt', onReceipt);
+      const bridge = new CompanionExecutionBridge({ robot, contract: { version: 'scene-scripted-c1-fixture', commit_sha: '0'.repeat(40) },
+        transport: {
+          plan: async request => {
+            calls.plan.push({ at: performance.now(), request_id: request.request_id });
+            return { status: 'planned_only', request_id: request.request_id };
+          },
+          claim: async request => {
+            const execution_id = 'scripted-wave-' + crypto.randomUUID();
+            calls.claim.push({ at: performance.now(), request_id: request.request_id, execution_id });
+            return { bridge_version: 'b_renderer_v1', status: 'authorized', ...normalizeBinding(request),
+              request_id: request.request_id, execution_id, deadline_ms: performance.now() + 5000, source: 'explicit_user',
+              plan: { protocol_version: 1, plan_id: request.request_id, duration_ms: 1200, action: 'wave',
+                root_motion: { kind: 'stay' }, keyframes: [] } };
+          },
+          receipt: async ({ signal, contract, owner_token, ...receipt }) => {
+            calls.delivered.push(copy(receipt)); return { ...receipt, accepted: true };
+          },
+          cancel: async () => ({ cancelled: true }),
+        } });
+      try {
+        const pre = read(), binding = bridge.bind(identity);
+        const request = binding.ok ? await bridge.requestWave({ instruction: 'wave' }) : null;
+        const samples = [], until = performance.now() + 5000;
+        while (request?.ok && !calls.local.some(r => r.status !== 'started') && performance.now() < until) {
+          await new Promise(requestAnimationFrame); samples.push(read());
+        }
+        await bridge.flushReceipts();
+        return { pre, binding, request, calls, samples, end: read() };
+      } finally { bridge.dispose(); robot.removeEventListener('motion-receipt', onReceipt); }
+    }
+    window.activeScene = { host, robot, auth, states, sample, goal, graph, execute, observe, root, occlusionRays, wave };
+    return graph();
+  };
+</script>

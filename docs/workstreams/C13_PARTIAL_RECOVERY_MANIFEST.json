@@ -1,0 +1,41 @@
+{
+  "kind": "PARTIAL_CHECKPOINT_RECOVERY_NOT_FINAL_CANDIDATE",
+  "base": "c0080c3546347cd624f2402351d6fff5d70ee2f3",
+  "remote_checkpoint": "41f5a9d647db7c112af7f99f002d613a98ce50e4",
+  "last_reported_local_head_not_recovered": "0f8dd59d9e0a9277cbfcfc26872d8861c6a03851",
+  "last_reported_code_candidate_not_recovered": "5b01957b4e6804775b58e06f0fad33afc4b4c3e1",
+  "source": "Pro_C_v1.3_partial_recovery_20261201.zip retrieved from Library. Verified six original SHA-256 hashes locally; reconstructed blobs then checked exact Git identities.",
+  "files": [
+    {
+      "path": "rust/ai-tutor/src/omni_lifecycle.rs",
+      "git_blob": "96bff4fc8d8a086faf9d88619234bc59d7d3a67d",
+      "sha256": "36e269a2ef3df6924a2987f352a6941e72422aa79e61c5bc5360fde3f5893faf"
+    },
+    {
+      "path": "rust/ai-tutor/src/runtime_observations.rs",
+      "git_blob": "c3c4fed5a3f024b2c4b5bdf5ad4fa3e96efa5309",
+      "sha256": "a69f5d51451f05a1110c89bf0c1c898f853cbf7a14b6d6c09233763d791c8101"
+    },
+    {
+      "path": "rust/ai-tutor/src/gpu_resource_policy.rs",
+      "git_blob": "d455b3196af161eee07c8fae00983796516c99e0",
+      "sha256": "ecf6facc1a5ce37492be0e7eb54abd3c80a43f63ae6a55e8dd7d94c55541d8fd"
+    },
+    {
+      "path": "scripts/omni-service/inference_lifecycle.py",
+      "git_blob": "de494905728f774a98e7b0f54bb463580505fc32",
+      "sha256": "75926641925f5f505501085912b8ac0634716cf605a5198b338e7f63560efb90"
+    },
+    {
+      "path": "scripts/omni-service/managed_owner.py",
+      "git_blob": "8d7cd825098e93a3fd935be7d2870c5e05607f6d",
+      "sha256": "f42879c96656b6733e0d9e89eea481f53c592a1e37584179c964ca752882a111"
+    },
+    {
+      "path": "scripts/omni-service/server.py",
+      "git_blob": "b9fe38484cfeb7253526e26a367fe1dc550c4bea",
+      "sha256": "929a00761f12031ad867a059ee4b583d10d23c068e14ab3d64d1d6f715c45c1f"
+    }
+  ],
+  "status": "Not a release candidate. Full C Rust transport/owner wiring, teaching reply producer, original tests and evidence are absent. Do not merge this recovery branch wholesale."
+}

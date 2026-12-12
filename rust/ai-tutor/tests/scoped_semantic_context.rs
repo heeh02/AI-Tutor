@@ -1,6 +1,6 @@
 //! Temporary SQLite and synthetic unit vectors. No encoder, model or device.
 use ai_tutor::{
-    context::{build_context, build_context_with_semantic, memory_recall_query},
+    context::{build_context, build_context_with_semantic, session_recall_query},
     memory_embedding::EmbeddingProfile,
     store::{CandidateRanking, QueryEmbedding, RecallCandidate, Store, s},
 };
@@ -315,10 +315,12 @@ fn activity_chain_and_owner_filter_precede_dense_top_five() -> Result<()> {
 #[test]
 fn semantic_context_keeps_continuation_current_input_and_requires_the_exact_query() -> Result<()> {
     let f = Fixture::new()?;
-    let (mid, origin) = f.add(&f.sid, "remembered observation", "reported_progress")?;
+    let story = f.store.create_session_with_kind(&f.lid, "story")?;
+    let original_sid = s(&story, "session_id");
+    let (mid, origin) = f.add(original_sid, "remembered observation", "reported_progress")?;
     f.cache(&mid, &vector(1.0, 0.0))?;
-    f.store.finish_session(&f.sid)?;
-    let sid = f.continue_from(&f.sid, &f.sid, "explicit-selection")?;
+    f.store.finish_session(original_sid)?;
+    let sid = f.continue_from(original_sid, original_sid, "explicit-selection")?;
     let text = "How did that comparison go?";
     let input = f.store.record_education_event(
         &f.lid,
@@ -384,8 +386,8 @@ fn semantic_context_keeps_continuation_current_input_and_requires_the_exact_quer
         "learner_statement",
         &json!({"text":continuation_text}),
     )?;
-    let query = memory_recall_query(continuation_text, "").unwrap();
-    ensure!(query != continuation_text);
+    let query = session_recall_query(&f.store, &session, continuation_text)?;
+    ensure!(query.contains("故事") && session["activity_kind"] == "story");
     ensure!(
         build_context_with_semantic(
             &f.store,
@@ -410,7 +412,7 @@ fn semantic_context_keeps_continuation_current_input_and_requires_the_exact_quer
         continuation_text,
         s(&input, "event_id"),
         &json!({}),
-        query,
+        &query,
         QueryEmbedding {
             model_key: &f.key,
             values: &vector(1.0, 0.0),

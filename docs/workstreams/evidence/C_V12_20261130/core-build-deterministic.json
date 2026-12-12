@@ -1,0 +1,16 @@
+{
+  "candidate_sha": "4c55c0c874c064fc5f9f335910dbc32086b46a71",
+  "command": [
+    "/workspace/scratch/1483dbc38674/c12-cargo",
+    "test",
+    "--locked",
+    "-p",
+    "ai-tutor",
+    "--lib",
+    "--no-run"
+  ],
+  "MALLOC_ARENA_MAX": "2",
+  "exit_code": 0,
+  "elapsed_seconds": 62.651,
+  "max_rss_kib_rusage_children": 2075268
+}

@@ -1,0 +1,53 @@
+{
+  "source_root": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9",
+  "files": [
+    {
+      "relative_path": "compile.log",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/compile.log",
+      "bytes": 2440,
+      "sha256": "8a9dc2873319d23d7a90cc6aade9a1d469fc66f95c6b9fee01f4f2bc59a73b09"
+    },
+    {
+      "relative_path": "motion/case.log",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/motion/case.log",
+      "bytes": 1545,
+      "sha256": "a56aacf0d833c538d760742704d62928c8d45f981b9b83530e4e6dc51a8f4ac5"
+    },
+    {
+      "relative_path": "motion/failure-1.png",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/motion/failure-1.png",
+      "bytes": 238738,
+      "sha256": "78d4e6f35ae5ebd55472fb17187e162a3c68cb080847ec3ab9bf9dc781fc75be"
+    },
+    {
+      "relative_path": "motion/failure.json",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/motion/failure.json",
+      "bytes": 12593,
+      "sha256": "0be730b5500d4701e399ed10915e74ebcdc0f323a16f13a006bf718dfa55c881"
+    },
+    {
+      "relative_path": "motion/failure.sqlite3",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/motion/failure.sqlite3",
+      "bytes": 425984,
+      "sha256": "42aef5dfa59c59337459f83844bb0e5cb1329004ed9d6717b299d1c580c1bcaf"
+    },
+    {
+      "relative_path": "motion/run-error.json",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/motion/run-error.json",
+      "bytes": 58,
+      "sha256": "11df55b9e01504d7553d72cb95f9f6a3432d6e2372b2e161494a17ea68d86690"
+    },
+    {
+      "relative_path": "motion/trace.zip",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/motion/trace.zip",
+      "bytes": 24485705,
+      "sha256": "1a0fc815ecbeb88b65065da8f8276c0b7653e01d4d42562ffa710cd46f1c324a"
+    },
+    {
+      "relative_path": "summary.json",
+      "source_path": "/tmp/d12-unmount-proof-0e_irb_l/results/20261130T132746Z-mwj5chb9/summary.json",
+      "bytes": 2035,
+      "sha256": "b407cf2f467ce5d111e35562e48e974f6bc1bedccf8c961ee8b7cce79aa06524"
+    }
+  ]
+}

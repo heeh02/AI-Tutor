@@ -15,9 +15,20 @@ pub(super) struct ReviewRun {
 }
 
 impl Workstation {
+    fn selected_review_context(&self, lid: &str, sid: &str) -> Result<(String, Value)> {
+        let (namespace, selected) = self
+            .current
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow!("请先选择学习者档案"))?;
+        ensure!(selected == sid, "会话已过期，请先选择该档案");
+        let context = self.stores.lock().unwrap()[&namespace].memory_review_context(lid, sid)?;
+        Ok((namespace, context))
+    }
+
     pub(super) fn memory_review_snapshot(&self, lid: &str, sid: &str) -> Result<Value> {
-        let (namespace, session) = self.active(sid)?;
-        ensure!(session["learner_id"] == lid, "记忆整理档案与会话不一致");
+        let (namespace, _) = self.selected_review_context(lid, sid)?;
         let mut value = self.stores.lock().unwrap()[&namespace].memory_review_snapshot(lid, sid)?;
         value["provider_available"] = self.provider.status()["available"].clone();
         value["worker_busy"] = json!(!self.memory_worker.is_idle());
@@ -67,19 +78,17 @@ impl Workstation {
         )?;
         let _control = self.control.lock().await;
         ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
-        let (namespace, session) = self.writable(sid)?;
-        ensure!(session["learner_id"] == lid, "记忆整理档案与会话不一致");
-        {
-            let stores = self.stores.lock().unwrap();
-            ensure!(
-                data["expected_generation"].as_i64() == session["generation"].as_i64()
-                    && data["expected_state_revision"].as_i64()
-                        == session["state_revision"].as_i64()
-                    && data["expected_epoch"].as_i64()
-                        == stores[&namespace].learner(lid)?["epoch"].as_i64(),
-                "学习记录已变化，请刷新后再整理"
-            );
-        }
+        let (namespace, context) = self.selected_review_context(lid, sid)?;
+        ensure!(
+            context["session_status"] != "finished",
+            "会话已结束，请开始新活动"
+        );
+        ensure!(
+            data["expected_generation"] == context["generation"]
+                && data["expected_state_revision"] == context["state_revision"]
+                && data["expected_epoch"] == context["epoch"],
+            "学习记录已变化，请刷新后再整理"
+        );
         let existing = self
             .manual_memory_review
             .lock()
@@ -107,9 +116,10 @@ impl Workstation {
             "请先完成当前对话或录音，再整理学习线索"
         );
         let limits = MemoryJobLimits::default();
-        let snapshot = self.stores.lock().unwrap()[&namespace].prepare_memory_review(
+        let snapshot = self.stores.lock().unwrap()[&namespace].prepare_memory_review_if_current(
             lid,
             sid,
+            data,
             &limits,
             chrono::Utc::now().timestamp_millis(),
         )?;
@@ -175,8 +185,7 @@ impl Workstation {
 
     pub(super) async fn cancel_memory_review(&self, lid: &str, sid: &str) -> Result<Value> {
         let _control = self.control.lock().await;
-        let (namespace, session) = self.active(sid)?;
-        ensure!(session["learner_id"] == lid, "记忆整理档案与会话不一致");
+        let (namespace, _) = self.selected_review_context(lid, sid)?;
         let cancellation = self
             .manual_memory_review
             .lock()
@@ -204,8 +213,11 @@ impl Workstation {
     ) -> Result<Value> {
         let _control = self.control.lock().await;
         ensure!(!self.shutting_down.load(Ordering::SeqCst), "工作台正在关闭");
-        let (namespace, session) = self.writable(sid)?;
-        ensure!(session["learner_id"] == lid, "记忆整理档案与会话不一致");
+        let (namespace, context) = self.selected_review_context(lid, sid)?;
+        ensure!(
+            context["session_status"] != "finished",
+            "会话已结束，请开始新活动"
+        );
         // Do not call cancel(): its generation change would invalidate the very
         // snapshot the user is reviewing. Store rechecks versions transactionally.
         let result = self.stores.lock().unwrap()[&namespace].review_memory_candidate(

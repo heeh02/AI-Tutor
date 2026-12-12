@@ -1,0 +1,1156 @@
+TAP version 13
+# Subtest: producer examples adapt register/plan/fresh observation/claim without crossing epochs
+ok 1 - producer examples adapt register/plan/fresh observation/claim without crossing epochs
+  ---
+  duration_ms: 13.768088
+  type: 'test'
+  ...
+# Subtest: claim duplicates retain earliest lease, same execution and a new observation sequence
+ok 2 - claim duplicates retain earliest lease, same execution and a new observation sequence
+  ---
+  duration_ms: 4.82125
+  type: 'test'
+  ...
+# Subtest: late, started, foreign, wrong-source or wider claim cannot authorize rendering
+ok 3 - late, started, foreign, wrong-source or wider claim cannot authorize rendering
+  ---
+  duration_ms: 32.405968
+  type: 'test'
+  ...
+# Subtest: legacy planning and stale candidate binding never select executable C1
+ok 4 - legacy planning and stale candidate binding never select executable C1
+  ---
+  duration_ms: 2.431882
+  type: 'test'
+  ...
+# Subtest: local profile, pin and request ID limits fail before any remote call
+ok 5 - local profile, pin and request ID limits fail before any remote call
+  ---
+  duration_ms: 8.523429
+  type: 'test'
+  ...
+# Subtest: claim uses current real root and rejects stale observation ACK, not guessed origin
+ok 6 - claim uses current real root and rejects stale observation ACK, not guessed origin
+  ---
+  duration_ms: 2.11283
+  type: 'test'
+  ...
+# Subtest: each changed local epoch gets a fresh wire mount and exact known predecessor
+ok 7 - each changed local epoch gets a fresh wire mount and exact known predecessor
+  ---
+  duration_ms: 2.667487
+  type: 'test'
+  ...
+# Subtest: ambiguous registration retries identical body before a different local mount registers
+ok 8 - ambiguous registration retries identical body before a different local mount registers
+  ---
+  duration_ms: 1.9341
+  type: 'test'
+  ...
+# Subtest: concurrent registration recovery joins one exact retry and keeps its confirmed mapping
+ok 9 - concurrent registration recovery joins one exact retry and keeps its confirmed mapping
+  ---
+  duration_ms: 1.569509
+  type: 'test'
+  ...
+# Subtest: concurrent plans on one local tuple share a single registered wire mount
+ok 10 - concurrent plans on one local tuple share a single registered wire mount
+  ---
+  duration_ms: 2.249667
+  type: 'test'
+  ...
+# Subtest: abort before registration dispatch never creates a remote mount during cleanup
+ok 11 - abort before registration dispatch never creates a remote mount during cleanup
+  ---
+  duration_ms: 1.467656
+  type: 'test'
+  ...
+# Subtest: definitive first-claim rejection does not cap a later newly issued lease
+ok 12 - definitive first-claim rejection does not cap a later newly issued lease
+  ---
+  duration_ms: 1.627888
+  type: 'test'
+  ...
+# Subtest: an unusably short observed replay lease cannot be revived by a faster retry
+ok 13 - an unusably short observed replay lease cannot be revived by a faster retry
+  ---
+  duration_ms: 2.640196
+  type: 'test'
+  ...
+# Subtest: same-request concurrent claims serialize so a late rejection cannot restore an old deadline
+ok 14 - same-request concurrent claims serialize so a late rejection cannot restore an old deadline
+  ---
+  duration_ms: 4.956854
+  type: 'test'
+  ...
+# Subtest: old binding and cancellation-ignoring replies cannot revive a claim
+ok 15 - old binding and cancellation-ignoring replies cannot revive a claim
+  ---
+  duration_ms: 1.535488
+  type: 'test'
+  ...
+# Subtest: receipt request is narrow and only the matching actual report is ACKed
+ok 16 - receipt request is narrow and only the matching actual report is ACKed
+  ---
+  duration_ms: 1.071868
+  type: 'test'
+  ...
+# Subtest: definitive stale receipt is quarantined as unconfirmed; transient outage remains retryable
+ok 17 - definitive stale receipt is quarantined as unconfirmed; transient outage remains retryable
+  ---
+  duration_ms: 0.96668
+  type: 'test'
+  ...
+# Subtest: full async bridge preserves actual receipts before hidden cancellation on C1
+ok 18 - full async bridge preserves actual receipts before hidden cancellation on C1
+  ---
+  duration_ms: 4.665584
+  type: 'test'
+  ...
+# Subtest: wire reason mapping keeps privacy/device and visibility domains explicit
+ok 19 - wire reason mapping keeps privacy/device and visibility domains explicit
+  ---
+  duration_ms: 0.21856
+  type: 'test'
+  ...
+# Subtest: profile changes and renderer errors retire the captured wire mount through the coordinator
+ok 20 - profile changes and renderer errors retire the captured wire mount through the coordinator
+  ---
+  duration_ms: 6.925697
+  type: 'test'
+  ...
+# Subtest: pinned v2 coordinator claims and delivers controller receipts for named-rest
+ok 21 - pinned v2 coordinator claims and delivers controller receipts for named-rest
+  ---
+  duration_ms: 22.13401
+  type: 'test'
+  ...
+# Subtest: pinned v2 coordinator claims and delivers controller receipts for named-wave
+ok 22 - pinned v2 coordinator claims and delivers controller receipts for named-wave
+  ---
+  duration_ms: 12.087671
+  type: 'test'
+  ...
+# Subtest: pinned v2 coordinator claims and delivers controller receipts for named-nod
+ok 23 - pinned v2 coordinator claims and delivers controller receipts for named-nod
+  ---
+  duration_ms: 2.587016
+  type: 'test'
+  ...
+# Subtest: pinned v2 coordinator claims and delivers controller receipts for named-listen
+ok 24 - pinned v2 coordinator claims and delivers controller receipts for named-listen
+  ---
+  duration_ms: 2.352151
+  type: 'test'
+  ...
+# Subtest: pinned v2 coordinator claims and delivers controller receipts for named-think
+ok 25 - pinned v2 coordinator claims and delivers controller receipts for named-think
+  ---
+  duration_ms: 2.837674
+  type: 'test'
+  ...
+# Subtest: pinned v2 coordinator claims and delivers controller receipts for arm-left
+ok 26 - pinned v2 coordinator claims and delivers controller receipts for arm-left
+  ---
+  duration_ms: 6.394485
+  type: 'test'
+  ...
+# Subtest: pinned v2 coordinator claims and delivers controller receipts for arm-right
+ok 27 - pinned v2 coordinator claims and delivers controller receipts for arm-right
+  ---
+  duration_ms: 6.366042
+  type: 'test'
+  ...
+# Subtest: v2 refuses the default wave mount, changed capabilities and a foreign plan identity or action
+ok 28 - v2 refuses the default wave mount, changed capabilities and a foreign plan identity or action
+  ---
+  duration_ms: 7.681729
+  type: 'test'
+  ...
+# Subtest: a named claim must match its candidate, motion execution ID, duration and bounded v2 lease
+ok 29 - a named claim must match its candidate, motion execution ID, duration and bounded v2 lease
+  ---
+  duration_ms: 12.167852
+  type: 'test'
+  ...
+# Subtest: foreign or incomplete local joint reservations cannot reach a wire claim
+ok 30 - foreign or incomplete local joint reservations cannot reach a wire claim
+  ---
+  duration_ms: 6.35131
+  type: 'test'
+  ...
+# Subtest: every accepted joint observation must echo the reserved joint table and actual sequence
+ok 31 - every accepted joint observation must echo the reserved joint table and actual sequence
+  ---
+  duration_ms: 10.30573
+  type: 'test'
+  ...
+# Subtest: an authorized wire envelope cannot seal a foreign or incomplete start-pose proof
+ok 32 - an authorized wire envelope cannot seal a foreign or incomplete start-pose proof
+  ---
+  duration_ms: 31.6384
+  type: 'test'
+  ...
+# Subtest: both start and execution deadlines charge the round trip and can only tighten on replay
+ok 33 - both start and execution deadlines charge the round trip and can only tighten on replay
+  ---
+  duration_ms: 2.373984
+  type: 'test'
+  ...
+# Subtest: a first response after the 250 ms capture window cannot authorize or revive its request
+ok 34 - a first response after the 250 ms capture window cannot authorize or revive its request
+  ---
+  duration_ms: 1.464511
+  type: 'test'
+  ...
+# Subtest: concurrent claims retain a single observed pose, original proof and execution ID
+ok 35 - concurrent claims retain a single observed pose, original proof and execution ID
+  ---
+  duration_ms: 13.692654
+  type: 'test'
+  ...
+# Subtest: ambiguous observe and claim retry only the original capture, sequence and deadline
+ok 36 - ambiguous observe and claim retry only the original capture, sequence and deadline
+  ---
+  duration_ms: 2.421316
+  type: 'test'
+  ...
+# Subtest: a replay may reduce remaining time but cannot substitute a different original pose
+ok 37 - a replay may reduce remaining time but cannot substitute a different original pose
+  ---
+  duration_ms: 4.219491
+  type: 'test'
+  ...
+# Subtest: cancellation releases this exact capture before a remote failure; a late claim cannot seal it
+ok 38 - cancellation releases this exact capture before a remote failure; a late claim cannot seal it
+  ---
+  duration_ms: 1.6095
+  type: 'test'
+  ...
+# Subtest: cancelling during renderer registration also prevents the queued request from acquiring an arm
+ok 39 - cancelling during renderer registration also prevents the queued request from acquiring an arm
+  ---
+  duration_ms: 0.936804
+  type: 'test'
+  ...
+# Subtest: a synchronous cancellation inside reserve releases the returned reservation before observing it
+ok 40 - a synchronous cancellation inside reserve releases the returned reservation before observing it
+  ---
+  duration_ms: 1.04654
+  type: 'test'
+  ...
+# Subtest: unmount while the pose observation is in flight blocks its late acknowledgement and wire claim
+ok 41 - unmount while the pose observation is in flight blocks its late acknowledgement and wire claim
+  ---
+  duration_ms: 1.210468
+  type: 'test'
+  ...
+# Subtest: mount retirement through another request releases the pending arm and rejects a late claim
+ok 42 - mount retirement through another request releases the pending arm and rejects a late claim
+  ---
+  duration_ms: 1.534006
+  type: 'test'
+  ...
+# Subtest: time spent synchronously confirming a pose cannot return a grant past the start window
+ok 43 - time spent synchronously confirming a pose cannot return a grant past the start window
+  ---
+  duration_ms: 1.439493
+  type: 'test'
+  ...
+# Subtest: a receipt acknowledgement must carry the original arm proof with a nonincreasing remaining window
+ok 44 - a receipt acknowledgement must carry the original arm proof with a nonincreasing remaining window
+  ---
+  duration_ms: 12.41813
+  type: 'test'
+  ...
+# Subtest: a named receipt acknowledgement cannot attach a trajectory pose proof
+ok 45 - a named receipt acknowledgement cannot attach a trajectory pose proof
+  ---
+  duration_ms: 0.994091
+  type: 'test'
+  ...
+# Subtest: a definitive motion_start_pose_stale for a genuine started receipt stops the owned trajectory
+ok 46 - a definitive motion_start_pose_stale for a genuine started receipt stops the owned trajectory
+  ---
+  duration_ms: 2.722
+  type: 'test'
+  ...
+# Subtest: a definitive motion_start_pose_epoch for a genuine started receipt stops the owned trajectory
+ok 47 - a definitive motion_start_pose_epoch for a genuine started receipt stops the owned trajectory
+  ---
+  duration_ms: 2.505273
+  type: 'test'
+  ...
+# Subtest: a definitive motion_execution_revoked for a genuine started receipt stops the owned trajectory
+ok 48 - a definitive motion_execution_revoked for a genuine started receipt stops the owned trajectory
+  ---
+  duration_ms: 2.56329
+  type: 'test'
+  ...
+# Subtest: an old page’s delayed start rejection cannot retire a replacement binding
+ok 49 - an old page’s delayed start rejection cannot retire a replacement binding
+  ---
+  duration_ms: 3.511261
+  type: 'test'
+  ...
+# Subtest: extended named requests retain click action and use the same receipt path
+ok 50 - extended named requests retain click action and use the same receipt path
+  ---
+  duration_ms: 22.573313
+  type: 'test'
+  ...
+# Subtest: explicit keyframe request reaches the live preflight port only on the v2 profile
+ok 51 - explicit keyframe request reaches the live preflight port only on the v2 profile
+  ---
+  duration_ms: 4.963505
+  type: 'test'
+  ...
+# Subtest: wave convenience and explicit intent reject a differently authorized action
+ok 52 - wave convenience and explicit intent reject a differently authorized action
+  ---
+  duration_ms: 4.78814
+  type: 'test'
+  ...
+# Subtest: reentrant bind cannot adopt a new coordinator after cancelling the old identity
+ok 53 - reentrant bind cannot adopt a new coordinator after cancelling the old identity
+  ---
+  duration_ms: 2.00065
+  type: 'test'
+  ...
+# Subtest: stale event detail cannot erase the coordinator bound by an earlier listener
+ok 54 - stale event detail cannot erase the coordinator bound by an earlier listener
+  ---
+  duration_ms: 1.021973
+  type: 'test'
+  ...
+# Subtest: dispose cancels actual held execution even before the hidden renderer callback runs
+ok 55 - dispose cancels actual held execution even before the hidden renderer callback runs
+  ---
+  duration_ms: 1.733718
+  type: 'test'
+  ...
+# Subtest: actual lifecycle terminal is sent before server mount retirement, including idle registration
+ok 56 - actual lifecycle terminal is sent before server mount retirement, including idle registration
+  ---
+  duration_ms: 1.901882
+  type: 'test'
+  ...
+# Subtest: pending planning cancellation never waits on an unrelated hung old receipt
+ok 57 - pending planning cancellation never waits on an unrelated hung old receipt
+  ---
+  duration_ms: 1.922973
+  type: 'test'
+  ...
+# Subtest: definitively inadmissible old receipts remain unconfirmed and cannot block a new mount
+ok 58 - definitively inadmissible old receipts remain unconfirmed and cannot block a new mount
+  ---
+  duration_ms: 2.476479
+  type: 'test'
+  ...
+# Subtest: Core rejecting a first-frame pose stops only the still-owned live execution
+ok 59 - Core rejecting a first-frame pose stops only the still-owned live execution
+  ---
+  duration_ms: 4.391621
+  type: 'test'
+  ...
+# Subtest: a delayed first-frame pose rejection cannot cancel a newer bound action
+ok 60 - a delayed first-frame pose rejection cannot cancel a newer bound action
+  ---
+  duration_ms: 4.901761
+  type: 'test'
+  ...
+# Subtest: a superseded mount or an acknowledged historical start ends only the local live grant
+ok 61 - a superseded mount or an acknowledged historical start ends only the local live grant
+  ---
+  duration_ms: 8.326412
+  type: 'test'
+  ...
+# Subtest: saved candidate is claimed by ID; only rendered execution produces receipts
+ok 62 - saved candidate is claimed by ID; only rendered execution produces receipts
+  ---
+  duration_ms: 2.686676
+  type: 'test'
+  ...
+# Subtest: planned_only is never execution authorization
+ok 63 - planned_only is never execution authorization
+  ---
+  duration_ms: 1.303919
+  type: 'test'
+  ...
+# Subtest: cancel before adapter dispatch sends no planning or claim operation
+ok 64 - cancel before adapter dispatch sends no planning or claim operation
+  ---
+  duration_ms: 0.899418
+  type: 'test'
+  ...
+# Subtest: planning timeout explicitly cancels; adapter ignoring abort cannot revive request
+ok 65 - planning timeout explicitly cancels; adapter ignoring abort cannot revive request
+  ---
+  duration_ms: 1.161243
+  type: 'test'
+  ...
+# Subtest: same learner new activity and old mount reject late claim without a second wave
+ok 66 - same learner new activity and old mount reject late claim without a second wave
+  ---
+  duration_ms: 2.22503
+  type: 'test'
+  ...
+# Subtest: receipt outage retains ordered facts; retry does not replay rendering
+ok 67 - receipt outage retains ordered facts; retry does not replay rendering
+  ---
+  duration_ms: 2.598344
+  type: 'test'
+  ...
+# Subtest: mismatched acknowledgement cannot erase an undelivered receipt
+ok 68 - mismatched acknowledgement cannot erase an undelivered receipt
+  ---
+  duration_ms: 1.501627
+  type: 'test'
+  ...
+# Subtest: dispose terminates local execution and rejects any late authorization
+ok 69 - dispose terminates local execution and rejects any late authorization
+  ---
+  duration_ms: 1.177909
+  type: 'test'
+  ...
+# Subtest: missing frozen-contract adapter fails closed while local greet remains independent
+ok 70 - missing frozen-contract adapter fails closed while local greet remains independent
+  ---
+  duration_ms: 3.376748
+  type: 'test'
+  ...
+# Subtest: malformed input and invalid candidate cannot silently enable remote fallback
+ok 71 - malformed input and invalid candidate cannot silently enable remote fallback
+  ---
+  duration_ms: 0.598874
+  type: 'test'
+  ...
+# Subtest: disposing an unused or retired coordinator cannot stop a newer owner
+ok 72 - disposing an unused or retired coordinator cannot stop a newer owner
+  ---
+  duration_ms: 1.053621
+  type: 'test'
+  ...
+# Subtest: renderer admission throw releases reservation without forging a terminal or duplicate cancel
+ok 73 - renderer admission throw releases reservation without forging a terminal or duplicate cancel
+  ---
+  duration_ms: 1.243227
+  type: 'test'
+  ...
+# Subtest: reentrant cancellation during receipt upload preserves the unacknowledged terminal
+ok 74 - reentrant cancellation during receipt upload preserves the unacknowledged terminal
+  ---
+  duration_ms: 1.081563
+  type: 'test'
+  ...
+# Subtest: hung receipt attempt times out; late ACK cannot consume a retried head
+ok 75 - hung receipt attempt times out; late ACK cannot consume a retried head
+  ---
+  duration_ms: 1.204329
+  type: 'test'
+  ...
+# Subtest: wrong request ACK remains unconfirmed even with matching execution and sequence
+ok 76 - wrong request ACK remains unconfirmed even with matching execution and sequence
+  ---
+  duration_ms: 0.758495
+  type: 'test'
+  ...
+# Subtest: lost local terminal releases retired owner as unknown; new activity may still run
+ok 77 - lost local terminal releases retired owner as unknown; new activity may still run
+  ---
+  duration_ms: 2.325662
+  type: 'test'
+  ...
+# Subtest: premature or backwards terminal is rejected and receipt payload is normalized
+ok 78 - premature or backwards terminal is rejected and receipt payload is normalized
+  ---
+  duration_ms: 1.058228
+  type: 'test'
+  ...
+# Subtest: explicit user intent cannot be silently relabeled as an AI motion
+ok 79 - explicit user intent cannot be silently relabeled as an AI motion
+  ---
+  duration_ms: 0.637332
+  type: 'test'
+  ...
+# Subtest: an already bound descriptor cannot be co-owned by a second coordinator
+ok 80 - an already bound descriptor cannot be co-owned by a second coordinator
+  ---
+  duration_ms: 1.104498
+  type: 'test'
+  ...
+# Subtest: a synchronously interrupted admission retains its terminal until matching ACK
+ok 81 - a synchronously interrupted admission retains its terminal until matching ACK
+  ---
+  duration_ms: 3.746537
+  type: 'test'
+  ...
+# Subtest: returning from a retired admission cannot authorize it or erase a replacement click
+ok 82 - returning from a retired admission cannot authorize it or erase a replacement click
+  ---
+  duration_ms: 2.19188
+  type: 'test'
+  ...
+# Subtest: guarded start failures retain their actual cancellation reason before a started receipt
+ok 83 - guarded start failures retain their actual cancellation reason before a started receipt
+  ---
+  duration_ms: 5.756472
+  type: 'test'
+  ...
+# Subtest: normalizes the Rust five-part identity and projects immutable bindings from envelopes
+ok 84 - normalizes the Rust five-part identity and projects immutable bindings from envelopes
+  ---
+  duration_ms: 0.962924
+  type: 'test'
+  ...
+# Subtest: rejects planning responses, stale identity components and motions outside the Xiao Yu capability
+ok 85 - rejects planning responses, stale identity components and motions outside the Xiao Yu capability
+  ---
+  duration_ms: 3.05329
+  type: 'test'
+  ...
+# Subtest: bind is idempotent, a retired epoch cannot be rebound, and old feedback always identifies the old mount
+ok 86 - bind is idempotent, a retired epoch cannot be rebound, and old feedback always identifies the old mount
+  ---
+  duration_ms: 1.246993
+  type: 'test'
+  ...
+# Subtest: requires a full local lease and remembers rejected authorizations across deadline mutation
+ok 87 - requires a full local lease and remembers rejected authorizations across deadline mutation
+  ---
+  duration_ms: 2.679736
+  type: 'test'
+  ...
+# Subtest: duplicate grants, equivalent Rust JSON and mutable caller objects never restart a wave
+ok 88 - duplicate grants, equivalent Rust JSON and mutable caller objects never restart a wave
+  ---
+  duration_ms: 0.598584
+  type: 'test'
+  ...
+# Subtest: 12 and 60 Hz present the same 120 Hz motion samples and only the final rendered frame completes
+ok 89 - 12 and 60 Hz present the same 120 Hz motion samples and only the final rendered frame completes
+  ---
+  duration_ms: 1.40451
+  type: 'test'
+  ...
+# Subtest: uses fixed ticks between endpoints and supports integer durations off the 120 Hz grid
+ok 90 - uses fixed ticks between endpoints and supports integer durations off the 120 Hz grid
+  ---
+  duration_ms: 0.433535
+  type: 'test'
+  ...
+# Subtest: a missed presentation, hidden-length frame gap or clock rollback cannot fabricate progress
+ok 91 - a missed presentation, hidden-length frame gap or clock rollback cannot fabricate progress
+  ---
+  duration_ms: 1.23182
+  type: 'test'
+  ...
+# Subtest: the presentation gap starts when the preceding render actually returned
+ok 92 - the presentation gap starts when the preceding render actually returned
+  ---
+  duration_ms: 0.769321
+  type: 'test'
+  ...
+# Subtest: arbitrates affected virtual joints and interrupts the displayed pose only on conflicting claims
+ok 93 - arbitrates affected virtual joints and interrupts the displayed pose only on conflicting claims
+  ---
+  duration_ms: 1.027812
+  type: 'test'
+  ...
+# Subtest: explicit wave preempts AI only once it is reachable, and an offline greet can take its arm
+ok 94 - explicit wave preempts AI only once it is reachable, and an offline greet can take its arm
+  ---
+  duration_ms: 0.785456
+  type: 'test'
+  ...
+# Subtest: ledger remains bounded without reviving either key, even with a renewed deadline
+ok 95 - ledger remains bounded without reviving either key, even with a renewed deadline
+  ---
+  duration_ms: 12.86859
+  type: 'test'
+  ...
+# Subtest: observer loss and synchronous invalidation preserve ordered local transitions
+ok 96 - observer loss and synchronous invalidation preserve ordered local transitions
+  ---
+  duration_ms: 0.627507
+  type: 'test'
+  ...
+# Subtest: upper-body grants require the explicitly bound profile; changing it retires old grants
+ok 97 - upper-body grants require the explicitly bound profile; changing it retires old grants
+  ---
+  duration_ms: 0.447256
+  type: 'test'
+  ...
+# Subtest: the current named action or single arm owns exactly its declared parts
+ok 98 - the current named action or single arm owns exactly its declared parts
+  ---
+  duration_ms: 1.369728
+  type: 'test'
+  ...
+# Subtest: camera attention may interrupt an AI nod but can coexist with a single-arm plan
+ok 99 - camera attention may interrupt an AI nod but can coexist with a single-arm plan
+  ---
+  duration_ms: 1.391632
+  type: 'test'
+  ...
+# Subtest: keyframe preflight receives an immutable normalized plan and replay compares all targets
+ok 100 - keyframe preflight receives an immutable normalized plan and replay compares all targets
+  ---
+  duration_ms: 0.981102
+  type: 'test'
+  ...
+# Subtest: a short single-arm action needs a live pose check and an interior presentation
+ok 101 - a short single-arm action needs a live pose check and an interior presentation
+  ---
+  duration_ms: 0.959789
+  type: 'test'
+  ...
+# Subtest: each profile advertises only its named actions and mapped joint ranges
+ok 102 - each profile advertises only its named actions and mapped joint ranges
+  ---
+  duration_ms: 3.516149
+  type: 'test'
+  ...
+# Subtest: shared fixture plans retain their exact affected parts; the default profile stays wave-only
+ok 103 - shared fixture plans retain their exact affected parts; the default profile stays wave-only
+  ---
+  duration_ms: 3.691263
+  type: 'test'
+  ...
+# Subtest: canonical sparse plans compare equally across JSON field order and are deeply immutable
+ok 104 - canonical sparse plans compare equally across JSON field order and are deeply immutable
+  ---
+  duration_ms: 0.905097
+  type: 'test'
+  ...
+# Subtest: rejects unknown plan structure, navigation and ambiguous named/keyframe forms
+ok 105 - rejects unknown plan structure, navigation and ambiguous named/keyframe forms
+  ---
+  duration_ms: 0.348716
+  type: 'test'
+  ...
+# Subtest: only the extended profile accepts named actions from 100 through 1199 ms
+ok 106 - only the extended profile accepts named actions from 100 through 1199 ms
+  ---
+  duration_ms: 0.594708
+  type: 'test'
+  ...
+# Subtest: enforces one side, exact virtual axis names and finite closed angle ranges
+ok 107 - enforces one side, exact virtual axis names and finite closed angle ranges
+  ---
+  duration_ms: 14.552417
+  type: 'test'
+  ...
+# Subtest: enforces integer frame times, frame and scalar bounds independently
+ok 108 - enforces integer frame times, frame and scalar bounds independently
+  ---
+  duration_ms: 0.948282
+  type: 'test'
+  ...
+# Subtest: speed checks use the previous declaration of each sparse axis at 120 degrees per second
+ok 109 - speed checks use the previous declaration of each sparse axis at 120 degrees per second
+  ---
+  duration_ms: 0.218851
+  type: 'test'
+  ...
+# Subtest: both single-arm reservations seal exact sparse angles and transfer once through positive presentation
+ok 110 - both single-arm reservations seal exact sparse angles and transfer once through positive presentation
+  ---
+  duration_ms: 15.117546
+  type: 'test'
+  ...
+# Subtest: reservation is an independent, deeply immutable copy and retries preserve original identity and window
+ok 111 - reservation is an independent, deeply immutable copy and retries preserve original identity and window
+  ---
+  duration_ms: 3.702119
+  type: 'test'
+  ...
+# Subtest: the captured table must be actual, complete, in range and first-segment reachable on the one target side
+ok 112 - the captured table must be actual, complete, in range and first-segment reachable on the one target side
+  ---
+  duration_ms: 4.676151
+  type: 'test'
+  ...
+# Subtest: the producer echo requires exact observation provenance, ownership, original start angles and budget
+ok 113 - the producer echo requires exact observation provenance, ownership, original start angles and budget
+  ---
+  duration_ms: 11.41212
+  type: 'test'
+  ...
+# Subtest: confirm replay pins one sequence and execution, only tightens the original start deadline
+ok 114 - confirm replay pins one sequence and execution, only tightens the original start deadline
+  ---
+  duration_ms: 1.233773
+  type: 'test'
+  ...
+# Subtest: expiry closes pending, sealed and admitted starts; a late real draw can never establish started
+ok 115 - expiry closes pending, sealed and admitted starts; a late real draw can never establish started
+  ---
+  duration_ms: 1.3047
+  type: 'test'
+  ...
+# Subtest: unsealed, released and mutated authorizations cannot enter through the ordinary grant port
+ok 116 - unsealed, released and mutated authorizations cannot enter through the ordinary grant port
+  ---
+  duration_ms: 1.795111
+  type: 'test'
+  ...
+# Subtest: admission requires actual ownership epoch, owner and complete held pose to stay unchanged
+ok 117 - admission requires actual ownership epoch, owner and complete held pose to stay unchanged
+  ---
+  duration_ms: 2.104117
+  type: 'test'
+  ...
+# Subtest: a released execution or observation cannot be assigned to another reservation on this binding
+ok 118 - a released execution or observation cannot be assigned to another reservation on this binding
+  ---
+  duration_ms: 1.798115
+  type: 'test'
+  ...
+# Subtest: a caller-supplied release reason cannot masquerade as a successful positive frame
+ok 119 - a caller-supplied release reason cannot masquerade as a successful positive frame
+  ---
+  duration_ms: 0.711765
+  type: 'test'
+  ...
+# Subtest: identity and lifecycle retirement clear only the old binding and cannot restore its seals
+ok 120 - identity and lifecycle retirement clear only the old binding and cannot restore its seals
+  ---
+  duration_ms: 0.769672
+  type: 'test'
+  ...
+# Subtest: capture, readback and clock failures retire provisional custody even under synchronous re-entry
+ok 121 - capture, readback and clock failures retire provisional custody even under synchronous re-entry
+  ---
+  duration_ms: 1.261494
+  type: 'test'
+  ...
+# Subtest: invalid requests, contention and capacity cannot bypass pending or expired request tombstones
+ok 122 - invalid requests, contention and capacity cannot bypass pending or expired request tombstones
+  ---
+  duration_ms: 15.741257
+  type: 'test'
+  ...
+# Subtest: same-session live data, stale hold, reconnect and demo exit preserve real pose
+ok 123 - same-session live data, stale hold, reconnect and demo exit preserve real pose
+  ---
+  duration_ms: 4.768019
+  type: 'test'
+  ...
+# Subtest: A-live to B-unknown clears the old device pose
+ok 124 - A-live to B-unknown clears the old device pose
+  ---
+  duration_ms: 0.616481
+  type: 'test'
+  ...
+# Subtest: A-live to B-demo then exit never restores A
+ok 125 - A-live to B-demo then exit never restores A
+  ---
+  duration_ms: 0.575829
+  type: 'test'
+  ...
+# Subtest: hidden pages and offscreen elements stop RAF, then display the newest pose
+ok 126 - hidden pages and offscreen elements stop RAF, then display the newest pose
+  ---
+  duration_ms: 9.756691
+  type: 'test'
+  ...
+# Subtest: WebGL loss pauses rendering; restore rebuilds environment and keeps current pose
+ok 127 - WebGL loss pauses rendering; restore rebuilds environment and keeps current pose
+  ---
+  duration_ms: 7.394515
+  type: 'test'
+  ...
+# Subtest: unmount releases scene references, listeners and RAF; remount uses latest real pose
+ok 128 - unmount releases scene references, listeners and RAF; remount uses latest real pose
+  ---
+  duration_ms: 3.45704
+  type: 'test'
+  ...
+# Subtest: moods and greetings animate expression without altering the accepted head pose
+ok 129 - moods and greetings animate expression without altering the accepted head pose
+  ---
+  duration_ms: 2.424
+  type: 'test'
+  ...
+# Subtest: shoulder, elbow, wrist and finger motion stays separate from hardware head pose
+ok 130 - shoulder, elbow, wrist and finger motion stays separate from hardware head pose
+  ---
+  duration_ms: 2.936955
+  type: 'test'
+  ...
+# Subtest: reduced motion stops greeting and gaze movement without losing mood feedback
+ok 131 - reduced motion stops greeting and gaze movement without losing mood feedback
+  ---
+  duration_ms: 3.05316
+  type: 'test'
+  ...
+# Subtest: canvas taps and Enter greet while dragging changes only the viewer
+ok 132 - canvas taps and Enter greet while dragging changes only the viewer
+  ---
+  duration_ms: 6.079169
+  type: 'test'
+  ...
+# Subtest: the 1200 ms wave draws the same speed-bounded shoulder, elbow, wrist and fixed root at 12 and 60 Hz
+ok 133 - the 1200 ms wave draws the same speed-bounded shoulder, elbow, wrist and fixed root at 12 and 60 Hz
+  ---
+  duration_ms: 215.156073
+  type: 'test'
+  ...
+# Subtest: only the bound current Xiao Yu rig can admit a feasible authorized wave/stay
+ok 134 - only the bound current Xiao Yu rig can admit a feasible authorized wave/stay
+  ---
+  duration_ms: 134.935204
+  type: 'test'
+  ...
+# Subtest: on a strictly periodic 12 Hz display the terminal receipt waits for the first frame after 1200 ms
+ok 135 - on a strictly periodic 12 Hz display the terminal receipt waits for the first frame after 1200 ms
+  ---
+  duration_ms: 95.689828
+  type: 'test'
+  ...
+# Subtest: listening retires the old grant immediately and recovery uses the latest device pose
+ok 136 - listening retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 52.7732
+  type: 'test'
+  ...
+# Subtest: speaking retires the old grant immediately and recovery uses the latest device pose
+ok 137 - speaking retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 52.410964
+  type: 'test'
+  ...
+# Subtest: hidden page retires the old grant immediately and recovery uses the latest device pose
+ok 138 - hidden page retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 43.662173
+  type: 'test'
+  ...
+# Subtest: offscreen element retires the old grant immediately and recovery uses the latest device pose
+ok 139 - offscreen element retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 48.632209
+  type: 'test'
+  ...
+# Subtest: reduced motion retires the old grant immediately and recovery uses the latest device pose
+ok 140 - reduced motion retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 84.970223
+  type: 'test'
+  ...
+# Subtest: character switch retires the old grant immediately and recovery uses the latest device pose
+ok 141 - character switch retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 117.022889
+  type: 'test'
+  ...
+# Subtest: WebGL loss retires the old grant immediately and recovery uses the latest device pose
+ok 142 - WebGL loss retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 55.096428
+  type: 'test'
+  ...
+# Subtest: unmount retires the old grant immediately and recovery uses the latest device pose
+ok 143 - unmount retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 85.322585
+  type: 'test'
+  ...
+# Subtest: explicit cancel retires the old grant immediately and recovery uses the latest device pose
+ok 144 - explicit cancel retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 44.777519
+  type: 'test'
+  ...
+# Subtest: profile change retires the old grant immediately and recovery uses the latest device pose
+ok 145 - profile change retires the old grant immediately and recovery uses the latest device pose
+  ---
+  duration_ms: 48.298373
+  type: 'test'
+  ...
+# Subtest: fresh synthetic attention owns only the expression pivot while the wave owns root and arm
+ok 146 - fresh synthetic attention owns only the expression pivot while the wave owns root and arm
+  ---
+  duration_ms: 37.158474
+  type: 'test'
+  ...
+# Subtest: a render failure on the final scene frame cannot report completion
+ok 147 - a render failure on the final scene frame cannot report completion
+  ---
+  duration_ms: 35.460351
+  type: 'test'
+  ...
+# Subtest: irregular render intervals bound actual angle changes at the edge of the reachable pose range
+ok 148 - irregular render intervals bound actual angle changes at the edge of the reachable pose range
+  ---
+  duration_ms: 38.742865
+  type: 'test'
+  ...
+# Subtest: sustained stop, privacy and profile barriers share joint ownership until explicitly released
+ok 149 - sustained stop, privacy and profile barriers share joint ownership until explicitly released
+  ---
+  duration_ms: 35.941337
+  type: 'test'
+  ...
+# Subtest: touching a viewport edge with zero visible area cannot register or revive an old mount
+ok 150 - touching a viewport edge with zero visible area cannot register or revive an old mount
+  ---
+  duration_ms: 69.03271
+  type: 'test'
+  ...
+# Subtest: room robot walks with alternating boot meshes and a following contact shadow
+ok 151 - room robot walks with alternating boot meshes and a following contact shadow
+  ---
+  duration_ms: 38.22809
+  type: 'test'
+  ...
+# Subtest: voice, greeting, viewer input and fresh head poses preempt the route in place
+ok 152 - voice, greeting, viewer input and fresh head poses preempt the route in place
+  ---
+  duration_ms: 144.735379
+  type: 'test'
+  ...
+# Subtest: unsupported characters and standalone views keep their own stationary roots
+ok 153 - unsupported characters and standalone views keep their own stationary roots
+  ---
+  duration_ms: 204.239003
+  type: 'test'
+  ...
+# Subtest: roaming suspends without catch-up and remount starts a fresh route
+ok 154 - roaming suspends without catch-up and remount starts a fresh route
+  ---
+  duration_ms: 79.605378
+  type: 'test'
+  ...
+# Subtest: fixed-step circuit stays bounded and repeats across render rates and pauses
+ok 155 - fixed-step circuit stays bounded and repeats across render rates and pauses
+  ---
+  duration_ms: 13.016704
+  type: 'test'
+  ...
+# Subtest: late GLB success and failure after remount cannot replace the current character
+ok 156 - late GLB success and failure after remount cannot replace the current character
+  ---
+  duration_ms: 129.327337
+  type: 'test'
+  ...
+# Subtest: late texture decode releases its texture and preserves the remounted fallback
+ok 157 - late texture decode releases its texture and preserves the remounted fallback
+  ---
+  duration_ms: 74.510149
+  type: 'test'
+  ...
+# Subtest: current binary glTF binds its local texture and redraws under reduced motion
+ok 158 - current binary glTF binds its local texture and redraws under reduced motion
+  ---
+  duration_ms: 39.55931
+  type: 'test'
+  ...
+# Subtest: the extended profile is opt-in and switching it retires the old permission before rebind
+ok 159 - the extended profile is opt-in and switching it retires the old permission before rebind
+  ---
+  duration_ms: 69.120152
+  type: 'test'
+  ...
+# Subtest: the rest fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 160 - the rest fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 81.336461
+  type: 'test'
+  ...
+# Subtest: the nod fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 161 - the nod fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 68.326403
+  type: 'test'
+  ...
+# Subtest: the listen fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 162 - the listen fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 69.503732
+  type: 'test'
+  ...
+# Subtest: the think fixture drives the promised actual parts and keeps the hardware head and mood intact
+ok 163 - the think fixture drives the promised actual parts and keeps the hardware head and mood intact
+  ---
+  duration_ms: 86.575737
+  type: 'test'
+  ...
+# Subtest: the left sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+ok 164 - the left sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+  ---
+  duration_ms: 99.497608
+  type: 'test'
+  ...
+# Subtest: the right sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+ok 165 - the right sparse fixture maps actual signed Euler axes equally at 12/60 Hz
+  ---
+  duration_ms: 80.429558
+  type: 'test'
+  ...
+# Subtest: upper-body admission rejects zero-time jumps, unreachable first targets, invalid sparse segments and joint sets
+ok 166 - upper-body admission rejects zero-time jumps, unreachable first targets, invalid sparse segments and joint sets
+  ---
+  duration_ms: 37.294088
+  type: 'test'
+  ...
+# Subtest: preempting a sparse trajectory checks the last displayed pose before replacing the old arm owner
+ok 167 - preempting a sparse trajectory checks the last displayed pose before replacing the old arm owner
+  ---
+  duration_ms: 36.261441
+  type: 'test'
+  ...
+# Subtest: camera cues preempt only AI expression owners; a sparse arm continues while its expression child follows the cue
+ok 168 - camera cues preempt only AI expression owners; a sparse arm continues while its expression child follows the cue
+  ---
+  duration_ms: 38.051832
+  type: 'test'
+  ...
+# Subtest: a failed final keyframe render restores the prior displayed Euler angles and interrupts its exact execution
+ok 169 - a failed final keyframe render restores the prior displayed Euler angles and interrupts its exact execution
+  ---
+  duration_ms: 35.190363
+  type: 'test'
+  ...
+# Subtest: a detached joint on an active upper-body mount retires it on the next scheduled frame
+ok 170 - a detached joint on an active upper-body mount retires it on the next scheduled frame
+  ---
+  duration_ms: 34.366839
+  type: 'test'
+  ...
+# Subtest: slow renders bound active motion and recovery from the prior successful render end
+ok 171 - slow renders bound active motion and recovery from the prior successful render end
+  ---
+  duration_ms: 66.600407
+  type: 'test'
+  ...
+# Subtest: admission inside an in-progress render charges its completion before moving the next frame
+ok 172 - admission inside an in-progress render charges its completion before moving the next frame
+  ---
+  duration_ms: 33.679011
+  type: 'test'
+  ...
+# Subtest: hidden required branches cannot register, complete, or resume a retired profile
+ok 173 - hidden required branches cannot register, complete, or resume a retired profile
+  ---
+  duration_ms: 36.751529
+  type: 'test'
+  ...
+# Subtest: losing visibility during the final render cannot confirm an invisible arm
+ok 174 - losing visibility during the final render cannot confirm an invisible arm
+  ---
+  duration_ms: 35.315532
+  type: 'test'
+  ...
+# Subtest: a partial rig write exception rolls back the last displayed pose and closes its execution
+ok 175 - a partial rig write exception rolls back the last displayed pose and closes its execution
+  ---
+  duration_ms: 34.839373
+  type: 'test'
+  ...
+# Subtest: a wholly missed out-and-back interrupts, while an actually rendered constant hold completes
+ok 176 - a wholly missed out-and-back interrupts, while an actually rendered constant hold completes
+  ---
+  duration_ms: 115.159964
+  type: 'test'
+  ...
+# Subtest: pose guard freezes the rendered left arm and root while the other arm and device readback stay live
+ok 177 - pose guard freezes the rendered left arm and root while the other arm and device readback stay live
+  ---
+  duration_ms: 39.071473
+  type: 'test'
+  ...
+# Subtest: pose guard freezes the rendered right arm and root while the other arm and device readback stay live
+ok 178 - pose guard freezes the rendered right arm and root while the other arm and device readback stay live
+  ---
+  duration_ms: 36.821846
+  type: 'test'
+  ...
+# Subtest: pose guard timer releases without a RAF, retains tombstones and ignores an old timer or release after recapture
+ok 179 - pose guard timer releases without a RAF, retains tombstones and ignores an old timer or release after recapture
+  ---
+  duration_ms: 35.574822
+  type: 'test'
+  ...
+# Subtest: pose guard invalidates pending captures immediately on all renderer lifecycle barriers
+ok 180 - pose guard invalidates pending captures immediately on all renderer lifecycle barriers
+  ---
+  duration_ms: 367.375126
+  type: 'test'
+  ...
+# Subtest: pose guard rejects unpresented, drifted or busy joints and cannot be bypassed by an ordinary grant
+ok 181 - pose guard rejects unpresented, drifted or busy joints and cannot be bypassed by an ordinary grant
+  ---
+  duration_ms: 36.67928
+  type: 'test'
+  ...
+# Subtest: pose guard checks time after confirming real joints and only retires the matching owner on reentry
+ok 182 - pose guard checks time after confirming real joints and only retires the matching owner on reentry
+  ---
+  duration_ms: 34.257208
+  type: 'test'
+  ...
+# Subtest: pose guard measures the positive render return and interrupts a late first draw without a started receipt
+ok 183 - pose guard measures the positive render return and interrupts a late first draw without a started receipt
+  ---
+  duration_ms: 152.070879
+  type: 'test'
+  ...
+# Subtest: short upper-body named actions admit only trajectories reachable at the advertised axis speed
+ok 184 - short upper-body named actions admit only trajectories reachable at the advertised axis speed
+  ---
+  duration_ms: 34.328527
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the arm-left trajectory and receipts
+ok 185 - C1 v2 actual robot and coordinator deliver the arm-left trajectory and receipts
+  ---
+  duration_ms: 40.228241
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the arm-right trajectory and receipts
+ok 186 - C1 v2 actual robot and coordinator deliver the arm-right trajectory and receipts
+  ---
+  duration_ms: 49.622168
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-rest trajectory and receipts
+ok 187 - C1 v2 actual robot and coordinator deliver the named-rest trajectory and receipts
+  ---
+  duration_ms: 37.43824
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-wave trajectory and receipts
+ok 188 - C1 v2 actual robot and coordinator deliver the named-wave trajectory and receipts
+  ---
+  duration_ms: 36.361506
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-nod trajectory and receipts
+ok 189 - C1 v2 actual robot and coordinator deliver the named-nod trajectory and receipts
+  ---
+  duration_ms: 36.39076
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-listen trajectory and receipts
+ok 190 - C1 v2 actual robot and coordinator deliver the named-listen trajectory and receipts
+  ---
+  duration_ms: 47.171951
+  type: 'test'
+  ...
+# Subtest: C1 v2 actual robot and coordinator deliver the named-think trajectory and receipts
+ok 191 - C1 v2 actual robot and coordinator deliver the named-think trajectory and receipts
+  ---
+  duration_ms: 42.265395
+  type: 'test'
+  ...
+1..191
+# tests 191
+# suites 0
+# pass 191
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4443.639557

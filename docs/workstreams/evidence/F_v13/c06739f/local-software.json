@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "kind": "local_release_software_validation",
+  "repository": "heeh02/AI-Tutor",
+  "code_source_sha": "c06739fefadf56ef9084e53a24d9489eec732f43",
+  "local_start_commit": "f17112afddca2dfc6c3628992e00a89c2845772a",
+  "local_end_commit": "c06739fefadf56ef9084e53a24d9489eec732f43",
+  "same_git_tree": true,
+  "command": "PATH=<PowerShell 7 directory>:/root/.cargo/bin:$PATH python -B -m unittest discover -s scripts/validation -p test_release*.py -v",
+  "status": "PASS",
+  "exit_code": 0,
+  "discovered": 338,
+  "passed": 324,
+  "skipped": 14,
+  "duration_seconds": 187.824,
+  "failed": 0,
+  "errors": 0,
+  "skips": [
+    {
+      "test": "test_release_acceptance.AcceptanceRunnerTests.test_windows_job_identifies_only_owned_live_image_and_still_requires_cleanup",
+      "reason": "'real Windows Job accounting and process membership query'"
+    },
+    {
+      "test": "test_release_acceptance.AcceptanceRunnerTests.test_windows_normal_exit_permits_bounded_natural_child_shutdown",
+      "reason": "'real Windows Job and naturally finishing worker'"
+    },
+    {
+      "test": "test_release_acceptance.CompilerLifecycleTests.test_windows_nested_compile_with_natural_retired_and_foreign_image",
+      "reason": "'real nested Windows Job, query handles and explicit compiler retirement'"
+    },
+    {
+      "test": "test_release_candidate_builder.CandidateBuildTransaction.test_short_alias_cannot_hide_an_overlong_native_target",
+      "reason": "'requires real Windows 8.3 aliases'"
+    },
+    {
+      "test": "test_release_candidate_builder.CandidatePathTests.test_windows_entry_rejects_junction_before_compiling_or_writing_reports",
+      "reason": "'The complete candidate build entry requires Windows'"
+    },
+    {
+      "test": "test_release_candidate_builder.CandidatePathTests.test_windows_output_alias_cannot_put_candidate_inside_source",
+      "reason": "'requires real Windows 8.3 aliases'"
+    },
+    {
+      "test": "test_release_ci_export.ExportTests.test_export_normalizes_an_actual_windows_8dot3_output_parent_for_both_modes",
+      "reason": "'Windows short path identity'"
+    },
+    {
+      "test": "test_release_install_smoke.InstallSmokeTests.test_public_uninstall_rolls_back_on_real_locked_executable",
+      "reason": "'Actual NTFS delete-sharing lock required for removal'"
+    },
+    {
+      "test": "test_release_install_smoke.InstallSmokeTests.test_real_second_target_lock_restores_every_byte",
+      "reason": "'Actual Windows file-sharing semantics required'"
+    },
+    {
+      "test": "test_release_install_smoke.InstallSmokeTests.test_windows_short_paths_cannot_overlap_frozen_install_and_evidence_roots",
+      "reason": "'An actual Windows drive with distinct short names is required'"
+    },
+    {
+      "test": "test_release_portable.PortableResults.test_windows_short_root_matches_long_cargo_paths_and_cannot_write_into_source",
+      "reason": "'requires the Windows GetShortPathNameW API'"
+    },
+    {
+      "test": "test_release_source.CargoChildCompilerTests.test_cargo_keeps_project_rustc_in_a_dependency_with_an_older_toolchain",
+      "reason": "'requires installed Rustup and a Rust toolchain'"
+    },
+    {
+      "test": "test_release_source.SourceInventoryTests.test_explicit_short_windows_tool_resolves_to_the_same_regular_file",
+      "reason": "'requires real Windows 8.3 aliases'"
+    },
+    {
+      "test": "test_release_source.SourceInventoryTests.test_explicit_windows_tool_must_not_traverse_a_junction",
+      "reason": "'requires real Windows junctions'"
+    }
+  ],
+  "original_log_sha256": "71db728acdd0adeef08cea81c667e82699c738efd48f79dd0396f512a9cffa2d",
+  "original_log_bytes": 62815,
+  "scope": "software fixtures and selected subprocess checks; no Windows release or physical devices",
+  "python": "Python 3.12.14",
+  "node": "v24.22.3",
+  "git_tree_sha": "69cd8e48c6a7489df5dfb46bcd7fb9d7ebc009ab",
+  "powershell": "7.4.6"
+}

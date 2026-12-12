@@ -1,0 +1,253 @@
+E validation: actual library + original tests; product lockfile unchanged.
+warning: variable does not need to be mutable
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/local_memory/owned.rs:35:9
+   |
+35 |     let mut command = Command::new("wsl.exe");
+   |         ----^^^^^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `clean_origin` and `drain_frame_events` are never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/audio/capture_processing.rs:749:19
+    |
+305 | impl CaptureProcessing {
+    | ---------------------- methods in this implementation
+...
+749 |     pub(super) fn clean_origin(&self) -> usize {
+    |                   ^^^^^^^^^^^^
+...
+790 |     pub(super) fn drain_frame_events(&mut self, events: &mut Vec<ProcessedFrame>) {
+    |                   ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `render_rate` and `high_pass` are never read
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/audio/echo_cancel.rs:16:5
+   |
+13 | pub struct EchoCanceller16k {
+   |            ---------------- fields in this struct
+...
+16 |     render_rate: u32,
+   |     ^^^^^^^^^^^
+17 |     high_pass: bool,
+   |     ^^^^^^^^^
+
+warning: associated items `new`, `with_high_pass`, `process`, and `reset` are never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/audio/echo_cancel.rs:21:12
+   |
+20 | impl EchoCanceller16k {
+   | --------------------- associated items in this implementation
+21 |     pub fn new() -> Self {
+   |            ^^^
+...
+26 |     pub fn with_high_pass(high_pass: bool) -> Self {
+   |            ^^^^^^^^^^^^^^
+...
+62 |     pub fn process(&mut self, render: &Frame, capture: &Frame, delay_ms: i32) -> Result<Frame> {
+   |            ^^^^^^^
+...
+97 |     pub fn reset(&mut self) {
+   |            ^^^^^
+
+warning: constant `CREATION_NO_WINDOW` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/kimi.rs:44:7
+   |
+44 | const CREATION_NO_WINDOW: u32 = 0x08000000;
+   |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `ENDPOINT` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:20:18
+   |
+20 | pub(super) const ENDPOINT: &str = "https://api.deepseek.com/chat/completions";
+   |                  ^^^^^^^^
+
+warning: constant `MAX_TOKENS` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:22:18
+   |
+22 | pub(super) const MAX_TOKENS: u64 = 8192;
+   |                  ^^^^^^^^^^
+
+warning: variant `LegacyV1` is never constructed
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:26:5
+   |
+25 | pub(super) enum StreamContract {
+   |                 -------------- variant in this enum
+26 |     LegacyV1,
+   |     ^^^^^^^^
+   |
+   = note: `StreamContract` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: function `authorization_header` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:125:4
+    |
+125 | fn authorization_header() -> Result<HeaderValue> {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `credential_preflight` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:130:15
+    |
+130 | pub(super) fn credential_preflight() -> Result<()> {
+    |               ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `request_body` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:518:4
+    |
+518 | fn request_body(system: &str, user: &str, arm: &str) -> Result<Value> {
+    |    ^^^^^^^^^^^^
+
+warning: function `new_client` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:531:15
+    |
+531 | pub(super) fn new_client() -> Result<Client> {
+    |               ^^^^^^^^^^
+
+warning: function `structured_content` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:542:4
+    |
+542 | fn structured_content(value: &Value) -> Result<String> {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: constant `STRUCTURED_BODY_LIMIT` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:556:7
+    |
+556 | const STRUCTURED_BODY_LIMIT: usize = 1024 * 1024;
+    |       ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `structured_request_body` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:558:4
+    |
+558 | fn structured_request_body(system: &str, user: &str, arm: &str) -> Result<Value> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `read_structured_body` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:568:10
+    |
+568 | async fn read_structured_body(
+    |          ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `complete_structured` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:585:21
+    |
+585 | pub(super) async fn complete_structured(
+    |                     ^^^^^^^^^^^^^^^^^^^
+
+warning: function `http_request` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:616:4
+    |
+616 | fn http_request(client: &Client, system: &str, user: &str, arm: &str) -> Result<reqwest::Request> {
+    |    ^^^^^^^^^^^^
+
+warning: function `response_headers` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:625:4
+    |
+625 | fn response_headers(response: &reqwest::Response, metrics: &mut Value) -> Result<()> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `production_failure` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:680:4
+    |
+680 | fn production_failure(error: &anyhow::Error, metrics: &mut Value) {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `production_chunks_with_contract` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:763:10
+    |
+763 | async fn production_chunks_with_contract<S>(
+    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `stream` is never used
+    --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/deepseek_client.rs:1006:21
+     |
+1006 | pub(super) async fn stream(
+     |                     ^^^^^^
+
+warning: methods `forget_confirmation_status_v2` and `commit_forget_confirmation_v2` are never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_evidence.rs:137:25
+    |
+ 30 | impl Workstation {
+    | ---------------- methods in this implementation
+...
+137 |     pub(crate) async fn forget_confirmation_status_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+147 |     pub(crate) async fn commit_forget_confirmation_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `RecoveryConflict` is never constructed
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_submission.rs:11:8
+   |
+11 | struct RecoveryConflict(&'static str);
+   |        ^^^^^^^^^^^^^^^^
+
+warning: function `conflict` is never used
+  --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_submission.rs:18:4
+   |
+18 | fn conflict(code: &'static str) -> anyhow::Error {
+   |    ^^^^^^^^
+
+warning: multiple associated items are never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/activity_submission.rs:24:19
+    |
+ 22 | impl Workstation {
+    | ---------------- associated items in this implementation
+ 23 |     /// The PM-owned route maps this body to 409; invalid wire DTOs remain 400.
+ 24 |     pub(crate) fn learning_recovery_conflict(error: &anyhow::Error) -> Option<Value> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 34 |     pub(super) fn with_recovery_evidence_store<T>(
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 74 |     fn verified_submission_source(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 92 |     pub(crate) async fn submission_status_v2(&self, lookup: &SubmissionLookupV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^^^
+...
+104 |     pub(crate) async fn submit_answer_v2(&self, intent: &AnswerSubmissionV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^
+...
+131 |     pub(crate) async fn apply_question_lifecycle_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+143 |     pub(crate) async fn question_history_v2(&self, query: &QuestionHistoryV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^^
+...
+150 |     pub(crate) async fn question_detail_v2(&self, query: &QuestionDetailV2) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^
+...
+157 |     pub(crate) async fn learning_evidence_v2(
+    |                         ^^^^^^^^^^^^^^^^^^^^
+...
+167 |     pub(crate) async fn submit_turn_v2(
+    |                         ^^^^^^^^^^^^^^
+...
+301 |     async fn run_submission_task(
+    |              ^^^^^^^^^^^^^^^^^^^
+
+warning: method `plan_companion_motion` is never used
+   --> /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/src/companion_motion.rs:151:25
+    |
+132 | impl Workstation {
+    | ---------------- method in this implementation
+...
+151 |     pub(super) async fn plan_companion_motion(&self, data: &Value) -> Result<Value> {
+    |                         ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `ai-tutor` (lib) generated 27 warnings (run `cargo fix --lib -p ai-tutor` to apply 1 suggestion)
+    Finished `test` profile [unoptimized] target(s) in 0.27s
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/e12_migration.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/741d810838746783/out/e12_migration-741d810838746783)
+
+running 1 test
+test export_e12_sqlite_fixtures ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.17s
+
+     Running /workspace/scratch/3cb7146fdb5b/ai-tutor-pro-e-v12/rust/ai-tutor/tests/learning_projection_v2.rs (/workspace/scratch/3cb7146fdb5b/e12-env/target/debug/build/ai-tutor-e-activity-validation/43f179a690857ab7/out/learning_projection_v2-43f179a690857ab7)
+
+running 1 test
+test export_parent_evidence_and_its_sqlite_sources_for_review ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.29s
+

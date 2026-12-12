@@ -24,6 +24,16 @@ const CLOCK_MS: i64 = 1_793_721_600_000;
 pub fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+
+pub fn projection_helper_matches(report_sha: &str, recorded_helper: &Value) -> bool {
+    // The original November report was produced before generic activities
+    // existed. Only that exact artifact can carry the earlier helper digest.
+    const ARCHIVED_REPORT: &str = "8f36bf7d19f598c2ac6ee7eeb06e825915d556f84fbf77d01da3961381acfe65";
+    const ARCHIVED_HELPER: &str = "2dfcf8b95c399d8194aa944ff8ff8330e30365be0f0026c8ce3e42b4a52e98e8";
+    let Some(digest) = recorded_helper.as_str() else { return false };
+    digest == hash(include_bytes!("typed48_common.rs"))
+        || (report_sha == ARCHIVED_REPORT && digest == ARCHIVED_HELPER)
+}
 fn checked(path: &Path, expected: &str) -> Result<Vec<u8>> {
     ensure!(
         fs::metadata(path)?.len() < 4 * 1024 * 1024,
@@ -282,7 +292,7 @@ pub fn project(frozen: &Frozen) -> Result<Projected> {
     let mut sessions = vec![];
     for pack in packs {
         let sid = s(
-            &projected.store.create_session(&projected.learner_id)?,
+            &projected.store.create_session_with_kind(&projected.learner_id, "modular_rover")?,
             "session_id",
         )
         .to_owned();

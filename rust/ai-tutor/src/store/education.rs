@@ -228,6 +228,17 @@ impl Store {
 
     /// Resolve every source from live evidence, not from a copied summary.
     pub fn memory_evidence(&self, lid: &str, mid: &str) -> Result<Value> {
+        self.tx(|| {
+            let evidence = self.direct_memory_evidence(lid, mid)?;
+            ensure!(
+                self.summary_dependencies_current(lid, mid)?,
+                "派生摘要的输入已失效"
+            );
+            Ok(evidence)
+        })
+    }
+
+    pub(super) fn direct_memory_evidence(&self, lid: &str, mid: &str) -> Result<Value> {
         self.learner(lid)?;
         let memory = self
             .one(
@@ -255,6 +266,10 @@ impl Store {
         );
         let sources = self.source_events(lid, &ids)?;
         ensure!(sources.len() == unique.len(), "记忆来源不完整");
+        ensure!(
+            self.structured_answer_sources_current(&sources)?,
+            "作答关系或提示来源已失效"
+        );
         ensure!(
             sources
                 .iter()
@@ -341,9 +356,16 @@ impl Store {
             ids.sort();
             ids.dedup();
             for batch in ids.chunks(100) {
+                let sources = self.source_events(lid, batch)?;
                 ensure!(
-                    self.source_events(lid, batch)?.len() == batch.len(),
+                    sources.len() == batch.len(),
                     "快状态引用了无效或其他档案来源"
+                );
+                ensure!(
+                    sources
+                        .iter()
+                        .all(|source| source["event_kind"] != "companion_demonstration"),
+                    "伙伴演示只支持已核实的虚拟动作"
                 );
             }
             for field in ["reported_result", "stage"] {

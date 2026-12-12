@@ -135,6 +135,54 @@ async fn pump_task<T: Send + 'static>(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires prepared Qwen3-ASR weights and explicit synthetic mono PCM16 fixtures"]
+async fn synthetic_voice_clips_through_precise_final_confirmation() -> Result<()> {
+    let root = PathBuf::from(std::env::var("AI_TUTOR_TRIAL_MODEL_ROOT")?);
+    let manifest = PathBuf::from(std::env::var("AI_TUTOR_TRIAL_CLIPS")?);
+    let clips: Vec<PathBuf> = serde_json::from_slice(&std::fs::read(manifest)?)?;
+    ensure!((1..=16).contains(&clips.len()));
+    let policy: Value = serde_json::from_slice(&std::fs::read(root.join("runtime/local-final-asr-policy.json"))?)?;
+    ensure!(policy["enabled"] == true);
+    let config: FinalAsrConfig = serde_json::from_value(policy["managed"].clone())?;
+    config.validate()?;
+    let (cancel, stop) = watch::channel(false);
+    let (progress, mut events) = mpsc::channel(16);
+    let drain = tokio::spawn(async move { while events.recv().await.is_some() {} });
+    let prepared = OwnedFinalAsrService::prepare(&root, &config, stop, progress).await;
+    let mut owner = prepared.owner;
+    let evaluation = async {
+        let client = prepared.ready?;
+        let (audio, mut recorder) = AudioService::recording_test_channel(root);
+        let audio = Arc::new(audio);
+        audio.install_final_asr(client.clone());
+        for path in clips {
+            ensure!(path.is_absolute() && path.extension().is_some_and(|v| v == "pcm"));
+            let bytes = std::fs::read(&path)?;
+            ensure!(bytes.len() % 2 == 0 && (16000..=640000).contains(&bytes.len()));
+            recorder.samples = bytes.chunks_exact(2)
+                .map(|p| i16::from_le_bytes([p[0],p[1]]) as f32 / 32768.0).collect();
+            let mic = audio.clone();
+            pump_task(&mut recorder,tokio::spawn(async move { mic.start_recording(None).await }),Duration::from_secs(10)).await?;
+            let mic = audio.clone();
+            let began = Instant::now();
+            let result = pump_task(&mut recorder,tokio::spawn(async move { mic.stop_recording("zh").await }),Duration::from_secs(90)).await?;
+            ensure!(result["requires_confirmation"] == true && result["provider"].as_str().is_some_and(|s| s.contains("Qwen3-ASR")));
+            println!("precise_fixture={}",json!({"file":path.file_name().and_then(|s|s.to_str()),
+                "elapsed_ms":began.elapsed().as_millis() as u64,"result":result}));
+        }
+        audio.clear_final_asr(&client.instance_id);
+        Ok::<(), anyhow::Error>(())
+    }.await;
+    let _ = cancel.send(true);
+    if let Some(owner) = owner.as_mut() {
+        let receipt = owner.stop().await?;
+        ensure!(receipt["linux_cleanup_confirmed"] == true);
+    }
+    drain.await?;
+    evaluation
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "explicit owned Qwen GPU run: one warmup, one fake-capture final, four exact-PCM finals"]
 async fn final_asr_owned_diagnostic_only() -> Result<()> {
     let plan_file = PathBuf::from(

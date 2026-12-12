@@ -1,0 +1,89 @@
+--- a/scripts/validation/release_assertions.py
++++ b/scripts/validation/release_assertions.py
+@@ -8,6 +8,42 @@
+
+ SYMBOL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*){0,24}\Z")
+ LOCATION = re.compile(r"(?<![\w/])((?:[A-Za-z]:)?[/A-Za-z_0-9.-]+\.(?:rs|mjs|js|py)):(\d{1,6}):(\d{1,6})")
++
++
++
++def wave_diagnostic(value):
++    """Publish only fixed stage/surface labels and bounded numeric observations."""
++    stages = {"candidate", "navigation", "control_ready", "renderer_binding",
++              "gesture_admission", "gesture_receipt", "core_readback"}
++    if not isinstance(value, dict) or value.get("surface") not in ("renderer_fixture", "formal_product"):
++        return None
++    if not isinstance(value.get("stage"), str) or value["stage"] not in stages:
++        return None
++    result = {k: value[k] for k in ("surface", "stage")}
++    for key in ("register", "claim", "receipts", "gpu_completed"):
++        n = value.get(key)
++        if not (n is None or type(n) is int and 0 <= n <= 1000000):
++            return None
++        result[key] = n
++    gap = value.get("max_gap_ms")
++    if not (gap is None or type(gap) in (int, float) and 0 <= gap <= 600000):
++        return None
++    result["max_gap_ms"] = gap
++    return result
++
++
++def wave_log_diagnostics(text):
++    result = []
++    for line in text.splitlines():
++        if not line.startswith("B_WAVE_STAGE ") or len(line) > 512:
++            continue
++        try:
++            value = wave_diagnostic(json.loads(line.removeprefix("B_WAVE_STAGE ")))
++        except ValueError:
++            continue
++        if value and len(result) < 4:
++            result.append(value)
++    return result
+
+
+ def test_symbols(names):
+--- a/scripts/validation/release_contract_checks.py
++++ b/scripts/validation/release_contract_checks.py
+@@ -12,7 +12,7 @@
+
+ from release_artifacts import BUILD_MANIFEST, ArtifactError, checked_path, checkout_git, hash_file, read_json, validate_ui_build
+ from release_rust_checks import environment_reason
+-from release_assertions import code_locations
++from release_assertions import code_locations, wave_log_diagnostics
+ from release_source import indexed_files
+ from release_compiler import ordinary_environment, compile_environment, compile_evidence
+
+@@ -330,6 +330,8 @@
+             with logpath.open('rb') as stream:
+                 stream.seek(start)
+                 text = stream.read(end-start).decode('utf-8', 'replace')
++            if args.case == 'ab.m1.wave_stay':
++                result['observation']['wave_failure'] = wave_log_diagnostics(text)
+             result['observation']['failure_locations'] = code_locations(
+                 text, root, root/'rust'/package, indexed_files(root, False))
+         else:
+--- a/scripts/validation/release_evidence.py
++++ b/scripts/validation/release_evidence.py
+@@ -10,6 +10,7 @@
+ import threading
+
+ from release_artifacts import checked_path, read_json
++from release_assertions import wave_diagnostic
+ from release_preflight import MODEL_DEVICE_SCOPES
+
+ LOG_LIMIT = 1024 * 1024
+@@ -209,6 +210,13 @@
+             entry["log"] = {k: row["log"][k] for k in ("bytes", "sha256", "source_bytes", "source_sha256",
+                             "capture_receipt_sha256", "kind") if k in row["log"]}
+         definition = freeze["cases"][case]["definition"]
++        if case == 'ab.m1.wave_stay' and item['status'] == 'FAIL' and row.get('reason') == 'PRODUCT_ASSERTION':
++            detail = row.get('observed', {}).get('detail')
++            values = detail.get('wave_failure') if isinstance(detail, dict) else None
++            if isinstance(values, list) and len(values) <= 4:
++                stages = [record for v in values if (record := wave_diagnostic(v))]
++                if stages:
++                    entry['wave_failure'] = stages
+         if case=='f.release.webgl' and definition.get('result_format')=='browser_v1':
+             entry.update(public_webgl_failure(row, item['status']))
+         if case in MODEL_DEVICE_SCOPES:
